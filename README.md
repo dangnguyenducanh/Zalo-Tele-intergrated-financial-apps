@@ -4,7 +4,7 @@ Text the bot what you spent. It becomes a transaction. No app to open, no form t
 
 A personal finance web app (topic #16, *Quản lý chi tiêu cá nhân*) with **Telegram, Zalo and WhatsApp bots**, in Vietnamese and English, with light, dark and system themes. Final-term web class project (BTL), done by one student.
 
-> Status: **live** since 2026-11-21. 29 task cards built, reviewed and merged (T17–T18 are the UI redesigns, T19 the real-chat bot e2e, T20–T29 the bug fixes found by charter runs, recorded retests, code review, the deploy check and real-chat runs). 366 automated tests: 195 server and 126 client (Vitest), 41 end-to-end (Playwright), 4 tool self-tests. The last logged run (RUN-022, Vitest on the merged code) passed 320 with 1 skipped; CI runs only the Vitest suites, and the last logged Playwright run (RUN-008/009) predates round 2. Two receipt tests, TC-F10-01 (Vitest) and TC-F10-03 (Playwright), need the live KIE service and skip without it; TC-F10-01 is the one skipped in CI. 159 test cases and 22 test runs are logged. 33 bugs (2 found by automated tests, 25 by manual charter runs, 2 by real-chat bot runs, 2 by recorded retests, 1 by code review, 1 by a deploy check), all fixed and closed.
+> Status: **live** since 2026-11-21. 38 task cards merged on main (T01–T16 the first build, T17–T18 the UI redesigns, T19 the real-chat bot e2e, T20–T29 and T31, T77, T78 bug fixes, T32–T34 one-tap linking and WhatsApp, T43 the dashboard comparison, T44 the agent service scaffold, T49 the Zalo quota guard). 603 automated tests: 340 server and 216 client (Vitest), 44 end-to-end (Playwright), 3 tool self-tests, plus the agent service's pytest suite. The last logged run (RUN-025, Vitest after the merges of 2026-11-26) passed 408 of 409 with 1 skipped; CI runs the Vitest suites and the agent pytest, and the last logged Playwright run (RUN-008/009) predates round 2. Two receipt tests, TC-F10-01 (Vitest) and TC-F10-03 (Playwright), need the live KIE service and skip without it; TC-F10-01 is the one skipped in CI. 223 test cases and 25 test runs are logged. 36 bugs, all fixed and closed.
 
 | | |
 |---|---|
@@ -12,7 +12,7 @@ A personal finance web app (topic #16, *Quản lý chi tiêu cá nhân*) with **
 | Test site (staging) | https://sochitieu-btl-staging.vercel.app (live, separate database `finance_staging` with test users) |
 | Telegram bot | [@sochitieu_btl_bot](https://t.me/sochitieu_btl_bot) (webhook points at production) |
 | Zalo bot | created in the Zalo phone app; webhook points at production ([docs/06 §6.5](docs/06-deployment.md)) |
-| WhatsApp bot | Meta's Cloud API; configured on production ([docs/06 §6.12](docs/06-deployment.md)) |
+| WhatsApp bot | built on Meta's Cloud API; the Meta-side setup steps are in [docs/06 §6.12](docs/06-deployment.md) |
 | Test & bug report | [docs/testing/test-report.xlsx](docs/testing/test-report.xlsx) |
 
 ## The problem
@@ -31,7 +31,7 @@ Most budgeting apps lose at that exact moment: unlock the phone, open the app, p
    - `+lương 15tr` → income · 15,000,000 · Lương
    - or a **receipt photo**: it's read for the merchant, total, date and line items
 4. **Confirm the draft.** Telegram and WhatsApp show **✅ Lưu / ❌ Huỷ** buttons; on Zalo reply `ok` or `huy` (Zalo bots have no buttons). Nothing is saved until you confirm. Drafts also wait in the web Bot inbox, where you can edit them first.
-5. **Watch the month** on the dashboard: total balance, income, spending, net, budget left, this month against last month week by week, and spending by category. When a confirmed expense pushes a budget past 80 % or 100 %, the bot tells you.
+5. **Watch the month** on the dashboard: total balance, income, spending, net, budget left, this month against last month week by week, and spending by category. When a confirmed expense leaves a budget at or above 80 % or 100 %, the bot tells you.
 
 **The web app works without the bots.** The quick-add box on the Dashboard and Transactions pages takes the same `phở 45k` syntax, shows a live preview and saves on Enter. The full form is one click away.
 
@@ -39,12 +39,12 @@ Most budgeting apps lose at that exact moment: unlock the phone, open the app, p
 
 Your data leaves your device. Here's what's actually stored and where:
 
-- **Your account** (name, email, password hashed with bcrypt) and everything you record (wallets, categories, transactions, budgets) live in a MongoDB Atlas database. Every query is filtered by your user ID, so guessing another user's IDs returns 404.
-- **Admins can't read your transactions.** They can list users, lock or unlock them and manage the default categories, nothing more. A locked account's chats stop recording anything.
-- **Sign-in sessions:** the refresh token sits in an `HttpOnly` cookie and the server keeps only its SHA-256 hash. The Settings page lists your sessions and can log out the others.
-- **Chat linking** stores your chat ID so the bot knows where to reply. On WhatsApp that's Meta's business-scoped user ID, never your phone number. Unlink any time from the Bot inbox. Telegram, Zalo and Meta themselves see your messages, as with any chat.
+- **Your account** (name, email, password hashed with bcrypt) and everything you record (wallets, categories, transactions, budgets) live in a MongoDB Atlas database. Every query is filtered by your user ID, so guessing another user's IDs returns 404. Whoever operates the database can read everything in it.
+- **Admins can't read your transactions in the app.** They can list users, lock or unlock them, change their role, manage the default categories and see system-wide counts (users, linked chats, transactions by source). A locked account's chats stop recording anything.
+- **Sign-in sessions:** the refresh token sits in an `HttpOnly` cookie and the server keeps only its SHA-256 hash, plus the IP address and browser (user agent) of each session. The Settings page lists your sessions and can log out the others.
+- **Chat linking** stores your chat ID so the bot knows where to reply, and your display name in that app (on WhatsApp, your profile name). On WhatsApp that's Meta's business-scoped user ID, never your phone number. Unlink any time from the Bot inbox. Telegram, Zalo and Meta themselves see your messages, as with any chat.
 - **Typed messages are read by fixed rules on our server.** No third-party AI or LLM is used, and the text isn't sent anywhere else.
-- **Receipt photos** go to the receipt service (PaddleOCR + KIE), which runs in Docker on our own machine behind a Cloudflare Tunnel and needs an API key. **The image isn't stored.** Only the chat's file reference and the extracted merchant, total and line items are kept on the transaction.
+- **Receipt photos** go to the receipt service (PaddleOCR + KIE), which runs in Docker on our own machine behind a Cloudflare Tunnel and needs an API key. **The image isn't stored.** The transaction keeps the chat's file reference and what was read: merchant, address, printed date, total, line items, whether the items add up, and how long the read took.
 - **Deleting is soft.** A deleted transaction is flagged, not erased, so you can undo it. It still sits in the database.
 - There's no email verification or password-reset email on main yet (see the roadmap).
 
@@ -52,7 +52,7 @@ Your data leaves your device. Here's what's actually stored and where:
 
 - **Bot capture on Telegram, Zalo and WhatsApp:** text → draft → confirm; receipt photo → draft → confirm; `/today` and `/month` (month total plus every budget, fullest first); `/lang vi|en`
 - **One-tap linking** from the website (a button per app and a QR code) or from the chat (a tap-to-link screen with Confirm / Cancel)
-- **Rule-based text parser:** `45k`, `45 nghìn`, `1tr2`, `1.5tr`, `150.000đ`; `+` or words like `lương`, `thưởng`, `salary` make it income; `hôm qua`, `dd/mm` set the date; wallet aliases pick the wallet; diacritics are ignored for matching (`phở` = `pho`); `năm 2026` or `tháng 10` is a date, not the amount
+- **Rule-based text parser:** `45k`, `45 nghìn`, `1tr2`, `1.5tr`, `150.000đ`; `+` or words like `lương`, `thưởng`, `salary` make it income; `hôm qua`, `dd/mm` set the date; wallet aliases pick the wallet; diacritics are ignored for matching (`phở` = `pho`); `năm 2026` or `tháng 10` is never read as the amount
 - **Receipt reading** from the chat or a web upload (JPEG/PNG, resized in the browser): merchant, total, date, line items, and whether the items add up to the total
 - **Bot inbox (web):** every pending draft from any source; edit, confirm or discard; expand a receipt's line items
 - **Wallets:** cash, bank, e-wallet and credit card (which may start below zero), with a computed current balance; archive
@@ -69,6 +69,7 @@ Your data leaves your device. Here's what's actually stored and where:
 
 **On staging, coming to main**
 - Questions never become drafts: `/hoi` and question detection in the bots and quick add
+- Split the bill with `chia N`, and short check hints inside each draft
 - Verified sign-up and password reset by emailed 6-digit code ([docs/02 §2.12](docs/02-features.md))
 - The assistant core in `agent/`, and a local Qwen model that reads receipts behind KIE's contract
 
@@ -131,9 +132,9 @@ The last command rebuilds the Excel report: test cases with what each one proves
 
 **Do I have to use the bots?** No. Everything can be done on the website, with the quick-add box or the full form.
 
-**Does it use AI to read my messages?** No. Typed text goes through fixed rules. Receipts are read by OCR plus a key-information extractor running on our own machine, not a third-party AI.
+**Does it use AI to read my messages?** No third-party AI. Typed text goes through fixed rules. Receipts are read by self-hosted OCR and key-information models (PaddleOCR + KIE) on our own machine.
 
-**The bot guessed the wrong category.** It picks the longest keyword match among your categories, else Khác / Other. Add the word to a category's keywords and it'll match next time, or fix the draft before confirming.
+**The bot guessed the wrong category.** It picks the longest keyword match among your categories, else Khác / Other (Thu khác / Other income for income). Add the word to a category's keywords and it'll match next time, or fix the draft before confirming.
 
 **I typed `phở 45` without the k.** A bare number below 1,000 is read as thousands (45,000). The draft shows the value, so you'll catch a wrong guess before saving.
 
@@ -143,11 +144,11 @@ The last command rebuilds the Excel report: test cases with what each one proves
 
 **Can I track other currencies?** No, VND only.
 
-**Can the admin see my spending?** No. Admins manage users and default categories, not your data.
+**Can the admin see my spending?** Not in the app. Admins manage users and default categories and see only system-wide counts.
 
 ## Team (Phân công)
 
-One member did every part: requirements and design, frontend, backend, database, the bots, receipt reading, testing and deployment. The build was split into 29 task cards (T01–T29) plus one bug card (#34, BUG-002), each implemented, reviewed and merged as its own pull request; T20–T29 are bug-fix cards ([docs/08](docs/08-agent-workflow.md)).
+One member did every part: requirements and design, frontend, backend, database, the bots, receipt reading, testing and deployment. The build is split into task cards: 38 merged on main so far (T01–T29, T31–T34, T43, T44, T49, T77, T78) plus one bug card (#34, BUG-002), each implemented, reviewed and merged as its own pull request; T20–T29, T31, T77 and T78 are bug-fix cards ([docs/08](docs/08-agent-workflow.md)).
 
 ## Documentation
 
