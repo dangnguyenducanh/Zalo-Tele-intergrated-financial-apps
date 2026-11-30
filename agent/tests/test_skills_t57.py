@@ -574,9 +574,9 @@ def test_search_transactions_arguments_are_checked(mongo, world, agent_db):
 # ---- the three skills as files, routing of the eleven, follow-ups ----
 
 def test_the_new_skills_are_pipeline_skills_with_the_tools_of_the_table_and_two_or_three_follow_ups_in_both_languages():
-    """TC-F14-178 The folder holds the 8 v1 skills, the digest and the 3 new ones; each new skill is an enabled pipeline skill with the tools of docs/02 §2.11.3, searchable, with 2-3 follow-ups in vi and en"""
+    """TC-F14-178 The folder holds the 8 v1 skills, the digest, the 3 new ones (and the agent skills and the memory skill ghi_nho of later cards); each new skill is an enabled pipeline skill with the tools of docs/02 §2.11.3, searchable, with 2-3 follow-ups in vi and en"""
     skills = load_skills(default_registry())
-    assert sorted(skills) == sorted(['thu_chi_ky', 'tong_ket_tuan', 'tong_ket_thang', 'chi_theo_danh_muc', 'so_sanh_ky', 'top_khoan_chi', 'so_du_vi', 'ngan_sach_con_lai', 'ban_tin_toi', 'hoi_tu_do', 'de_xuat_thao_tac', *NEW])
+    assert sorted(skills) == sorted(['thu_chi_ky', 'tong_ket_tuan', 'tong_ket_thang', 'chi_theo_danh_muc', 'so_sanh_ky', 'top_khoan_chi', 'so_du_vi', 'ngan_sach_con_lai', 'ban_tin_toi', 'hoi_tu_do', 'de_xuat_thao_tac', 'ghi_nho', *NEW])
     assert {code: [tool.name for tool in skills[code].tools] for code in NEW} == {
         'du_bao_cuoi_thang': ['get_budget_pace'], 'giai_thich_tang_chi': ['compare_periods', 'find_unusual', 'pick_tip'], 'tim_giao_dich': ['search_transactions']}
     for code in NEW:

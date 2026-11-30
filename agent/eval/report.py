@@ -15,12 +15,13 @@ def ms(value):
 
 
 def write(result, out=None):
-    """Writes <out>/<date>/{skill|load}-results.{md,json} and returns the folder."""
+    """Writes <out>/<date>/{skill|load|category}-results.{md,json} and returns the folder."""
     folder = Path(out or OUT) / result['date']
     folder.mkdir(parents=True, exist_ok=True)
-    name = 'skill' if result['kind'] == 'skills' else 'load'
+    name = {'skills': 'skill', 'load': 'load', 'categories': 'category'}[result['kind']]
     (folder / f'{name}-results.json').write_text(json.dumps(result, ensure_ascii=False, indent=2, default=str), encoding='utf-8')
-    (folder / f'{name}-results.md').write_text(skills_markdown(result) if result['kind'] == 'skills' else load_markdown(result), encoding='utf-8')
+    markdown = {'skills': skills_markdown, 'load': load_markdown, 'categories': categories_markdown}[result['kind']]
+    (folder / f'{name}-results.md').write_text(markdown(result), encoding='utf-8')
     return folder
 
 
@@ -60,4 +61,24 @@ def load_markdown(result):
     for moment in ('before', 'after'):
         reading = result['gpu'][moment]
         lines.append(f"- {moment}: {'unknown (no nvidia-smi)' if reading is None else str(reading['used_mb']) + ' of ' + str(reading['total_mb']) + ' MiB used'}")
+    return '\n'.join(lines) + '\n'
+
+
+def categories_markdown(result):
+    m = result['metrics']
+    lines = [f"# Categorizer eval of {result['date']} (Vietnam date)", '', f"**{'PASS' if result['passed'] else 'FAIL'}** · mode {result['mode']} · {m['cases']} notes, {m['errors']} without an answer", '']
+    if result['mode'] == 'rules-only':
+        lines += ['> Rules only: `allowLlm` was false, so every answer is the embedding\'s. This is a dry run, never the gate before a deploy.', '']
+    lines += ['## Gates (one miss fails the run)', '', '| Gate | Value | Limit | |', '|---|---|---|---|']
+    for gate in result['gates']:
+        value = gate['value'] if gate['name'] == 'foreign_ids' else 'not measured' if gate['value'] is None else f"{gate['value']:+.1%}"
+        limit = gate['limit'] if gate['name'] == 'foreign_ids' else f"{gate['limit']:.0%}"
+        lines.append(f"| {gate['name']} | {value} | {gate['kind']} {limit} | {'pass' if gate['pass'] else '**FAIL**'} |")
+    lines += ['', '## Reported', '', '| Metric | Value |', '|---|---|', f"| keyword rules alone, top-1 | {pct(m['rules_accuracy'])} |", f"| suggestion alone, top-1 | {pct(m['suggestion_accuracy'])} |",
+              f"| notes where the rules fall back to Khác | {m['fallbacks']} |", f"| suggestion right on those | {pct(m['fallback_suggestion_accuracy'])} |",
+              f"| leaving Khác right on those | {pct(m['fallback_leave_accuracy'])} |", f"| answered by the embedding | {pct(m['by_embedding'])} |", f"| answered by the model | {pct(m['by_model'])} |",
+              f"| p50 / p95 | {ms(m['latency_ms']['p50'])} / {ms(m['latency_ms']['p95'])} |"]
+    wrong = [one for one in result['cases'] if one['rules'] == 'Khác' and one['suggested'] != one['label']]
+    lines += ['', f'## Fallback notes the suggestion got wrong ({len(wrong)})', '', '| id | note | label | suggested | method |', '|---|---|---|---|---|']
+    lines += [f"| {one['id']} | {one['note']} | {one['label']} | {one['suggested']} | {one['method'] or 'no answer'} |" for one in wrong]
     return '\n'.join(lines) + '\n'

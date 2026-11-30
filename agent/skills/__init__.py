@@ -30,7 +30,7 @@ class Skill:
     triggers: list
     mode: str  # pipeline: the tools run in order with no model; agent: the model picks tools
     tools: list
-    followups: list  # 2-3 chips, each {vi, en}
+    followups: list  # 2-3 chips, each {vi, en}; none for a skill that never answers a user (ghi_nho, T74)
     templates: dict  # {vi|en: {answer, sources, empty?}}: `empty` is the line of a skill that had nothing to run (a search with no text to find)
     max_steps: int = 4
     enabled: bool = True
@@ -54,8 +54,9 @@ def read_skill(path, registry):
             raise ValueError(f'{where}: monthShift of {tool.name} must be a whole number')
         if tool.name not in registry.tools:
             raise ValueError(f'{where}: tool {tool.name} is not in the registry')
-    if not 2 <= len(raw.get('followups') or []) <= 3 or any(not f.get(lang) for f in raw['followups'] for lang in LANGUAGES):
-        raise ValueError(f'{where}: followups must be 2-3 chips with a vi and an en text')
+    chips = raw.get('followups') or []
+    if len(chips) not in (0, 2, 3) or any(not f.get(lang) for f in chips for lang in LANGUAGES):
+        raise ValueError(f'{where}: followups must be 2-3 chips with a vi and an en text (or none: a skill that never answers a user)')
     for lang in LANGUAGES:
         template = (raw.get('templates') or {}).get(lang) or {}
         if not template.get('answer') or not template.get('sources'):

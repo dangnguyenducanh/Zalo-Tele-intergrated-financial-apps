@@ -27,6 +27,7 @@ class Link:
     now: Callable  # the clock the service uses
     model_calls: Callable | None = None  # () → how many chat completions the model has answered so far; None: not known
     health: Callable | None = None  # () → the service's /health body
+    categorize: Callable | None = None  # (body) → (status, json) of POST /v1/categorize: the categorizer eval's (T74)
 
 
 def money_in(answer, amount, language):

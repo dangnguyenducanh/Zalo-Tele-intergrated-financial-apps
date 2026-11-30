@@ -23,11 +23,11 @@ def reciprocal_rank(place):
     return 1 / place if place else 0
 
 
-def judge(metrics):
-    """[{name, value, limit, kind, pass}] for each gate. A gate with nothing measured fails: an eval that asked nothing proves nothing."""
+def judge(metrics, gates=GATES):
+    """[{name, value, limit, kind, pass}] for each gate: 'at least' and 'at most' include the limit, 'more than' does not. A gate with nothing measured fails: an eval that asked nothing proves nothing."""
     rows = []
-    for name, kind, limit in GATES:
+    for name, kind, limit in gates:
         value = metrics.get(name)
-        ok = value is not None and (value >= limit if kind == 'at least' else value <= limit)
+        ok = value is not None and {'at least': value >= limit, 'at most': value <= limit, 'more than': value > limit}[kind]
         rows.append({'name': name, 'value': value, 'limit': limit, 'kind': kind, 'pass': ok})
     return rows

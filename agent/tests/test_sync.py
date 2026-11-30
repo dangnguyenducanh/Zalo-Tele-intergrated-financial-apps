@@ -37,7 +37,7 @@ def test_the_start_copies_skills_and_tools_to_mongodb_with_their_embeddings(turn
     app = turn_app()
     fake = FakeEmbedder()
     rows = {row['code']: row for row in agent_db['agentSkills'].find()}
-    assert sorted(rows) == sorted(SKILLS) == ['ban_tin_toi', 'chi_theo_danh_muc', 'de_xuat_thao_tac', 'du_bao_cuoi_thang', 'giai_thich_tang_chi', 'hoi_tu_do', 'ngan_sach_con_lai', 'so_du_vi', 'so_sanh_ky', 'thu_chi_ky',
+    assert sorted(rows) == sorted(SKILLS) == ['ban_tin_toi', 'chi_theo_danh_muc', 'de_xuat_thao_tac', 'du_bao_cuoi_thang', 'ghi_nho', 'giai_thich_tang_chi', 'hoi_tu_do', 'ngan_sach_con_lai', 'so_du_vi', 'so_sanh_ky', 'thu_chi_ky',
                                                                                 'tim_giao_dich', 'tong_ket_thang', 'tong_ket_tuan', 'top_khoan_chi']
     for code, skill in SKILLS.items():
         row = rows[code]
@@ -49,9 +49,9 @@ def test_the_start_copies_skills_and_tools_to_mongodb_with_their_embeddings(turn
         assert app.state.deps.vectors[code] == row['embedding']  # what find_skills searches, in memory
     tools = {row['name']: row for row in agent_db['agentTools'].find()}
     assert sorted(tools) == ['compare_periods', 'find_unusual', 'get_budget_pace', 'get_budgets', 'get_category_totals', 'get_period_summary', 'get_streak', 'get_wallet_balances', 'list_drafts',
-                             'list_transactions', 'pick_tip', 'propose_action', 'query_transactions', 'read_receipt', 'search_transactions', 'suggest_budgets']
+                             'list_transactions', 'pick_tip', 'propose_action', 'query_transactions', 'read_receipt', 'remember', 'search_transactions', 'suggest_budgets', 'suggest_category']
     for name, row in tools.items():
-        assert row['sideEffect'] == ('proposal' if name == 'propose_action' else 'read') and row['timeoutMs'] == (50_000 if name == 'read_receipt' else 5000) and row['enabled'] is True and row['description']
+        assert row['sideEffect'] == ('proposal' if name == 'propose_action' else 'write_agent' if name == 'remember' else 'read') and row['timeoutMs'] == (50_000 if name == 'read_receipt' else 5000) and row['enabled'] is True and row['description']
         assert row['embedHash'] == sha(f"{name}: {row['description']}") and len(row['embedding']) == DIMENSIONS
         assert not {'userId', 'token', 'query'} & set(row['parameters']['properties'])  # what the model may see
     assert tools['get_category_totals']['collections'] == ['transactions', 'categories'] and 'start' in tools['get_period_summary']['parameters']['properties']
@@ -61,11 +61,11 @@ def test_a_second_start_embeds_nothing_and_a_changed_row_alone_is_embedded_again
     """TC-F14-62 Starting twice with the same files embeds nothing the second time; after one skill's examples change, only that skill is embedded (one text), its hash and vector change and no other row is rewritten with a new embedding"""
     app = turn_app()
     embedder = app.state.embedder
-    assert [len(call) for call in embedder.calls] == [14, 16]  # the first start: the fourteen skills in one call, the sixteen tools in another
+    assert [len(call) for call in embedder.calls] == [15, 18]  # the first start: the fifteen skills in one call, the eighteen tools in another
     before = {row['code']: row for row in agent_db['agentSkills'].find()}
     assert app.state.sync() == {'skills': 0, 'tools': 0} and len(embedder.calls) == 2
-    assert agent_db['agentSkills'].count_documents({}) == 14 == agent_db['agentSkills'].count_documents({'userId': None})  # an upsert, not an insert
-    assert agent_db['agentTools'].count_documents({}) == 16
+    assert agent_db['agentSkills'].count_documents({}) == 15 == agent_db['agentSkills'].count_documents({'userId': None})  # an upsert, not an insert
+    assert agent_db['agentTools'].count_documents({}) == 18
 
     changed = {**SKILLS, 'so_du_vi': replace(SKILLS['so_du_vi'], examples=['ví nào còn nhiều tiền nhất?'])}
     second = turn_app(skills=changed, embedder=FakeEmbedder())

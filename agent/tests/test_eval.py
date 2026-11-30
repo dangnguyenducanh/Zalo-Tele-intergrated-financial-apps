@@ -119,7 +119,7 @@ def test_the_cases_cover_every_shipped_skill_and_every_kind_of_question_the_spec
     every = list(CASES.values())
     assert len({case['id'] for case in every}) == len(every) >= 60
     wanted = lambda case: (case.get('expect') or {}).get('retrieval', {}).get('skill')
-    for code in shipped - {'hoi_tu_do'}:
+    for code in shipped - {'hoi_tu_do', 'ghi_nho'}:  # ghi_nho (T74) runs from an A7 tap event: no question reaches it, so it has no case
         mine = [case for case in every if wanted(case) == code or case.get('command') == code]
         assert len(mine) >= 2, code
         assert any(case['lang'] == 'en' for case in mine), f'{code}: no English question'

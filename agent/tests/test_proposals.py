@@ -311,8 +311,8 @@ def test_a_budget_summary_is_rendered_by_code_in_the_requests_language(desk, wor
 
 
 def test_propose_action_is_a_proposal_tool_that_no_other_skill_may_use(desk, agent_db):
-    """TC-F14-254 The registry lists propose_action as a `proposal` tool (the only one), the skill de_xuat_thao_tac is the only skill that has it, and the agentTools row says so; no read skill (the free question included) can reach it"""
-    assert {name: tool.side_effect for name, tool in REGISTRY.tools.items() if tool.side_effect != 'read'} == {'propose_action': 'proposal'}
+    """TC-F14-254 The registry lists propose_action as a `proposal` tool (the only one; the only other tool that is not a read is the agent's own memory write, remember, T74), the skill de_xuat_thao_tac is the only skill that has it, and the agentTools row says so; no read skill (the free question included) can reach it"""
+    assert {name: tool.side_effect for name, tool in REGISTRY.tools.items() if tool.side_effect != 'read'} == {'propose_action': 'proposal', 'remember': 'write_agent'}
     assert [code for code, skill in SKILLS.items() if any(tool.name == 'propose_action' for tool in skill.tools)] == ['de_xuat_thao_tac']
     assert [tool.name for tool in SKILLS['de_xuat_thao_tac'].tools] == ['list_transactions', 'get_budgets', 'propose_action']
     assert (SKILLS['de_xuat_thao_tac'].mode, SKILLS['de_xuat_thao_tac'].searchable, SKILLS['de_xuat_thao_tac'].max_steps) == ('agent', False, 4)

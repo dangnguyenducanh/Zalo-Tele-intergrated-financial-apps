@@ -59,8 +59,8 @@ def test_thu_chi_ky_answers_from_mongodb_with_no_model(seeded, agent_db):
     assert body['sources'] and all('11/2026' in s for s in body['sources']) and 'Nguồn' in body['text']
     assert 2 <= len(body['followups']) <= 3 and all(isinstance(f, str) and f for f in body['followups'])
     assert 'action' not in body and 'card' not in body
-    # No model. The embedder ran when the service started (the 14 skills, then the 15 tools) and once for this question (T46, T47, T65, T52, T57, T66, T68).
-    assert seeded.model.calls == 0 and [len(call) for call in seeded.app.state.embedder.calls] == [14, 16, 1] and seeded.app.state.embedder.calls[-1] == ['tháng này thu bao nhiêu?']
+    # No model. The embedder ran when the service started (the 15 skills, then the 18 tools) and once for this question (T46, T47, T65, T52, T57, T66, T68, T74).
+    assert seeded.model.calls == 0 and [len(call) for call in seeded.app.state.embedder.calls] == [15, 18, 1] and seeded.app.state.embedder.calls[-1] == ['tháng này thu bao nhiêu?']
 
     row = turn_row(agent_db, seeded.user, rid)
     assert agent_db['agentTurns'].count_documents({'userId': seeded.user}) == 1
@@ -131,7 +131,7 @@ def test_the_skill_files_are_valid(turn_app):
     assert (skill.mode, skill.enabled, [t.name for t in skill.tools]) == ('pipeline', True, ['get_period_summary'])
     assert skill.max_steps == 4 and skill.examples and skill.triggers
     for code, one in skills.items():
-        assert 2 <= len(one.followups) <= 3 and all(f['vi'] and f['en'] for f in one.followups), code
+        assert (len(one.followups) == 0 if code == 'ghi_nho' else 2 <= len(one.followups) <= 3) and all(f['vi'] and f['en'] for f in one.followups), code  # ghi_nho (T74) answers nobody
         assert one.label_vi and one.label_en and one.description, code
         for language in ('vi', 'en'):
             assert one.templates[language]['answer'] and one.templates[language]['sources'], (code, language)

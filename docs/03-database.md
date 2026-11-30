@@ -268,7 +268,7 @@ Two rules shape every row below:
 |---|---|---|---|---|
 | `agentSkills` | skill; system skills have `userId: null` | agent service: synced from `agent/skills/*.yaml` on start | `{ code: 1, userId: 1 }` **unique** | never (the sync updates rows; what happens to a skill removed from the YAML is left to the builder) |
 | `agentTools` | tool in `agent/tools/` | agent service: synced from the tool registry on start | `{ name: 1 }` **unique** | never |
-| `agentTurns` (replaces `askTurns`) | question, scheduled message, confirm reply or category suggestion | agent service (Express sets only `clearedAt`) | `{ userId: 1, requestId: 1 }` **unique**; `{ userId: 1, createdAt: -1 }` | **TTL** 30 days on `createdAt` |
+| `agentTurns` (replaces `askTurns`) | question, scheduled message, confirm reply, A7 tap event or category suggestion | agent service (Express sets only `clearedAt`) | `{ userId: 1, requestId: 1 }` **unique**; `{ userId: 1, createdAt: -1 }` | **TTL** 30 days on `createdAt` |
 | `agentMemory` | short fact the user confirmed | agent service (`remember`) | `{ userId: 1, text: 1 }` **unique** | at most 200 per user; the oldest unused (`lastUsedAt`) is dropped first |
 | `agentCategoryVectors` | user category | agent service (`categorize_graph`) | `{ userId: 1, categoryId: 1 }` **unique** | never; a stale row is re-embedded, a deleted category's row is skipped |
 | `receiptReads` | receipt photo read, by either reader | agent service (`receipt_graph`, and the receipt eval for KIE rows) | `{ userId: 1, createdAt: -1 }` | **TTL** 90 days on `createdAt` |
@@ -292,8 +292,8 @@ One row per turn of the graph. It replaces the `askTurns` collection of the earl
 | `userId` | ObjectId → User | required; every read filters by it |
 | `channel` | String | `telegram` \| `zalo` \| `whatsapp` \| `web` |
 | `threadKey` | String | the conversation: the chat's `chatId`, or `"web"` for the drawer |
-| `requestId` | String | **unique per user**. In chat, Express sends the chatRef `<platform>:<chatId>:<messageId>`; on the web, the drawer's `requestId`. What the cron and a category suggestion send is left to the builder. `ingress` inserts the row before anything else runs, and `save_turn` completes it, so a redelivered message answers once and runs the model at most once |
-| `trigger` | String | `chat` \| `confirm` \| `schedule` \| `event` |
+| `requestId` | String | **unique per user**. In chat, Express sends the chatRef `<platform>:<chatId>:<messageId>`; on the web, the drawer's `requestId`. What the cron sends is `cron:<run>…`; an A7 tap event sends its own (T74: Express's choice, unique per user); a category suggestion (T74) has no request of its own, so the agent writes `categorize:<random id>`. `ingress` inserts the row before anything else runs, and `save_turn` completes it, so a redelivered message answers once and runs the model at most once |
+| `trigger` | String | `chat` \| `confirm` \| `schedule` \| `event` (built, T74: an A7 tap, `skill: ghi_nho`, `question: null`, and every category suggestion, which is written in the thread `categorize` of channel `web`: neither is `chat`, so neither counts against the question cap or shows in the drawer) |
 | `question` | String \| null | NFC-normalized, at most 500 characters; `null` for a scheduled message |
 | `standalone` | String \| null | the question after `rewrite_question` (a follow-up turned into a full question) |
 | `skill` | String \| null | the code of the skill that ran |
@@ -354,8 +354,9 @@ One row per turn of the graph. It replaces the `askTurns` collection of the earl
 | `text` | String | a short fact, e.g. "cafe → Ăn uống", "ví chính là MoMo"; **unique per user**, so a repeated fact updates the row |
 | `kind` | String | `alias` \| `category_hint` \| `preference` |
 | `source` | String | `a7_tap` \| `settings`: written only after the user confirmed it |
-| `embedding`, `embedHash` | [Number] (1024), String | |
-| `createdAt`, `lastUsedAt` | Date | `lastUsedAt` is set when `recall_memory` or `suggest_category` uses the row |
+| `categoryId` | ObjectId → Category \| absent | built, T74: the category a `category_hint` points at (its text is "word → the category's name when it was written", so a renamed category keeps its hint). A hint whose category is gone, is the fallback or is an income one is never used |
+| `embedding`, `embedHash` | [Number] (1024), String | the text's vector and its SHA-256 |
+| `createdAt`, `lastUsedAt` | Date | `lastUsedAt` is set when `recall_memory` or `suggest_category` uses the row, and when `remember` writes it (so the row just written is the last to go when a user has more than 200: the rows never used go first, oldest first, then the one used longest ago) |
 
 #### `agentCategoryVectors` (planned)
 
@@ -363,9 +364,9 @@ One row per turn of the graph. It replaces the `askTurns` collection of the earl
 |---|---|---|
 | `userId` | ObjectId → User | required |
 | `categoryId` | ObjectId → Category | **unique with `userId`** |
-| `embedding`, `embedHash` | [Number] (1024), String | from the category's name and `keywords` |
+| `embedding`, `embedHash` | [Number] (1024), String | from the category's text: its name as the user sees it, the same without accents and its keywords, `Ăn uống (an uong): pho, cafe` (built, T74: `agent/tools/suggest_category.py`, `category_text`). The row is made on the first suggestion for the user and embedded again, in the same call as the note, when the hash of the text no longer matches |
 
-The candidate list always comes from the user's non-deleted `categories`, so a row of a deleted category is never suggested.
+The candidate list always comes from the user's live `categories` of type expense that are not the fallback (built, T74), so a row of a deleted, income or fallback category is never suggested.
 
 #### `receiptReads` (built, T71: the agent's `receipt_graph` writes it)
 
@@ -442,7 +443,7 @@ One model, `BAAI/bge-m3`, loaded in the agent service on the GPU: **1024 dimensi
 |---|---|---|---|
 | Skills | `labelVi`, `labelEn`, `description`, `examples`, `triggers` | `agentSkills.embedding` | `find_skills` |
 | Tool descriptions | name + description | `agentTools.embedding` | `decide` (agent mode: the 6 closest tools are offered) |
-| User categories | name + `keywords` (vi, accent-folded) | `agentCategoryVectors.embedding` | `suggest_category`, `categorize_graph` |
+| User categories | the name, the name without accents and the `keywords` (built, T74) | `agentCategoryVectors.embedding` | `suggest_category`, `categorize_graph` |
 | Long-term memory | the facts the user confirmed | `agentMemory.embedding` | `recall_memory` (cosine ≥ 0.6), `suggest_category` |
 
 - **`embedHash`** is the SHA-256 of the embedded text. A row whose text changed (a renamed category, new keywords, an edited skill) is re-embedded on the next start or the next read; nothing else is. The hash covers the text only, so changing the embedding model means clearing every `embedding`.
@@ -472,6 +473,7 @@ Every turn passes the same graph, so every skill also reads `users` (through the
 | `hoi_tu_do` | R | R | R | R | |
 | `de_xuat_thao_tac` | R | R | R | R | P |
 | `ban_tin_toi` | R | | | R | |
+| `ghi_nho` (built, T74) | | R | | | |
 
 **By tool:**
 
@@ -493,8 +495,8 @@ Every turn passes the same graph, so every skill also reads `users` (through the
 | `get_streak` | read | R | | | | | | |
 | `propose_action` | proposal | R (a delete's row) | R (a budget's category) | | | P | | |
 | `read_receipt` (built, T71) | read | | | | | | | |
-| `suggest_category` | read | | R | | | | R | R |
-| `remember` | write (agent) | | | | | | | W |
+| `suggest_category` (built, T74) | read | | R | | | | R (W: re-embeds a stale vector) | R (W: `lastUsedAt` of the hint that set a top score) |
+| `remember` (built, T74) | write (agent) | | R (the category the tap names) | | | | | W |
 
 `propose_action` reads only to check what it proposes (the user's own category, the transaction a delete names) and writes nothing but its `pendingActions` row. `read_receipt` reaches no collection: it sends the image to vLLM. Every read of `transactions` keeps `status: 'confirmed'` and `deletedAt: null`, except `list_drafts`, which reads the user's drafts.
 
@@ -513,7 +515,7 @@ Every turn passes the same graph, so every skill also reads `users` (through the
 | `generate_answer`, `guard_output`, `suggest_followups` | — (the turn's state) | — |
 | `save_turn` | — | `agentTurns` (completes the row) |
 | `receipt_graph` | `receiptReads` (cap count) | `receiptReads` |
-| `categorize_graph` | `categories`, `agentCategoryVectors`, `agentMemory` | `agentCategoryVectors` (re-embeds), `agentTurns` |
+| `categorize_graph` (built, T74) | `usersForAgent` (the user's switch, only when the model may be asked), `categories`, `agentCategoryVectors`, `agentMemory` | `agentCategoryVectors` (re-embeds), `agentMemory.lastUsedAt`, `agentTurns` (one `trigger: event` row, written last) |
 | Express (app user) | everything | everything except the agent collections; the one exception is `agentTurns.clearedAt` ("Xoá"). It also reads `agentTurns` for the drawer's thread and the "còn N câu hỏi" count |
 
 **By collection, and the MongoDB user `sochitieu_agent`.** The agent service connects as its own database user (`MONGODB_URI_AGENT`) with one custom role. Express keeps its user with `readWrite` on the database (§4.10 of docs/04).

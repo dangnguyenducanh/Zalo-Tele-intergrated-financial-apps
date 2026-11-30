@@ -18,6 +18,8 @@
 # C3 (T68): a question with a change verb (routing.asks_for_change) goes, with the gate open, to the skill de_xuat_thao_tac: the same decide ⇄ act rounds, the model reading
 # transactions and then picking propose_action, which only inserts a pendingActions row; the reply is our own text and the response carries `action`. A confirm turn (Express ran the
 # write after the user's tap) reads the new budgets back with no model and answers from a template, and a declined or expired card goes straight to its template.
+# Events (T74): `trigger: event` carries an `event` ({kind: category_tap, word, categoryId}, schemas.CategoryTap): it names no question, so it goes load_context → decide, where the one skill that
+# handles it, `ghi_nho`, plans its tool (`remember`) from the event instead of from a question; the reply has no text, it is never capped and never counts against the question cap.
 import logging
 import time
 from dataclasses import dataclass, field
@@ -44,6 +46,7 @@ MEMORY_LIMIT = 5
 ACCEPTS = {'category': 'categoryIds', 'wallet': 'walletIds'}  # the tool argument that carries each kind of linked entity
 AGENT_SKILL = 'hoi_tu_do'  # the skill of agent mode: where a question no skill fits goes while the model gate is open
 PROPOSE_SKILL = 'de_xuat_thao_tac'  # C3: where a question with a change verb goes while the gate is open; it can only propose
+EVENT_SKILL = 'ghi_nho'  # T74: the skill of an A7 tap event; it runs only from an event and no question finds it
 TYPED = ('get_category_totals', 'list_transactions')  # the tools whose `type` the model's choice of flow sets (the others keep their own default: both flows)
 
 
@@ -70,6 +73,7 @@ class TurnState(TypedDict, total=False):
     today: Any  # the Vietnam date
     month: str | None
     allowLlm: bool
+    event: dict | None  # a `trigger: event` turn's event: {kind, word, categoryId}
     deadline: float  # time.monotonic() value
     command: bool  # a chat turn with a skill given: it does not count against the daily limit
     blocked: str | None  # capped | too_long | empty
@@ -135,8 +139,8 @@ def new_state(request, turn_id, deps, started=None):
     started = started if started is not None else time.monotonic()
     return TurnState(
         turnId=turn_id, userId=ObjectId(request.userId), channel=request.channel, threadKey=request.threadKey, requestId=request.requestId,
-        trigger=request.trigger, text=request.text, actionId=ObjectId(request.actionId) if request.actionId else None, skill=request.skill,
-        language=request.language, today=request.today, month=request.month, allowLlm=request.allowLlm,
+        trigger=request.trigger, text=request.text, actionId=ObjectId(request.actionId) if request.actionId else None, skill=request.skill or (EVENT_SKILL if request.event else None),
+        language=request.language, today=request.today, month=request.month, allowLlm=request.allowLlm, event=request.event.model_dump() if request.event else None,
         deadline=started + BUDGET_SECONDS.get(request.channel, 25), command=False, blocked=None, user=None, categories=[], wallets=[],
         history=[], pendingAction=None, standalone=None, period=None, periodNamed=False, count=None, entities=[], ties=[], reply=None, queryVector=None,
         memories=[], candidates=[], retrieval='none', skillCode=None, askBack=None, filters=[], skipped=[], plan=[], toolCalls=[], facts=[], results={}, answer='', sources=[], action=None, card=None, followups=[], route='rules',
@@ -312,6 +316,16 @@ def plan_skill(skill, state, deps):
     return plan, used, skipped, period
 
 
+def event_plan(state, deps):
+    """The plan of an event turn: the tools of the event's skill, each given the event's own fields (a category tap: the word and the category), nothing from a question.
+    The skill must be the event skill and enabled; anything else runs nothing. The ids in the event are Express's, and `remember` checks them again like any tool does."""
+    skill = pipeline_skills(deps).get(state['skill'])
+    if skill is None or skill.code != EVENT_SKILL:
+        return {'skillCode': None, 'retrieval': 'none', 'plan': []}
+    args = {'word': state['event']['word'], 'categoryId': state['event']['categoryId']}
+    return {'skillCode': skill.code, 'retrieval': 'direct', 'plan': [{'tool': tool.name, 'args': args, 'preset': tool.preset} for tool in skill.tools]}
+
+
 def tool_args(fields, values, entities):
     """The arguments of one tool: the `values` it takes (its field names, a value that is None left out) and the ids of the linked `entities` it accepts."""
     args = {key: value for key, value in values.items() if key in fields and value is not None}
@@ -331,6 +345,8 @@ def decide(state, deps):
     (find_skills found `none` with the gate open) it is one round of decide_agent."""
     if state['agent']:
         return decide_agent(state, deps)
+    if state['trigger'] == 'event':
+        return event_plan(state, deps)
     code, picked = state['skillCode'] or state['skill'], None
     if state['retrieval'] == 'choose' and not code:
         picked = model_nodes.choose(state, deps, pipeline_skills(deps, asked=True)) if model_nodes.model_open(state, deps) else None
@@ -338,7 +354,7 @@ def decide(state, deps):
             card, ask = askback.build(state, deps)
             return {'card': card, 'askBack': ask, 'plan': []}
         code, state = picked['skill'], {**state, **picked['state']}
-    skill = pipeline_skills(deps).get(code)
+    skill = pipeline_skills(deps).get(code) if code != EVENT_SKILL else None  # the event skill runs from an event only
     if skill is None:
         return {'skillCode': None, 'retrieval': 'none', 'plan': []}
     if state['periodNamed']:
@@ -428,7 +444,7 @@ def act(state, deps):
     tool of this turn returned, and Express checks the card against them. propose_action's result is the turn's `action`."""
     seen = frozenset(one for call in state['toolCalls'] for one in call.get('ids', []))
     context = ToolContext(user_id=state['userId'], today=state['today'], language=state['language'], deadline=state['deadline'], db=deps.db,
-                          channel=state['channel'], thread_key=state['threadKey'], now=deps.now(), seen=seen)
+                          channel=state['channel'], thread_key=state['threadKey'], now=deps.now(), seen=seen, embedder=deps.embedder)
     calls, facts, results, action = [], [], {}, None
     for step in confirm_plan(state['pendingAction']) if state['trigger'] == 'confirm' else state['plan']:
         result = deps.registry.call(step['tool'], step['args'], step['preset'], context)
@@ -514,6 +530,8 @@ def generate_answer(state, deps):
     skill = deps.skills.get(state['skillCode'])
     if state['trigger'] == 'schedule' and (skill is None or any(not call['ok'] for call in state['toolCalls'])):
         raise ScheduledTurnFailed
+    if state['trigger'] == 'event':  # nobody asked anything: the turn answers with no text, and the row's toolCalls say whether the fact was stored
+        return {'answer': '', 'facts': [], 'sources': []}
     if state['agent']:
         return agent_answer(state, deps)
     if blocked == 'capped':
