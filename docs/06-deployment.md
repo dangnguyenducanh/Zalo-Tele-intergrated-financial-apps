@@ -411,6 +411,8 @@ vllm serve Qwen/Qwen3.5-2B --served-model-name qwen3.5-2b --host 127.0.0.1 --por
 
 Compose reads `HF_HOME` from `agent/.env` for the volume paths. The `agent` image starts uvicorn on `127.0.0.1:8310`.
 
+**Port 8310 already taken on the host?** Run the agent on another port with a compose override file (for example `agent/docker-compose.override.yml`, which compose reads on its own; keep it on that host and do not commit it): give `agent` a `command` that starts the same uvicorn line with the new `--port`, and give `tunnel` a `command` whose `--url` points at `http://127.0.0.1:<new port>`. Express never uses the port, only the tunnel URL (`AGENT_PUBLIC_URL`, pushed as `AGENT_URL`), so nothing else changes; use the new port in the local `curl` checks of this section.
+
 ### Atlas: a custom role and the user `sochitieu_agent`
 
 The agent service never uses the app's `finance_app` user. In Atlas → the project → **Database & Network Access**:

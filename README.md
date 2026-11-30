@@ -4,7 +4,7 @@ Text the bot what you spent. It becomes a transaction. No app to open, no form t
 
 A personal finance web app (topic #16, *Quản lý chi tiêu cá nhân*) with **Telegram, Zalo and WhatsApp bots**, in Vietnamese and English, with light, dark and system themes. Final-term web class project (BTL), done by one student.
 
-> Status: **live** since 2026-11-21. 38 task cards merged on main (T01–T16 the first build, T17–T18 the UI redesigns, T19 the real-chat bot e2e, T20–T29 and T31, T77, T78 bug fixes, T32–T34 one-tap linking and WhatsApp, T43 the dashboard comparison, T44 the agent service scaffold, T49 the Zalo quota guard). 603 automated tests: 340 server and 216 client (Vitest), 44 end-to-end (Playwright), 3 tool self-tests, plus the agent service's pytest suite. The last logged run (RUN-025, Vitest after the merges of 2026-11-26) passed 408 of 409 with 1 skipped; CI runs the Vitest suites and the agent pytest, and the last logged Playwright run (RUN-008/009) predates round 2. Two receipt tests, TC-F10-01 (Vitest) and TC-F10-03 (Playwright), need the live KIE service and skip without it; TC-F10-01 is the one skipped in CI. 223 test cases and 25 test runs are logged. 36 bugs, all fixed and closed.
+> Status: **live** since 2026-11-21, last release 2026-11-30. 83 task cards filed (T01–T83): 78 built and merged on main (the first build, the UI redesigns, the real-chat bot e2e, the bug-fix rounds, one-tap linking and WhatsApp, email sign-up codes and password reset, the assistant with its agent service, Qwen reading receipts, and the e2e and test-speed fixes), 3 still open or held (T30 paused, T70 and T75 held) and 2 dropped by the owner (T73, T76). About 3,100 automated tests, counted on the release head: 1,163 server and 329 client (Vitest), 58 end-to-end (Playwright), 1,184 for the agent service and 365 for the receipt service (pytest), plus the tools' own small self-tests. The release review ran every suite green, with 3 skips: the real-receipt tests TC-F10-01 (Vitest) and TC-F10-03 (Playwright), which need the live receipt service, and one agent test that depends on the pinned model. CI runs the Vitest suites and both pytest suites. 472 test cases and 25 test runs are logged (the last run, RUN-025, is from 2026-11-26). 40 bugs are logged: 36 closed and 4 fixed and waiting for a retest.
 
 | | |
 |---|---|
@@ -148,7 +148,7 @@ The last command rebuilds the Excel report: test cases with what each one proves
 
 ## Team (Phân công)
 
-One member did every part: requirements and design, frontend, backend, database, the bots, receipt reading, testing and deployment. The build is split into task cards: 38 merged on main so far (T01–T29, T31–T34, T43, T44, T49, T77, T78) plus one bug card (#34, BUG-002), each implemented, reviewed and merged as its own pull request; T20–T29, T31, T77 and T78 are bug-fix cards ([docs/08](docs/08-agent-workflow.md)).
+One member did every part: requirements and design, frontend, backend, database, the bots, receipt reading, testing and deployment. The build is split into task cards: 83 filed (T01–T83), 78 built and merged on main (see the status line at the top), each implemented, reviewed and merged as its own pull request; T20–T29, T31, T77 and T78 are bug-fix cards ([docs/08](docs/08-agent-workflow.md)).
 
 ## Documentation
 
