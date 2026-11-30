@@ -1,5 +1,5 @@
 # The tools of the agent service (docs/02 §2.11.3 "Tools"). `default_registry()` holds every tool that is built.
-from . import compare_periods, get_budget_pace, get_budgets, get_category_totals, get_period_summary, get_wallet_balances, list_transactions, suggest_budgets
+from . import compare_periods, get_budget_pace, get_budgets, get_category_totals, get_period_summary, get_wallet_balances, list_transactions, query_transactions, suggest_budgets
 from .registry import Tool, ToolRegistry
 
 
@@ -30,4 +30,9 @@ def default_registry():
     registry.add(Tool(
         name='suggest_budgets', description='A limit for each expense category of a month: the median of its totals over the 3 months before, rounded up to 50.000 ₫ (month: YYYY-MM).',
         args=suggest_budgets.Args, handler=suggest_budgets.handle, collections=('transactions', 'budgets', 'categories')))
+    registry.add(Tool(
+        name='query_transactions',
+        description='The typed query, for a question no other tool answers: one query object over the confirmed transactions (kind aggregate or list; measure sum, count, avg, max, net or avg_per_day; '
+                    'type; period {from, to}, to not after today, at most 400 days; compareTo; filters {categoryIds, walletIds, weekdays, minAmount, maxAmount, text}; groupBy; order; orderBy value or key; limit).',
+        args=query_transactions.QueryIR, handler=query_transactions.handle, collections=('transactions', 'categories', 'wallets')))
     return registry

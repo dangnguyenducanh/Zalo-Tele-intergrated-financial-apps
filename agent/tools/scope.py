@@ -6,6 +6,7 @@ from bson import ObjectId
 from pydantic import StringConstraints
 
 MAX_TIME_MS = 5000
+MAX_MONEY = 10**13  # the app's ceiling for one amount (server/src/models/Transaction.js)
 ObjectIdText = Annotated[str, StringConstraints(pattern=r'^[0-9a-f]{24}$')]  # an id the way a tool argument carries it
 MonthText = Annotated[str, StringConstraints(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')]  # a Vietnamese month as budgets.month has it: 2026-11
 
