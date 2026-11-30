@@ -26,6 +26,8 @@ Versions to pin (npm, 2026-11-20): vitest 5.1.1, @testing-library/react 16.3.3, 
 
 **Lazy routes in client tests:** `client/src/test/renderApp.tsx` preloads every lazy route when the file is imported (`preloadRoutes`, TC-NF-24), so no test loads a page's code under the 1 s `findBy*` timer; a new lazy route needs no extra wait in its tests. The client setup also sets one `asyncUtilTimeout` of 5 s (`setupTests.ts`) and one `testTimeout` of 30 s (`vite.config.ts`) for a busy machine (BUG-043); tests never set their own.
 
+**Busy machine in end-to-end tests:** `playwright.config.ts` sets one test `timeout` of 120 s and one `expect.timeout` of 15 s (BUG-045), because the default 30 s failed 9 to 14 tests whenever other processes used the CPU; specs never set their own timeout or sleep. To check it (TC-NF-28), start 48 busy-loop processes (`for i in $(seq 48); do (while :; do :; done) & done`), run `npx playwright test`, then `kill $(jobs -p)`.
+
 ## 7.2 Environments and test data
 
 | Env | Web/API | Database | Bots | Used for |
@@ -39,7 +41,7 @@ Versions to pin (npm, 2026-11-20): vitest 5.1.1, @testing-library/react 16.3.3, 
 
 ## 7.3 Test catalogue
 
-The full list (**374 cases**: 362 automated or semi-automated + 12 manual charters, each with steps, expected result and **what the test proves**) lives in [`docs/testing/test-cases.json`](testing/test-cases.json) and the **Test Cases** sheet of the Excel report. Summary:
+The full list (**375 cases**: 363 automated or semi-automated + 12 manual charters, each with steps, expected result and **what the test proves**) lives in [`docs/testing/test-cases.json`](testing/test-cases.json) and the **Test Cases** sheet of the Excel report. Summary:
 
 | Feature | Cases | Key cases (what they prove) |
 |---|---|---|
@@ -57,7 +59,7 @@ The full list (**374 cases**: 362 automated or semi-automated + 12 manual charte
 | F12 Preferences | 7 | TC-F12-01 theme persists; TC-F12-02 language changes UI, money format and bot replies |
 | F13 Quick add | 11 | TC-F13-02 `phở 45k` + Enter saves on the web, no bot needed; TC-F13-08 a question answers `question: true` and never drafts; TC-F13-09 QuickAdd shows the question notice and saves nothing; TC-F13-10 the notice at 375 px, in dark mode and with axe |
 | F14 Assistant | 138 (built so far: the one comparison rule, T43, TC-F14-01…03; the agent service scaffold, T44, TC-F14-04…17; the Zalo send counter and quota guard, T49, TC-F14-18…23; questions never become drafts, T41, TC-F14-24…27; T48, T50 and T51 add the Express agent client, the drawer's endpoints, questions in chat and the web drawer, TC-F14-90…119; T65, T52 and T53 add the typed query tool, the scheduled turns and the daily cron, TC-F14-120…149 (the agent's own cases TC-F14-28…89 of the earlier cards are not in the catalogue yet); the reminder choice and "Chạy ngay", T54, TC-F14-150…154; the skills for why spending rose, the month-end forecast and the search, T57, TC-F14-170…178; the early over-budget warning, the weekly and monthly reports and the suggested budgets, T61, TC-F14-180…189; the recurring bills as drafts and `/dinhky`, T62, TC-F14-190…198) | TC-F14-24 `classify` has a row per rule and every capture stays a capture; TC-F14-27 a question typed in any chat gets the help text and no draft; TC-F14-01 `compareRange()` is one rule; TC-F14-05 every agent path, websocket included, but `/health` needs the bearer; TC-F14-13 the agent's database role cannot change app data or create indexes; TC-F14-14 it cannot read `users`, sessions or link tokens; TC-F14-15 `usersForAgent` shows no e-mail or password hash |
-| Non-functional | 24 (T35 added TC-NF-21…23) | TC-NF-02 responsive at 375/768/1280 px; TC-NF-04 NoSQL injection and XSS blocked; TC-NF-05 no `.env` in git; TC-NF-06 Vercel deploy smoke; TC-NF-19 `vercel deploy` uploads no `.env` file (BUG-042); TC-NF-15 the bot-e2e tool's `--help` and bad options; TC-NF-20 the tool never signs up an account; TC-NF-22 `set-secret.sh --remove` removes only the named keys from `server/.env` and from both Vercel projects |
+| Non-functional | 25 (T35 added TC-NF-21…23; T82 added TC-NF-28, the e2e suite on a busy machine) | TC-NF-02 responsive at 375/768/1280 px; TC-NF-04 NoSQL injection and XSS blocked; TC-NF-05 no `.env` in git; TC-NF-06 Vercel deploy smoke; TC-NF-19 `vercel deploy` uploads no `.env` file (BUG-042); TC-NF-15 the bot-e2e tool's `--help` and bad options; TC-NF-20 the tool never signs up an account; TC-NF-22 `set-secret.sh --remove` removes only the named keys from `server/.env` and from both Vercel projects |
 | Manual charters | 12 | MT-01…MT-08 below, MT-09 *Evening digest*, and MT-10 *Assistant on the web*, MT-11 *Assistant in Telegram* and MT-12 *Agent service stopped* (§7.9.9) |
 
 **Planned for §2.10 (not in the counts above):** the three WhatsApp cases that need the owner's Meta setup (*one-tap on phones*, *real WhatsApp chat*, the WhatsApp charter, §7.8.5). They have no IDs yet: each takes the next free ID in `test-cases.json` at merge time. Linking from the chat (T33) is built and counted: TC-F7-16…23. The WhatsApp bot (T34) is built and in the catalogue: TC-F8-26…43 (TC-F8-24 is left free: it may be taken by another card in flight), TC-F4-14 and TC-F9-07. The counts in this table are as of T33 and are brought up to date by the next docs refresh, with the cases of T34, T77 and T78.
@@ -173,7 +175,7 @@ The report tool on its own:
 ```bash
 npm install --prefix tools/test-report          # once (exceljs 4.4.0)
 node tools/test-report/junit.check.mjs          # self-check of the JUnit reader
-node tools/test-report/build-report.mjs         # → docs/testing/test-report.xlsx (374 cases, last results from results.json)
+node tools/test-report/build-report.mjs         # → docs/testing/test-report.xlsx (375 cases, last results from results.json)
 ```
 
 **Receipt service tests without installing Python packages** (the GPU host has the vLLM image, which has them all; `--network none` proves nothing real is called):
