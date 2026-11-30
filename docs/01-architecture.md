@@ -427,7 +427,7 @@ sequenceDiagram
 What changes against today:
 
 - **No unverified user ever exists.** The account is created only by the right code, so login, refresh, sessions, `requireAuth` and the bots don't change (§2.12, option B).
-- **Forgot password** uses the same codes: `POST /api/auth/password/forgot` always answers 202 and sends inside `waitUntil()` (so a known and an unknown address answer equally fast); `POST /api/auth/password/reset` sets the new hash and revokes every session of that user (§2.12.3).
+- **Forgot password** uses the same codes: `POST /api/auth/password/forgot` always answers 202, writes a code row for every address and mails only an active user, inside `waitUntil()` (so a known and an unknown address answer equally fast and a wrong code on reset reads the same for both); `POST /api/auth/password/reset` sets the new hash, revokes every session of that user and unlinks every chat (§2.12.3).
 - **Limits** (§2.12.1): 10 minutes per code, 5 tries, a resend after 60 s and at most 5 sends per address per hour, and 10 code emails per IP per 15 minutes (`mailRateLimit`), which protects the Gmail account from being stopped.
 - **Without the Gmail settings** (§2.12.4): development writes the code to the server log; production registers as today (201) and `forgot` answers 503 `FEATURE_NOT_CONFIGURED`.
 

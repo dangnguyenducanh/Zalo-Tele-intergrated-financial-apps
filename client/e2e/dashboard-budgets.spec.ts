@@ -100,6 +100,35 @@ test('TC-F6-04 dashboard cards and charts, with text summaries, update after a q
   await page.screenshot({ path: testInfo.outputPath('dashboard-phone.png'), fullPage: true, animations: 'disabled' });
 });
 
+// BUG-046: the numbers change behind the page's back (a draft confirmed in a chat, a transaction from another device),
+// which no web mutation covers. Written here through the API while the Dashboard is in the cache.
+test('TC-F6-09 the Dashboard cards equal the API after data changed outside the page, on coming back and on tab focus (BUG-046)', async ({ page, request }) => {
+  const { email, headers, walletId, category } = await createAccount(request);
+  const spend = (amount: number) =>
+    addTransaction(request, headers, { type: 'expense', amount, walletId, categoryId: category('Ăn uống'), occurredAt: `${THIS_MONTH}-01T10:00:00+07:00`, note: 'e2e' });
+  const apiExpense = async () => ((await (await request.get(`/api/stats/summary?month=${THIS_MONTH}`, { headers })).json()) as { expense: number }).expense;
+  const expense = page.getByRole('article', { name: 'Chi tiêu' });
+  const money = (amount: number) => new RegExp(`${amount.toLocaleString('vi-VN')}\\s₫`); // 45.000 ₫
+
+  await spend(45_000);
+  await logIn(page, email); // lands on the dashboard and caches its four queries
+  await expect(expense).toContainText(money(45_000));
+
+  await page.getByRole('link', { name: 'Giao dịch', exact: true }).click(); // away, no reload, well inside the 60 s of the cache
+  await expect(page.getByRole('heading', { level: 1, name: 'Giao dịch' })).toBeVisible();
+  await spend(55_000);
+  expect(await apiExpense()).toBe(100_000);
+  await page.getByRole('link', { name: 'Tổng quan', exact: true }).click();
+  await expect(expense).toContainText(money(100_000)); // equals the API, not the 45.000 ₫ in the cache
+  await expect(page.getByRole('list', { name: 'Giao dịch gần đây' }).getByRole('listitem')).toHaveCount(2);
+
+  // On the page already, another device adds one more and this tab comes back to the front.
+  await spend(20_000);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(expense).toContainText(money(120_000));
+  expect(await apiExpense()).toBe(120_000);
+});
+
 test('TC-F5-04 budget bars are green, amber and red with text labels; "Copy from last month" copies with 201', async ({ page, request }, testInfo) => {
   const { email, headers, walletId, category } = await createAccount(request);
   const expense = (name: string, amount: number) =>
