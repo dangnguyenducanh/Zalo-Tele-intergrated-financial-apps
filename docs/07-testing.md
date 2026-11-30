@@ -41,7 +41,7 @@ Versions to pin (npm, 2026-11-20): vitest 5.1.1, @testing-library/react 16.3.3, 
 
 ## 7.3 Test catalogue
 
-The full list (**470 cases**: 457 automated or semi-automated + 13 manual charters, each with steps, expected result and **what the test proves**) lives in [`docs/testing/test-cases.json`](testing/test-cases.json) and the **Test Cases** sheet of the Excel report. Summary:
+The full list (**472 cases**: 459 automated or semi-automated + 13 manual charters, each with steps, expected result and **what the test proves**) lives in [`docs/testing/test-cases.json`](testing/test-cases.json) and the **Test Cases** sheet of the Excel report. Summary:
 
 | Feature | Cases | Key cases (what they prove) |
 |---|---|---|
@@ -50,7 +50,7 @@ The full list (**470 cases**: 457 automated or semi-automated + 13 manual charte
 | F3 Categories | 6 | TC-F3-01 defaults seeded on register; TC-F3-03 deleting a category moves its transactions to "Other" |
 | F4 Transactions | 14 | TC-F4-02 only positive integer VND accepted; TC-F4-07 month boundaries use Vietnam time |
 | F5 Budgets | 7 | TC-F5-01 one budget per category per month (409); TC-F5-03 80 %/100 % warnings on web and bot |
-| F6 Statistics | 7 | TC-F6-01 totals equal hand-computed fixture; TC-F6-03 daily grouping in VN time |
+| F6 Statistics | 9 | TC-F6-01 totals equal hand-computed fixture; TC-F6-03 daily grouping in VN time |
 | F7 Bot linking | 23 | TC-F7-02 link codes are single-use and expire; TC-F7-03 one chat account → one web account; TC-F7-18 a claim link works once, for the logged-in user; TC-F7-23 linking from the chat, end to end |
 | F8 Bot capture | 42 | TC-F8-01 parser table; TC-F8-03 bad webhook secret rejected; TC-F8-05 duplicate delivery → one draft; TC-F8-08 Zalo photo → KIE → draft; TC-F8-27 a WhatsApp POST needs a valid signature; TC-F8-37 no phone number is stored or returned |
 | F9 Bot inbox | 7 | TC-F9-01 edit + confirm a draft from the web |
@@ -136,7 +136,7 @@ Rules:
 
 Statuses: `Open → In progress → Fixed (awaiting retest) → Closed`, or `Won't fix` / `Blocked` (each with a reason).
 
-Bug log on 2026-11-22: **33 bugs** (BUG-001…BUG-033), **all Closed**, none open: 2 S2 Major, 19 S3 Minor, 12 S4 Trivial. Run history: **22 runs** (RUN-001…RUN-022).
+Bug log on 2026-11-30: **40 bugs** in the repo copy `docs/testing/bugs.json` (BUG-001…BUG-046; BUG-034…038 and BUG-042 are not in it): **36 Closed** and **4 Fixed (awaiting retest)** (BUG-043…046), none open: 4 S2 Major, 23 S3 Minor, 13 S4 Trivial. Run history: **25 runs** (RUN-001…RUN-025).
 
 **Exit criteria for the demo:** no open S1/S2 bugs, all P0 cases passing, MT-01…MT-04 recorded on Vercel.
 
@@ -175,7 +175,7 @@ The report tool on its own:
 ```bash
 npm install --prefix tools/test-report          # once (exceljs 4.4.0)
 node tools/test-report/junit.check.mjs          # self-check of the JUnit reader
-node tools/test-report/build-report.mjs         # → docs/testing/test-report.xlsx (470 cases, last results from results.json)
+node tools/test-report/build-report.mjs         # → docs/testing/test-report.xlsx (472 cases, last results from results.json)
 ```
 
 **Receipt service tests without installing Python packages** (the GPU host has the vLLM image, which has them all; `--network none` proves nothing real is called):
