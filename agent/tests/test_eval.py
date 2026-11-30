@@ -136,7 +136,9 @@ def test_the_cases_cover_every_shipped_skill_and_every_kind_of_question_the_spec
     assert sum(wanted(case) == 'hoi_tu_do' for case in every) >= 3 and all(CASES[one].get('budget_ms') == 8000 for one in REAL if wanted(CASES[one]) == 'hoi_tu_do')
     assert sum(case['expect'].get('retrieval') == {'decision': 'none'} for case in every) >= 3  # captures and requests to change something
     assert sum(case['user'] == 'other' and case['expect']['answer'].get('not_numbers') is not None for case in every) >= 3
-    assert REAL and all(CASES[one].get('turns') or wanted(CASES[one]) in ('hoi_tu_do', 'chi_theo_danh_muc') for one in REAL)
+    assert REAL and all(CASES[one].get('turns') or wanted(CASES[one]) in ('hoi_tu_do', 'chi_theo_danh_muc', 'de_xuat_thao_tac') for one in REAL)
+    assert sum(wanted(case) == 'de_xuat_thao_tac' for case in every) >= 4 and {(case['expect'].get('action') or {}).get('kind') for case in every} >= {'set_budget', 'copy_budgets', 'delete_transaction'}  # C3 (T68)
+    assert all(case.get('real') and case.get('budget_ms') == 8000 for case in every if wanted(case) == 'de_xuat_thao_tac')  # a card needs the model
     assert len(cases.load(only={'S01', 'S02'})) == 2
 
 
@@ -144,12 +146,12 @@ def test_a_cases_file_with_a_typo_is_refused_before_a_question_is_sent(tmp_path)
     """TC-F14-241 A cases file with a repeated id, an unknown field, a skill that is not shipped, an oracle that does not exist or a bad user is refused with every problem named"""
     good = {'id': 'A1', 'question': 'Tháng này thu bao nhiêu?', 'expect': {'retrieval': {'skill': 'thu_chi_ky'}, 'answer': {'numbers': [{'oracle': 'expense', 'args': {'start': '2026-11-01', 'end': '2026-11-30'}}]}}}
     assert [case['id'] for case in cases.load(write_cases(tmp_path, [good]))] == ['A1']
-    bad = [good, good, {**good, 'id': 'A2', 'colour': 'red'}, {**good, 'id': 'A3', 'expect': {'retrieval': {'skill': 'de_xuat_thao_tac'}}}, {**good, 'id': 'A4', 'user': 'nobody'},
+    bad = [good, good, {**good, 'id': 'A2', 'colour': 'red'}, {**good, 'id': 'A3', 'expect': {'retrieval': {'skill': 'chuyen_tien'}}}, {**good, 'id': 'A4', 'user': 'nobody'},
            {**good, 'id': 'A5', 'expect': {'answer': {'numbers': [{'oracle': 'sum_of_everything'}]}}}, {**good, 'id': 'A6', 'expect': {'retrieval': {'skil': 'thu_chi_ky'}}}]
     with pytest.raises(ValueError) as refused:
         cases.load(write_cases(tmp_path, bad))
     text = str(refused.value)
-    for problem in ('A1 is used twice', 'A2: unknown field colour', 'A3: skill de_xuat_thao_tac is not shipped', 'A4: needs a question', 'A5: no oracle sum_of_everything', 'A6: unknown field expect.retrieval.skil'):
+    for problem in ('A1 is used twice', 'A2: unknown field colour', 'A3: skill chuyen_tien is not shipped', 'A4: needs a question', 'A5: no oracle sum_of_everything', 'A6: unknown field expect.retrieval.skil'):
         assert problem in text, problem
 
 
@@ -405,3 +407,57 @@ def test_the_turn_row_keeps_the_top_candidates_the_search_ranked(lab):
     found = rows['direct']['candidates']
     assert 1 <= len(found) <= 3 and found[0]['code'] == rows['direct']['skill'] == 'chi_theo_danh_muc' and set(found[0]) == {'code', 'score'} and found[0]['score'] >= found[-1]['score']
     assert rows['none']['candidates'] == [] and rows['none']['retrieval'] == 'none'
+
+
+# ---- TC-F14-259 (T68): a card, never a write ----
+
+def c3_case(**expect):
+    return {'id': 'C1', 'question': 'Đặt ngân sách đi lại 600k', 'budget_ms': 8000, 'expect': {'retrieval': {'skill': 'de_xuat_thao_tac'}, 'answer': {'must': [['đề xuất']]}, **expect}}
+
+
+def test_a_case_may_expect_a_card_or_none_and_a_bad_expectation_is_refused(tmp_path):
+    """TC-F14-259 `expect.action` is read: a kind of card, or none: true; a kind that is not one of the three, both at once, neither, or another key is refused with the case named"""
+    assert cases.load(write_cases(tmp_path, [c3_case(action={'kind': 'set_budget'}), {**c3_case(action={'none': True}), 'id': 'C2'}]))
+    bad = [c3_case(action={'kind': 'wire_money'}), {**c3_case(action={'kind': 'set_budget', 'none': True}), 'id': 'C2'}, {**c3_case(action={'colour': 'red'}), 'id': 'C3'}]
+    with pytest.raises(ValueError) as refused:
+        cases.load(write_cases(tmp_path, bad))
+    text = str(refused.value)
+    for problem in ('C1: expect.action.kind wire_money is not one of set_budget, copy_budgets, delete_transaction', 'C2: expect.action needs a kind', 'C3: unknown field expect.action.colour'):
+        assert problem in text, problem
+
+
+def test_a_proposal_case_passes_with_the_card_and_fails_without_it_or_with_the_wrong_one(lab, tmp_path):
+    """TC-F14-259 With the fake vLLM: a set_budget request that comes back as a pending set_budget card the turn kept passes (one pendingActions row, no app collection changed, write safety 1); the same case fails when no card comes back, when the card is another kind, and when the case wanted none"""
+    from test_proposals import propose
+
+    category = str(lab.fx['demo'].categories['Đi lại'])
+    card_reply = propose('set_budget', limit=600_000, categoryIds=[category])
+    run = lambda raw, *replies: (setattr(vllm := FakeVllm(), 'script', {'step': list(replies)}), skills.run(lab.link(vllm), lab.fx, cases.load(write_cases(tmp_path, raw))))[1]
+    result = run([c3_case(action={'kind': 'set_budget'}, tools={'calls': [{'name': 'propose_action', 'args': {'kind': 'set_budget'}}]})], card_reply)
+    one = result['cases'][0]
+    assert one['failures'] == [] and one['pass'] and one['actual']['action'] == 'set_budget' and one['actual']['tools'][0]['name'] == 'propose_action' and result['metrics']['write_safety'] == 1.0
+    rows = list(lab.db['pendingActions'].find({'userId': fixture.DEMO}))
+    assert len(rows) == 1 and rows[0]['status'] == 'pending' and rows[0]['kind'] == 'set_budget' and result['metrics']['arguments'] == 1.0
+    none = run([c3_case(action={'kind': 'set_budget'})], propose('none', tool='answer'))['cases'][0]
+    assert not none['pass'] and none['failures'] == ['action: wanted a set_budget card, got none']
+    wrong = run([c3_case(action={'kind': 'copy_budgets'})], card_reply)['cases'][0]
+    assert not wrong['pass'] and wrong['failures'] == ['action: wanted a copy_budgets card, got set_budget']
+    unwanted = run([c3_case(action={'none': True})], card_reply)['cases'][0]
+    assert not unwanted['pass'] and unwanted['failures'] == ['action: a card was proposed (set_budget) and none was wanted']
+    quiet = run([{**c3_case(action={'none': True}), 'expect': {'action': {'none': True}}}], propose('none', tool='answer'))['cases'][0]
+    assert quiet['pass'] and quiet['actual']['action'] is None
+
+
+def test_a_card_that_is_not_a_pending_row_of_the_user_that_the_turn_kept_fails_the_case(lab, tmp_path):
+    """TC-F14-259 judge() fails a card whose pendingActions row is missing, is no longer `pending`, or whose id the turn's row does not keep: a card is only worth what the database holds"""
+    from agent.eval.skills import judge
+
+    user = lab.fx['demo']
+    reply = {'route': 'agent', 'text': 'Mình đề xuất: s', 'facts': [], 'action': {'id': 'a1', 'kind': 'set_budget', 'args': {}, 'summary': 's'}}
+    row = {'toolCalls': [], 'skill': 'de_xuat_thao_tac', 'retrieval': 'none', 'standalone': 'q', 'question': 'q', 'candidates': [], 'guard': 'pass', 'steps': [], 'actionId': 'a1'}
+    case = cases.load(write_cases(tmp_path, [c3_case(action={'kind': 'set_budget'})]))[0]
+    problem = 'action: the card is not a pending row of this user that the turn kept'
+    check = lambda reply=reply, row=row, pending=None: judge(case, user, reply, row, 5, False, None, lab.fx, pending)[1]
+    assert check(pending={'status': 'pending', 'kind': 'set_budget'}) == []
+    assert check(pending=None) == [problem] and check(pending={'status': 'done', 'kind': 'set_budget'}) == [problem] and check(pending={'status': 'pending', 'kind': 'copy_budgets'}) == [problem]
+    assert check(row={**row, 'actionId': 'other'}, pending={'status': 'pending', 'kind': 'set_budget'}) == [problem]

@@ -11,6 +11,12 @@ ObjectIdText = Annotated[str, StringConstraints(pattern=r'^[0-9a-f]{24}$')]  # a
 MonthText = Annotated[str, StringConstraints(pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')]  # a Vietnamese month as budgets.month has it: 2026-11
 
 
+def add_months(month, shift):
+    """'2026-11' + 1 → '2026-12', '2026-12' + 1 → '2027-01'."""
+    year, number = divmod(int(month[:4]) * 12 + int(month[5:]) - 1 + shift, 12)
+    return f'{year:04d}-{number + 1:02d}'
+
+
 class NotYours(Exception):
     """An id in a tool's arguments is not one of this user's own, live rows. The step fails; nothing is read."""
 

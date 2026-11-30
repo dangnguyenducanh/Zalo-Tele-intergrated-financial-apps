@@ -298,7 +298,8 @@ One row per turn of the graph. It replaces the `askTurns` collection of the earl
 | `standalone` | String \| null | the question after `rewrite_question` (a follow-up turned into a full question) |
 | `skill` | String \| null | the code of the skill that ran |
 | `retrieval` | String | `direct` \| `choose` \| `none` (`find_skills`) |
-| `toolCalls` | `[{ tool, args, ok, ms, error? }]` | `args` after presets and validation; never a `userId` |
+| `toolCalls` | `[{ tool, args, ok, ms, ids?, error? }]` | `args` after presets and validation; never a `userId`. `ids` (built, T68) are the transaction ids a read tool returned in this call (`list_transactions`, `search_transactions`): a `delete_transaction` proposal may name only one of them, and Express checks a delete card against them |
+| `actionId` | ObjectId → pendingActions \| null | the card this turn made (a proposal, T68) or answers (a `confirm` turn); `null` otherwise |
 | `facts` | [Object] | the figures the tools returned, each with the id that the answer's `[[factId]]` placeholders point to |
 | `answer` | String | the reply that was sent |
 | `route` | String | `rules` (pipeline skill, no model) \| `agent` (the model chose or worded) |
@@ -383,21 +384,23 @@ The candidate list always comes from the user's non-deleted `categories`, so a r
 - Kept for the receipt eval (Qwen against KIE) and for debugging. In production only `reader: 'qwen'` rows appear (with `RECEIPT_READER=kie`, Express calls KIE directly); the eval runner writes both.
 - The receipt cap counts today's rows per user: 30 a day.
 
-#### `pendingActions` (planned)
+#### `pendingActions` (built, T68: the agent inserts a proposal and reads a card on a confirm; Express's side comes with T69)
 
 | Field | Type | Notes |
 |---|---|---|
 | `userId` | ObjectId → User | required; the confirm and cancel queries filter by it |
 | `channel`, `threadKey` | String | where the card was shown |
 | `kind` | String | `set_budget` \| `copy_budgets` \| `delete_transaction` |
-| `args` | Object | checked twice. The agent's `propose_action` checks them before it inserts the row: a budget limit is the one amount the `findAmount()` rule finds in the user's own message, never a model value; a transaction id must be one `list_transactions` returned in this turn. Express checks them again before the write (the amount against the turn's `question`, ids by the usual `userId` query) |
-| `summary` | String | the card text, rendered by our code |
-| `status` | String | `pending` → `done`. What `/cancel` writes is not stated in §2.11 |
+| `args` | Object | by kind: `set_budget {categoryId \| null, month, limit}` (`null`: the overall budget), `copy_budgets {from, to}` (adjacent months), `delete_transaction {id}`; ids as text. **The agent checks the ids and the months, Express checks the words and the amount (decision D27, default taken 2026-11-25; the owner may change it).** The agent's `propose_action` checks before it inserts the row: a category is a live expense category of this user, a transaction is a confirmed row of this user that a tool of this turn returned (`agentTurns.toolCalls[].ids`), the months are this month or the next (a copy is from the month before its target), the limit is a whole number of dong from 1 to 10^13. It checks **no change verb and no amount** and keeps no second money parser, so `limit` may be a number the model chose. Express alone checks the change verb in the user's own message and that a budget limit is the one amount its parser (`findAmount()`) finds in that message, when it shows the card and again before the write, and refuses a mismatch; it also checks the ids again by the usual `userId` query |
+| `summary` | String | the card text, rendered by our code in the language of the request, never by the model |
+| `status` | String | `pending` → `done` (the user confirmed; Express flips it) or `declined` (the user said no; Express flips it, T69). Anything else the agent reads on a confirm turn counts as expired |
 | `expiresAt` | Date | now + 10 minutes |
+| `createdAt` | Date | when the card was proposed |
 
 - **TTL** `{ expiresAt: 1 }` with `expireAfterSeconds: 600` ("TTL 10 minutes after expiry", §2.11.6).
 - The tap flips the row in one atomic update in Express, `{ _id, userId, status: 'pending', expiresAt: { $gt: now } }` → `status: 'done'`, and only then runs the money service. So no money data is written until the user confirms, and a double tap runs it once.
-- One pending action per thread is the intent; §2.11 names no index for it.
+- One pending action per thread is the intent; §2.11 names no index for it, and the agent does not enforce it: each proposal inserts its own row, and a tap acts on the one it names.
+- **The agent reads a card only on a `confirm` turn**, by `_id` **and** `userId` (`load_context`), so another user's id or an unknown one finds nothing and gets the expired line. It never changes a card's status after it inserts it.
 
 #### `notices` (built, T53: the evening digest; the other kinds follow with their cards; `seenAt` built, T55)
 
@@ -487,12 +490,12 @@ Every turn passes the same graph, so every skill also reads `users` (through the
 | `pick_tip` | read | R | | | R | | | |
 | `list_drafts` | read | R (drafts) | | | | | | |
 | `get_streak` | read | R | | | | | | |
-| `propose_action` | proposal | | | | | P | | |
+| `propose_action` | proposal | R (a delete's row) | R (a budget's category) | | | P | | |
 | `read_receipt` | read | | | | | | | |
 | `suggest_category` | read | | R | | | | R | R |
 | `remember` | write (agent) | | | | | | | W |
 
-`read_receipt` reaches no collection: it sends the image to vLLM. Every read of `transactions` keeps `status: 'confirmed'` and `deletedAt: null`, except `list_drafts`, which reads the user's drafts.
+`propose_action` reads only to check what it proposes (the user's own category, the transaction a delete names) and writes nothing but its `pendingActions` row. `read_receipt` reaches no collection: it sends the image to vLLM. Every read of `transactions` keeps `status: 'confirmed'` and `deletedAt: null`, except `list_drafts`, which reads the user's drafts.
 
 **By agent component:**
 

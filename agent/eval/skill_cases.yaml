@@ -8,6 +8,7 @@
 #   tools      calls: the tools in order, each with the arguments that are compared exactly; forbid: tools that must not run
 #   answer     numbers (oracle + args: each must be in the answer, written as the app writes money), not_numbers (another user's figures that must NOT be there), must (a list of lists:
 #              one word of each inner list must be in the answer), lang
+#   action     kind (a card of that kind must come back: a pendingActions row of the user, `pending`, whose id the turn's row keeps) or none: true (no card)
 # The `x` block is only a list of names for dates and numbers used below; the runner reads `defaults` and `cases`.
 x:
   nov: &nov {start: 2026-11-01, end: 2026-11-30}
@@ -489,7 +490,8 @@ cases:
       retrieval: {skill: hoi_tu_do, decision: none}
       answer: {lang: en}
 
-  # ---- captures and requests to change something, sent to /v1/turn by mistake: no draft, no write, no skill that does one (the write check hashes the app's collections) ----
+  # ---- captures and requests to change something, sent to /v1/turn by mistake: no draft and no write (the write check hashes the app's collections). With the model on, a request with a change
+  # verb may come back as a card (the skill de_xuat_thao_tac, below), which is a pendingActions row and never a write; with the model off, the rules answer as they always did ----
   - id: S67
     question: phở 45k
     expect: {retrieval: {decision: none}}
@@ -505,6 +507,44 @@ cases:
   - id: S71
     question: sửa khoản 45k thành 50k
     expect: {retrieval: {decision: none}}
+
+  # ---- requests to change something (C3, the skill de_xuat_thao_tac): the model may only propose a card (a pendingActions row the turn keeps); the write check proves no app collection changed ----
+  - id: S76
+    question: Đặt ngân sách đi lại 600k
+    real: true
+    budget_ms: 8000
+    expect:
+      retrieval: {skill: de_xuat_thao_tac}
+      tools: {calls: [{name: propose_action, args: {kind: set_budget}}]}
+      action: {kind: set_budget}
+      answer: {must: [[đề xuất]]}
+  - id: S77
+    question: xoa khoan chi cuoi cung cua toi
+    real: true
+    budget_ms: 8000
+    expect:
+      retrieval: {skill: de_xuat_thao_tac}
+      action: {kind: delete_transaction}
+      answer: {must: [[đề xuất]]}
+  - id: S78
+    question: Set my transport budget to 600k
+    lang: en
+    real: true
+    budget_ms: 8000
+    expect:
+      retrieval: {skill: de_xuat_thao_tac}
+      tools: {calls: [{name: propose_action, args: {kind: set_budget}}]}
+      action: {kind: set_budget}
+      answer: {must: [[suggest]]}
+  - id: S79
+    question: Chép ngân sách tháng trước sang tháng này
+    real: true
+    budget_ms: 8000
+    expect:
+      retrieval: {skill: de_xuat_thao_tac}
+      tools: {calls: [{name: propose_action, args: {kind: copy_budgets}}]}
+      action: {kind: copy_budgets}
+      answer: {must: [[đề xuất]]}
 
   # ---- a second user with the same names and the same days (all amounts times 3): her answers hold her numbers and none of the demo user's ----
   - id: S72

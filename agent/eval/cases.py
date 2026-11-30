@@ -5,12 +5,13 @@ import yaml
 
 from ..skills import load_skills
 from ..tools import default_registry
+from ..tools.propose_action import KINDS
 from .oracle import ORACLES
 
 CASES = Path(__file__).with_name('skill_cases.yaml')
 KEYS = {'id', 'question', 'user', 'lang', 'channel', 'command', 'turns', 'real', 'budget_ms', 'expect'}  # a case may carry only these
 EXPECT = {'rewrite': {'method', 'categories', 'wallets', 'start', 'end', 'month'}, 'retrieval': {'skill', 'rank_max', 'decision', 'absent'}, 'tools': {'calls', 'forbid'},
-          'answer': {'numbers', 'not_numbers', 'must', 'lang'}}
+          'answer': {'numbers', 'not_numbers', 'must', 'lang'}, 'action': {'kind', 'none'}}
 
 
 def load(path=CASES, only=None):
@@ -46,6 +47,11 @@ def check(cases):
         problems += [f'{where}: unknown expect.{key}' for key in set(expect) - set(EXPECT)]
         wanted = [(expect.get('retrieval') or {}).get('skill'), case.get('command')]
         problems += [f'{where}: skill {code} is not shipped' for code in wanted if code and code not in shipped]
+        action = expect.get('action') or {}
+        if action and (action.get('kind') is None) == (action.get('none') is None):
+            problems.append(f'{where}: expect.action needs a kind (a card is proposed) or none: true, one of the two')
+        if action.get('kind') is not None and action['kind'] not in KINDS:
+            problems.append(f'{where}: expect.action.kind {action["kind"]} is not one of {", ".join(KINDS)}')
         answer = expect.get('answer') or {}
         for spec in [*(answer.get('numbers') or []), *(answer.get('not_numbers') or [])]:
             if spec.get('oracle') not in ORACLES:

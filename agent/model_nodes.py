@@ -13,12 +13,14 @@ from pydantic import BaseModel, ConfigDict, Field, create_model
 from . import llm, model_input, prompts, texts
 from .routing import cosine
 from .tools.period import meaning
-from .tools.scope import category_name
+from .tools.propose_action import KINDS
+from .tools.scope import MAX_MONEY, category_name
 
 log = logging.getLogger('uvicorn.error')  # ids, node names and error words only: never what was asked or answered
 PERIOD_PHRASES = {'today': ('day', 'hôm nay'), 'yesterday': ('day', 'hôm qua'), 'this_week': ('week', 'tuần này'), 'last_week': ('week', 'tuần trước'),
                   'this_month': ('month', 'tháng này'), 'last_month': ('month', 'tháng trước')}  # the periods the model may name: our code works out their days
 PERIODS = ('unspecified', *PERIOD_PHRASES)
+MONTHS = ('this_month', 'next_month')  # the months a proposal may name (propose_action checks them again)
 MAX_IDS = 5  # categories or wallets one answer may name
 MAX_ROWS = 60  # categories or wallets the model is shown; ponytail: a user with more has the first 60 in the enum, the rules link the rest
 MAX_QUESTION = 200
@@ -55,11 +57,17 @@ def choice_model(codes, category_ids, wallet_ids):
                         period=(Literal[PERIODS], ...))
 
 
-def step_model(tools, category_ids, wallet_ids):
+def step_model(tools, category_ids, wallet_ids, transaction_ids=None):
     """The schema of one round of agent mode: `tool` is one of the offered tools or `answer`, the ids are this user's own, and the period, flow, measure and grouping are
-    enums, so the model writes no date, no id of another user and no query. `extra='forbid'`: a `userId` or a `token` in its reply fails validation."""
-    return create_model('Step', __config__=ConfigDict(extra='forbid'), tool=(Literal[(*tools, ANSWER)], ...), categoryIds=id_list(category_ids), walletIds=id_list(wallet_ids),
-                        period=(Literal[PERIODS], ...), type=(Literal[FLOWS], ...), measure=(Literal[MEASURES], ...), groupBy=(Literal[GROUPS], ...))
+    enums, so the model writes no date, no id of another user and no query. `extra='forbid'`: a `userId` or a `token` in its reply fails validation.
+    With `transaction_ids` (a list, maybe empty: the proposal skill, T68) it also says what to propose: the `kind` (or none), which of the two months, the `limit` of a budget
+    (the one number the model writes: Express checks it against the user's own words, D27) and at most one transaction, from the ids this turn's tools returned."""
+    fields = dict(tool=(Literal[(*tools, ANSWER)], ...), categoryIds=id_list(category_ids), walletIds=id_list(wallet_ids),
+                  period=(Literal[PERIODS], ...), type=(Literal[FLOWS], ...), measure=(Literal[MEASURES], ...), groupBy=(Literal[GROUPS], ...))
+    if transaction_ids is not None:
+        fields |= dict(kind=(Literal[('none', *KINDS)], ...), month=(Literal[MONTHS], ...), limit=(int, Field(ge=0, le=MAX_MONEY, strict=True)),
+                       transactionIds=(list[Literal[tuple(transaction_ids)]], Field(max_length=1)) if transaction_ids else (list[str], Field(max_length=0)))
+    return create_model('Step', __config__=ConfigDict(extra='forbid'), **fields)
 
 
 def model_open(state, deps):
@@ -147,19 +155,21 @@ def closest_tools(skill, deps, vector, count=OFFERED):
     return sorted(names, key=lambda name: (-cosine(vector, deps.tool_vectors[name]), name))[:count]
 
 
-def pick_tool(state, deps, tools):
+def pick_tool(state, deps, tools, proposing=False):
     """The model's next round in agent mode, or None when it failed or answered outside its enums: {pick, tokens}. It sees the question, the offered tools' names and descriptions,
     this user's own categories and wallets (at most 60 of each), the period the question names and the facts the rounds before found. Its `period` and ids only fill
-    what the words left open: graph.agent_args works the tool's arguments out."""
+    what the words left open: graph.agent_args works the tool's arguments out. `proposing` (the skill de_xuat_thao_tac, T68): its own prompt, and the schema also holds
+    the proposal's fields, with the transactions the earlier rounds returned as the only ids it may name (a fact there carries its transaction's id)."""
     language = state['language']
     categories, wallets = state['categories'][:MAX_ROWS], state['wallets'][:MAX_ROWS]
-    schema = step_model(tools, [str(row['_id']) for row in categories], [str(row['_id']) for row in wallets])
+    shown = [one for call in state['toolCalls'] for one in call.get('ids', [])] if proposing else None
+    schema = step_model(tools, [str(row['_id']) for row in categories], [str(row['_id']) for row in wallets], shown)
     named = [{'id': 'period', 'label': NAMED_PERIOD[language], 'display': texts.describe(state['period'], language)}] if state['periodNamed'] else []
     user = model_input.to_model(
         question=state['standalone'], tools=[{'name': name, 'description': deps.registry.tools[name].description} for name in tools],
         categories=[{'id': str(row['_id']), 'name': category_name(row, language)} for row in categories], wallets=[{'id': str(row['_id']), 'name': row['name']} for row in wallets],
         facts=[*named, *state['facts']])
-    answer = call(state, deps, 'decide', 'step', schema, user, prompt='decide_agent')
+    answer = call(state, deps, 'decide', 'step', schema, user, prompt='decide_propose' if proposing else 'decide_agent')
     return None if answer is None else {'pick': answer.value, 'tokens': (answer.prompt_tokens, answer.completion_tokens)}
 
 

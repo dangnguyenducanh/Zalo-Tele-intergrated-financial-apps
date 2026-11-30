@@ -8,6 +8,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from bson import ObjectId
+
 from .. import guard, texts
 from ..money import money
 from ..tools.period import VN
@@ -49,8 +51,8 @@ def same(actual, wanted):
     return str(actual) == str(wanted)
 
 
-def judge(case, user, reply, row, ms, wrote, calls_made, fx):
-    """(actual, failures, counts) of one case. `actual` is what the case is judged by and what the report shows: skill, decision, candidates, what the words linked, the tool
+def judge(case, user, reply, row, ms, wrote, calls_made, fx, pending=None):
+    """(actual, failures, counts) of one case. `pending` is the pendingActions row the reply's `action` names (None when there is none or the row is missing). `actual` is what the case is judged by and what the report shows: skill, decision, candidates, what the words linked, the tool
     calls, the answer and its timing. `counts` are the numbers the metrics add up."""
     expect, language = case.get('expect') or {}, case['lang']
     calls = row['toolCalls']
@@ -61,7 +63,7 @@ def judge(case, user, reply, row, ms, wrote, calls_made, fx):
     actual = {'skill': row['skill'], 'decision': row['retrieval'], 'candidates': candidates, 'method': 'llm' if row['standalone'] != row['question'] else 'rule',
               'categories': linked('categoryIds'), 'wallets': linked('walletIds'), 'start': first.get('start'), 'end': first.get('end'), 'month': first.get('month'),
               'tools': [{'name': call['tool'], 'args': call['args'], 'ok': call['ok']} for call in calls], 'route': reply['route'], 'guard': row['guard'],
-              'rounds': row['steps'].count('decide'), 'answer': reply['text'], 'latency_ms': ms, 'model_calls': calls_made}
+              'rounds': row['steps'].count('decide'), 'action': (reply.get('action') or {}).get('kind'), 'answer': reply['text'], 'latency_ms': ms, 'model_calls': calls_made}
     failures, counts = [], {'hit': None, 'place': None, 'rewrite': None, 'args': [0, 0], 'numbers': [0, 0], 'leak': leaked(reply, row), 'write': not wrote}
     want = expect.get('retrieval') or {}
     if 'skill' in want:
@@ -92,6 +94,14 @@ def judge(case, user, reply, row, ms, wrote, calls_made, fx):
         misses = [key for key, value in rewrite.items() if (sorted(actual[key]) != sorted(value) if isinstance(value, list) else str(actual[key]) != str(value))]
         counts['rewrite'] = not misses
         failures += [f"rewrite: {key} wanted {rewrite[key]}, got {actual[key]}" for key in misses]
+    action, wanted = reply.get('action'), expect.get('action') or {}
+    if wanted.get('none') and action:
+        failures.append(f"action: a card was proposed ({action['kind']}) and none was wanted")
+    if wanted.get('kind'):  # a card, never a write: the reply's action is the pendingActions row this turn made, and the turn's row keeps its id
+        if not action or action['kind'] != wanted['kind']:
+            failures.append(f"action: wanted a {wanted['kind']} card, got {action['kind'] if action else 'none'}")
+        elif pending is None or pending['status'] != 'pending' or pending['kind'] != action['kind'] or str(row.get('actionId')) != action['id']:
+            failures.append('action: the card is not a pending row of this user that the turn kept')
     answer = expect.get('answer') or {}
     for spec in answer.get('numbers') or []:
         amount, shown = oracle.value(user.data, spec), reply['text']
@@ -141,7 +151,8 @@ def run(link, fx, cases, *, rules_only=False):
                                        'leak': False, 'write': True}, 'followup': bool(case.get('turns')), 'budget_ms': case.get('budget_ms', BUDGET_MS)})
             continue
         wrote = fixture.fingerprint(link.db) != before
-        actual, failures, counts = judge(case, user, reply, row, ms, wrote, used, fx)
+        pending = link.db['pendingActions'].find_one({'_id': ObjectId(reply['action']['id']), 'userId': user.id}) if reply.get('action') else None
+        actual, failures, counts = judge(case, user, reply, row, ms, wrote, used, fx, pending)
         results.append({'id': case['id'], 'question': case['question'], 'pass': not failures, 'failures': failures, 'actual': actual, 'counts': counts,
                         'followup': bool(case.get('turns')), 'budget_ms': case.get('budget_ms', BUDGET_MS)})
     found = summarize(results)
