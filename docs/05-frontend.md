@@ -262,13 +262,13 @@ Keys and wording are left to the builder (§2.10), in vi and en. What needs text
 
 ## 5.10 Assistant and agent features (planned, §2.11)
 
-> **Not built yet.** This section lists what changes on the client when [02-features.md §2.11](02-features.md#211-assistant-and-agent-features-planned) is built. The endpoints are in [04-backend.md](04-backend.md). Questions, receipt reading and category suggestions are answered by the team's own **agent service** (FastAPI + LangGraph on the GPU host, with Qwen3.5-2B served by vLLM; §2.11.4). The browser never calls it: Express stays the only API the client sees. Parts arrive in §2.11.7's order. As each part is built it moves into §5.2–§5.7, in the PR that builds it. Left to the builder throughout: file layout inside `features/assistant/`, i18n keys and the exact wording (vi + en).
+> **Built in part.** Built (T51): the drawer in rules-only mode, the Dashboard button and the QuickAdd chip (§5.10.1, §5.10.2). The rest is not built yet. This section lists what changes on the client when [02-features.md §2.11](02-features.md#211-assistant-and-agent-features-planned) is built. The endpoints are in [04-backend.md](04-backend.md). Questions, receipt reading and category suggestions are answered by the team's own **agent service** (FastAPI + LangGraph on the GPU host, with Qwen3.5-2B served by vLLM; §2.11.4). The browser never calls it: Express stays the only API the client sees. Parts arrive in §2.11.7's order. As each part is built it moves into §5.2–§5.7, in the PR that builds it. Left to the builder throughout: file layout inside `features/assistant/`, i18n keys and the exact wording (vi + en).
 
 **No opt-in, no grant, no cost.** The model runs on our own machine, so no data leaves it and there is no bill per question. The client therefore has no disclosure of a third party, no per-user AI grant and no spend display. What stays: the user's **"Trợ lý"** switch in Settings (`users.assistantOn`, on by default), the admin's runtime switch, and a daily question cap per user that protects the one GPU (30 a day on the web). The two switches close the **model gate** only ([§2.11.4](02-features.md#2114-local-model-layer-qwen35-2b-on-vllm)): with either off, questions are still answered by the pipeline skills and templates ("Theo mẫu"), exactly as in Stage R; only the model's parts (picking between close skills, free questions, the "AI" wording) stop.
 
 **When the agent service is down**, the web endpoints answer 503 `AGENT_UNAVAILABLE`. Typed capture never needs it: the QuickAdd chip, the capture card in the drawer and every other screen keep working. Receipt upload works while it reads with KIE (`RECEIPT_READER=kie`, or as the fallback while the KIE container still runs; §2.11.4). Only answers to questions, category suggestions and Qwen receipt reads are missing.
 
-### 5.10.1 The "Hỏi Sổ chi tiêu" drawer (planned, §2.11.5)
+### 5.10.1 The "Hỏi Sổ chi tiêu" drawer (built, T51, rules-only; §2.11.5)
 
 No new route. A button opens an MUI `Drawer` (e.g. `AssistantButton` and `AssistantDrawer` in `features/assistant/`).
 
@@ -309,13 +309,13 @@ No new route. A button opens an MUI `Drawer` (e.g. `AssistantButton` and `Assist
 
 **Thử lại** resends with the **same** `requestId`, so a question the server already answered is not answered (or counted) twice (§5.10.9).
 
-### 5.10.2 QuickAdd question notice (built, T41) and chip (planned, §2.11.1)
+### 5.10.2 QuickAdd question notice (built, T41) and chip (built, T51; §2.11.1)
 
 - `POST /api/transactions/parse` runs the same `classify` as the bots (`followUp: false`), in Express, with no call to the agent service. For a question it answers `{ question: true, drafts: [], noAmountLines: [], truncated: false }`. `ParseResult` in `transactionsApi.ts` gains `question?: true`.
 - **Built (T41):** QuickAdd then shows a non-clickable notice, **"Đây là câu hỏi"** (en "This is a question"), in a polite live region instead of the preview chips, and its hint line reads "Câu hỏi không được lưu thành giao dịch: Enter và Lưu không lưu gì." The notice is plain text: it is not a button and not a tab stop.
 - **Enter and Save save nothing**: the save path returns early on `question`, so the box is not cleared and no "saved" snackbar is shown (an empty drafts list would otherwise count as a save). **Shift+Enter and the "Open full form" button do nothing either** (decision D12, the default of 2026-11-25; the owner may change it): `openFullForm` returns early on `question`, so no form opens with the question as its note. Typing on turns the text into a capture again and the preview comes back.
-- *Planned (T51):* the notice becomes the chip **"Đây là câu hỏi · Hỏi Sổ chi tiêu ›"**. Pressing it opens the drawer and sends the QuickAdd text as its first message.
-- QuickAdd is on Dashboard and Transactions, but the header button is on Dashboard only. Where the drawer is mounted so that the chip works on Transactions too is open (§5.10.9).
+- **Built (T51):** the notice is the chip **"Đây là câu hỏi · Hỏi Sổ chi tiêu ›"**. Pressing it opens the drawer and sends the QuickAdd text as its first message. **With the drawer shipped, Shift+Enter on a question still does nothing (decision D12, confirmed in T51):** the chip is the one way QuickAdd opens the drawer, so Enter, Save, Shift+Enter and "Open full form" stay as T41 made them.
+- QuickAdd is on Dashboard and Transactions, but the header button is on Dashboard only. The drawer is mounted once in `AppLayout`, so the chip opens it on Transactions too.
 
 ### 5.10.3 Dashboard compare sentence (built, T43) and Budgets pace chip (planned) (§2.11.2, §2.11.3)
 
@@ -341,7 +341,7 @@ In `features/assistant/assistantApi.ts`, except where noted; hook names are the 
 | Endpoint | RTK Query | Types | Tags |
 |---|---|---|---|
 | `POST /api/assistant/chat` (new) | mutation | Arg `{ message: string; month?: string; requestId: string }` → `{ route; text; facts: { id; label; display }[]; sources: string[]; followups: string[]; action?: { id; summary }; capture?: ParseResult; remainingToday }`. The same `requestId` twice → 409 `DUPLICATE`; 503 `AGENT_UNAVAILABLE` or `AGENT_BUSY` (§2.11.5 lists `route`, `text`, `sources`, `action`, `capture` and `remainingToday`; `facts` and `followups` are passed through from `/v1/turn`, and docs/04 adds them to the response) | Invalidates `AssistantThread` (or updates its cache with `updateQueryData`; builder's choice) |
-| `GET /api/assistant/thread` (new) | query | → `{ turns, ai: { on, remainingToday } }`; each turn carries the chat answer's fields | Provides `AssistantThread` |
+| `GET /api/assistant/thread` (new) | query | → `{ turns, ai: { on?, remainingToday } }`; each turn carries the chat answer's fields. Built (T48, T51): the server sends `remainingToday` only; `on` comes with the "Trợ lý" setting (T64) | Provides `AssistantThread` |
 | `DELETE /api/assistant/thread` (new) | mutation | → `void` | Invalidates `AssistantThread` |
 | `POST /api/assistant/actions/:id/confirm` (new) | mutation | Arg the action `id`. 404 not this user's or expired, 409 already done | Invalidates `Budget`, `Stats`, `Transaction`, `Draft` and `Wallet` (a deleted transaction changes a balance), plus `AssistantThread` |
 | `POST /api/assistant/actions/:id/cancel` (new) | mutation | Arg the action `id`. Same errors | Invalidates `AssistantThread` |
@@ -384,13 +384,13 @@ Keys and wording are left to the builder, in vi and en. Answers, facts, sources 
 
 ### 5.10.9 Open questions
 
-1. **Drawer on Transactions:** QuickAdd's chip appears there too, but the drawer's button is on Dashboard. Mount the drawer in `AppLayout`, or send the user to `/` and open it there?
-2. **Retry:** **Thử lại** reuses the `requestId`. If the server had answered, it gets 409 `DUPLICATE`. Does 409 return the stored answer, so the client can show it?
+1. ~~**Drawer on Transactions:** QuickAdd's chip appears there too, but the drawer's button is on Dashboard.~~ **Answered (T51): the drawer is mounted in `AppLayout`**, so the chip works on Transactions too.
+2. ~~**Retry:** **Thử lại** reuses the `requestId`. If the server had answered, it gets 409 `DUPLICATE`.~~ **Answered (T51): on 409 `DUPLICATE` the drawer refetches the thread** and shows the row the server stored.
 3. **Dừng:** the agent service may finish the turn anyway, and the turn counts against the cap. Does the answer then appear the next time the thread loads?
 4. ~~**Proactive banner on the web** (§2.11.6): no endpoint, no design and no dismiss rule yet.~~ **Answered (D23, T55): `GET /api/notices/latest` and `POST /api/notices/:id/seen`, a Dashboard banner, and dismissing marks that notice and the older ones seen** (§5.10.4).
 5. **"Vì sao? ›" under the compare sentence:** §2.11 does not list it, so it is left out here.
 6. **Runtime switch with `ASSISTANT_ENABLED` false or `AGENT_URL` unset:** should the admin switch show as disabled, with the reason? Should the admin page show the agent service's `/health` (model up, GPU free) too?
-7. ~~**Shift+Enter or "Open full form" on a question:** open an empty form, or do nothing?~~ **Answered (D12, T41): do nothing** (§5.10.2).
+7. ~~**Shift+Enter or "Open full form" on a question:** open an empty form, or do nothing?~~ **Answered (D12, T41; closed with the drawer, T51): do nothing**, also now that the drawer exists. The chip is how QuickAdd opens it (§5.10.2).
 8. **`compare_periods` and MonthCompare:** the agent (Python) and the client (TypeScript) each implement the same-days rule. The shared JSON fixture `shared/fixtures/compare-range.json` is read by the client and Express tests (T43); the agent's pytest joins it when that service exists (docs/07 §7.9).
 9. **Category chip and A7:** how the save tells the server that the category came from the suggestion (a field on the request, or a separate call), so A7 learns the keyword only then. Also: should the suggestion be stored on a bot draft, so the Transactions row and the Bot inbox show it without a second call?
 10. **Facts list:** always shown, or only behind "Số liệu" on every screen size?

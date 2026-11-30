@@ -1259,7 +1259,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 - **Sub-features:**
   - `GET /api/cron/daily`: Vercel's cron (`0 13 * * *`, 20:00 Vietnam time) with `Authorization: Bearer <CRON_SECRET>`; with `CRON_SECRET` unset every call is 401. Answers `{ users, sent, pending, stored, skipped, failed }`.
   - `POST /api/admin/cron/daily` ("Chạy ngay"): admin only, the same loop; a second press sends nothing again.
-  - The loop: active users whose `notify` is not `off`; only `daily` users get the evening digest; a `notices` row (`kind: digest`, `key` the Vietnam date) is written before the send.
+  - The loop: active users whose `notify` is `daily` or `weekly` (none saved counts as off); only `daily` users get the evening digest; a `notices` row (`kind: digest`, `key` the Vietnam date) is written before the send.
   - Delivery: Telegram directly (then the waiting drafts again with buttons); Zalo-only: the text waits (`pending`) and rides on the user's next text reply while Zalo's count is under 2,000; WhatsApp-only and no chat: the row only.
 - **User Navigation Path:**
   1. Opt in: send `/nhac toi` in a linked chat (or `PATCH /api/users/me { "notify": "daily" }`)
