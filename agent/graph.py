@@ -622,10 +622,11 @@ def route_after_act(state):
 NODES = [ingress, load_context, rewrite_question, recall_memory, find_skills, decide, act, generate_answer, guard_output, suggest_followups, save_turn]
 
 
-def traced(fn, deps):
+def traced(fn, deps, name=None):
     """Wrap a node: record it in `steps`, time it, log one line (turn id, node, time). The node sees its own step, so
-    save_turn stores the whole list; its own time cannot be known before the write, so the stored row shows 0 for it."""
-    name = fn.__name__
+    save_turn stores the whole list; its own time cannot be known before the write, so the stored row shows 0 for it.
+    `name` is the node's name when its function has another one (the receipt graph's check_total node: check_total is also the rule)."""
+    name = name or fn.__name__
 
     def run(state):
         started = time.perf_counter()

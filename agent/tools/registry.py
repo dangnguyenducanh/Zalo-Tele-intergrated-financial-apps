@@ -24,7 +24,8 @@ POOL = ThreadPoolExecutor(max_workers=16, thread_name_prefix='tool')
 class ToolContext:
     """What a handler gets from the request instead of from the model: the user, the Vietnam date, the reply language,
     the time the turn has left (a time.monotonic() value) and the database. For propose_action (T68) also where the turn
-    came from (`channel`, `thread_key`), the clock (`now`) and `seen`, the transaction ids the turn's earlier tool calls returned."""
+    came from (`channel`, `thread_key`), the clock (`now`) and `seen`, the transaction ids the turn's earlier tool calls returned.
+    For read_receipt (T71) the photo as a data URL (`image`: from the request, never from the model) and the chat model to read it with (`model`)."""
     user_id: ObjectId
     today: date
     language: str
@@ -34,6 +35,8 @@ class ToolContext:
     thread_key: str = ''
     now: Any = None
     seen: frozenset = frozenset()
+    image: str = ''
+    model: Any = None
 
 
 @dataclass(frozen=True)

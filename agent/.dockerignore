@@ -1,4 +1,5 @@
-# Keep out of the image: secrets, virtualenvs, caches, the tests and the receipt service (agent/receipts/, its own image).
+# Keep out of the image: secrets, virtualenvs, caches, the tests and the receipt service (agent/receipts/, its own image), except picker.py: check_total
+# (receipt_graph.py, T71) applies the picker's rules to a reading, so the one file is in both images.
 .env
 .env.*
 .venv
@@ -7,3 +8,4 @@ __pycache__
 .pytest_cache
 tests
 receipts
+!receipts/picker.py

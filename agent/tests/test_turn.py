@@ -60,7 +60,7 @@ def test_thu_chi_ky_answers_from_mongodb_with_no_model(seeded, agent_db):
     assert 2 <= len(body['followups']) <= 3 and all(isinstance(f, str) and f for f in body['followups'])
     assert 'action' not in body and 'card' not in body
     # No model. The embedder ran when the service started (the 14 skills, then the 15 tools) and once for this question (T46, T47, T65, T52, T57, T66, T68).
-    assert seeded.model.calls == 0 and [len(call) for call in seeded.app.state.embedder.calls] == [14, 15, 1] and seeded.app.state.embedder.calls[-1] == ['tháng này thu bao nhiêu?']
+    assert seeded.model.calls == 0 and [len(call) for call in seeded.app.state.embedder.calls] == [14, 16, 1] and seeded.app.state.embedder.calls[-1] == ['tháng này thu bao nhiêu?']
 
     row = turn_row(agent_db, seeded.user, rid)
     assert agent_db['agentTurns'].count_documents({'userId': seeded.user}) == 1

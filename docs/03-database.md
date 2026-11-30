@@ -367,7 +367,7 @@ One row per turn of the graph. It replaces the `askTurns` collection of the earl
 
 The candidate list always comes from the user's non-deleted `categories`, so a row of a deleted category is never suggested.
 
-#### `receiptReads` (planned)
+#### `receiptReads` (built, T71: the agent's `receipt_graph` writes it)
 
 | Field | Type | Notes |
 |---|---|---|
@@ -375,14 +375,14 @@ The candidate list always comes from the user's non-deleted `categories`, so a r
 | `platform` | String | `web` \| `telegram` \| `zalo` \| `whatsapp` |
 | `fileRef` | String | the same reference as `transactions.receipt.fileRef`; **never the image** |
 | `reader` | String | `qwen` \| `kie` |
-| `total`, `merchant`, `date`, `itemsCount` | Number, String, String, Number | what was read |
-| `reconciliation`, `confidence` | Object, Number | whether the items add up to the total; the model's confidence |
+| `total`, `merchant`, `date`, `itemsCount` | Number, String, String, Number | what was read: `total` an integer in VND (null when there is none), `merchant` as printed (cut to 100 characters), `date` as `dd/mm/yyyy` or `""`, `itemsCount` the items left after the foot lines are dropped |
+| `reconciliation`, `confidence` | Object, Number | `{isConsistent: Boolean}`: whether the items add up to the total within 1.000 ₫ (false when there is no total); the model's confidence from 0 to 1 (null when the reply was not readable) |
 | `ms` | Number (int) | read time |
 | `error` | String \| null | `NO_TOTAL` \| `UNREADABLE` |
 | `createdAt` | Date | |
 
 - Kept for the receipt eval (Qwen against KIE) and for debugging. In production only `reader: 'qwen'` rows appear (with `RECEIPT_READER=kie`, Express calls KIE directly); the eval runner writes both.
-- The receipt cap counts today's rows per user: 30 a day.
+- The receipt cap counts today's rows per user: 30 a day (Vietnam days, `createdAt`). Built (T71): one row is written when a read ends, never before. A read that is refused (429, or 503 with the global gate closed or the model not answering) leaves no row and does not count; a read with `NO_TOTAL` or `UNREADABLE` does. An `UNREADABLE` row has `total`, `merchant`, `date` and `confidence` null and `itemsCount` 0. The row holds no image, no item names and no prompt, and neither does any log line.
 
 #### `pendingActions` (built, T68: the agent inserts a proposal and reads a card on a confirm; built, T69: Express checks, shows and answers it, `server/src/models/PendingAction.js`)
 
@@ -492,7 +492,7 @@ Every turn passes the same graph, so every skill also reads `users` (through the
 | `list_drafts` | read | R (drafts) | | | | | | |
 | `get_streak` | read | R | | | | | | |
 | `propose_action` | proposal | R (a delete's row) | R (a budget's category) | | | P | | |
-| `read_receipt` | read | | | | | | | |
+| `read_receipt` (built, T71) | read | | | | | | | |
 | `suggest_category` | read | | R | | | | R | R |
 | `remember` | write (agent) | | | | | | | W |
 

@@ -1,6 +1,6 @@
 # The tools of the agent service (docs/02 §2.11.3 "Tools"). `default_registry()` holds every tool that is built.
 from . import (compare_periods, find_unusual, get_budget_pace, get_budgets, get_category_totals, get_period_summary, get_streak, get_wallet_balances, list_drafts,
-               list_transactions, pick_tip, propose_action, query_transactions, search_transactions, suggest_budgets)
+               list_transactions, pick_tip, propose_action, query_transactions, read_receipt, search_transactions, suggest_budgets)
 from .registry import Tool, ToolRegistry
 
 
@@ -55,4 +55,7 @@ def default_registry():
         name='propose_action',
         description='Propose one change for the user to confirm; nothing is changed until they do: kind set_budget (category or overall, month, limit), copy_budgets (from a month to the next) or delete_transaction (id of a row shown this turn).',
         args=propose_action.Args, handler=propose_action.handle, side_effect='proposal', collections=('categories', 'transactions', 'budgets', 'pendingActions')))
+    registry.add(Tool(
+        name='read_receipt', description='Read a receipt photo into the total to pay, the printed money lines and the items. No argument: the image comes from the request, never from the model.',
+        args=read_receipt.Args, handler=read_receipt.handle, timeout_ms=50_000))  # a photo takes a few seconds; the model call itself stops at 45 s (llm.RECEIPT_CALL_SECONDS)
     return registry

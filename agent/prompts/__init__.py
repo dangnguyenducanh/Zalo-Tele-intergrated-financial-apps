@@ -7,6 +7,7 @@ FOLDER = Path(__file__).parent
 
 
 @cache
-def load(node, language):
-    """The prompt of `node` (decide, rewrite_question, decide_agent, decide_propose, generate_answer) in `language` (vi, en)."""
-    return (FOLDER / f'{node}.{language}.txt').read_text(encoding='utf-8').strip()
+def load(node, language=None):
+    """The prompt of `node` (decide, rewrite_question, decide_agent, decide_propose, generate_answer) in `language` (vi, en). A node with no language
+    (read_receipt, T71: the request carries none, and the labels are copied as printed) has one file, `<node>.txt`."""
+    return (FOLDER / (f'{node}.{language}.txt' if language else f'{node}.txt')).read_text(encoding='utf-8').strip()

@@ -283,9 +283,9 @@ What changes against today:
 - **When the agent service is down or busy**, the chat gets the help text plus the plain commands (`/today`, `/month` …), and the web gets 503 `AGENT_UNAVAILABLE` or `AGENT_BUSY`. Capture never waits on the agent service.
 - **Logs** carry only the request id, the node and the error class, never the question, notes, figures or tool arguments.
 
-### Receipt photo → local model (planned, §2.11, after the receipt eval)
+### Receipt photo → local model (agent side built, T71; Express's switch planned, T72, §2.11, after the receipt eval)
 
-Not built yet. Today every photo goes to KIE (above). Planned: `RECEIPT_READER=qwen|kie` picks the reader. It stays `kie` until the receipt eval passes (Qwen reads at least as many true payable totals as KIE on the eval set, [§2.11.4 "Local model layer (Qwen3.5-2B on vLLM)"](02-features.md#2114-local-model-layer-qwen35-2b-on-vllm)); then the default flips to `qwen` and KIE is retired.
+Built in the agent service (T71): `POST /v1/receipt` and the `receipt_graph` below, tested against a fake vision model. Express does not call it yet, so today every photo goes to KIE (above). Planned (T72): `RECEIPT_READER=qwen|kie` picks the reader. It stays `kie` until the receipt eval passes (Qwen reads at least as many true payable totals as KIE on the eval set, [§2.11.4 "Local model layer (Qwen3.5-2B on vLLM)"](02-features.md#2114-local-model-layer-qwen35-2b-on-vllm)); then the default flips to `qwen` and KIE is retired.
 
 ```mermaid
 sequenceDiagram
@@ -297,18 +297,20 @@ sequenceDiagram
     P->>A: photo
     A-->>P: 200 (webhook), then "🧾 Đang đọc hoá đơn…"
     A->>A: download the photo from the platform (as today)
-    A->>G: POST /v1/receipt {userId, image (base64), mime} (60 s)
+    A->>A: the global model gate (globalGateOpen): closed, no call: KIE, or the bot asks for the amount
+    A->>G: POST /v1/receipt {userId, image (base64), mime, platform, fileRef, allowLlm} (60 s)
     G->>D: ingress: this user's receipts today under 30 (receiptReads)
-    G->>L: read_receipt: the image + prompt, guided JSON {total, merchant, date, items, currency}
+    G->>L: read_receipt: the image + prompt, guided JSON {merchant, date, currency, total, lines, items, confidence}
     G->>G: check_total: payable total only (§2.6 rules in code), else NO_TOTAL
     G->>G: reconcile: line items against the total
     G->>D: save_turn: one receiptReads row (never the image)
-    G-->>A: {total, merchant, date, items, confidence, reconciliation, model, ms} or {error: NO_TOTAL or UNREADABLE}
+    G-->>A: {total, merchant, date, items, currency, confidence, reconciliation, model, ms} or {error: NO_TOTAL or UNREADABLE}
     A->>D: insert the draft (same mapping as §2.6: total → amount, merchant → note, date, items)
     A->>P: the draft + items line + buttons, or the "ok / huy" hint on Zalo
 ```
 
-- **`check_total` is code, not the model.** The total must be a money-shaped number on a TOTAL / TỔNG CỘNG / THANH TOÁN line, or the largest money value after VAT. Years, dates, phone numbers, numbers with a leading zero and document numbers are rejected. Otherwise `NO_TOTAL`, and the bot asks the user to type the amount, as today.
+- **`check_total` is code, not the model** (built, T71). It applies §2.6's "payable total only" rules to what the model read: the model's `total` must be the amount of a printed line whose label names a total or an amount to pay (TỔNG CỘNG, THANH TOÁN, "cần thanh toán", a total after VAT), with no other total line disputing it and nothing printed below it that changes it; with no `total` from the model, the one printed line that passes the same rules. A year, a date, a phone number, a number with a leading zero, a tax code or an invoice number is never such a line, and neither are change, cash, a goods subtotal, VAT, points or another currency. Otherwise `NO_TOTAL`, and the bot asks the user to type the amount, as today. It reuses the picker of the Qwen receipt service (`agent/receipts/picker.py`), so the two readers share the rules. One thing it cannot do is the picker's check against a verbatim re-read (the agent makes one call, not three): the receipt eval says whether that costs wrong totals.
+- **The gate (decision D29, the default taken 2026-11-25).** The same off switch covers receipts: `allowLlm` in the call is the global part of the gate only (`ASSISTANT_ENABLED` and the admin runtime switch; Express's `globalGateOpen()`), not the user's "Trợ lý" switch, the channel list or the question caps. With the global gate closed Express makes no call and uses KIE or asks for the amount; the agent's refusal of `allowLlm: false` (503 `AGENT_UNAVAILABLE`, no model call, no row) is the safety net.
 - **The user still confirms.** The model only fills a draft; nothing is saved until ✅ or `ok`.
 - **Agent service down:** KIE reads the photo when `KIE_URL` is set, else the bot asks for the amount.
 
@@ -643,7 +645,7 @@ All `POST` with JSON and `Authorization: Bearer ${AGENT_SECRET}`, except `/healt
 | Endpoint | Request | Response |
 |---|---|---|
 | `/v1/turn` | `{trigger: chat\|confirm\|schedule\|event, userId, channel, threadKey, requestId, text?, actionId?, skill?, language, today}` | `{route: rules\|agent, text, facts[], sources[], action?, followups[], card?, steps[], timingsMs}` |
-| `/v1/receipt` | `{userId, image (base64, or a short-lived URL Express fetched from the platform), mime}` | `{total, merchant, date, items[], currency, confidence, reconciliation, model, ms}` or `{error: NO_TOTAL\|UNREADABLE}` |
+| `/v1/receipt` (built, T71) | `{userId, image (base64 of the bytes Express holds, up to 10 MiB), mime (image/jpeg\|image/png), platform, fileRef, allowLlm}`; `allowLlm` is required, and `false` is a 503 with no model call | **200** `{total (integer VND), merchant, date (dd/mm/yyyy, or ""), items[{name, quantity, unitPrice, amount}], currency (VND), confidence (0 to 1), reconciliation {isConsistent}, model, ms}`, or **200** `{error: NO_TOTAL\|UNREADABLE}` |
 | `/v1/categorize` | `{userId, note, merchant?, items?}` | `{categoryId, score, method: embedding\|llm, alternatives[2]}` |
 | `GET /health` | none (no auth, no data) | `{vllm: ok\|down, embedder: ok, model, gpuFreeMb}` |
 
@@ -682,7 +684,7 @@ flowchart LR
 
 **Two small graphs** in the same service, with no chat state:
 
-- `receipt_graph`: `ingress → read_receipt (VLM, guided JSON) → check_total → reconcile → save_turn`. `check_total` applies §2.6's "payable total only" rules in code (§1.3).
+- `receipt_graph` (built, T71): `ingress → read_receipt (VLM, guided JSON) → check_total → reconcile → save_turn`. `ingress` counts today's `receiptReads` (30 a user a Vietnam day, else 429 `RATE_LIMITED`); `check_total` applies §2.6's "payable total only" rules in code (§1.3); `reconcile` cleans the items and says whether they add up to the total (within 1.000 ₫); `save_turn` writes the one `receiptReads` row, never the image. It runs behind the same queue as the turns; a model that gives no answer (down, too slow, an error status) is 503 `AGENT_UNAVAILABLE` and no row, a reply that is not the asked JSON is `UNREADABLE`.
 - `categorize_graph`: `embed_note → nearest_category → (tie) llm_choose → save_turn`. A tie is a top-2 gap within 0.05; `llm_choose` picks from the user's own category ids only.
 
 **Built (T63): the two nodes that may use the model.**
@@ -690,7 +692,7 @@ flowchart LR
 - **`decide`** asks the model only for a `choose`: guided JSON `{skill, categoryIds, walletIds, period}` whose enums are the top 3 skills, this user's own category and wallet ids (60 of each at most) and `unspecified`, `today`, `yesterday`, `this_week`, `last_week`, `this_month`, `last_month`. What the words named always wins: the model's period is used only when the question named none, and its ids are added to the rows the words linked. A pick outside the enums fails the pydantic check and counts as no answer. With the gate closed, or any failure, the turn asks back with numbered options as before.
 - **The row** (`agentTurns`) says what happened: `route: agent`, `model` and the token counts when the model's words were used or at least ran; `retrieval` stays what `find_skills` said.
 
-**Prompts:** one system prompt per node in `agent/prompts/` (vi and en), non-thinking mode. Temperature 0.2 for `decide` and `llm_choose`; 0.7 with top_p 0.8 for `read_receipt` and wording (the model card's settings for vision-language use); `max_tokens` 512 (1024 for receipts).
+**Prompts:** one system prompt per node in `agent/prompts/` (vi and en), non-thinking mode. Temperature 0.2 for `decide` and `llm_choose`; 0.7 with top_p 0.8 for `read_receipt` and wording (the model card's settings for vision-language use); `max_tokens` 512 (1024 for receipts, built, T71: `read_receipt.txt`, one file for both languages because the request carries none and the labels are copied as printed).
 
 ### Skills
 
@@ -734,7 +736,7 @@ Tool registry: the `agentTools` collection, from the handlers in `agent/tools/`.
 | `list_drafts` | read | none | `transactions` (status draft) |
 | `get_streak` | read | none | `transactions` |
 | `propose_action` | **write-proposal** | `kind` ∈ set_budget, copy_budgets, delete_transaction; `args` | writes `pendingActions` only |
-| `read_receipt` | read | (the image comes from the request, not the LLM) | none (vLLM) |
+| `read_receipt` (built, T71) | read | (the image comes from the request, not the LLM) | none (vLLM) |
 | `suggest_category` | read | `note`, `merchant?` | `categories`, `agentCategoryVectors`, `agentMemory` |
 | `remember` | write (agent*) | `fact` (e.g. "cafe → Ăn uống"), only after a confirmed A7 tap | `agentMemory` |
 
