@@ -381,6 +381,18 @@ One test per trigger path through the compiled graph. The fake chat model return
 - **TC-F14-128** two users with the same names and days and the second one's amounts tripled never see each other's numbers (every grouping, a list, a comparison, B's category id used by A); a `userId`, `token` or `query` among the arguments is dropped and changes nothing.
 - **TC-F14-129** the tool is in the default registry as a read tool with a description and a schema of exactly the `QueryIR` fields, and the service's start syncs it to `agentTools` with an embedding.
 
+**Built by T52 (scheduled turns and the evening digest, `agent/tests/test_digest.py`, a real `mongod` with auth, no model):** *schedule path* is TC-F14-130 … TC-F14-139. The figures are worked out by hand (a user with 150.000 ₫ spent on 12/11, 600.000 ₫ in the month of a 2.500.000 ₫ budget, so 1.900.000 ₫ for 19 days is 100.000 ₫ a day and 1.500.000 ₫ at the month's end).
+- **TC-F14-130** `list_drafts`: the user's waiting drafts newest first, at most 20 with the number that wait; a confirmed row, a deleted draft and another user's draft never show; the note is cut to 60 characters; kind, day and category in Vietnamese and English; nothing waiting says nothing.
+- **TC-F14-131** `get_streak`: Vietnam days (a row at 23:59 and one at 00:00 +07 are two days), through yesterday while today has nothing, drafts, deleted rows and later days never count, 120 days are 120, another user's days never lengthen it.
+- **TC-F14-132** `ban_tin_toi` is a pipeline skill for today with its four tools in order, `searchable: false`; the two tools are read tools with nothing for the model to fill, synced to `agentTools`; no question finds the digest and the help text never offers it.
+- **TC-F14-133** the digest with spending, 2 drafts, a budget on day 12 and a 5-day streak: steps skip the search nodes, the text is the period, today's totals, the drafts, the daily limit and the streak with a source line, the draft ids are in the card newest first, `/tongket` (a chat turn naming the skill) says the same, English labels, no budget or draft means no such lines, 0 model calls.
+- **TC-F14-134** a quiet day (an income and nothing else, or a budget before day 5): an empty text with no facts, chips or card and no `answer` on the row; a budget on day 12, a waiting draft or an expense makes it a digest.
+- **TC-F14-135** nothing logged and no draft: one line in each language with no digit; only waiting drafts: the digest with 0 spent and a streak through yesterday.
+- **TC-F14-136** the Sunday report (29/11) and the day-1 report (01/12, `month` 2026-11, with December's suggested budgets) by schedule give the text and facts of the same skill by chat.
+- **TC-F14-137** two users with the same names and days: each digest, streak and card holds only its own figures and draft ids.
+- **TC-F14-138** a scheduled turn whose tool fails, whose skill is unknown or missing answers 500 and leaves no row (a chat turn would answer the help text or "Mình chưa lấy được số liệu"); the same `requestId` can be sent again.
+- **TC-F14-139** scheduled turns and `/tongket` are never capped and never count against the question cap.
+
 ### 7.9.4 Express tests: unit, API and webhook (Vitest, agent API stubbed)
 
 `services/agent.js` and every route that uses it are tested against an **MSW stub of the agent API** on a dummy `AGENT_URL`: `/v1/turn`, `/v1/receipt` and `/v1/categorize` answer canned JSON per test, record the calls, and can answer 503 `AGENT_BUSY`, 500, or nothing (timeout).

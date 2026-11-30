@@ -435,7 +435,14 @@ ingress → load_context ─┬─ chat ───────→ rewrite_questio
 | `tim_giao_dich` | pipeline | chat | `search_transactions` | "tìm phở", "đã mua gì ở Circle K tháng này" |
 | `hoi_tu_do` | agent | chat | any read tool + `query_transactions`, ≤ 4 steps | a question no pipeline skill fits |
 | `de_xuat_thao_tac` | agent | chat | read tools + `propose_action` | "đặt ngân sách ăn uống 3 triệu" |
-| `ban_tin_toi` | pipeline | schedule (20:00) | `get_period_summary`, `list_drafts`, `get_budget_pace`, `get_streak` | B1 digest |
+| `ban_tin_toi` | pipeline | schedule (20:00); a chat turn that names it (`/tongket`) | `get_period_summary`, `list_drafts`, `get_budget_pace`, `get_streak` | B1 digest (built, T52; not found by a question, see below) |
+
+**Scheduled turns and the evening digest (built, T52).** A `trigger: schedule` turn names its skill and goes `load_context → decide`, skipping `rewrite_question`, `recall_memory` and `find_skills`; it is never capped and never counts against the question cap (§2.11.4). `tong_ket_tuan` and `tong_ket_thang` give the same text by schedule and by chat for the same day and `month`; on day 1 the cron sends the month that just ended as `month`, so the report is about it and suggests the new month's budgets. `ban_tin_toi` is run by name only, by the cron or by a chat turn that names it (`/tongket`, the same text, a command): it has `searchable: false`, so no free question lands on it and the help text never offers it. It runs its four tools (today is its period) and says one of three things:
+- **The digest:** today's expense, income and net; the waiting drafts (a count, then one line each, the 20 newest); A2's daily limit and month-end line for each budget (from day 5); and the logging streak. The ids of the drafts it lists come back in `card: { kind: 'drafts', ids }`, so Express sends them again with buttons. Any skill that runs `list_drafts` returns that card.
+- **One nudge line** when nothing is confirmed today and no draft waits (no facts, no card).
+- **Nothing**, an empty `text`, when something is logged today but there is no expense, no waiting draft and no budget pace line. A waiting draft always counts as something to say. A turn with an empty text keeps no `answer` on its `agentTurns` row, so it is not an answer that went to the chat (T50's follow-up check reads that field).
+
+The streak is the run of Vietnam days, each with at least one confirmed row (a draft or a deleted row is not logging), counted back from today; while today has none yet it is counted from yesterday, because the day is not over. A scheduled turn that cannot run its skill (a tool fails, or the skill is unknown or missing) ends as `500 INTERNAL` and leaves no `agentTurns` row: Express reads it as the agent being down and skips that user this run. A scheduled message is never the help text or the "try again later" line.
 
 **Tools** (`agentTools`, from the handlers in `agent/tools/`). Every tool is read-only unless marked. The arguments the LLM may fill are listed; `FORBIDDEN_ARGS` (`userId`, `token`, `query`) never come from the LLM, and every tool closes over `userId` from the request.
 
@@ -453,8 +460,8 @@ ingress → load_context ─┬─ chat ───────→ rewrite_questio
 | `suggest_budgets` | read | `month` (median of the last 3 months, rounded up to 50.000 ₫) | `transactions`, `budgets` |
 | `find_unusual` | read | `start`, `end` (> 3× the category's 90-day median) | `transactions` |
 | `pick_tip` | read | none (numbered rules R2, R3, R5) | `transactions`, `budgets` |
-| `list_drafts` | read | none | `transactions` (status draft) |
-| `get_streak` | read | none | `transactions` |
+| `list_drafts` | read | none | `transactions` (status draft), `categories` (names for the lines). The 20 newest, and how many wait |
+| `get_streak` | read | none | `transactions` (distinct Vietnam days of confirmed rows) |
 | `propose_action` | **write proposal** | `kind` ∈ `set_budget`, `copy_budgets`, `delete_transaction`; `args` | writes `pendingActions` only |
 | `read_receipt` | read | none (the image comes from the request, not the LLM) | none (vLLM) |
 | `suggest_category` | read | `note`, `merchant?` | `categories`, `agentCategoryVectors`, `agentMemory` |

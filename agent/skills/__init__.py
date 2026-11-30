@@ -8,7 +8,7 @@ import yaml
 
 FOLDER = Path(__file__).parent
 LANGUAGES = ('vi', 'en')
-DEFAULT_PERIODS = ('month', 'week')
+DEFAULT_PERIODS = ('month', 'week', 'day')
 ENTITIES = ('category', 'wallet')
 
 
@@ -37,7 +37,8 @@ class Skill:
     version: int = 1
     pairs: list = field(default_factory=list)  # [{entity: category|wallet, phrases: [...]}]: a phrase plus a linked entity is decisive
     anchored: bool = False  # every trigger is a word of this skill alone ("ngân sách", "tổng kết tuần"): one found in the question picks the skill
-    default_period: str = 'month'  # the period of a question that names none: month (this month, or the month the request asks for) or week (this week)
+    default_period: str = 'month'  # the period of a question that names none: month (this month, or the month the request asks for), week (this week) or day (today)
+    searchable: bool = True  # False: run by name only (the cron, /tongket), never found by a free question (the evening digest)
 
 
 def read_skill(path, registry):
@@ -67,13 +68,15 @@ def read_skill(path, registry):
             raise ValueError(f'{where}: a pair needs an entity (category or wallet) and phrases')
     if not isinstance(raw.get('anchored', False), bool):
         raise ValueError(f'{where}: anchored must be true or false')
+    if not isinstance(raw.get('searchable', True), bool):
+        raise ValueError(f'{where}: searchable must be true or false')
     if raw.get('defaultPeriod', 'month') not in DEFAULT_PERIODS:
-        raise ValueError(f'{where}: defaultPeriod must be month or week')
+        raise ValueError(f'{where}: defaultPeriod must be month, week or day')
     return Skill(
         code=raw['code'], label_vi=raw['labelVi'], label_en=raw['labelEn'], description=raw['description'], examples=raw['examples'],
         triggers=raw['triggers'], mode=raw['mode'], tools=tools, followups=raw['followups'], templates=raw['templates'],
         max_steps=raw.get('maxSteps', 4), enabled=raw.get('enabled', True), version=raw.get('version', 1), pairs=raw.get('pairs') or [],
-        anchored=raw.get('anchored', False), default_period=raw.get('defaultPeriod', 'month'))
+        anchored=raw.get('anchored', False), default_period=raw.get('defaultPeriod', 'month'), searchable=raw.get('searchable', True))
 
 
 def load_skills(registry, folder=FOLDER):

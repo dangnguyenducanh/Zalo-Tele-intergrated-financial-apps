@@ -99,15 +99,16 @@ def test_each_of_the_eight_skills_answers_from_the_fixture_by_rules_with_its_too
 
 
 def test_the_eight_skills_are_the_files_of_the_folder_and_all_enabled_pipeline_skills():
-    """TC-F14-76 The skill folder holds exactly the 8 v1 skills of docs/02 §2.11.3, each a pipeline skill with the tools of the table (tong_ket_tuan also has compare_periods: decision D18)"""
-    assert sorted(SKILLS) == sorted(EIGHT)
+    """TC-F14-76 The skill folder holds exactly the 8 v1 skills of docs/02 §2.11.3 and the evening digest (T52), each a pipeline skill with the tools of the table (tong_ket_tuan also has compare_periods: decision D18)"""
+    assert sorted(SKILLS) == sorted([*EIGHT, 'ban_tin_toi'])
     assert all(skill.mode == 'pipeline' and skill.enabled for skill in SKILLS.values())
     assert {code: [tool.name for tool in skill.tools] for code, skill in SKILLS.items()} == {
         'thu_chi_ky': ['get_period_summary'],
         'tong_ket_tuan': ['get_period_summary', 'get_category_totals', 'compare_periods', 'get_budget_pace'],
         'tong_ket_thang': ['get_period_summary', 'get_category_totals', 'get_budgets', 'suggest_budgets'],
         'chi_theo_danh_muc': ['get_category_totals'], 'so_sanh_ky': ['compare_periods'], 'top_khoan_chi': ['list_transactions'],
-        'so_du_vi': ['get_wallet_balances'], 'ngan_sach_con_lai': ['get_budgets', 'get_budget_pace']}
+        'so_du_vi': ['get_wallet_balances'], 'ngan_sach_con_lai': ['get_budgets', 'get_budget_pace'],
+        'ban_tin_toi': ['get_period_summary', 'list_drafts', 'get_budget_pace', 'get_streak']}
 
 
 def test_the_figures_are_the_independent_sums_of_the_raw_rows_of_the_fixture(desk):

@@ -20,6 +20,11 @@ def confirmed(ctx):
     return {'userId': ctx.user_id, 'status': 'confirmed', 'deletedAt': None}
 
 
+def waiting(ctx):
+    """The base filter of list_drafts, the one read of drafts: this user's rows that are still `draft`, soft-deleted rows out."""
+    return {'userId': ctx.user_id, 'status': 'draft', 'deletedAt': None}
+
+
 def own_ids(ctx, collection, ids):
     """The ids as ObjectIds, once every one is a live row of this user in `collection` (categories or wallets)."""
     wanted = [ObjectId(one) for one in dict.fromkeys(ids)]  # no duplicates, the order given

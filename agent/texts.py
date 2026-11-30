@@ -33,6 +33,12 @@ def failed(language):
             else 'I could not read your figures just now; please try again later.')
 
 
+def nudge(language):
+    """The evening digest's one line for a day with nothing logged and no draft waiting. No digit in it: every number of a reply comes from a tool."""
+    return ('Hôm nay bạn chưa ghi khoản nào. Gõ nhanh một khoản chi hoặc thu để giữ chuỗi ghi chép nhé.' if language == 'vi'
+            else 'You have not logged anything today. Type an expense or an income to keep your logging streak going.')
+
+
 def done(summary, language):
     if not summary:
         return 'Đã xong.' if language == 'vi' else 'Done.'

@@ -211,6 +211,11 @@ def week_period(today):
     return meaning('week', 'tuần này', today)
 
 
+def day_period(today):
+    """Today, the one day: what the evening digest is about."""
+    return meaning('day', 'hôm nay', today)
+
+
 def unit_of(period):
     """The unit compare_periods is told (the model never sets it): day, week, month or year as the period is; a weekend goes back by a
     week; a count of days (7 ngày qua) has none, so the dates decide."""

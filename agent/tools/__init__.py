@@ -1,5 +1,6 @@
 # The tools of the agent service (docs/02 §2.11.3 "Tools"). `default_registry()` holds every tool that is built.
-from . import compare_periods, get_budget_pace, get_budgets, get_category_totals, get_period_summary, get_wallet_balances, list_transactions, query_transactions, suggest_budgets
+from . import (compare_periods, get_budget_pace, get_budgets, get_category_totals, get_period_summary, get_streak, get_wallet_balances, list_drafts, list_transactions,
+               query_transactions, suggest_budgets)
 from .registry import Tool, ToolRegistry
 
 
@@ -35,4 +36,10 @@ def default_registry():
         description='The typed query, for a question no other tool answers: one query object over the confirmed transactions (kind aggregate or list; measure sum, count, avg, max, net or avg_per_day; '
                     'type; period {from, to}, to not after today, at most 400 days; compareTo; filters {categoryIds, walletIds, weekdays, minAmount, maxAmount, text}; groupBy; order; orderBy value or key; limit).',
         args=query_transactions.QueryIR, handler=query_transactions.handle, collections=('transactions', 'categories', 'wallets')))
+    registry.add(Tool(
+        name='list_drafts', description='The transactions the user typed or sent and has not confirmed yet (drafts), newest first, at most 20, with how many wait.',
+        args=list_drafts.Args, handler=list_drafts.handle, collections=('transactions', 'categories')))
+    registry.add(Tool(
+        name='get_streak', description='How many days in a row the user logged something: Vietnam days with a confirmed transaction, counted back from today (or from yesterday while today has none yet).',
+        args=get_streak.Args, handler=get_streak.handle, collections=('transactions',)))
     return registry

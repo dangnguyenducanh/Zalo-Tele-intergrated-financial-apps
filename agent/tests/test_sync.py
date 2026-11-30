@@ -37,7 +37,7 @@ def test_the_start_copies_skills_and_tools_to_mongodb_with_their_embeddings(turn
     app = turn_app()
     fake = FakeEmbedder()
     rows = {row['code']: row for row in agent_db['agentSkills'].find()}
-    assert sorted(rows) == sorted(SKILLS) == ['chi_theo_danh_muc', 'ngan_sach_con_lai', 'so_du_vi', 'so_sanh_ky', 'thu_chi_ky', 'tong_ket_thang', 'tong_ket_tuan', 'top_khoan_chi']
+    assert sorted(rows) == sorted(SKILLS) == ['ban_tin_toi', 'chi_theo_danh_muc', 'ngan_sach_con_lai', 'so_du_vi', 'so_sanh_ky', 'thu_chi_ky', 'tong_ket_thang', 'tong_ket_tuan', 'top_khoan_chi']
     for code, skill in SKILLS.items():
         row = rows[code]
         assert row['userId'] is None and (row['mode'], row['enabled'], row['version'], row['maxSteps']) == ('pipeline', True, 1, 4)
@@ -47,7 +47,8 @@ def test_the_start_copies_skills_and_tools_to_mongodb_with_their_embeddings(turn
         assert row['embedding'] == fake.encode([embedded_text(skill)])[0]
         assert app.state.deps.vectors[code] == row['embedding']  # what find_skills searches, in memory
     tools = {row['name']: row for row in agent_db['agentTools'].find()}
-    assert sorted(tools) == ['compare_periods', 'get_budget_pace', 'get_budgets', 'get_category_totals', 'get_period_summary', 'get_wallet_balances', 'list_transactions', 'query_transactions', 'suggest_budgets']
+    assert sorted(tools) == ['compare_periods', 'get_budget_pace', 'get_budgets', 'get_category_totals', 'get_period_summary', 'get_streak', 'get_wallet_balances', 'list_drafts', 'list_transactions',
+                             'query_transactions', 'suggest_budgets']
     for name, row in tools.items():
         assert row['sideEffect'] == 'read' and row['timeoutMs'] == 5000 and row['enabled'] is True and row['description']
         assert row['embedHash'] == sha(f"{name}: {row['description']}") and len(row['embedding']) == DIMENSIONS
@@ -59,11 +60,11 @@ def test_a_second_start_embeds_nothing_and_a_changed_row_alone_is_embedded_again
     """TC-F14-62 Starting twice with the same files embeds nothing the second time; after one skill's examples change, only that skill is embedded (one text), its hash and vector change and no other row is rewritten with a new embedding"""
     app = turn_app()
     embedder = app.state.embedder
-    assert [len(call) for call in embedder.calls] == [8, 9]  # the first start: the eight skills in one call, the nine tools in another
+    assert [len(call) for call in embedder.calls] == [9, 11]  # the first start: the nine skills in one call, the eleven tools in another
     before = {row['code']: row for row in agent_db['agentSkills'].find()}
     assert app.state.sync() == {'skills': 0, 'tools': 0} and len(embedder.calls) == 2
-    assert agent_db['agentSkills'].count_documents({}) == 8 == agent_db['agentSkills'].count_documents({'userId': None})  # an upsert, not an insert
-    assert agent_db['agentTools'].count_documents({}) == 9
+    assert agent_db['agentSkills'].count_documents({}) == 9 == agent_db['agentSkills'].count_documents({'userId': None})  # an upsert, not an insert
+    assert agent_db['agentTools'].count_documents({}) == 11
 
     changed = {**SKILLS, 'so_du_vi': replace(SKILLS['so_du_vi'], examples=['ví nào còn nhiều tiền nhất?'])}
     second = turn_app(skills=changed, embedder=FakeEmbedder())
