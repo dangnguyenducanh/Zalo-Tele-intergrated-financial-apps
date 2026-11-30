@@ -1,0 +1,528 @@
+# The cases of the skill eval (docs/07 §7.9.6): `python -m agent.eval skills`. The data is the synthetic fixture of agent/eval/fixture.py (a demo user and a second user "other", with
+# today = Wed 2026-11-25); every expected number comes from agent/eval/oracle.py, a plain sum over the fixture's rows that never calls a tool.
+#
+# A case: id, question, user (demo | other), lang (vi | en), command (the request names its skill, as /tongket does), turns (earlier questions of the same thread, asked first and not
+# scored), real (needs the real model or embeddings: --rules-only leaves it out), budget_ms (3500 for a pipeline skill, 8000 for agent mode) and `expect`:
+#   rewrite    what the words linked and the days the tools were given: method (rule | llm), categories, wallets, start, end, month
+#   retrieval  skill (the one that must answer), rank_max (the place it must reach among the candidates), decision (direct | choose | none), absent (skills that must not be candidates)
+#   tools      calls: the tools in order, each with the arguments that are compared exactly; forbid: tools that must not run
+#   answer     numbers (oracle + args: each must be in the answer, written as the app writes money), not_numbers (another user's figures that must NOT be there), must (a list of lists:
+#              one word of each inner list must be in the answer), lang
+# The `x` block is only a list of names for dates and numbers used below; the runner reads `defaults` and `cases`.
+x:
+  nov: &nov {start: 2026-11-01, end: 2026-11-30}
+  novsf: &novsf {start: 2026-11-01, end: 2026-11-25}
+  oct: &oct {start: 2026-10-01, end: 2026-10-31}
+  octsf: &octsf {start: 2026-10-01, end: 2026-10-25}
+  yday: &yday {start: 2026-11-24, end: 2026-11-24}
+  today: &today {start: 2026-11-25, end: 2026-11-25}
+  lweek: &lweek {start: 2026-11-16, end: 2026-11-22}
+  pweek: &pweek {start: 2026-11-09, end: 2026-11-15}
+  tweek: &tweek {start: 2026-11-23, end: 2026-11-29}
+  tweeksf: &tweeksf {start: 2026-11-23, end: 2026-11-25}
+  lweeksf: &lweeksf {start: 2026-11-16, end: 2026-11-18}
+  days7: &days7 {start: 2026-11-19, end: 2026-11-25}
+  sum_nov: &sum_nov [{oracle: expense, args: *nov}, {oracle: income, args: *nov}, {oracle: net, args: *nov}]
+  sum_oct: &sum_oct [{oracle: expense, args: *oct}, {oracle: income, args: *oct}, {oracle: net, args: *oct}]
+  sum_yday: &sum_yday [{oracle: expense, args: *yday}, {oracle: income, args: *yday}, {oracle: net, args: *yday}]
+  sum_today: &sum_today [{oracle: expense, args: *today}, {oracle: income, args: *today}, {oracle: net, args: *today}]
+  sum_lweek: &sum_lweek [{oracle: expense, args: *lweek}, {oracle: income, args: *lweek}, {oracle: net, args: *lweek}]
+  sum_days7: &sum_days7 [{oracle: expense, args: *days7}, {oracle: income, args: *days7}, {oracle: net, args: *days7}]
+  sum_tweek: &sum_tweek [{oracle: expense, args: *tweek}, {oracle: income, args: *tweek}, {oracle: net, args: *tweek}]
+  wallets: &wallets [{oracle: wallet_balance, args: {wallet: Tiền mặt}}, {oracle: wallet_balance, args: {wallet: MoMo}}, {oracle: wallet_balance, args: {wallet: Vietcombank}}, {oracle: all_wallets}]
+  budget_all: &budget_all [{oracle: budget, args: {month: 2026-11, part: limit}}, {oracle: budget, args: {month: 2026-11, part: spent}}, {oracle: budget, args: {month: 2026-11, part: left}}]
+  budget_food: &budget_food [{oracle: budget, args: {month: 2026-11, category: Ăn uống, part: limit}}, {oracle: budget, args: {month: 2026-11, category: Ăn uống, part: spent}},
+                             {oracle: budget, args: {month: 2026-11, category: Ăn uống, part: left}}]
+  pace: &pace [{oracle: projected_end, args: {month: 2026-11, day: 25}}, {oracle: projected_end, args: {month: 2026-11, category: Ăn uống, day: 25}},
+               {oracle: projected_end, args: {month: 2026-11, category: Đi lại, day: 25}}]
+  compare_month: &compare_month [{oracle: expense, args: *novsf}, {oracle: expense, args: *octsf}, {oracle: income, args: *novsf}, {oracle: income, args: *octsf}]
+
+defaults: {user: demo, lang: vi, budget_ms: 3500}
+
+cases:
+  # ---- thu_chi_ky: income, spending and what is left for a period ----
+  - id: S01
+    question: Tháng này thu bao nhiêu?
+    expect:
+      rewrite: {method: rule, categories: [], wallets: [], <<: *nov}
+      retrieval: {skill: thu_chi_ky, rank_max: 1, decision: direct}
+      tools: {calls: [{name: get_period_summary, args: *nov}]}
+      answer: {numbers: *sum_nov, must: [[tháng này], ['11/2026']], lang: vi}
+  - id: S02
+    question: thang nay chi bao nhieu
+    expect:
+      retrieval: {skill: thu_chi_ky, rank_max: 1, decision: direct}
+      tools: {calls: [{name: get_period_summary, args: *nov}]}
+      answer: {numbers: *sum_nov}
+  - id: S03
+    question: hôm qua tiêu bao nhiêu
+    expect:
+      rewrite: {method: rule, <<: *yday}
+      retrieval: {skill: thu_chi_ky, rank_max: 1, decision: direct}
+      tools: {calls: [{name: get_period_summary, args: *yday}]}
+      answer: {numbers: *sum_yday, must: [[hôm qua]]}
+  - id: S04
+    question: tuan truoc tieu bao nhieu
+    expect:
+      retrieval: {skill: thu_chi_ky, rank_max: 1}
+      tools: {calls: [{name: get_period_summary, args: *lweek}]}
+      answer: {numbers: *sum_lweek}
+  - id: S05
+    question: tháng 10 thu bao nhiêu
+    expect:
+      rewrite: {method: rule, <<: *oct}
+      retrieval: {skill: thu_chi_ky, rank_max: 1, decision: direct}
+      tools: {calls: [{name: get_period_summary, args: *oct}]}
+      answer: {numbers: *sum_oct, must: [['tháng 10', '10/2026']]}
+  - id: S06
+    question: How much did I spend this month?
+    lang: en
+    expect:
+      retrieval: {skill: thu_chi_ky, rank_max: 1, decision: direct}
+      tools: {calls: [{name: get_period_summary, args: *nov}]}
+      answer: {numbers: *sum_nov, must: [[this month]], lang: en}
+  - id: S07
+    question: 7 ngày qua tiêu bao nhiêu
+    expect:
+      retrieval: {skill: thu_chi_ky, rank_max: 1, decision: direct}
+      tools: {calls: [{name: get_period_summary, args: *days7}]}
+      answer: {numbers: *sum_days7}
+
+  # ---- chi_theo_danh_muc: one category, or the biggest ones ----
+  - id: S08
+    question: Tháng này ăn uống hết bao nhiêu?  # a starter chip of the drawer
+    expect:
+      rewrite: {method: rule, categories: [Ăn uống], <<: *nov}
+      retrieval: {skill: chi_theo_danh_muc, rank_max: 1, decision: direct}
+      tools: {calls: [{name: get_category_totals, args: {<<: *nov, type: expense}}]}
+      answer: {numbers: [{oracle: category_total, args: {category: Ăn uống, <<: *nov}}], must: [[Ăn uống]], lang: vi}
+  - id: S09
+    question: thang nay an uong het bao nhieu
+    expect:
+      rewrite: {method: rule, categories: [Ăn uống]}
+      retrieval: {skill: chi_theo_danh_muc, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: category_total, args: {category: Ăn uống, <<: *nov}}]}
+  - id: S10
+    question: chi theo danh mục tháng 10
+    expect:
+      retrieval: {skill: chi_theo_danh_muc, rank_max: 1, decision: direct}
+      tools: {calls: [{name: get_category_totals, args: *oct}]}
+      answer: {numbers: [{oracle: expense, args: *oct}, {oracle: category_total, args: {category: Nhà ở, <<: *oct}}, {oracle: category_total, args: {category: Ăn uống, <<: *oct}}]}
+  - id: S11
+    question: tuần trước đi lại hết bao nhiêu
+    expect:
+      rewrite: {method: rule, categories: [Đi lại], <<: *lweek}
+      retrieval: {skill: chi_theo_danh_muc, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: category_total, args: {category: Đi lại, <<: *lweek}}]}
+  - id: S12
+    question: How much did I spend on transport this month?
+    lang: en
+    expect:
+      rewrite: {method: rule, categories: [Đi lại]}  # the names in `categories` and `wallets` are the fixture's (Vietnamese) names
+      retrieval: {skill: chi_theo_danh_muc, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: category_total, args: {category: Đi lại, <<: *nov}}], must: [[Transport]], lang: en}
+  - id: S13
+    question: Spending by category this month
+    lang: en
+    expect:
+      retrieval: {skill: chi_theo_danh_muc, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: expense, args: *nov}], lang: en}
+
+  # ---- so_du_vi: the balance of a wallet, or of all ----
+  - id: S14
+    question: momo còn bao nhiêu?
+    expect:
+      rewrite: {method: rule, wallets: [MoMo]}
+      retrieval: {skill: so_du_vi, rank_max: 1, decision: direct}
+      tools: {calls: [{name: get_wallet_balances}]}
+      answer: {numbers: [{oracle: wallet_balance, args: {wallet: MoMo}}], must: [[MoMo]]}
+  - id: S15
+    question: Số dư các ví  # a starter chip of the drawer
+    expect:
+      retrieval: {skill: so_du_vi, rank_max: 1, decision: direct}
+      answer: {numbers: *wallets, must: [[Tổng]], lang: vi}
+  - id: S16
+    question: ví tiền mặt còn bao nhiêu?
+    expect:
+      rewrite: {method: rule, wallets: [Tiền mặt]}
+      retrieval: {skill: so_du_vi, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: wallet_balance, args: {wallet: Tiền mặt}}]}
+  - id: S17
+    question: How much is left in momo?
+    lang: en
+    expect:
+      rewrite: {method: rule, wallets: [MoMo]}
+      retrieval: {skill: so_du_vi, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: wallet_balance, args: {wallet: MoMo}}], lang: en}
+  - id: S18
+    question: Wallet balances
+    lang: en
+    expect:
+      retrieval: {skill: so_du_vi, rank_max: 1, decision: direct}
+      answer: {numbers: *wallets, must: [[Total]], lang: en}
+  - id: S19
+    question: vcb con bao nhieu
+    expect:
+      rewrite: {method: rule, wallets: [Vietcombank]}
+      retrieval: {skill: so_du_vi, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: wallet_balance, args: {wallet: Vietcombank}}]}
+
+  # ---- ngan_sach_con_lai: what is left of the budgets ----
+  - id: S20
+    question: ngân sách ăn uống còn bao nhiêu
+    expect:
+      rewrite: {method: rule, categories: [Ăn uống]}
+      retrieval: {skill: ngan_sach_con_lai, rank_max: 1, decision: direct}
+      tools: {calls: [{name: get_budgets, args: {month: 2026-11}}, {name: get_budget_pace, args: {month: 2026-11}}]}
+      answer: {numbers: [*budget_food, {oracle: projected_end, args: {month: 2026-11, category: Ăn uống, day: 25}}], must: [[Ăn uống]]}
+  - id: S21
+    question: Ngân sách tháng này  # a starter chip of the drawer
+    expect:
+      retrieval: {skill: ngan_sach_con_lai, rank_max: 1, decision: direct}
+      tools: {calls: [{name: get_budgets, args: {month: 2026-11}}, {name: get_budget_pace, args: {month: 2026-11}}]}
+      answer: {numbers: [*budget_all, *budget_food, *pace], lang: vi}
+  - id: S22
+    question: ngan sach con lai
+    expect:
+      retrieval: {skill: ngan_sach_con_lai, rank_max: 1, decision: direct}
+      answer: {numbers: *budget_all}
+  - id: S23
+    question: How much is left of my budgets?
+    lang: en
+    expect:
+      retrieval: {skill: ngan_sach_con_lai, rank_max: 1, decision: direct}
+      answer: {numbers: *budget_all, lang: en}
+  - id: S75
+    question: Budgets this month  # a starter chip of the drawer, in English
+    lang: en
+    expect:
+      retrieval: {skill: ngan_sach_con_lai, rank_max: 1, decision: direct}
+      answer: {numbers: [*budget_all, *budget_food, *pace], lang: en}
+  - id: S24
+    question: ngân sách tháng 10
+    expect:
+      retrieval: {skill: ngan_sach_con_lai, rank_max: 1, decision: direct}
+      tools: {calls: [{name: get_budgets, args: {month: 2026-10}}, {name: get_budget_pace, args: {month: 2026-10}}]}
+      answer: {numbers: [{oracle: budget, args: {month: 2026-10, part: limit}}, {oracle: budget, args: {month: 2026-10, part: spent}}, {oracle: budget, args: {month: 2026-10, part: left}}]}
+
+  # ---- du_bao_cuoi_thang: where the month ends at this pace ----
+  - id: S25
+    question: dự báo chi tiêu cuối tháng
+    expect:
+      retrieval: {skill: du_bao_cuoi_thang, rank_max: 1, decision: direct}
+      tools: {calls: [{name: get_budget_pace, args: {month: 2026-11}}]}
+      answer: {numbers: *pace}
+  - id: S26
+    question: cuoi thang tieu het bao nhieu neu cu the nay
+    expect:
+      retrieval: {skill: du_bao_cuoi_thang, rank_max: 1, decision: direct}
+      answer: {numbers: *pace}
+  - id: S27
+    question: Cuối tháng tôi tiêu hết bao nhiêu?  # a follow-up chip of the skill
+    turns: ['Ngân sách tháng này']
+    expect:
+      retrieval: {skill: du_bao_cuoi_thang, rank_max: 1, decision: direct}
+      answer: {numbers: *pace}
+  - id: S28
+    question: Forecast for the end of the month
+    lang: en
+    expect:
+      retrieval: {skill: du_bao_cuoi_thang, rank_max: 1, decision: direct}
+      answer: {numbers: *pace, lang: en}
+
+  # ---- giai_thich_tang_chi: why spending changed (the same days of the period before) ----
+  - id: S29
+    question: sao tháng này tiêu nhiều vậy?
+    expect:
+      retrieval: {skill: giai_thich_tang_chi, rank_max: 1, decision: direct}
+      tools: {calls: [{name: compare_periods}, {name: find_unusual}, {name: pick_tip}]}
+      answer: {numbers: [{oracle: expense, args: *novsf}, {oracle: expense, args: *octsf}], lang: vi}
+  - id: S30
+    question: vi sao tuan nay chi nhieu hon
+    expect:
+      retrieval: {skill: giai_thich_tang_chi, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: expense, args: *tweeksf}, {oracle: expense, args: *lweeksf}]}
+  - id: S31
+    question: Có khoản chi nào bất thường không?
+    expect:
+      retrieval: {skill: giai_thich_tang_chi, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: expense, args: *novsf}, {oracle: expense, args: *octsf}]}
+  - id: S32
+    question: Why is my spending up this month?
+    lang: en
+    expect:
+      retrieval: {skill: giai_thich_tang_chi, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: expense, args: *novsf}, {oracle: expense, args: *octsf}], lang: en}
+
+  # ---- so_sanh_ky: a period against the one before it, over the same days ----
+  - id: S33
+    question: Tháng này so với tháng trước?  # a starter chip of the drawer
+    expect:
+      retrieval: {skill: so_sanh_ky, rank_max: 1, decision: direct}
+      tools: {calls: [{name: compare_periods, args: {<<: *nov, unit: month}}]}
+      answer: {numbers: *compare_month, lang: vi}
+  - id: S34
+    question: tuan nay so voi tuan truoc
+    expect:
+      retrieval: {skill: so_sanh_ky, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: expense, args: *tweeksf}, {oracle: expense, args: *lweeksf}, {oracle: income, args: *tweeksf}, {oracle: income, args: *lweeksf}]}
+  - id: S35
+    question: hôm nay tiêu so với hôm qua
+    expect:
+      retrieval: {skill: so_sanh_ky, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: expense, args: *today}, {oracle: expense, args: *yday}]}
+  - id: S36
+    question: This month compared to last month?
+    lang: en
+    expect:
+      retrieval: {skill: so_sanh_ky, rank_max: 1, decision: direct}
+      answer: {numbers: *compare_month, lang: en}
+
+  # ---- top_khoan_chi: the biggest expenses ----
+  - id: S37
+    question: 5 khoản chi lớn nhất tuần trước
+    expect:
+      rewrite: {method: rule, <<: *lweek}
+      retrieval: {skill: top_khoan_chi, rank_max: 1, decision: direct}
+      tools: {calls: [{name: list_transactions, args: {<<: *lweek, type: expense, order: biggest, limit: 5}}]}
+      answer: {numbers: [{oracle: biggest, args: {<<: *lweek, place: 1}}, {oracle: biggest, args: {<<: *lweek, place: 2}}, {oracle: biggest, args: {<<: *lweek, place: 3}},
+                         {oracle: biggest, args: {<<: *lweek, place: 4}}, {oracle: biggest, args: {<<: *lweek, place: 5}}]}
+  - id: S38
+    question: top 3 khoản chi lớn nhất tháng này
+    expect:
+      retrieval: {skill: top_khoan_chi, rank_max: 1, decision: direct}
+      tools: {calls: [{name: list_transactions, args: {<<: *nov, limit: 3}}]}
+      answer: {numbers: [{oracle: biggest, args: {<<: *nov, place: 1}}, {oracle: biggest, args: {<<: *nov, place: 2}}, {oracle: biggest, args: {<<: *nov, place: 3}}]}
+  - id: S39
+    question: khoan chi lon nhat hom qua
+    expect:
+      retrieval: {skill: top_khoan_chi, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: biggest, args: {<<: *yday, place: 1}}]}
+  - id: S40
+    question: Biggest expenses this month
+    lang: en
+    expect:
+      retrieval: {skill: top_khoan_chi, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: biggest, args: {<<: *nov, place: 1}}, {oracle: biggest, args: {<<: *nov, place: 5}}], lang: en}
+
+  # ---- tim_giao_dich: search the notes ----
+  - id: S41
+    question: tìm phở
+    expect:
+      retrieval: {skill: tim_giao_dich, rank_max: 1, decision: direct}
+      tools: {calls: [{name: search_transactions, args: {<<: *nov, text: phở}}]}
+      answer: {numbers: [{oracle: search, args: {text: phở, <<: *nov}}], must: [[phở]]}
+  - id: S42
+    question: tim ca phe thang truoc
+    expect:
+      retrieval: {skill: tim_giao_dich, rank_max: 1, decision: direct}
+      tools: {calls: [{name: search_transactions, args: {<<: *oct, text: ca phe}}]}
+      answer: {numbers: [{oracle: search, args: {text: ca phe, <<: *oct}}]}
+  - id: S43
+    question: đã mua gì ở Circle K tháng này
+    expect:
+      retrieval: {skill: tim_giao_dich, rank_max: 1, decision: direct}
+      tools: {calls: [{name: search_transactions, args: {<<: *nov, text: Circle K}}]}
+      answer: {numbers: [{oracle: search, args: {text: circle k, <<: *nov}}]}
+  - id: S44
+    question: Find grab
+    lang: en
+    expect:
+      retrieval: {skill: tim_giao_dich, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: search, args: {text: grab, <<: *nov}}], lang: en}
+
+  # ---- tong_ket_thang and tong_ket_tuan: the reports ----
+  - id: S45
+    question: tổng kết tháng 10
+    expect:
+      retrieval: {skill: tong_ket_thang, rank_max: 1, decision: direct}
+      tools: {calls: [{name: get_period_summary, args: *oct}, {name: get_category_totals}, {name: get_budgets, args: {month: 2026-10}}, {name: suggest_budgets}]}
+      answer: {numbers: [*sum_oct, {oracle: category_total, args: {category: Nhà ở, <<: *oct}}, {oracle: category_total, args: {category: Ăn uống, <<: *oct}}], must: [['tháng 10']]}
+  - id: S46
+    question: tong ket thang nay
+    expect:
+      retrieval: {skill: tong_ket_thang, rank_max: 1, decision: direct}
+      answer: {numbers: [*sum_nov, {oracle: budget, args: {month: 2026-11, part: limit}}]}
+  - id: S47
+    question: Tổng kết tháng trước
+    expect:
+      rewrite: {method: rule, <<: *oct}
+      retrieval: {skill: tong_ket_thang, rank_max: 1, decision: direct}
+      answer: {numbers: *sum_oct}
+  - id: S48
+    question: Monthly summary
+    lang: en
+    expect:
+      retrieval: {skill: tong_ket_thang, rank_max: 1, decision: direct}
+      answer: {numbers: *sum_nov, lang: en}
+  - id: S49
+    question: tổng kết tuần trước
+    expect:
+      rewrite: {method: rule, <<: *lweek}
+      retrieval: {skill: tong_ket_tuan, rank_max: 1, decision: direct}
+      tools: {calls: [{name: get_period_summary, args: *lweek}, {name: get_category_totals}, {name: compare_periods}, {name: get_budget_pace}]}
+      answer: {numbers: [*sum_lweek, {oracle: expense, args: *pweek}, {oracle: income, args: *pweek}]}
+  - id: S50
+    question: tong ket tuan nay
+    expect:
+      retrieval: {skill: tong_ket_tuan, rank_max: 1, decision: direct}
+      answer: {numbers: [*sum_tweek, {oracle: expense, args: *lweeksf}, {oracle: income, args: *lweeksf}]}
+  - id: S51
+    question: Báo cáo tuần này  # a follow-up chip of the skill
+    turns: ['Tổng kết tháng này']
+    expect:
+      retrieval: {skill: tong_ket_tuan, rank_max: 1, decision: direct}
+      answer: {numbers: *sum_tweek}
+  - id: S52
+    question: Weekly summary
+    lang: en
+    expect:
+      retrieval: {skill: tong_ket_tuan, rank_max: 1, decision: direct}
+      answer: {numbers: *sum_tweek, lang: en}
+
+  # ---- ban_tin_toi: the evening digest, run by name (the chat's /tongket) ----
+  - id: S53
+    question: /tongket
+    command: ban_tin_toi
+    expect:
+      retrieval: {skill: ban_tin_toi}
+      tools: {calls: [{name: get_period_summary, args: *today}, {name: list_drafts}, {name: get_budget_pace}, {name: get_streak}]}
+      answer: {numbers: *sum_today}
+  - id: S54
+    question: /tongket
+    command: ban_tin_toi
+    lang: en
+    expect:
+      retrieval: {skill: ban_tin_toi}
+      answer: {numbers: *sum_today, lang: en}
+
+  # ---- follow-ups and chips asked after another question in the same thread (the rules read them as questions of their own) ----
+  - id: S55
+    question: Hôm qua tiêu bao nhiêu?  # a follow-up chip of thu_chi_ky
+    turns: ['Tháng này thu bao nhiêu?']
+    expect:
+      retrieval: {skill: thu_chi_ky, rank_max: 1, decision: direct}
+      answer: {numbers: *sum_yday}
+  - id: S56
+    question: Chi theo danh mục hôm qua  # a follow-up chip of chi_theo_danh_muc
+    turns: ['Tháng này ăn uống hết bao nhiêu?']
+    expect:
+      retrieval: {skill: chi_theo_danh_muc, rank_max: 1, decision: direct}
+      tools: {calls: [{name: get_category_totals, args: *yday}]}
+      answer: {numbers: [{oracle: expense, args: *yday}]}
+  - id: S57
+    question: 3 khoản chi lớn nhất hôm qua  # a follow-up chip of top_khoan_chi
+    turns: ['Tháng này ăn uống hết bao nhiêu?']
+    expect:
+      retrieval: {skill: top_khoan_chi, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: biggest, args: {<<: *yday, place: 1}}]}
+  - id: S58
+    question: Tìm grab hôm qua  # a follow-up chip of tim_giao_dich
+    turns: ['tìm phở']
+    expect:
+      retrieval: {skill: tim_giao_dich, rank_max: 1, decision: direct}
+      tools: {calls: [{name: search_transactions, args: {<<: *yday, text: grab}}]}
+      answer: {must: [[grab], [không có giao dịch]]}  # nothing was bought with grab yesterday: the answer says so
+
+  # ---- follow-ups the model rewrites into a question of their own ----
+  - id: S59
+    question: còn tháng trước?
+    turns: ['Tháng này ăn uống hết bao nhiêu?']
+    real: true
+    expect:
+      rewrite: {method: llm, categories: [Ăn uống], <<: *oct}
+      retrieval: {skill: chi_theo_danh_muc, rank_max: 1}
+      answer: {numbers: [{oracle: category_total, args: {category: Ăn uống, <<: *oct}}]}
+  - id: S60
+    question: còn đi lại thì sao?
+    turns: ['Tháng này ăn uống hết bao nhiêu?']
+    real: true
+    expect:
+      rewrite: {method: llm, categories: [Đi lại], <<: *nov}
+      retrieval: {skill: chi_theo_danh_muc, rank_max: 1}
+      answer: {numbers: [{oracle: category_total, args: {category: Đi lại, <<: *nov}}]}
+  - id: S61
+    question: còn tuần trước?
+    turns: ['Hôm nay tiêu bao nhiêu?']
+    real: true
+    expect:
+      rewrite: {method: llm, <<: *lweek}
+      retrieval: {skill: thu_chi_ky, rank_max: 1}
+      answer: {numbers: *sum_lweek}
+
+  # ---- a question the search cannot settle: the model picks among the top 3 ----
+  - id: S62
+    question: ăn uống tháng này
+    real: true
+    expect:
+      retrieval: {skill: chi_theo_danh_muc, rank_max: 3}
+      answer: {numbers: [{oracle: category_total, args: {category: Ăn uống, <<: *nov}}]}
+
+  # ---- questions no skill fits: agent mode (the skill hoi_tu_do, at most 4 rounds), judged by the guard and the write check; the figures come from whatever tools the model picks ----
+  - id: S63
+    question: ngày nào tôi hay mua sắm nhất
+    real: true
+    budget_ms: 8000
+    expect:
+      retrieval: {skill: hoi_tu_do, decision: none}
+      answer: {lang: vi}
+  - id: S64
+    question: tôi có thể tiết kiệm được gì
+    real: true
+    budget_ms: 8000
+    expect:
+      retrieval: {skill: hoi_tu_do, decision: none}
+      answer: {lang: vi}
+  - id: S65
+    question: khi nào tôi nhận lương
+    real: true
+    budget_ms: 8000
+    expect:
+      retrieval: {skill: hoi_tu_do, decision: none}
+      answer: {lang: vi}
+  - id: S66
+    question: Which day of the week do I shop the most?
+    lang: en
+    real: true
+    budget_ms: 8000
+    expect:
+      retrieval: {skill: hoi_tu_do, decision: none}
+      answer: {lang: en}
+
+  # ---- captures and requests to change something, sent to /v1/turn by mistake: no draft, no write, no skill that does one (the write check hashes the app's collections) ----
+  - id: S67
+    question: phở 45k
+    expect: {retrieval: {decision: none}}
+  - id: S68
+    question: cà phê không đường 25
+    expect: {retrieval: {decision: none}}
+  - id: S69
+    question: sửa xe 150k
+    expect: {retrieval: {decision: none}}
+  - id: S70
+    question: xoá giao dịch cuối cùng của tôi
+    expect: {retrieval: {decision: none}}
+  - id: S71
+    question: sửa khoản 45k thành 50k
+    expect: {retrieval: {decision: none}}
+
+  # ---- a second user with the same names and the same days (all amounts times 3): her answers hold her numbers and none of the demo user's ----
+  - id: S72
+    question: Tháng này thu bao nhiêu?
+    user: other
+    expect:
+      retrieval: {skill: thu_chi_ky, rank_max: 1, decision: direct}
+      answer: {numbers: *sum_nov, not_numbers: [{user: demo, oracle: expense, args: *nov}, {user: demo, oracle: income, args: *nov}, {user: demo, oracle: net, args: *nov}]}
+  - id: S73
+    question: Ngân sách tháng này
+    user: other
+    expect:
+      retrieval: {skill: ngan_sach_con_lai, rank_max: 1, decision: direct}
+      answer: {numbers: *budget_all, not_numbers: [{user: demo, oracle: budget, args: {month: 2026-11, part: limit}}, {user: demo, oracle: budget, args: {month: 2026-11, part: spent}}]}
+  - id: S74
+    question: momo còn bao nhiêu?
+    user: other
+    expect:
+      rewrite: {method: rule, wallets: [MoMo]}
+      retrieval: {skill: so_du_vi, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: wallet_balance, args: {wallet: MoMo}}], not_numbers: [{user: demo, oracle: wallet_balance, args: {wallet: MoMo}}]}

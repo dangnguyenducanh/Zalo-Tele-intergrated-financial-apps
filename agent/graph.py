@@ -504,7 +504,7 @@ def suggest_followups(state, deps):
 
 def save_turn(state, deps):
     """Complete the row that ingress inserted: the answer and everything that led to it."""
-    done = {'standalone': state['standalone'], 'skill': state['skillCode'], 'retrieval': state['retrieval'], 'toolCalls': state['toolCalls'],
+    done = {'standalone': state['standalone'], 'skill': state['skillCode'], 'retrieval': state['retrieval'], 'candidates': state['candidates'], 'toolCalls': state['toolCalls'],
             'facts': state['facts'], 'sources': state['sources'], 'followups': state['followups'], 'card': state['card'],
             'askBack': state['askBack'], 'answer': state['answer'] or None, 'route': state['route'], 'guard': state['guard'], 'model': state['model'], 'promptTokens': state['promptTokens'],
             'completionTokens': state['completionTokens'], 'steps': state['steps'], 'timingsMs': state['timingsMs']}
