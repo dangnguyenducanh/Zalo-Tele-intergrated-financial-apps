@@ -22,6 +22,11 @@
   "remaining_other": "Còn {{count}} câu hỏi hôm nay",
   "capped": "Hôm nay bạn đã hỏi đủ 30 câu, mai hỏi tiếp nhé",
   "cappedCommands": "Lệnh /today và /month trong Telegram và Zalo vẫn dùng được.",
+  "modelOff": {
+    "user": "Trợ lý AI đang tắt, chỉ trả lời theo mẫu",
+    "settings": "Bật lại trong Cài đặt",
+    "everyone": "Trợ lý AI đang tạm tắt, chỉ trả lời theo mẫu"
+  },
   "pending": "Đang trả lời…",
   "stop": "Dừng",
   "retry": "Thử lại",

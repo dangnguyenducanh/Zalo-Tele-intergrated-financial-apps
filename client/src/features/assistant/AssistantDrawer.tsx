@@ -1,9 +1,10 @@
-import { Box, Button, Chip, CircularProgress, Drawer, IconButton, Paper, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { Box, Button, Chip, CircularProgress, Drawer, IconButton, Link as MuiLink, Paper, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { assistantAskTaken, assistantClosed } from '@/app/uiSlice';
+import { useAuth } from '@/auth/useAuth';
 import { ChevronDown, SendHorizontal, Trash2, X } from '@/components/icons';
 import { apiErrorMessage } from '@/features/categories/helpers';
 import { isApiError } from '@/types/api';
@@ -50,6 +51,7 @@ const visuallyHidden = { position: 'absolute', width: '1px', height: '1px', marg
 function Panel({ titleId, inputRef }: { titleId: string; inputRef: RefObject<HTMLTextAreaElement | null> }) {
   const { t } = useTranslation('assistant');
   const dispatch = useAppDispatch();
+  const { user } = useAuth();
   const month = useAppSelector((s) => s.ui.month);
   const ask = useAppSelector((s) => s.ui.assistant.ask);
   const thread = useGetThreadQuery(undefined, { refetchOnMountOrArgChange: true });
@@ -68,6 +70,7 @@ function Panel({ titleId, inputRef }: { titleId: string; inputRef: RefObject<HTM
 
   const turns = thread.data?.turns ?? [];
   const remaining = thread.data?.ai.remainingToday;
+  const modelOff = thread.data?.ai.on === false; // the server's word: a question asked now would not reach the model (docs/05 §5.10.1)
   const capped = remaining === 0; // the web cap (30 a day, docs/02 §2.11.4) is used up
   const loading = thread.isFetching; // sending waits for the thread, so its answer is never overwritten by an older load
   const empty = !loading && turns.length === 0 && !sending && !failure;
@@ -176,6 +179,22 @@ function Panel({ titleId, inputRef }: { titleId: string; inputRef: RefObject<HTM
           <X size={20} strokeWidth={1.75} aria-hidden />
         </IconButton>
       </Box>
+
+      {modelOff && (
+        // A quiet line, not an error: questions are still sent and answered from templates. When this user's own switch is the reason, a link to it.
+        <Typography variant="caption" component="p" sx={{ m: 0, px: 2, py: 0.75, color: 'text.secondary', bgcolor: 'panel2', borderBottom: 1, borderColor: 'divider' }}>
+          {user?.assistantOn === false ? (
+            <>
+              {t('modelOff.user')}{' '}
+              <MuiLink component={Link} to="/settings" onClick={() => dispatch(assistantClosed())}>
+                {t('modelOff.settings')}
+              </MuiLink>
+            </>
+          ) : (
+            t('modelOff.everyone')
+          )}
+        </Typography>
+      )}
 
       <Box ref={scroller} sx={{ flex: 1, minHeight: 0, overflowY: 'auto', px: 2, py: 2 }}>
         {thread.isError && (

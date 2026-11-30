@@ -15,6 +15,9 @@ const userSchema = new mongoose.Schema(
     // The evening reminder (docs/02 §2.11.2 B1, decision D21): off, or daily (the evening digest, plus the weekly and monthly reports), or
     // weekly (the weekly and monthly reports only). The cron reads it; `/nhac toi|tuan|tat` and PATCH /users/me write it.
     notify: { type: String, enum: ['off', 'daily', 'weekly'], default: 'off' },
+    // The "Trợ lý" switch in Settings (docs/02 §2.11.5): off, the local model never runs for this user's questions; pipeline skills and templates still answer.
+    // A row saved before the field existed has none: services/agent.js reads a missing value as on.
+    assistantOn: { type: Boolean, default: true },
     // When every session was last revoked (theft or admin lock). A refresh that was already under way checks it (BUG-006).
     sessionsRevokedAt: { type: Date, default: null },
   },

@@ -379,7 +379,7 @@ describe('TC-F14-96 the thread, "Xoá" and the daily count', () => {
     const u = await newUser();
     const res = await u.thread();
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ turns: [], ai: { remainingToday: 30 } });
+    expect(res.body).toEqual({ turns: [], ai: { on: false, remainingToday: 30 } }); // `on`: the model is off by default (T64)
   });
 
   test('TC-F14-96 the thread is the last 6 answered, uncleared web turns of this user, oldest first, each with its question, text, route, facts, sources, followups and card', async () => {
@@ -421,7 +421,7 @@ describe('TC-F14-96 the thread, "Xoá" and the daily count', () => {
     expect(res.body.turns[1].card).toEqual(card); // the card is passed through unchanged
     expect(res.body.turns[0]).not.toHaveProperty('card'); // no card, no key
     for (const turn of res.body.turns) for (const key of ['userId', 'requestId', 'threadKey', 'channel', 'clearedAt', 'askBack']) expect(turn).not.toHaveProperty(key);
-    expect(res.body.ai).toEqual({ remainingToday: 30 - 11 }); // every web chat row of today counts, answered or not, cleared or not, in any web thread
+    expect(res.body.ai).toEqual({ on: false, remainingToday: 30 - 11 }); // every web chat row of today counts, answered or not, cleared or not, in any web thread
   });
 
   test('TC-F14-96 DELETE hides this user\'s web thread and changes nothing else: the rows stay, the other user and the other channel are untouched, the daily count is not given back', async () => {

@@ -9,7 +9,7 @@ import { messagesFor } from '../bot/core.js';
 import { requireAuth } from '../middleware/auth.js';
 import { AgentTurn } from '../models/AgentTurn.js';
 import { User } from '../models/User.js';
-import { agentConfigured, turn } from '../services/agent.js';
+import { agentConfigured, modelOn, turn } from '../services/agent.js';
 import { previewTransactions } from '../services/transactions.js';
 import { dayRange } from '../utils/vnTime.js';
 import { month } from './budgets.js';
@@ -100,7 +100,9 @@ router.get('/thread', async (req, res) => {
     .sort({ createdAt: -1, _id: -1 })
     .limit(THREAD_TURNS)
     .lean();
-  res.json({ turns: rows.reverse().map(toTurn), ai: { remainingToday: await remainingToday(req.user.id) } });
+  // ai.on: false when a question asked now would not reach the model (docs/05 §5.10.1); the drawer then says answers come from templates.
+  const [on, remaining] = await Promise.all([modelOn(req.user.id), remainingToday(req.user.id)]);
+  res.json({ turns: rows.reverse().map(toTurn), ai: { on, remainingToday: remaining } });
 });
 
 // "Xoá": hides the thread, the one write Express makes to an agent collection. Rows are never deleted, so the daily count stays.

@@ -22,6 +22,11 @@
   "remaining_other": "{{count}} questions left today",
   "capped": "You have asked all 30 questions for today, ask again tomorrow",
   "cappedCommands": "The /today and /month commands still work in Telegram and Zalo.",
+  "modelOff": {
+    "user": "The AI assistant is off: answers follow templates only",
+    "settings": "Turn it on in Settings",
+    "everyone": "The AI assistant is off for now: answers follow templates only"
+  },
   "pending": "Answering…",
   "stop": "Stop",
   "retry": "Try again",

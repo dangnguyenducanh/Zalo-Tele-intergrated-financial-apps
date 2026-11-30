@@ -343,3 +343,51 @@ test('TC-F14-152 reminder: when the save fails the old choice stays, an error sh
   expect(await screen.findByText('Đã lưu cách nhắc nhở')).toBeInTheDocument();
   await waitFor(() => expect(within(group).getByRole('radio', { name: 'Mỗi tối' })).toBeChecked());
 });
+
+// T64 (docs/05 §5.10.4): the "Trợ lý" switch, `assistantOn` (on by default), saved at once with PATCH /users/me like the reminder choice.
+const PRIVACY_VI = 'Câu hỏi được trả lời trên máy chủ của Sổ chi tiêu, không gửi cho bên thứ ba.';
+
+test('TC-F14-227 "Trợ lý": a switch that starts on, is read together with its privacy line, saves at once as { assistantOn } alone, and shows the saved value on the next visit', async () => {
+  const user = userEvent.setup();
+  const first = renderApp('/settings');
+
+  const toggle = await screen.findByRole('switch', { name: 'Trợ lý' });
+  expect(toggle).toBeChecked(); // on for a new user
+  expect(toggle).toHaveAccessibleDescription(PRIVACY_VI); // aria-describedby: read with the switch
+  expect(screen.getByRole('region', { name: 'Trợ lý' })).toHaveTextContent(PRIVACY_VI);
+
+  await user.click(toggle);
+  expect(await screen.findByText('Đã lưu cài đặt Trợ lý')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('switch', { name: 'Trợ lý' })).not.toBeChecked());
+  await user.click(screen.getByRole('switch', { name: 'Trợ lý' }));
+  await waitFor(() => expect(screen.getByRole('switch', { name: 'Trợ lý' })).toBeChecked());
+  expect(fake.patches).toEqual([{ assistantOn: false }, { assistantOn: true }]);
+  first.unmount();
+
+  resetFake({ ...LAN, assistantOn: false }, true); // a new visit shows the saved choice
+  renderApp('/settings');
+  expect(await screen.findByRole('switch', { name: 'Trợ lý' })).not.toBeChecked();
+});
+
+test('TC-F14-227 "Trợ lý" in English, and an account that has no assistantOn yet (an older server) shows it on', async () => {
+  resetFake({ ...LAN, language: 'en', assistantOn: undefined as unknown as boolean }, true);
+  renderApp('/settings');
+  const toggle = await screen.findByRole('switch', { name: 'Assistant' });
+  expect(toggle).toBeChecked();
+  expect(toggle).toHaveAccessibleDescription("Questions are answered on Sổ chi tiêu's own server and never sent to a third party.");
+});
+
+test('TC-F14-227 "Trợ lý": when the save fails the switch goes back to the saved value with an error, and the next try works', async () => {
+  const user = userEvent.setup();
+  server.use(http.patch('*/api/users/me', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x' } }, { status: 500 }), { once: true }));
+  renderApp('/settings');
+
+  const toggle = await screen.findByRole('switch', { name: 'Trợ lý' });
+  await user.click(toggle);
+  expect(await screen.findByText('Máy chủ gặp sự cố. Vui lòng thử lại sau.')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('switch', { name: 'Trợ lý' })).toBeChecked());
+
+  await user.click(screen.getByRole('switch', { name: 'Trợ lý' }));
+  expect(await screen.findByText('Đã lưu cài đặt Trợ lý')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('switch', { name: 'Trợ lý' })).not.toBeChecked());
+});

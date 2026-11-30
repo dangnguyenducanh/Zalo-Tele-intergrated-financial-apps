@@ -34,6 +34,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 | category-dialog | `/categories` (dialog) | dialog titled `Thêm danh mục chi` / `Add expense category` (categories:dialog.addTitle.expense); textbox `Tên danh mục` / `Category name` | `client/src/features/categories/CategoryDialog.tsx` |
 | budgets-page | `/budgets` | heading level 1 `Ngân sách` / `Budgets` (budgets:title); button `Thêm ngân sách` / `Add budget` (budgets:add) | `client/src/features/budgets/BudgetsPage.tsx` |
 | budget-dialog | `/budgets` (dialog) | dialog titled `Thêm ngân sách` / `Add budget` or `Sửa ngân sách` / `Edit budget` (budgets:dialog.*); textbox `Hạn mức (₫)` / `Limit (₫)` | `client/src/features/budgets/BudgetDialog.tsx` |
+| assistant-drawer | any signed-in page (Dashboard button) | button `Hỏi Sổ chi tiêu` / `Ask Sổ chi tiêu` (assistant:open) opens the dialog of the same name | `client/src/features/assistant/AssistantDrawer.tsx` |
 | bot-inbox | `/bot` | heading level 1 `Hộp thư bot` / `Bot inbox` (bot:title) | `client/src/features/bot/BotInboxPage.tsx` |
 | bot-receipt-upload | `/bot` | button `Chọn ảnh hoá đơn` / `Choose receipt photo` (bot:upload.button) | `client/src/features/bot/ReceiptUpload.tsx` |
 | bot-drafts | `/bot` | region `Bản nháp chờ duyệt` / `Drafts to review` (bot:drafts.title); per card button `Xác nhận` / `Confirm` | `client/src/features/bot/DraftList.tsx`, `DraftCard.tsx` |
@@ -42,6 +43,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 | settings-page | `/settings` | heading level 1 `Cài đặt` / `Settings` (settings:title) | `client/src/features/settings/SettingsPage.tsx` |
 | settings-profile | `/settings` | form `Hồ sơ` / `Profile`; textbox `Họ tên` / `Name` | `client/src/features/settings/ProfileForm.tsx` |
 | settings-preferences | `/settings` | form `Tuỳ chọn` / `Preferences`; radiogroup `Ngôn ngữ` / `Language` | `client/src/features/settings/PreferencesForm.tsx` |
+| settings-assistant | `/settings` | region `Trợ lý` / `Assistant`; switch `Trợ lý` / `Assistant` (settings:assistant.label) | `client/src/features/settings/AssistantForm.tsx` |
 | settings-reminder | `/settings` | region `Nhắc nhở` / `Reminders`; radiogroup `Nhắc nhở` / `Reminders` | `client/src/features/settings/ReminderForm.tsx` |
 | settings-password | `/settings` | form `Đổi mật khẩu` / `Change password`; `getByLabelText(/Mật khẩu hiện tại/)` | `client/src/features/settings/PasswordForm.tsx` |
 | settings-sessions | `/settings` | region `Thiết bị đang đăng nhập` / `Logged-in devices` | `client/src/features/settings/SessionsList.tsx` |
@@ -687,6 +689,27 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - State indicators: helper `Ví dụ: 2tr, 500k hoặc 2.000.000` / `For example: 2tr, 500k or 2,000,000` (budgets:fields.limitHelp); errors `Nhập số tiền lớn hơn 0, ví dụ 2tr hoặc 2.000.000` / `Enter an amount above 0, for example 2tr or 2,000,000` (validation.limit), `Tối đa {{max}}` / `At most {{max}}` (validation.limitMax), `Mọi danh mục chi đã có ngân sách trong tháng này.` / `Every expense category already has a budget this month.` (validation.category); server alert `Danh mục này đã có ngân sách cho tháng đã chọn.` / `This category already has a budget for the selected month.` (errors:BUDGET_EXISTS); snackbar `Đã lưu ngân sách` / `Budget saved` (budgets:saved)
 - **Verification / Triage Notes:** The category field is a native select (`slotProps.select.native`), so use `selectOption` by label or value and not a click on a listbox. The dialog is created against the month in `uiSlice.month`. Switch the month before opening it. Unverified against a live app.
 
+## Assistant drawer
+- **ID:** `assistant-drawer`
+- **Source Entry Points:**
+  - UI: `client/src/features/assistant/AssistantButton.tsx` (Dashboard header), `client/src/features/assistant/AssistantDrawer.tsx` (mounted once in `AppLayout`), `client/src/features/assistant/CaptureCard.tsx`
+  - API / state: `client/src/features/assistant/assistantApi.ts` (`getThread`, `chat`, `clearThread`), `server/src/routes/assistant.js` (`POST /api/assistant/chat`, `GET` and `DELETE /api/assistant/thread`), `server/src/services/agent.js` (`turn`, `allowLlm`, `modelOn`)
+  - Bot (if any): the same questions in Telegram and Zalo (`/hoi`), see the bot sections
+- **Sub-features:**
+  - `Thread`: the last 6 answered turns; each answer has a badge `Theo mẫu` / `Template` or `AI`, its facts behind a `Số liệu` / `Figures` button, a sources line and follow-up chips under the newest one. `Xoá` hides the thread and gives no question back.
+  - `Model-off line (T64)`: when `GET /api/assistant/thread` answers `ai.on: false`, a quiet line under the title. The user's own "Trợ lý" off: `Trợ lý AI đang tắt, chỉ trả lời theo mẫu` / `The AI assistant is off: answers follow templates only` with a link `Bật lại trong Cài đặt` / `Turn it on in Settings` (assistant:modelOff.settings) to `/settings`, which closes the drawer. Otherwise (the admin switch, `ASSISTANT_ENABLED`, vLLM down): `Trợ lý AI đang tạm tắt, chỉ trả lời theo mẫu` / `The AI assistant is off for now: answers follow templates only`, no link. Questions are still sent.
+- **User Navigation Path:**
+  1. Open `/login`, sign in as userA → wait for the app shell
+  2. On `/`, click the button `Hỏi Sổ chi tiêu` / `Ask Sổ chi tiêu` (assistant:open; icon only on phones, the name stays) or the QuickAdd question chip
+  3. Wait for the dialog `Hỏi Sổ chi tiêu` / `Ask Sổ chi tiêu`
+- **Shortcuts:** Enter sends, Shift+Enter adds a line, Esc closes. **Bot commands:** none here.
+- **Programmatic Selectors:**
+  - Route: none (a right-hand drawer over the current page)
+  - Container: role `dialog` named `Hỏi Sổ chi tiêu` / `Ask Sổ chi tiêu`; thread role `log` named `Cuộc trò chuyện` / `Conversation` (assistant:thread)
+  - Inputs: role `textbox` named `Câu hỏi của bạn` / `Your question` (assistant:input.label); send button `Gửi` / `Send`; starter chips in a group `Câu hỏi gợi ý` / `Suggested questions`
+  - State indicators: `Còn {N} câu hỏi hôm nay` / `{N} questions left today`; the model-off line above; the error bubbles `Trợ lý đang bận bảo trì, thử lại sau` and `Trợ lý đang trả lời nhiều người, thử lại sau vài giây` with `Thử lại`
+- **Verification / Triage Notes:** Needs a logged-in user and an agent stub (the end-to-end server stubs it). With `ASSISTANT_ENABLED` unset (the default) `ai.on` is false, so the "for now" line shows for every user and the badge is always `Theo mẫu`.
+
 ## Bot inbox page
 - **ID:** `bot-inbox`
 - **Source Entry Points:**
@@ -831,8 +854,8 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - API / state: `client/src/features/settings/settingsApi.ts`, `client/src/features/settings/useSaveProfile.ts`, `client/src/auth/usersApi.ts` (`PATCH /users/me`), `server/src/routes/users.js`, `server/src/routes/sessions.js`, `server/src/services/users.js`, `server/src/services/sessions.js`
   - Bot (if any): none
 - **Sub-features:**
-  - `Profile`, `Preferences`, `Reminders`, `Password`, `Sessions`: see the five sections below. Each saves on its own.
-  - Layout: two columns from the `md` breakpoint (profile, preferences and reminders on the left, password and sessions on the right).
+  - `Profile`, `Preferences`, `Assistant`, `Reminders`, `Password`, `Sessions`: see the six sections below. Each saves on its own.
+  - Layout: two columns from the `md` breakpoint (profile, preferences, assistant and reminders on the left, password and sessions on the right).
 - **User Navigation Path:**
   1. Open `/login`, sign in as userA → wait for the app shell
   2. Click the account menu button `Tài khoản` / `Account` (common:account.menu), then menu item `Cài đặt` / `Settings` (common:account.settings); or the navigation link `Cài đặt` / `Settings` (common:nav.settings; on a phone it is in the `Thêm` / `More` sheet); or open `/settings`
@@ -841,7 +864,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 - **Programmatic Selectors:**
   - Route: `/settings`
   - Container: heading level 1 `Cài đặt` / `Settings` (settings:title); document title `Cài đặt · Sổ chi tiêu`
-  - Primary action: see the five sections below
+  - Primary action: see the six sections below
   - State indicators: snackbar messages per form; errors as Alerts inside each form
 - **Verification / Triage Notes:** Needs a logged-in user. Page parts load `GET /wallets` and `GET /sessions`. Not admin-only.
 
@@ -890,6 +913,26 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - Inputs: role `radiogroup` (`[name="language"]`) in a `group` (fieldset) with legend `Ngôn ngữ` / `Language` (settings:preferences.language), radios named `Tiếng Việt` and `English` (the same in both UI languages, each in its own `lang`); role `radiogroup` (`[name="theme"]`) in a group with legend `Giao diện` / `Theme` (settings:preferences.theme), radios `Sáng`/`Light`, `Tối`/`Dark`, `Theo hệ thống`/`Same as system`
   - State indicators: snackbar `Đã lưu tuỳ chọn` / `Preferences saved` (shown in the newly chosen language); if the profile save fails, a warning snackbar `common:preferenceNotSaved` (the choice still applies on this device until reload)
 - **Verification / Triage Notes:** The language and theme apply on this device at Save, before the server answers. The app bar has separate language and theme buttons (app shell scanner); a change made there shows up in these radios too.
+
+## Settings: assistant
+- **ID:** `settings-assistant`
+- **Source Entry Points:**
+  - UI: `client/src/features/settings/AssistantForm.tsx`, `client/src/features/settings/useSaveProfile.ts`
+  - API / state: `client/src/auth/usersApi.ts` (`PATCH /users/me { assistantOn }`), `server/src/routes/users.js` (`assistantOn: boolean`), `server/src/services/agent.js` (`allowLlm`)
+  - Bot (if any): none
+- **Sub-features:**
+  - `Assistant switch`: one switch `Trợ lý` / `Assistant`, on by default (a user saved before the field existed, or a server that sends none, shows on). Off closes the AI model for this user's questions only: the drawer and the bots still answer from templates. It saves at once; there is no Save button.
+  - `Privacy line`: `Câu hỏi được trả lời trên máy chủ của Sổ chi tiêu, không gửi cho bên thứ ba.` / `Questions are answered on Sổ chi tiêu's own server and never sent to a third party.` (settings:assistant.privacy), tied to the switch with `aria-describedby`.
+- **User Navigation Path:**
+  1. Open `/settings` (see `settings-page`)
+  2. In the region `Trợ lý` / `Assistant`, click the switch → wait for snackbar `Đã lưu cài đặt Trợ lý` / `Assistant setting saved`
+- **Shortcuts:** none. **Bot commands:** none.
+- **Programmatic Selectors:**
+  - Route: `/settings`
+  - Container: region (`section`) named `Trợ lý` / `Assistant` (settings:assistant.title, h2), between Preferences and Reminders
+  - Inputs: role `switch` named `Trợ lý` / `Assistant` (settings:assistant.label), accessible description = the privacy line
+  - State indicators: snackbar `Đã lưu cài đặt Trợ lý` / `Assistant setting saved` (settings:assistant.saved); on a failed save an error snackbar and the switch goes back to the saved value; the switch is disabled while a save runs
+- **Verification / Triage Notes:** Starts from the signed-in user's `assistantOn` (default `true`). The switch sends `{ assistantOn }` only. With the model off globally (the default: `ASSISTANT_ENABLED` unset) the switch still saves, and the drawer shows its own line either way.
 
 ## Settings: reminders
 - **ID:** `settings-reminder`
@@ -963,8 +1006,8 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 ## Admin: users
 - **ID:** `admin-users`
 - **Source Entry Points:**
-  - UI: `client/src/features/admin/AdminUsersPage.tsx`, `client/src/features/admin/tableSx.ts`, `client/src/components/ConfirmDialog.tsx`; guard `client/src/auth/AdminRoute.tsx` (route in `client/src/features/admin/routes.tsx`)
-  - API / state: `client/src/features/admin/adminApi.ts` (`getAdminUsers`, `updateAdminUser`, `getAdminStats`, `runDailyCron`), `server/src/routes/admin.js` (`GET /api/admin/users`, `PATCH /api/admin/users/:id`, `GET /api/admin/stats`, `POST /api/admin/cron/daily`; `requireAuth` plus `requireRole('admin')`), `server/src/services/admin.js`
+  - UI: `client/src/features/admin/AdminUsersPage.tsx`, `client/src/features/admin/ModelSwitch.tsx`, `client/src/features/admin/tableSx.ts`, `client/src/components/ConfirmDialog.tsx`; guard `client/src/auth/AdminRoute.tsx` (route in `client/src/features/admin/routes.tsx`)
+  - API / state: `client/src/features/admin/adminApi.ts` (`getAdminUsers`, `updateAdminUser`, `getAdminStats`, `runDailyCron`, `getAssistantSwitch`, `setAssistantSwitch`), `server/src/routes/admin.js` (`GET /api/admin/users`, `PATCH /api/admin/users/:id`, `GET /api/admin/stats`, `POST /api/admin/cron/daily`, `GET` and `PATCH /api/admin/assistant`; `requireAuth` plus `requireRole('admin')`), `server/src/services/admin.js`
   - Bot (if any): none
 - **Sub-features:**
   - `System stats`: four cards in a `dl`: users, active in 7 days, linked chats (with a Telegram/WhatsApp/Zalo breakdown), transactions (with a source breakdown).
@@ -975,6 +1018,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - `Pagination`: shown only when there is more than one page.
   - Only the actions that change something are offered per row (no `Khoá` on a locked account).
   - `Run now`: button `Chạy ngay` / `Run now` beside the heading (admin:users.cron.run) runs the daily cron once (`POST /api/admin/cron/daily`). The button waits while it runs; a snackbar shows the counts (`admin:users.cron.done`: users, sent, waiting for Zalo, stored only, skipped, failed; a warning when `failed` is above 0). A second press the same day sends nothing again.
+  - `Assistant AI model switch`: switch `Mô hình AI của trợ lý` / `Assistant AI model` (admin:users.assistant.label) under `Chạy ngay`, the runtime switch for the local model (`GET` and `PATCH /api/admin/assistant`). It saves at once; a snackbar says `Đã bật mô hình AI cho mọi người.` / `AI model turned on for everyone.` or the `tắt` / off one (admin:users.assistant.on, off). Its description (`aria-describedby`) says the assistant still answers from templates while it is off, and, when the server has `ASSISTANT_ENABLED` false, that the model stays off whatever the switch says. It is not shown when its read fails.
 - **User Navigation Path:**
   1. Open `/login`, sign in as an admin → wait for the app shell
   2. Click navigation link `Quản trị người dùng` / `Manage users` (common:nav.adminUsers; shown only for admins), or open `/admin/users`
@@ -984,12 +1028,12 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 - **Programmatic Selectors:**
   - Route: `/admin/users`. A non-admin sees the forbidden page: heading `Không có quyền truy cập` / `Access denied` text from `common:forbidden.title` (en wording not read; use the key), body `common:forbidden.body`.
   - Container: heading level 1 `Quản trị người dùng` / `Manage users` (admin:users.title); search landmark role `search`; table region (role `region`, focusable) named by its caption `Số người dùng tìm thấy: {N}` / `Users found: {N}` (admin:users.caption)
-  - Primary action: button `Chạy ngay` / `Run now`, described by the line under it; row buttons, aria-label `<action> <user name>`: `Khoá {name}` / `Lock {name}`, `Mở khoá {name}` / `Unlock {name}`, `Cấp quyền quản trị {name}` / `Make admin {name}`, `Bỏ quyền quản trị {name}` / `Remove admin {name}` (admin:users.lock, unlock, makeAdmin, removeAdmin)
+  - Primary action: button `Chạy ngay` / `Run now`, described by the line under it; switch `Mô hình AI của trợ lý` / `Assistant AI model`, described by its help line; row buttons, aria-label `<action> <user name>`: `Khoá {name}` / `Lock {name}`, `Mở khoá {name}` / `Unlock {name}`, `Cấp quyền quản trị {name}` / `Make admin {name}`, `Bỏ quyền quản trị {name}` / `Remove admin {name}` (admin:users.lock, unlock, makeAdmin, removeAdmin)
   - Inputs: `[name="q"]` role `searchbox`, `Tìm theo tên hoặc email` / `Search by name or email` (max 100); `[name="role"]` role `combobox` (native select), `Vai trò` / `Role`, options `Tất cả` / `All`, `Người dùng` / `User`, `Quản trị viên` / `Administrator`; `[name="status"]` role `combobox`, `Trạng thái` / `Status`, options `Tất cả` / `All`, `Đang hoạt động` / `Active`, `Đã khoá` / `Locked`; submit button `Tìm` / `Search` (admin:users.apply)
   - Dialog: role `dialog` with the title from `admin:users.confirm.<action>.title` (for example `Khoá tài khoản này?` / `Lock this account?`) and message with name and email; buttons `Huỷ` / `Cancel` (focused first) and a confirm button named like the action (`Khoá` / `Lock`, `Mở khoá` / `Unlock`, `Cấp quyền quản trị` / `Make admin`, `Bỏ quyền quản trị` / `Remove admin`); lock and remove-admin are styled destructive
   - Pagination: role `navigation` (MUI Pagination), buttons aria-label `Trang {n}` / `Page {n}`, `Trang đầu` / `First page`, `Trang cuối` / `Last page`, `Trang sau` / `Next page`, `Trang trước` / `Previous page` (admin:users.pagination.*)
   - State indicators: caption shows `Đang tải…` / `Loading…` until loaded; empty row `Không có người dùng nào khớp với bộ lọc.` / `No users match these filters.`; error Alert (`errors:GENERIC` text) with button `Thử lại` / `Retry` (admin:retry); snackbars `admin:users.done.<action>` (for example `Đã khoá {name} và đăng xuất trên mọi thiết bị.` / `{name} is locked and logged out everywhere.`); error snackbar from the API code, e.g. `LAST_ADMIN`
-- **Verification / Triage Notes:** Needs a seeded admin user and at least one other user (two for pagination: more than 20 users). Locking or demoting the last admin fails with `LAST_ADMIN`. A row for your own account also offers lock and remove-admin. Role changes take effect in the target user's session within 15 minutes (token lifetime), so a test of the promoted user's access should log in again. Pressing Search with the same filters again refetches. There are no runtime feature switches or flags in the admin area; it contains users, stats and default categories only.
+- **Verification / Triage Notes:** Needs a seeded admin user and at least one other user (two for pagination: more than 20 users). Locking or demoting the last admin fails with `LAST_ADMIN`. A row for your own account also offers lock and remove-admin. Role changes take effect in the target user's session within 15 minutes (token lifetime), so a test of the promoted user's access should log in again. Pressing Search with the same filters again refetches. The one runtime switch in the admin area is the assistant AI model switch, which writes `appSettings` (no redeploy) and only closes the model gate: with `ASSISTANT_ENABLED` unset or false on the server the model stays off whatever it says.
 
 ## Admin: default categories
 - **ID:** `admin-categories`

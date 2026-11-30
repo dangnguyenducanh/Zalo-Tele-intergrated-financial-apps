@@ -10,6 +10,7 @@ import enText from '../src/bot/messages.en.js';
 import viText from '../src/bot/messages.vi.js';
 import { env } from '../src/config/env.js';
 import { AgentTurn } from '../src/models/AgentTurn.js';
+import { AppSetting } from '../src/models/AppSetting.js';
 import { Category } from '../src/models/Category.js';
 import { ChannelUsage } from '../src/models/ChannelUsage.js';
 import { ChatLink } from '../src/models/ChatLink.js';
@@ -79,6 +80,8 @@ afterEach(async () => {
   sent.length = 0;
   env.AGENT_URL = AGENT_URL;
   env.AGENT_SECRET = AGENT_SECRET;
+  env.ASSISTANT_ENABLED = false;
+  env.ASSISTANT_CHANNELS = ['web', 'telegram', 'zalo', 'whatsapp'];
   await clearTestDb();
   await resetLoginLimit();
 });
@@ -425,6 +428,36 @@ test('TC-F14-103 Zalo: from 2,400 messages a month the assistant guard is off: n
   expect(textOf((await say(zalo, 'phở 45k'))[0])).toMatch(/^📝/);
   expect(await Transaction.countDocuments()).toBe(1); // the capture still lands
 });
+
+// The model gate on a chat's turn (docs/02 §2.11.4, T64): `allowLlm` is worked out in services/agent.js for every turn, so a question, `/hoi` and a
+// command that names its skill all carry it. The matrix of each condition is in assistantGate.test.js; this is the chat half.
+for (const p of platforms) {
+  test(`TC-F14-221 ${p.name}: a question, /hoi and /tongket carry allowLlm true with the gate open, and false when the user's "Trợ lý", the admin switch, ASSISTANT_ENABLED or this channel's place in ASSISTANT_CHANNELS closes it; the answer is the agent's either way`, async () => {
+    const user = await linkedUser(p);
+    agent();
+    const ask = async (label) => {
+      for (const text of ['tháng này tiêu bao nhiêu', '/hoi tuần này tiêu bao nhiêu', '/tongket']) {
+        const replies = await say(p, text);
+        expect([label, text, replies.length]).toEqual([label, text, 1]);
+        expect([label, text, stub.calls.at(-1).body.allowLlm]).toEqual([label, text, label === 'open']);
+      }
+    };
+
+    expect(env.ASSISTANT_ENABLED).toBe(false); // the default
+    await ask('ASSISTANT_ENABLED unset');
+    env.ASSISTANT_ENABLED = true;
+    await ask('open');
+    await AppSetting.create({ _id: 'global', assistantEnabled: false });
+    await ask('the admin switch off');
+    await AppSetting.deleteMany({});
+    await User.updateOne({ _id: user.id }, { assistantOn: false });
+    await ask("the user's switch off");
+    await User.updateOne({ _id: user.id }, { assistantOn: true });
+    env.ASSISTANT_CHANNELS = ['web'].concat(platforms.filter((other) => other !== p).map((other) => other.name));
+    await ask('channel not listed');
+    expect(stub.calls).toHaveLength(15);
+  });
+}
 
 // ---- channel limits ----
 

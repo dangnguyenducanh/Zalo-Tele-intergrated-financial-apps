@@ -49,11 +49,13 @@ A `linkCodes` row belongs to one user (a code made on the website) or to none (a
 | `language` | String | `vi` \| `en`, default `vi` |
 | `theme` | String | `light` \| `dark` \| `system`, default `system` |
 | `defaultWalletId` | ObjectId → Wallet \| null | used by the bot parser and for receipt drafts; cleared when that wallet is archived or deleted. `PATCH /users/me` accepts any of the user's own non-deleted wallets, archived ones included. |
+| `notify` | String | `off` \| `daily` \| `weekly`, default `off`; the B1 reminder choice (built, T53, §3.7) |
+| `assistantOn` | Boolean | default `true`; the "Trợ lý" switch in Settings (built, T64). Off: the local model never runs for this user's questions; pipeline skills and templates still answer. A row saved before the field existed has none and counts as on. It covers questions only (§3.7) |
 | `sessionsRevokedAt` | Date \| null | set by "revoke every session" (theft, admin lock) and by "log out other devices" / a password change (BUG-010) **before** they revoke sessions; a refresh that was already rotating re-reads it after opening its new session and revokes that session too if the stamp is not older than the chain's login (`sessions.chainStartedAt`) (BUG-006). Never sent to the client. |
 
 Indexes: `{ email: 1 }` unique.
 
-*Planned (§2.11, see §3.7):* two fields: `assistantOn` and `notify` (`notify` is built, T53). *Planned (§2.12, see §3.8):* no change.
+*Built (§2.11, see §3.7):* `notify` (T53) and `assistantOn` (T64). *Planned (§2.12, see §3.8):* no change.
 
 ### `sessions` (refresh tokens)
 
@@ -424,9 +426,9 @@ The candidate list always comes from the user's non-deleted `categories`, so a r
 - Thresholds read from it (§2.11.2, §2.11.6), Zalo: `proactive` messages stop at 2,000, **every assistant answer** (template or model, not only the model) at 2,400, and from 2,850 only capture and linking replies are sent (decision D20: linking replies stay on so a user can finish linking). WhatsApp (T70): assistant answers off at 800, and at 950 every reply stops (captures still land in the Bot inbox).
 - `maySend(platform, kind)` reads the row. When it cannot be read the message is sent and the failure is logged; a counting failure is logged and never fails a send.
 
-#### `appSettings` (planned)
+#### `appSettings` (built, T64)
 
-One document, `{ _id: 'global', assistantEnabled: Boolean }`: the admin's runtime switch for the local model. Express reads it on every question, so turning the model off needs no redeploy. A missing document means the value of `ASSISTANT_ENABLED` ([04-backend.md §4.2](04-backend.md)). The agent service never reads it: Express sends the result of the gate with each turn.
+One document, `{ _id: 'global', assistantEnabled: Boolean }`: the admin's runtime switch for the local model (`models/AppSetting.js`; `PATCH /api/admin/assistant` creates it on the first change). Express reads it on every turn that could use the model (only when `ASSISTANT_ENABLED` is true: with it false the collection is not read), so turning the model off needs no redeploy. A missing document means the value of `ASSISTANT_ENABLED` ([04-backend.md §4.2](04-backend.md)); the switch can only close the gate below `ASSISTANT_ENABLED`, never open it. The agent service never reads it: Express sends the result of the gate with each turn.
 
 ### Embedding space (planned)
 
@@ -526,7 +528,7 @@ The role is created in Atlas (Database Access → Custom Roles); the steps are i
 
 | Collection | Field | Today | Planned |
 |---|---|---|---|
-| `users` | `assistantOn` | — | **new** Boolean, default `true`; the user's "Trợ lý" switch in Settings. Off: the local model never runs for this user's questions; pipeline skills and templates still answer. It covers questions only; a receipt photo follows `RECEIPT_READER`. It replaces the opt-in and admin-grant fields of the earlier plan |
+| `users` | `assistantOn` | — | **new, built (T64)** Boolean, default `true`; the user's "Trợ lý" switch in Settings (`PATCH /users/me { assistantOn }`). Off: the local model never runs for this user's questions; pipeline skills and templates still answer. It covers questions only; a receipt photo follows `RECEIPT_READER`. It replaces the opt-in and admin-grant fields of the earlier plan |
 | `users` | `notify` | — | **new, built (T53)** `off` \| `daily` \| `weekly`, default `off`; the B1 reminder choice (`/nhac toi\|tuan\|tat` in chat, `PATCH /users/me` on the web). The cron loops over active users whose `notify` is `daily` or `weekly` (a user saved before the field existed has none in the database and counts as `off`: the query names the two values instead of excluding `off`); `daily` gets the evening digest, `weekly` the weekly and monthly reports only (D21) |
 | `chatLinks` | `lastConfirmedId` | — | **new** ObjectId → Transaction \| null; the last transaction this chat confirmed. `/sua` edits it within 15 minutes of the confirm (when no draft waits), and `hoàn tác` deletes it |
 | `categories` | `keywords` | edited on the Categories page | also grows from chat (A7): when a draft fell back to Khác/Other and the user taps a category, `$addToSet` adds the note's first word, stored the same way as today (lower-case, no diacritics). Skipped if another of the user's categories already has that word. Express writes it; the agent service then re-embeds that category (its `embedHash` changed) and `remember` stores the fact in `agentMemory` |

@@ -4,13 +4,18 @@
 import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 import { AgentTurn } from '../models/AgentTurn.js';
+import { AppSetting } from '../models/AppSetting.js';
+import { User } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
 import { vnParts } from '../utils/vnTime.js';
+import { maySend } from './channelUsage.js';
 
 const WEB_BUDGET_MS = 40_000; // docs/02 §2.11.3: a turn has 40 s on the web and 25 s in a chat
 const CHAT_BUDGET_MS = 25_000;
 const FOLLOW_UP_MS = 10 * 60 * 1000; // an answer opens a follow-up for 10 minutes (docs/02 §2.11.1 rule 7)
 const ASK_BACK_GRACE_MS = 24 * 60 * 60 * 1000; // a lapsed ask-back still gets the "expired" line for a day (docs/02 §2.11.3)
+const HEALTH_TTL_MS = 60_000; // how long the drawer's answer to "is vLLM up?" is kept
+const HEALTH_TIMEOUT_MS = 2_000;
 
 // Both settings are needed (docs/04 §4.2): with one missing the agent is never called.
 export const agentConfigured = () => Boolean(env.AGENT_URL && env.AGENT_SECRET);
@@ -27,20 +32,79 @@ function unavailable(reason) {
   return new AppError(503, 'AGENT_UNAVAILABLE', 'The assistant is not answering');
 }
 
+// ---- the model gate (docs/02 §2.11.4, docs/04 §4.11) ----
+// It gates only the model: with it shut the agent still answers every pipeline skill and template (decision D26). To switch the assistant off
+// completely, unset AGENT_URL. A check that cannot be made counts as shut: the rules answer, and nothing throws.
+
+// The admin's runtime switch (`appSettings`, `{ _id: 'global' }`): no row means the value of ASSISTANT_ENABLED.
+export async function runtimeSwitch() {
+  const row = await AppSetting.findById('global', 'assistantEnabled').lean();
+  return row?.assistantEnabled ?? env.ASSISTANT_ENABLED;
+}
+
+// The global part of the gate: ASSISTANT_ENABLED and the admin switch, nothing about a user or a channel. false env keeps it shut whatever the switch says,
+// and then the database is not read. Receipts ask this too (decision D29: the user's "Trợ lý" switch does not cover them).
+export async function globalGateOpen() {
+  if (!env.ASSISTANT_ENABLED) return false;
+  try {
+    return await runtimeSwitch();
+  } catch (err) {
+    console.warn(`[agent] model gate: settings not read: ${err.name}`);
+    return false;
+  }
+}
+
+// May the model be used for this user's turn on this channel? Cheapest check first. `maySend` is Zalo's quota guard: from 2,400 messages a month no
+// assistant answer goes out at all, so the model is off there too.
+export async function allowLlm({ userId, channel }) {
+  if (!env.ASSISTANT_CHANNELS.includes(channel) || !(await globalGateOpen())) return false;
+  try {
+    const user = await User.findById(userId, 'assistantOn').lean();
+    return Boolean(user) && user.assistantOn !== false && (await maySend(channel, 'assistant')); // a row from before the field has none: on
+  } catch (err) {
+    console.warn(`[agent] model gate: user not read: ${err.name}`);
+    return false;
+  }
+}
+
+// "Is vLLM down?", from the agent's /health, asked at most once a minute (this instance's memory; a cold start asks again). Only an answer that says
+// `vllm: "down"` counts: a timeout, an error page or a refusal says nothing, and the settings alone decide. The failure is kept for the minute too, so a
+// dead agent costs the drawer one short wait a minute, not one a load.
+// ponytail: one instance's memory, so each serverless instance asks for itself; a shared cache if /health ever gets slow or busy.
+let health = { at: 0, down: false };
+async function vllmDown() {
+  if (Date.now() - health.at < HEALTH_TTL_MS) return health.down;
+  let down = false;
+  try {
+    const res = await fetch(`${env.AGENT_URL.replace(/\/$/, '')}/health`, { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) });
+    down = res.ok && (await res.json()).vllm === 'down';
+  } catch {
+    // unknown: not down
+  }
+  health = { at: Date.now(), down };
+  return down;
+}
+
+// `ai.on` of GET /assistant/thread: would a question of this user's, asked on the web now, reach the model? The gate as a turn works it out, with an agent
+// service to run it on, and vLLM not known to be down.
+export async function modelOn(userId) {
+  return agentConfigured() && (await allowLlm({ userId, channel: 'web' })) && !(await vllmDown());
+}
+
 // → the agent's answer { route, text, facts, sources, followups, card?, steps, timingsMs }, as it sent it.
 // DUPLICATE (409: this requestId was already answered) and AGENT_BUSY (503: the queue is full) pass through. A refused connection,
 // a timeout, a 5xx and anything else the agent says (a wrong secret, a body it refuses) are AGENT_UNAVAILABLE: the user cannot fix them.
 export async function turn({ trigger = 'chat', userId, channel, threadKey, requestId, text, actionId, skill, language, month }) {
   if (!agentConfigured()) throw new AppError(503, 'FEATURE_NOT_CONFIGURED', 'The assistant is not configured (AGENT_URL, AGENT_SECRET)');
 
+  const allow = await allowLlm({ userId, channel });
   let res;
   let answer;
   try {
     res = await fetch(`${env.AGENT_URL.replace(/\/$/, '')}/v1/turn`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${env.AGENT_SECRET}`, 'Content-Type': 'application/json' },
-      // allowLlm: the model gate arrives with the model (docs/04 §4.11); until then nothing may call it.
-      body: JSON.stringify({ trigger, userId: String(userId), channel, threadKey, requestId, text, actionId, skill, language, month, today: vietnamToday(), allowLlm: false }),
+      body: JSON.stringify({ trigger, userId: String(userId), channel, threadKey, requestId, text, actionId, skill, language, month, today: vietnamToday(), allowLlm: allow }),
       signal: AbortSignal.timeout(channel === 'web' ? WEB_BUDGET_MS : CHAT_BUDGET_MS), // also covers reading the answer
     });
     answer = await res.json().catch(() => null); // an HTML page from the tunnel is not JSON: it is a failure below

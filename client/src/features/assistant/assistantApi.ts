@@ -39,7 +39,8 @@ export type ThreadTurn = {
   capture?: ParseResult; // only a turn answered in this visit: a capture leaves no row for the thread to return
   createdAt: string;
 };
-export type Thread = { turns: ThreadTurn[]; ai: { remainingToday: number } };
+// `on` (T64): false when a question asked now would not reach the local model (the user's or the global gate is closed, or vLLM is down); an older server sends none.
+export type Thread = { turns: ThreadTurn[]; ai: { on?: boolean; remainingToday: number } };
 
 const turnOf = (input: ChatInput, data: ChatAnswer): ThreadTurn => ({
   id: input.requestId, // the server's id is not known yet; the next load of the thread replaces it

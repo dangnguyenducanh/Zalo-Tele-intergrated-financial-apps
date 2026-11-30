@@ -213,7 +213,7 @@ test('TC-F14-115 the E2E server answers the drawer from the agent stub: canned a
     expect(thread.body.turns.map((turn) => turn.question)).toEqual(['tháng 10 thu bao nhiêu', 'chi tiêu', '2', 'chi tiêu hết hạn']);
     expect(thread.body.ai.remainingToday).toBe(26);
     expect((await call('DELETE', '/assistant/thread', undefined, accessToken)).status).toBe(204);
-    expect((await call('GET', '/assistant/thread', undefined, accessToken)).body).toEqual({ turns: [], ai: { remainingToday: 26 } }); // "Xoá" keeps the count
+    expect((await call('GET', '/assistant/thread', undefined, accessToken)).body).toEqual({ turns: [], ai: { on: false, remainingToday: 26 } }); // "Xoá" keeps the count
 
     // The switch: the same file a Playwright spec writes. A failed turn leaves no row, so Thử lại with the same requestId works.
     writeFileSync(agentModeFile(), 'down');

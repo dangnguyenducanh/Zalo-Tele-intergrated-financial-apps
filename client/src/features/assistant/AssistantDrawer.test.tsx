@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { beforeEach, expect, test } from 'vitest';
@@ -43,6 +43,7 @@ const turn = (id: string, question: string, extra: Partial<ThreadTurn> = {}): Th
 
 let thread: ThreadTurn[];
 let remaining: number;
+let aiOn: boolean | undefined; // `ai.on` of the thread: undefined = an older server that does not say
 let chats: ChatInput[]; // every body POSTed to /assistant/chat
 let threadGets: number;
 let deletes: number;
@@ -53,6 +54,7 @@ beforeEach(() => {
   resetFake(LAN, true); // logged in as Lan, UI in Vietnamese
   thread = [];
   remaining = 30;
+  aiOn = undefined;
   chats = [];
   threadGets = 0;
   deletes = 0;
@@ -77,7 +79,7 @@ beforeEach(() => {
     }),
     http.get('*/api/assistant/thread', () => {
       threadGets += 1;
-      return HttpResponse.json({ turns: thread, ai: { remainingToday: remaining } });
+      return HttpResponse.json({ turns: thread, ai: { on: aiOn, remainingToday: remaining } });
     }),
     http.delete('*/api/assistant/thread', () => {
       deletes += 1;
@@ -594,4 +596,68 @@ test('TC-F14-114 every Vietnamese starter chip is an example of a skill that shi
   const starters = within(within(dialog).getByRole('group', { name: 'Câu hỏi gợi ý' })).getAllByRole('button');
   expect(starters).toHaveLength(4);
   for (const chip of starters) expect(examples.some((example) => same(example, chip.textContent ?? '')), `"${chip.textContent}" is no skill example`).toBe(true);
+});
+
+// ---- the model-off lines (docs/05 §5.10.1, T64) ----
+
+test('TC-F14-229 the user\'s own "Trợ lý" off: a quiet line under the title says answers follow templates, with a link to Settings that closes the drawer; questions are still sent', async () => {
+  aiOn = false;
+  resetFake({ ...LAN, assistantOn: false }, true);
+  server.use(http.get('*/api/sessions', () => HttpResponse.json([]))); // the Settings page the link opens
+  const { user, dialog } = await openDrawer();
+
+  const line = await within(dialog).findByText(/Trợ lý AI đang tắt, chỉ trả lời theo mẫu/);
+  expect(line).toHaveTextContent('Trợ lý AI đang tắt, chỉ trả lời theo mẫu');
+  expect(within(dialog).queryByText(/đang tạm tắt/)).not.toBeInTheDocument();
+  const link = within(line).getByRole('link', { name: 'Bật lại trong Cài đặt' });
+  expect(link).toHaveAttribute('href', '/settings');
+
+  await user.type(question(), 'tháng này tiêu bao nhiêu?{Enter}');
+  expect(await within(dialog).findByText('Tháng 11 bạn chi 2.150.000 ₫ cho ăn uống.')).toBeInTheDocument(); // still answered, by a template
+  expect(within(dialog).getByText('Theo mẫu')).toBeInTheDocument();
+
+  await user.click(link);
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Hỏi Sổ chi tiêu' })).not.toBeInTheDocument());
+  expect(await screen.findByRole('heading', { level: 1, name: 'Cài đặt' })).toBeInTheDocument();
+});
+
+test('TC-F14-229 the model off for everyone (the admin switch, or vLLM down): the same line without the Settings link and with "tạm tắt"; the user\'s switch being on makes no difference', async () => {
+  aiOn = false; // LAN has assistantOn true
+  const { dialog } = await openDrawer();
+  expect(await within(dialog).findByText('Trợ lý AI đang tạm tắt, chỉ trả lời theo mẫu')).toBeInTheDocument();
+  expect(within(dialog).queryByText(/đang tắt, chỉ trả lời/)).not.toBeInTheDocument();
+  expect(within(dialog).queryByRole('link')).not.toBeInTheDocument();
+});
+
+test('TC-F14-229 no model-off line when ai.on is true, or when an older server does not send it', async () => {
+  aiOn = true;
+  const first = await openDrawer();
+  expect(first.dialog).not.toHaveTextContent(/Trợ lý AI đang/);
+  await first.user.click(within(first.dialog).getByRole('button', { name: 'Đóng' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Hỏi Sổ chi tiêu' })).not.toBeInTheDocument());
+  cleanup();
+
+  aiOn = undefined;
+  resetFake({ ...LAN, assistantOn: false }, true); // even with the user's switch off: the server's `on` decides
+  const second = await openDrawer();
+  expect(second.dialog).not.toHaveTextContent(/Trợ lý AI đang/);
+});
+
+test('TC-F14-229 the model-off lines in English', async () => {
+  aiOn = false;
+  resetFake({ ...LAN, language: 'en', assistantOn: false }, true);
+  const user = userEvent.setup();
+  const first = renderApp('/');
+  await user.click(await screen.findByRole('button', { name: 'Ask Sổ chi tiêu' }));
+  let dialog = await screen.findByRole('dialog', { name: 'Ask Sổ chi tiêu' });
+  expect(await within(dialog).findByText(/The AI assistant is off: answers follow templates only/)).toBeInTheDocument();
+  expect(within(dialog).getByRole('link', { name: 'Turn it on in Settings' })).toHaveAttribute('href', '/settings');
+  first.unmount();
+
+  resetFake({ ...LAN, language: 'en' }, true);
+  renderApp('/');
+  await user.click(await screen.findByRole('button', { name: 'Ask Sổ chi tiêu' }));
+  dialog = await screen.findByRole('dialog', { name: 'Ask Sổ chi tiêu' });
+  expect(await within(dialog).findByText('The AI assistant is off for now: answers follow templates only')).toBeInTheDocument();
+  expect(within(dialog).queryByRole('link')).not.toBeInTheDocument();
 });

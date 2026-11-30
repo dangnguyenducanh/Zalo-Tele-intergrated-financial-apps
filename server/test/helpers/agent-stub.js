@@ -4,7 +4,8 @@ import { setupServer } from 'msw/node';
 // An MSW stub of the agent service's API (docs/07 §7.9.4) on the NODE_ENV=test default of AGENT_URL (config/env.js).
 // POST /v1/turn records every call, answers like the real service, and refuses a second request with the same
 // (userId, requestId) as 409 DUPLICATE, because only the agent deduplicates. A test changes what it answers with
-// `stub.handler = (body) => HttpResponse | object`, or makes it fail with `stub.busy()`, `stub.down()`.
+// `stub.handler = (body) => HttpResponse | object`, or makes it fail with `stub.busy()`, `stub.down()`. GET /health (T64: the drawer asks
+// whether vLLM is up) answers `stub.health()`, an object or a Response, and counts its calls in `stub.healthCalls`.
 // Any other host is a test bug: it throws, as in the bot tests (BUG-002).
 export const AGENT_URL = 'http://agent.test';
 export const AGENT_SECRET = 'test-agent-secret';
@@ -20,6 +21,8 @@ export const turnAnswer = (extra = {}) => ({
   ...extra,
 });
 
+export const healthAnswer = (extra = {}) => ({ vllm: 'ok', embedder: 'ok', model: 'qwen3.5-2b', gpuFreeMb: 20000, ...extra });
+
 const error = (status, code) => HttpResponse.json({ error: { code, message: code } }, { status });
 
 export function createAgentStub() {
@@ -27,6 +30,8 @@ export function createAgentStub() {
   const seen = new Set();
   const stub = {
     calls,
+    healthCalls: 0,
+    health: () => healthAnswer(),
     handler: () => turnAnswer(),
     busy: () => (stub.handler = () => error(503, 'AGENT_BUSY')),
     down: () => (stub.handler = () => error(500, 'INTERNAL')),
@@ -40,10 +45,16 @@ export function createAgentStub() {
     const answer = await stub.handler(body);
     return answer instanceof Response ? answer : HttpResponse.json(answer);
   });
-  const server = setupServer(turnRoute);
+  const healthRoute = http.get(`${AGENT_URL}/health`, async () => {
+    stub.healthCalls += 1;
+    const answer = await stub.health();
+    return answer instanceof Response ? answer : HttpResponse.json(answer);
+  });
+  const server = setupServer(turnRoute, healthRoute);
   return Object.assign(stub, {
     // The route itself, for a test file that already runs its own MSW server (the bot tests stub Telegram and Zalo too).
     route: turnRoute,
+    healthRoute,
     listen: () =>
       server.listen({
         // Supertest talks to the app on 127.0.0.1; any other unmocked host is a test bug.
@@ -57,6 +68,8 @@ export function createAgentStub() {
       calls.length = 0;
       seen.clear();
       stub.handler = () => turnAnswer();
+      stub.health = () => healthAnswer();
+      stub.healthCalls = 0;
       server.resetHandlers();
     },
     close: () => server.close(),
