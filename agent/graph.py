@@ -5,12 +5,14 @@
 #                           ├─ schedule / event ───────────────────────────→ decide ←──┘ (a skill given: find_skills skipped)
 #                           ├─ confirm ─→ act
 #                           └─ blocked / declined / expired ─→ generate_answer
-#      decide → act → generate_answer → guard_output → suggest_followups → save_turn
+#      decide → act → generate_answer → guard_output → suggest_followups → save_turn      (agent mode: decide ⇄ act up to maxSteps rounds)
 #
-# The model (T63) is used in two places, and only when the gate is open (model_nodes.model_open): `rewrite_question` turns a follow-up into a
-# question that stands alone, and `decide` picks among the top 3 skills of a `choose`. Anything else is rules and templates: guard_output
-# passes template text (nothing the model wrote reaches an answer; the guard of T66 comes with the model's wording), and a `choose` that the model
-# does not settle asks back with numbered options (askback.py). A bare 1-3 that answers an ask-back skips the search and goes straight to
+# The model (T63, T66) is used in four places, and only when the gate is open (model_nodes.model_open): `rewrite_question` turns a follow-up into a
+# question that stands alone, `decide` picks among the top 3 skills of a `choose`, and, when no skill fits (`none`), AGENT MODE runs the skill `hoi_tu_do`: `decide` and
+# `act` go round at most `maxSteps` (4) times, the model picking one of the 6 closest read tools each round and our code building the arguments (agent_args), then
+# `generate_answer` asks it to word the facts with [[factId]] placeholders and `guard_output` (guard.py) sends that wording only if it is clean; any failure, or a wording
+# the guard refuses, sends the template answer built from the same facts (route `fallback`, guard `fail`). Anything else is rules and templates, and a `choose` that the
+# model does not settle asks back with numbered options (askback.py). A bare 1-3 that answers an ask-back skips the search and goes straight to
 # `decide` with what the option carries (routing.py ranks, lexicon.py links, sync.py embeds the skills at start). Every node: the state in, a
 # partial state out, one log line with the turn id, node and time and nothing else.
 import logging
@@ -24,9 +26,9 @@ from bson import ObjectId
 from langgraph.graph import END, START, StateGraph
 from pymongo.errors import DuplicateKeyError
 
-from . import askback, digest, followup, lexicon, model_input, model_nodes, routing, texts
+from . import askback, digest, followup, guard, lexicon, model_input, model_nodes, routing, texts
 from .routing import cosine
-from .tools.period import VN, count_in, day_period, default_period, find_period, period_in, unit_of, week_period, words_of
+from .tools.period import VN, count_in, day_period, default_period, find_period, meaning, period_in, unit_of, week_period, words_of
 from .tools.registry import MAX_LIMIT, ToolContext
 from .tools.scope import MAX_TIME_MS
 
@@ -37,6 +39,8 @@ HISTORY = 6  # the turns of this thread that load_context carries (short-term me
 MEMORY_COSINE = 0.6  # a memory row this close to the question is recalled (docs/02 §2.11.3 `recall_memory`)
 MEMORY_LIMIT = 5
 ACCEPTS = {'category': 'categoryIds', 'wallet': 'walletIds'}  # the tool argument that carries each kind of linked entity
+AGENT_SKILL = 'hoi_tu_do'  # the skill of agent mode: where a question no skill fits goes while the model gate is open
+TYPED = ('get_category_totals', 'list_transactions')  # the tools whose `type` the model's choice of flow sets (the others keep their own default: both flows)
 
 
 class Duplicate(Exception):
@@ -99,6 +103,11 @@ class TurnState(TypedDict, total=False):
     promptTokens: int
     completionTokens: int
     rewritten: bool  # the question the rules read is the model's rewrite of a follow-up, not the user's own words
+    agent: bool  # agent mode (T66): retrieval said none, the gate was open and the skill hoi_tu_do is on
+    round: int  # the decide-act rounds of agent mode done so far
+    maxRounds: int  # the skill's max_steps
+    done: bool  # the model said the facts are enough (a repeat of a tool already run counts): only then is it asked to word them
+    wording: str | None  # the model's wording of the facts, with [[factId]] placeholders, until guard_output has checked it
     guard: str
     steps: list
     timingsMs: list
@@ -114,6 +123,7 @@ class Deps:
     embedder: Any = None
     chat_model: Any = None
     vectors: dict = field(default_factory=dict)  # {skill code: embedding}, filled by sync.py when the service starts
+    tool_vectors: dict = field(default_factory=dict)  # {tool name: embedding}, the same: agent mode offers the tools closest to the question
 
 
 def new_state(request, turn_id, deps, started=None):
@@ -126,7 +136,7 @@ def new_state(request, turn_id, deps, started=None):
         deadline=started + BUDGET_SECONDS.get(request.channel, 25), command=False, blocked=None, user=None, categories=[], wallets=[],
         history=[], pendingAction=None, standalone=None, period=None, periodNamed=False, count=None, entities=[], ties=[], reply=None, queryVector=None,
         memories=[], candidates=[], retrieval='none', skillCode=None, askBack=None, filters=[], skipped=[], plan=[], toolCalls=[], facts=[], results={}, answer='', sources=[], action=None, card=None, followups=[], route='rules',
-        model=None, promptTokens=0, completionTokens=0, rewritten=False, guard='pass', steps=[], timingsMs=[])
+        model=None, promptTokens=0, completionTokens=0, rewritten=False, agent=False, round=0, maxRounds=0, done=False, wording=None, guard='pass', steps=[], timingsMs=[])
 
 
 # ---- helpers ----
@@ -143,9 +153,15 @@ def day_start(now):
 
 
 def pipeline_skills(deps, asked=False):
-    """The skills this turn may run: enabled, and pipeline ones (agent mode comes with T66). `asked`: only those a free question may
+    """The skills this turn may run: enabled, and pipeline ones (the agent-mode skill is reached by `none` alone: agent_skill). `asked`: only those a free question may
     find; the evening digest is run by name (the cron, /tongket) and no question lands on it."""
     return {code: skill for code, skill in deps.skills.items() if skill.enabled and skill.mode == 'pipeline' and (skill.searchable or not asked)}
+
+
+def agent_skill(deps):
+    """The skill of agent mode when it is there and on, else None (then a question no skill fits gets the help text, as in Stage R)."""
+    skill = deps.skills.get(AGENT_SKILL)
+    return skill if skill and skill.enabled and skill.mode == 'agent' else None
 
 
 def followable(deps):
@@ -250,9 +266,12 @@ def recall_memory(state, deps):
 
 
 def find_skills(state, deps):
-    """The hybrid search of routing.py over the enabled pipeline skills: the top 3 with scores, and `direct`, `choose` or `none`."""
+    """The hybrid search of routing.py over the enabled pipeline skills: the top 3 with scores, and `direct`, `choose` or `none`. A `none` goes to agent mode (the skill
+    hoi_tu_do) when the model gate is open (model_open: the health check comes last, so a closed gate never touches vLLM), else to the help text. The row keeps `none`."""
     retrieval, candidates = routing.rank(state['standalone'] or '', state['entities'], pipeline_skills(deps, asked=True), deps.vectors, state['queryVector'])
-    return {'candidates': candidates, 'retrieval': retrieval, 'skillCode': candidates[0]['code'] if retrieval == 'direct' else None}
+    agent = retrieval == 'none' and agent_skill(deps) is not None and model_nodes.model_open(state, deps)
+    return {'candidates': candidates, 'retrieval': retrieval, 'skillCode': candidates[0]['code'] if retrieval == 'direct' else AGENT_SKILL if agent else None,
+            'agent': agent, 'maxRounds': deps.skills[AGENT_SKILL].max_steps if agent else 0}
 
 
 def add_months(month, shift):
@@ -285,15 +304,21 @@ def plan_skill(skill, state, deps):
               'month': f'{period.start:%Y-%m}' if period.unit == 'month' else f'{today:%Y-%m}'}  # a week or a day: the pace and the budgets are of today's month
     plan = []
     for tool, fields in zip(skill.tools, takes):
-        args = {key: value for key, value in values.items() if key in fields and value is not None}
+        args = tool_args(fields, values, used)
         if 'month' in args and tool.month_shift:
             args['month'] = add_months(args['month'], tool.month_shift)
-        for kind, argument in ACCEPTS.items():
-            ids = [entity['id'] for entity in used if entity['kind'] == kind]
-            if argument in fields and ids:
-                args[argument] = ids
         plan.append({'tool': tool.name, 'args': args, 'preset': tool.preset})
     return plan, used, skipped, period
+
+
+def tool_args(fields, values, entities):
+    """The arguments of one tool: the `values` it takes (its field names, a value that is None left out) and the ids of the linked `entities` it accepts."""
+    args = {key: value for key, value in values.items() if key in fields and value is not None}
+    for kind, argument in ACCEPTS.items():
+        ids = [entity['id'] for entity in entities if entity['kind'] == kind]
+        if argument in fields and ids:
+            args[argument] = ids
+    return args
 
 
 def decide(state, deps):
@@ -301,7 +326,10 @@ def decide(state, deps):
     reply picked, or the one the request names (a command, a scheduled message); one that is unknown, disabled or not a
     pipeline skill runs nothing. When several skills fit (`choose`), the model picks among the top 3 if the gate is open (model_nodes.choose: its ids and
     period only fill what the words left open); with the gate closed, or when the model fails or answers outside its enums, the turn asks back instead.
-    A question that names no period gets the skill's own: this week for the weekly report, else the month the request asks for or this one."""
+    A question that names no period gets the skill's own: this week for the weekly report, else the month the request asks for or this one. In agent mode
+    (find_skills found `none` with the gate open) it is one round of decide_agent."""
+    if state['agent']:
+        return decide_agent(state, deps)
     code, picked = state['skillCode'] or state['skill'], None
     if state['retrieval'] == 'choose' and not code:
         picked = model_nodes.choose(state, deps, pipeline_skills(deps, asked=True)) if model_nodes.model_open(state, deps) else None
@@ -328,6 +356,40 @@ def decide(state, deps):
     return ran
 
 
+def agent_args(pick, state, deps):
+    """The arguments of the tool the model picked, worked out by code and never taken from it: the period the question names (else the model's choice, else the default month),
+    the categories and wallets the words linked plus the model's own ids, the count of a "top N", the flow for the tools that have one and, for the typed query, its measure and
+    grouping; a period still running ends today there, because the typed query refuses a day to come. Everything is validated again by the registry's pydantic model."""
+    today = state['today']
+    period = state['period'] if state['periodNamed'] or pick.period == 'unspecified' else meaning(*model_nodes.PERIOD_PHRASES[pick.period], today)
+    entities = model_nodes.add_picked(state, pick)['entities']
+    if pick.tool == 'query_transactions':
+        filters = tool_args({'categoryIds', 'walletIds'}, {}, entities)
+        return {'kind': 'aggregate', 'measure': pick.measure, 'type': pick.type, 'period': {'from': period.start.isoformat(), 'to': min(period.end, today).isoformat()},
+                'filters': filters, 'groupBy': pick.groupBy, **({'limit': state['count']} if state['count'] else {})}
+    values = {'start': period.start.isoformat(), 'end': period.end.isoformat(), 'unit': unit_of(period), 'limit': state['count'], 'top': state['count'],
+              'month': f'{period.start:%Y-%m}' if period.unit == 'month' else f'{today:%Y-%m}', 'type': pick.type if pick.tool in TYPED and pick.type != 'both' else None}
+    return tool_args(set(deps.registry.tools[pick.tool].args.model_fields), values, entities)
+
+
+def decide_agent(state, deps):
+    """One round of agent mode. The model is offered the 6 tools closest to the question and picks one (or `answer`: the facts are enough); our code builds the tool's arguments.
+    The round plans nothing, and `done` says whether the model asked to stop: when it said so, or asked for a tool that already ran with these arguments, `done` is true and
+    generate_answer asks it to word the facts; when it failed or answered outside its enums, `done` stays false and the template answers from the facts so far."""
+    skill = deps.skills[state['skillCode']]
+    picked = model_nodes.pick_tool(state, deps, model_nodes.closest_tools(skill, deps, state['queryVector']))
+    if picked is None:
+        return {'plan': [], 'done': False}
+    pick, tokens = picked['pick'], picked['tokens']
+    ran = {'model': deps.chat_model.model, 'promptTokens': state['promptTokens'] + tokens[0], 'completionTokens': state['completionTokens'] + tokens[1], 'plan': [], 'done': True}
+    if pick.tool == model_nodes.ANSWER:
+        return ran
+    args = agent_args(pick, state, deps)
+    if any(call['tool'] == pick.tool and all(call['args'].get(key) == value for key, value in args.items()) for call in state['toolCalls']):
+        return ran
+    return ran | {'plan': [{'tool': pick.tool, 'args': args, 'preset': next(tool.preset for tool in skill.tools if tool.name == pick.tool)}], 'done': False}
+
+
 def act(state, deps):
     """Run the planned tools through the registry. A failed tool is a step with ok: false, never a crash. (A confirm has
     no tool to run: Express did the write before it called us.)"""
@@ -345,16 +407,45 @@ def act(state, deps):
         log.info('request=%s node=act ms=%d tool=%s%s', state['turnId'], result.ms, step['tool'], extra)
         if result.dropped:
             log.info('request=%s node=act tool=%s guard=dropped_args', state['turnId'], step['tool'])
+    if state['agent']:  # the rounds add up; a tool that failed adds no facts and the others' stand; facts get the short ids a [[placeholder]] names
+        new = [{**fact, 'id': f'f{len(state["facts"]) + n}'} for n, fact in enumerate(facts, 1)]
+        return {'toolCalls': [*state['toolCalls'], *calls], 'facts': [*state['facts'], *new], 'results': {**state['results'], **results}, 'round': state['round'] + 1}
     return {'toolCalls': calls, 'facts': facts if all(c['ok'] for c in calls) else [], 'results': results}
+
+
+def help_answer(deps, language):
+    """The help text: three example questions, one from each of the first enabled pipeline skills, and the plain commands."""
+    examples = [example for row in zip_longest(*(one.examples for one in pipeline_skills(deps, asked=True).values())) for example in row if example]
+    return {'answer': texts.help_text(examples, language), 'facts': [], 'sources': []}
+
+
+def agent_answer(state, deps):
+    """The answer of agent mode. Always the template built from this turn's facts (the skill's, with its sources line: the days each tool read), or the fixed lines when there
+    are none (a tool failed, or nothing was found); and, when the model said it was done and there are facts, its wording of them in `wording`. guard_output sends the wording
+    if it is clean and this template otherwise."""
+    language, skill, facts = state['language'], deps.skills[state['skillCode']], state['facts']
+    if not facts:
+        return {'answer': texts.failed(language), 'facts': [], 'sources': [], 'wording': None} if any(not call['ok'] for call in state['toolCalls']) else help_answer(deps, language) | {'wording': None}
+    template = skill.templates[language]
+    periods = [followup.period_of([call]) for call in state['toolCalls'] if call['ok']]
+    spans = list(dict.fromkeys(texts.span(period) for period in periods if period))  # the days each tool read, once each
+    sources = [template['sources'].format(range=', '.join(spans)).strip()]
+    lines = '\n'.join(f"- {fact['label']}: {fact['display']}" for fact in facts)
+    answer = '\n'.join([template['answer'].format(period='', facts=lines, filter=''), f'{texts.SOURCE[language]}: {"; ".join(sources)}'])
+    wording, tokens = model_nodes.word(state, deps) if state['done'] else (None, None)
+    used = {'promptTokens': state['promptTokens'] + tokens[0], 'completionTokens': state['completionTokens'] + tokens[1]} if tokens else {}
+    return {'answer': answer, 'sources': sources, 'wording': wording} | used
 
 
 def generate_answer(state, deps):
     """The reply, from a template: the skill's for a skill that ran, the numbered question of an ask-back, a fixed line for
-    everything else."""
+    everything else. In agent mode also the model's wording of the facts, for guard_output to check (agent_answer)."""
     language, blocked, pending, reply = state['language'], state['blocked'], state['pendingAction'], state['reply']
     skill = deps.skills.get(state['skillCode'])
     if state['trigger'] == 'schedule' and (skill is None or any(not call['ok'] for call in state['toolCalls'])):
         raise ScheduledTurnFailed
+    if state['agent']:
+        return agent_answer(state, deps)
     if blocked == 'capped':
         return {'answer': texts.cap_line(CAPS[state['channel']], language), 'route': 'capped', 'facts': [], 'sources': []}
     if blocked == 'too_long':
@@ -385,15 +476,24 @@ def generate_answer(state, deps):
         return {'answer': '\n'.join([answer, *skipped, f'{texts.SOURCE[language]}: {"; ".join(sources)}']), 'sources': sources, 'card': card}
     if skill and skill.templates[language].get('empty') and not state['plan']:  # the skill had nothing to run (a search with no text): its own line, not the help text
         return {'answer': skill.templates[language]['empty'], 'facts': [], 'sources': []}
-    examples = [example for row in zip_longest(*(one.examples for one in pipeline_skills(deps, asked=True).values())) for example in row if example]
-    return {'answer': texts.help_text(examples, language), 'facts': [], 'sources': []}
+    return help_answer(deps, language)
 
 
 def guard_output(state, deps):
-    """Nothing the model wrote reaches the answer yet (templates only: it picks a skill or rewrites a question that the rules read, and a search never
-    uses its words), so the guard has nothing to refuse. The model's wording and the digit, verdict and id checks on it arrive with T66."""
+    """The guard of docs/02 §2.11.4. In every turn but agent mode nothing the model wrote reaches the answer (it picks a skill or rewrites a question that the rules read, and a
+    search never uses its words), so there is nothing to refuse. In agent mode the model's wording is checked by guard.check against this turn's facts: clean, its [[ids]] become
+    "label: display" and it is sent with the sources line, route `agent`; anything else, and no wording at all (the model failed, never said it was done, or there are no facts),
+    leaves the template answer that generate_answer built, route `fallback` and guard `fail`. The log has the reason as one word, never the text."""
+    if not state['agent']:
+        log.info('request=%s node=guard_output guard=pass', state['turnId'])
+        return {'guard': 'pass'}
+    wording = state['wording']
+    reason = guard.check(wording, state['facts']) if wording is not None else 'no_wording'
+    if reason is not None:
+        log.info('request=%s node=guard_output guard=fail reason=%s', state['turnId'], reason)
+        return {'guard': 'fail', 'route': 'fallback'}
     log.info('request=%s node=guard_output guard=pass', state['turnId'])
-    return {'guard': 'pass'}
+    return {'guard': 'pass', 'route': 'agent', 'answer': f'{guard.fill(wording, state["facts"])}\n{texts.SOURCE[state["language"]]}: {"; ".join(state["sources"])}'}
 
 
 def suggest_followups(state, deps):
@@ -432,11 +532,15 @@ def route_after_recall(state):
 
 
 def route_after_search(state):
-    return 'generate_answer' if state['retrieval'] == 'none' else 'decide'  # T66: none goes to hoi_tu_do when the model is on
+    return 'generate_answer' if state['retrieval'] == 'none' and not state.get('agent') else 'decide'  # `none` goes to agent mode (hoi_tu_do) when find_skills found the model on
 
 
 def route_after_decide(state):
     return 'act' if state['plan'] else 'generate_answer'
+
+
+def route_after_act(state):
+    return 'decide' if state.get('agent') and state['round'] < state['maxRounds'] else 'generate_answer'  # agent mode: another round while fewer than max_steps are done
 
 
 NODES = [ingress, load_context, rewrite_question, recall_memory, find_skills, decide, act, generate_answer, guard_output, suggest_followups, save_turn]
@@ -470,7 +574,7 @@ def build_graph(deps):
     graph.add_conditional_edges('recall_memory', route_after_recall, ['find_skills', 'decide', 'generate_answer'])
     graph.add_conditional_edges('find_skills', route_after_search, ['decide', 'generate_answer'])
     graph.add_conditional_edges('decide', route_after_decide, ['act', 'generate_answer'])
-    graph.add_edge('act', 'generate_answer')
+    graph.add_conditional_edges('act', route_after_act, ['decide', 'generate_answer'])
     graph.add_edge('generate_answer', 'guard_output')
     graph.add_edge('guard_output', 'suggest_followups')
     graph.add_edge('suggest_followups', 'save_turn')

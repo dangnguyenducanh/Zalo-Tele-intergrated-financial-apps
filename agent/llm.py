@@ -8,7 +8,8 @@ from dataclasses import dataclass
 import openai
 from pydantic import BaseModel, ValidationError
 
-TEMPERATURE = 0.2  # decide and the rewrite (the model card's 0.7 is for wording and receipts)
+TEMPERATURE = 0.2  # decide and the rewrite
+WORDING_TEMPERATURE, WORDING_TOP_P = 0.7, 0.8  # the model card's settings, for the wording of an agent-mode answer (and, later, receipts)
 MAX_TOKENS = 512
 CALL_SECONDS = 10  # one call never waits longer than this, whatever the turn has left
 MIN_LEFT = 2  # with less of the turn's time left than this, the model is not asked
@@ -49,15 +50,15 @@ class ChatModel:
         self.seen = (ok, now)
         return ok
 
-    def ask(self, task, schema, system, user, deadline):
+    def ask(self, task, schema, system, user, deadline, *, temperature=TEMPERATURE, top_p=None):
         """One guided-JSON completion. `task` names the schema, `schema` is the pydantic class the answer must fit, `deadline` is a
-        time.monotonic() value (the turn's). Raises ModelFailed."""
+        time.monotonic() value (the turn's). Raises ModelFailed. The wording asks with temperature 0.7 and top_p 0.8."""
         left = deadline - time.monotonic()
         if left < MIN_LEFT:
             raise ModelFailed('deadline')
         try:
             reply = self.client.chat.completions.create(
-                model=self.model, temperature=TEMPERATURE, max_tokens=MAX_TOKENS, timeout=min(left, CALL_SECONDS),
+                model=self.model, temperature=temperature, max_tokens=MAX_TOKENS, timeout=min(left, CALL_SECONDS), **({} if top_p is None else {'top_p': top_p}),
                 messages=[{'role': 'system', 'content': system}, {'role': 'user', 'content': user}],
                 response_format={'type': 'json_schema', 'json_schema': {'name': task, 'schema': schema.model_json_schema(), 'strict': True}},
                 extra_body={'chat_template_kwargs': {'enable_thinking': False}})  # the 2B model loops when it thinks

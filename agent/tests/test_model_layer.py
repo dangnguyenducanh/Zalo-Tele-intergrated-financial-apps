@@ -68,6 +68,16 @@ def asked_back(body):
     return body.get('card', {}).get('kind') == 'ask_back'
 
 
+# Since T66 a question no skill fits (a follow-up nothing carries, "xin chào bạn") goes to agent mode when the gate is open. These tests are about the rewrite and the choice, so the
+# model there says it has nothing to look up: the help text answers, with route fallback (docs/04 §4.11), and the tests count the calls of the task they are about.
+AGENT_STOP = {'tool': 'answer', 'categoryIds': [], 'walletIds': [], 'period': 'unspecified', 'type': 'expense', 'measure': 'sum', 'groupBy': 'none'}
+
+
+def called(desk, task):
+    """How many chat completions of `task` ('choose', 'rewrite', 'step', 'word') the fake vLLM got."""
+    return sum(body['response_format']['json_schema']['name'] == task for body in desk.vllm.requests)
+
+
 # ---- choose: the model picks among the top 3 ----
 
 def test_when_two_skills_fit_and_the_gate_is_open_the_model_picks_one_of_the_top_three(desk, agent_db):
@@ -135,8 +145,9 @@ def test_a_follow_up_is_rewritten_into_a_question_that_stands_alone_and_answered
     assert (row['question'], row['standalone'], row['skill'], row['retrieval'], row['route'], row['model']) == (
         'còn tuần trước?', 'Tuần trước ăn uống hết bao nhiêu?', 'chi_theo_danh_muc', 'direct', 'agent', MODEL)
     assert (row['promptTokens'], row['completionTokens']) == (120, 18)
-    elsewhere = say(desk, 'còn tuần trước?', requestId='elsewhere', threadKey='another-thread')  # nothing to carry here: no call, the text is read as it is
-    assert len(desk.vllm.requests) == 1 and elsewhere['route'] == 'rules' and elsewhere['facts'] == []
+    desk.vllm.script['step'] = AGENT_STOP
+    elsewhere = say(desk, 'còn tuần trước?', requestId='elsewhere', threadKey='another-thread')  # nothing to carry here: no rewrite call, the text is read as it is (and goes to agent mode)
+    assert called(desk, 'rewrite') == 1 and elsewhere['route'] == 'fallback' and elsewhere['facts'] == [] and 'Mình trả lời được' in elsewhere['text']
     assert turn_row(agent_db, desk.user, 'elsewhere')['standalone'] == 'còn tuần trước?'
 
 
@@ -150,8 +161,10 @@ def test_a_follow_up_in_english_and_one_whose_rewrite_is_the_same_question_are_a
     assert system.startswith('You') and payload['previous']['skill'] == 'Spending by category' and payload['facts'][0]['label'] == 'Period of the previous question'
     assert [f['display'] for f in body['facts']] == ['₫0'] and body['route'] == 'agent' and 'yesterday (24/11/2026)' in body['text']
     desk.vllm.script['rewrite'] = {'question': 'and yesterday?'}
+    desk.vllm.script['step'] = AGENT_STOP
     same = say(desk, 'and yesterday?', language='en', requestId='same')
-    assert same['route'] == 'rules' and turn_row(agent_db, desk.user, 'same')['model'] == MODEL and len(desk.vllm.requests) == 2
+    row = turn_row(agent_db, desk.user, 'same')
+    assert (row['standalone'], row['skill'], row['model']) == ('and yesterday?', 'hoi_tu_do', MODEL) and same['route'] == 'fallback' and called(desk, 'rewrite') == 2  # the same words: the rules read them as typed
 
 
 @pytest.mark.parametrize('text,follow', [
@@ -171,12 +184,13 @@ def test_a_rewrite_that_brings_a_number_the_user_never_wrote_is_refused(desk, ag
         say(desk, 'tháng này ăn uống hết bao nhiêu?', requestId=f'first-{number}')  # each follow-up has an answer to follow: a refused one leaves none
         after(desk, 2 * number + 1)
         desk.vllm.script['rewrite'] = {'question': wrote}
+        desk.vllm.script['step'] = AGENT_STOP
         body = say(desk, 'còn tuần trước?', requestId=f'bad-{number}')
         row = turn_row(agent_db, desk.user, f'bad-{number}')
-        assert (row['standalone'], row['route'], row['model']) == ('còn tuần trước?', 'rules', MODEL) and body['facts'] == []  # it ran (its tokens are counted), its words were not used
-        assert (row['promptTokens'], row['completionTokens']) == (120, 18)
+        assert (row['standalone'], row['route'], row['model']) == ('còn tuần trước?', 'fallback', MODEL) and body['facts'] == []  # it ran (its tokens are counted), its words were not used
+        assert (row['promptTokens'], row['completionTokens']) == (240, 36)  # the rewrite and the agent mode's one round that found nothing to look up
         after(desk, 2 * number + 2)
-    assert len(desk.vllm.requests) == 2
+    assert called(desk, 'rewrite') == 2
     say(desk, 'tháng 10 ăn uống hết bao nhiêu?', requestId='first-oct')  # the digits the user did write, in the follow-up or in the question before it, are fine
     after(desk, 5)
     desk.vllm.script['rewrite'] = {'question': 'Tháng 9 ăn uống hết bao nhiêu?'}
@@ -208,15 +222,16 @@ def start_thread(desk, text='tháng này ăn uống hết bao nhiêu?', **fields
 
 
 def nothing_carried(desk, agent_db, text='còn tuần trước?', request_id='follow', user=None, **fields):
+    desk.vllm.script['step'] = AGENT_STOP
     body = say(desk, text, requestId=request_id, user=user, **fields)
     row = turn_row(agent_db, user or desk.user, request_id)
-    assert desk.vllm.requests == [] and (row['standalone'], row['route'], row['model']) == (text, 'rules', None)  # no model call, the text read as it is
+    assert called(desk, 'rewrite') == 0 and (row['standalone'], row['route'], row['skill']) == (text, 'fallback', 'hoi_tu_do')  # no rewrite call, the text read as it is: agent mode finds nothing to look up
     assert body['facts'] == [] and 'Mình trả lời được' in body['text']  # the help text: nothing of the old turn is in it
     return body
 
 
 def test_a_category_deleted_since_the_previous_turn_is_not_carried(desk, agent_db):
-    """TC-F14-212 The previous turn's category was deleted: its carried id fails the check against the user's live categories, so there is no rewrite and no model call"""
+    """TC-F14-212 The previous turn's category was deleted: its carried id fails the check against the user's live categories, so there is no rewrite call"""
     start_thread(desk)
     desk.world['categories'].update_one({'userId': desk.user, 'names.vi': 'Ăn uống'}, {'$set': {'deletedAt': NOW}})
     nothing_carried(desk, agent_db)
@@ -238,7 +253,7 @@ def test_a_skill_disabled_since_the_previous_turn_is_not_carried(desk, agent_db)
 
 
 def test_another_users_turn_in_the_same_thread_is_never_read(desk, world, agent_db):
-    """TC-F14-212 Two users share a channel and a threadKey; the second one's "còn tuần trước?" finds nothing of the first one's turn, calls no model and shows nothing of it"""
+    """TC-F14-212 Two users share a channel and a threadKey; the second one's "còn tuần trước?" finds nothing of the first one's turn, makes no rewrite call and shows nothing of it"""
     start_thread(desk)
     other = make_user(world, email='b@example.com')
     seed_stats(world, other, scale=3)
@@ -247,7 +262,7 @@ def test_another_users_turn_in_the_same_thread_is_never_read(desk, world, agent_
 
 
 def test_an_old_turn_and_a_turn_without_a_skill_are_not_followed_up(desk, agent_db):
-    """TC-F14-212 Eleven minutes later, or after an answer that was only the help text, there is nothing to follow: no rewrite, no call"""
+    """TC-F14-212 Eleven minutes later, or after an answer that was only the help text, there is nothing to follow: no rewrite call"""
     start_thread(desk)
     after(desk, 11)
     nothing_carried(desk, agent_db, request_id='late')
@@ -294,7 +309,7 @@ def test_a_closed_gate_never_calls_the_model_and_the_rules_answer_as_in_stage_r(
     capped = say(desk, CHOOSE, requestId='capped')
     assert desk.vllm.requests == [] and capped['route'] == 'capped' and 'câu hỏi hôm nay' in capped['text'] and capped['facts'] == [] and not asked_back(capped)  # the cap line, no tool, no model
     monkeypatch.setitem(graph.CAPS, 'web', 30)
-    unknown = say(desk, 'xin chào bạn', requestId='unknown')  # nothing fits: the help text (hoi_tu_do comes with the agent mode), still no call
+    unknown = say(desk, 'xin chào bạn', requestId='unknown', allowLlm=False)  # nothing fits and the gate is shut: the help text, no call (open, it is agent mode: T66, TC-F14-232)
     assert desk.vllm.requests == [] and 'Mình trả lời được' in unknown['text'] and unknown['route'] == 'rules'
     pipeline = say(desk, 'tháng này thu bao nhiêu', requestId='pipeline')
     assert pipeline['route'] == 'rules' and pipeline['facts'] and desk.vllm.requests == [] and desk.vllm.checks == 1  # a question the rules read asks the model nothing, not even whether it is well
@@ -324,10 +339,10 @@ def test_a_model_that_fails_leaves_the_rules_answer_for_both_nodes(desk, agent_d
         say(desk, 'tháng này ăn uống hết bao nhiêu?', requestId='first', allowLlm=False)
         after(desk, 2)
         followed = say(desk, 'còn tuần trước?', requestId='follow')
-    assert asked_back(picked) and picked['route'] == 'rules' and followed['facts'] == [] and followed['route'] == 'rules'
-    for request_id in ('choose', 'follow'):
+    assert asked_back(picked) and picked['route'] == 'rules' and followed['facts'] == [] and followed['route'] == 'fallback'  # the follow-up goes on to agent mode, whose model fails too
+    for request_id, expected in (('choose', ('rules', None, 'pass', 0, 0)), ('follow', ('fallback', None, 'fail', 0, 0))):
         row = turn_row(agent_db, desk.user, request_id)
-        assert (row['route'], row['model'], row['guard'], row['promptTokens'], row['completionTokens']) == ('rules', None, 'pass', 0, 0)
+        assert (row['route'], row['model'], row['guard'], row['promptTokens'], row['completionTokens']) == expected
     assert turn_row(agent_db, desk.user, 'follow')['standalone'] == 'còn tuần trước?'
     reason = fail if fail in ('timeout', 'status') else 'not_json'
     lines = [r.getMessage() for r in caplog.records if 'error=' in r.getMessage()]
@@ -419,10 +434,11 @@ def test_the_enums_and_the_follow_up_hold_only_the_askers_own_data(desk, world, 
     assert first['Ăn uống'] in json.dumps(desk.vllm.requests[0]) and not any(one in json.dumps(desk.vllm.requests[0]) for one in theirs)
     say(desk, 'tháng này ăn uống hết bao nhiêu?', requestId='mine-1', threadKey='shared')  # the first user's thread; the second user follows up in the same channel and thread
     after(desk, 1)
-    calls = len(desk.vllm.requests)
+    calls = called(desk, 'rewrite')
     desk.vllm.script['rewrite'] = {'question': 'Tuần trước ăn uống hết bao nhiêu?'}
+    desk.vllm.script['step'] = AGENT_STOP
     carried = say(desk, 'còn tuần trước?', user=other, requestId='theirs-follow', threadKey='shared')
-    assert len(desk.vllm.requests) == calls and turn_row(agent_db, other, 'theirs-follow')['standalone'] == 'còn tuần trước?' and carried['facts'] == []
+    assert called(desk, 'rewrite') == calls and turn_row(agent_db, other, 'theirs-follow')['standalone'] == 'còn tuần trước?' and carried['facts'] == []
 
 
 # ---- the client and its settings ----

@@ -19,6 +19,7 @@ class FakeVllm:
         self.checks = 0  # GET /models, the health check
         self.script = {}  # task → a dict (the JSON the model answers), a callable(body) → dict, or a list of them (used in order)
         self.fail = None  # 'timeout' | 'status' | 'not_json' | 'wrong_shape' | 'cut': what every chat completion does instead of answering
+        self.fail_on = None  # a set of tasks ('step', 'word'): only those fail; None: every one does
         self.usage = {'prompt_tokens': 120, 'completion_tokens': 18, 'total_tokens': 138}
 
     def handler(self, request):
@@ -30,20 +31,21 @@ class FakeVllm:
         body = json.loads(request.content)
         self.requests.append(body)
         self.timeouts.append(request.extensions.get('timeout'))
-        if self.fail == 'timeout':
-            raise httpx.ReadTimeout('too slow', request=request)
-        if self.fail == 'status':
-            return httpx.Response(503, json={'error': {'message': 'overloaded'}})
         task = body['response_format']['json_schema']['name']
+        fail = self.fail if self.fail_on is None or task in self.fail_on else None
+        if fail == 'timeout':
+            raise httpx.ReadTimeout('too slow', request=request)
+        if fail == 'status':
+            return httpx.Response(503, json={'error': {'message': 'overloaded'}})
         reply = self.script[task]
         if isinstance(reply, list):
             reply = reply.pop(0)
         if callable(reply):
             reply = reply(body)
-        content = {'not_json': 'Xin chào, mình là trợ lý.', 'cut': '{"skill": "so_du', 'wrong_shape': json.dumps({'answer': 42})}.get(self.fail) or json.dumps(reply)
+        content = {'not_json': 'Xin chào, mình là trợ lý.', 'cut': '{"skill": "so_du', 'wrong_shape': json.dumps({'answer': 42})}.get(fail) or json.dumps(reply)
         return httpx.Response(200, json={
             'id': 'cmpl-1', 'object': 'chat.completion', 'created': 0, 'model': MODEL, 'usage': self.usage,
-            'choices': [{'index': 0, 'finish_reason': 'length' if self.fail == 'cut' else 'stop', 'message': {'role': 'assistant', 'content': content}}]})
+            'choices': [{'index': 0, 'finish_reason': 'length' if fail == 'cut' else 'stop', 'message': {'role': 'assistant', 'content': content}}]})
 
     def chat_model(self, **kwargs):
         from agent.llm import ChatModel

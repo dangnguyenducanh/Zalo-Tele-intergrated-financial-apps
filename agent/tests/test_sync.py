@@ -37,11 +37,11 @@ def test_the_start_copies_skills_and_tools_to_mongodb_with_their_embeddings(turn
     app = turn_app()
     fake = FakeEmbedder()
     rows = {row['code']: row for row in agent_db['agentSkills'].find()}
-    assert sorted(rows) == sorted(SKILLS) == ['ban_tin_toi', 'chi_theo_danh_muc', 'du_bao_cuoi_thang', 'giai_thich_tang_chi', 'ngan_sach_con_lai', 'so_du_vi', 'so_sanh_ky', 'thu_chi_ky', 'tim_giao_dich',
-                                                                                'tong_ket_thang', 'tong_ket_tuan', 'top_khoan_chi']
+    assert sorted(rows) == sorted(SKILLS) == ['ban_tin_toi', 'chi_theo_danh_muc', 'du_bao_cuoi_thang', 'giai_thich_tang_chi', 'hoi_tu_do', 'ngan_sach_con_lai', 'so_du_vi', 'so_sanh_ky', 'thu_chi_ky',
+                                                                                'tim_giao_dich', 'tong_ket_thang', 'tong_ket_tuan', 'top_khoan_chi']
     for code, skill in SKILLS.items():
         row = rows[code]
-        assert row['userId'] is None and (row['mode'], row['enabled'], row['version'], row['maxSteps']) == ('pipeline', True, 1, 4)
+        assert row['userId'] is None and (row['mode'], row['enabled'], row['version'], row['maxSteps']) == ('agent' if code == 'hoi_tu_do' else 'pipeline', True, 1, 4)
         assert (row['labelVi'], row['labelEn'], row['description'], row['examples'], row['triggers']) == (skill.label_vi, skill.label_en, skill.description, skill.examples, skill.triggers)
         assert [t['name'] for t in row['tools']] == [t.name for t in skill.tools] and row['followups'] == skill.followups
         assert len(row['embedding']) == DIMENSIONS and row['embedHash'] == sha(embedded_text(skill))
@@ -61,10 +61,10 @@ def test_a_second_start_embeds_nothing_and_a_changed_row_alone_is_embedded_again
     """TC-F14-62 Starting twice with the same files embeds nothing the second time; after one skill's examples change, only that skill is embedded (one text), its hash and vector change and no other row is rewritten with a new embedding"""
     app = turn_app()
     embedder = app.state.embedder
-    assert [len(call) for call in embedder.calls] == [12, 14]  # the first start: the twelve skills in one call, the fourteen tools in another
+    assert [len(call) for call in embedder.calls] == [13, 14]  # the first start: the thirteen skills in one call, the fourteen tools in another
     before = {row['code']: row for row in agent_db['agentSkills'].find()}
     assert app.state.sync() == {'skills': 0, 'tools': 0} and len(embedder.calls) == 2
-    assert agent_db['agentSkills'].count_documents({}) == 12 == agent_db['agentSkills'].count_documents({'userId': None})  # an upsert, not an insert
+    assert agent_db['agentSkills'].count_documents({}) == 13 == agent_db['agentSkills'].count_documents({'userId': None})  # an upsert, not an insert
     assert agent_db['agentTools'].count_documents({}) == 14
 
     changed = {**SKILLS, 'so_du_vi': replace(SKILLS['so_du_vi'], examples=['ví nào còn nhiều tiền nhất?'])}

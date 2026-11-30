@@ -36,11 +36,12 @@ def fact(id, label, display):
     return {'id': id, 'label': note(label), 'display': hide(display)}
 
 
-def to_model(*, question=None, previous=None, skills=None, categories=None, wallets=None, facts=None):
+def to_model(*, question=None, previous=None, skills=None, tools=None, categories=None, wallets=None, facts=None):
     """The user message, as JSON text. Only what is given is written.
     question    the user's words (the standalone question)
     previous    {question, skill (its label), categories [names], wallets [names]}: the turn a follow-up refers to
     skills      [{code, label, description}]: what `decide` may pick from
+    tools       [{name, description}]: the read tools agent mode may pick from (our own names and texts, nothing of a user)
     categories  [{id, name}] and wallets [{id, name}]: the user's own rows
     facts       [{id, label, display}]"""
     body = {}
@@ -51,6 +52,8 @@ def to_model(*, question=None, previous=None, skills=None, categories=None, wall
                             'wallets': [note(name) for name in previous['wallets']]}
     if skills:
         body['skills'] = [{'code': skill['code'], 'label': skill['label'], 'description': skill['description']} for skill in skills]
+    if tools:
+        body['tools'] = [{'name': tool['name'], 'description': tool['description']} for tool in tools]
     if categories:
         body['categories'] = [{'id': row['id'], 'name': note(row['name'])} for row in categories]
     if wallets:
