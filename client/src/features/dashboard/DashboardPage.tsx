@@ -26,19 +26,24 @@ import { previousMonth } from './weekly';
 // balance on a gradient card beside the month's four figures, this month against last month in weekly columns
 // (spending or income) with a ranked category breakdown, and the latest 5 transactions. Every query is tagged, so a
 // quick add, a budget change or a new month refreshes the numbers by itself.
+// A chat or another device changes the same data and no web mutation tag covers it (BUG-046), so every query the page
+// shows also asks again each time the page opens and when the tab regains focus. The cached numbers stay on screen
+// until the new ones arrive. One options object for all of them: a new query cannot be left out by mistake.
+const FRESH = { refetchOnMountOrArgChange: true, refetchOnFocus: true } as const;
+
 export default function DashboardPage() {
   const { t } = useTranslation('dashboard');
   const { user } = useAuth();
   const month = useAppSelector((s) => s.ui.month);
   // currentData, not data: while another month loads, data still holds the previous month's numbers.
-  const summary = useGetSummaryQuery(month);
-  const byCategory = useGetByCategoryQuery(month);
-  const daily = useGetDailyQuery(month);
-  const previousDaily = useGetDailyQuery(previousMonth(month));
-  const budgets = useGetBudgetsQuery(month);
-  const wallets = useGetWalletsQuery({ includeArchived: true }); // the same cached request as QuickAdd
-  const latest = useGetTransactionsQuery({ status: 'confirmed' }); // newest first; the first page is enough
-  const { data: drafts } = useGetTransactionsQuery({ status: 'draft' }); // only `total` is used
+  const summary = useGetSummaryQuery(month, FRESH);
+  const byCategory = useGetByCategoryQuery(month, FRESH);
+  const daily = useGetDailyQuery(month, FRESH);
+  const previousDaily = useGetDailyQuery(previousMonth(month), FRESH);
+  const budgets = useGetBudgetsQuery(month, FRESH);
+  const wallets = useGetWalletsQuery({ includeArchived: true }, FRESH); // the same cached request as QuickAdd
+  const latest = useGetTransactionsQuery({ status: 'confirmed' }, FRESH); // newest first; the first page is enough
+  const { data: drafts } = useGetTransactionsQuery({ status: 'draft' }, FRESH); // only `total` is used
   // Every query whose numbers the page shows: one failure shows the error and Retry reloads them all, so a failed
   // request never reads as a real 0 ₫ or an empty list. Last month feeds the comparison, so it counts too.
   const stats = [summary, byCategory, daily, previousDaily, budgets, wallets, latest];
