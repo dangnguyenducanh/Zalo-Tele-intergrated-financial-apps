@@ -701,9 +701,9 @@ Skill registry: the `agentSkills` collection, seeded from `agent/skills/*.yaml` 
 | `top_khoan_chi` | pipeline | chat | `list_transactions` | "5 khoản chi lớn nhất tuần trước" |
 | `so_du_vi` | pipeline | chat | `get_wallet_balances` | "momo còn bao nhiêu?" |
 | `ngan_sach_con_lai` | pipeline | chat | `get_budgets`, `get_budget_pace` | "ngân sách ăn uống còn bao nhiêu" |
-| `du_bao_cuoi_thang` | pipeline | chat, schedule | `get_budget_pace` | `/dubao` |
-| `giai_thich_tang_chi` | pipeline | chat | `compare_periods`, `find_unusual`, `pick_tip` | `/visao` |
-| `tim_giao_dich` | pipeline | chat | `search_transactions` | "đã mua gì ở Circle K tháng này" |
+| `du_bao_cuoi_thang` | pipeline | chat (free text and the web drawer), schedule | `get_budget_pace` | "cuối tháng tiêu hết bao nhiêu nếu cứ thế này"; the chat command `/dubao` stays Express's own reply (D13), and both are tested on `shared/fixtures/pace.json` |
+| `giai_thich_tang_chi` | pipeline | chat | `compare_periods`, `find_unusual`, `pick_tip` | "sao tháng này tiêu nhiều vậy?", `/visao` |
+| `tim_giao_dich` | pipeline | chat | `search_transactions` | "tìm phở", "đã mua gì ở Circle K tháng này" |
 | `hoi_tu_do` | agent | chat | any read tool + `query_transactions`, ≤ 4 steps | a question no pipeline skill fits |
 | `de_xuat_thao_tac` | agent | chat | read tools + `propose_action` | "đặt ngân sách ăn uống 3 triệu" |
 | `ban_tin_toi` | pipeline | schedule (20:00) | `get_period_summary`, `list_drafts`, `get_budget_pace`, `get_streak` | B1 digest |
@@ -716,7 +716,7 @@ Tool registry: the `agentTools` collection, from the handlers in `agent/tools/`.
 |---|---|---|---|
 | `get_period_summary` | read | `start`, `end` (local days) | `transactions` (confirmed, not deleted) |
 | `get_category_totals` | read | `start`, `end`, `type`, `categoryIds?`, `top?` | `transactions`, `categories` |
-| `compare_periods` | read | `start`, `end`, `categoryIds?` (previous period = the same days one unit back, §2.11.3) | `transactions`, `categories` |
+| `compare_periods` | read | `start`, `end`, `categoryIds?` (previous period = the same days one unit back, §2.11.3). The skill that needs them also fills `type` and `top`, the 3 categories that changed most; the model never sees those | `transactions`, `categories` |
 | `list_transactions` | read | `start`, `end`, `type?`, `categoryIds?`, `walletIds?`, `order`, `limit ≤ 20` | `transactions`, `categories`, `wallets` |
 | `search_transactions` | read | `text`, `start`, `end`, `limit ≤ 20` (accent-folded on `note`, `receipt.merchant`) | `transactions` |
 | `query_transactions` | read | the typed query (IR) of §2.11.3: `measure`, `filters`, `groupBy`, `period`, `order`, `limit`; compiled by our code to a MongoDB aggregation (never raw MongoDB from the model) | `transactions`, `categories`, `wallets` |
@@ -724,8 +724,8 @@ Tool registry: the `agentTools` collection, from the handlers in `agent/tools/`.
 | `get_budgets` | read | `month`, `categoryIds?` | `budgets`, `transactions`, `categories` |
 | `get_budget_pace` | read | `month`, `categoryIds?` | `budgets`, `transactions` |
 | `suggest_budgets` | read | `month` (median of the last 3 months, rounded up to 50.000 ₫) | `transactions`, `budgets` |
-| `find_unusual` | read | `start`, `end` (> 3× the category's 90-day median) | `transactions` |
-| `pick_tip` | read | none (numbered rules R2, R3, R5) | `transactions`, `budgets` |
+| `find_unusual` | read | `start`, `end`, `categoryIds?` (> 3× the category's median over the 90 days before the period, at least 5 rows) | `transactions` |
+| `pick_tip` | read | none for the model: the skill fills the period and the categories the question names (numbered rules R2, R3, R5) | `transactions`, `budgets` |
 | `list_drafts` | read | none | `transactions` (status draft) |
 | `get_streak` | read | none | `transactions` |
 | `propose_action` | **write-proposal** | `kind` ∈ set_budget, copy_budgets, delete_transaction; `args` | writes `pendingActions` only |

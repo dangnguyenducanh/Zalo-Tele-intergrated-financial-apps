@@ -200,7 +200,7 @@ def test_the_digest_has_todays_total_the_waiting_drafts_the_daily_limit_and_the_
     row = turn_row(agent_db, user, 'eve')
     assert (row['trigger'], row['skill'], row['retrieval'], row['route'], row['guard'], row['command']) == ('schedule', 'ban_tin_toi', 'direct', 'rules', 'pass', False)
     assert [(c['tool'], c['ok']) for c in row['toolCalls']] == [(t.name, True) for t in SKILLS['ban_tin_toi'].tools]
-    assert row['toolCalls'][0]['args'] == {'start': TODAY, 'end': TODAY} and row['toolCalls'][2]['args'] == {'month': '2026-11', 'categoryIds': []}
+    assert row['toolCalls'][0]['args'] == {'start': TODAY, 'end': TODAY} and row['toolCalls'][2]['args'] == {'month': '2026-11', 'categoryIds': [], 'explain': False}
     assert row['card'] == body['card'] and row['answer'] == body['text'] and 'userId' not in str(row['toolCalls'])
 
 

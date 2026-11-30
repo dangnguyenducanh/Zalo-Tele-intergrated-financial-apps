@@ -1,0 +1,35 @@
+# The search (docs/02 §2.11.3 "Skills"): the confirmed transactions of a period whose note or receipt merchant contains the words asked for, without accents, case or Unicode
+# form, newest first, from MongoDB with no model. The text is what is left of the question after the period, the count and the skill's own trigger words (lexicon.search_text);
+# a word that names a category or a wallet is part of it, not a condition. With no text left the skill asks what to find (`empty`) and runs no tool.
+code: tim_giao_dich
+labelVi: Tìm giao dịch
+labelEn: Find transactions
+description: Tìm các giao dịch có ghi chú hoặc tên cửa hàng trên hoá đơn chứa một từ, không phân biệt dấu hay hoa thường. Find the transactions whose note or receipt merchant contains a word, whatever the accents or case.
+examples:
+  - tìm phở
+  - đã mua gì ở Circle K tháng này
+  - tìm cà phê tháng trước
+triggers: [tìm kiếm giao dịch, tìm giao dịch, tìm kiếm, tìm, tra cứu, đã mua gì, mua gì ở, search, find, look up]
+anchored: true
+mode: pipeline
+tools:
+  - {name: search_transactions, ord: 1, preset: {}}
+followups:
+  - {vi: "Tìm grab hôm qua", en: "Find grab yesterday"}
+  - {vi: "Tìm cafe", en: "Search cafe"}
+maxSteps: 4
+enabled: true
+version: 1
+templates:
+  vi:
+    answer: |-
+      Kết quả tìm trong {period}, chỉ các giao dịch đã xác nhận:
+      {facts}
+    sources: Ghi chú và tên cửa hàng trên hoá đơn của giao dịch đã xác nhận {range}
+    empty: "Bạn muốn tìm gì? Ví dụ: tìm phở, hoặc: đã mua gì ở Circle K tháng này"
+  en:
+    answer: |-
+      Search results for {period}, confirmed transactions only:
+      {facts}
+    sources: The note and the receipt merchant of confirmed transactions {range}
+    empty: "What do you want to find? For example: find pho, or: what did I buy at Circle K this month"

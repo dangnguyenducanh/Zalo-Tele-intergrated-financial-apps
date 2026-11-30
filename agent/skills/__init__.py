@@ -31,7 +31,7 @@ class Skill:
     mode: str  # pipeline: the tools run in order with no model; agent: the model picks tools
     tools: list
     followups: list  # 2-3 chips, each {vi, en}
-    templates: dict  # {vi|en: {answer, sources}}
+    templates: dict  # {vi|en: {answer, sources, empty?}}: `empty` is the line of a skill that had nothing to run (a search with no text to find)
     max_steps: int = 4
     enabled: bool = True
     version: int = 1
@@ -60,6 +60,8 @@ def read_skill(path, registry):
         template = (raw.get('templates') or {}).get(lang) or {}
         if not template.get('answer') or not template.get('sources'):
             raise ValueError(f'{where}: templates.{lang} needs an answer and a sources line')
+        if 'empty' in template and (not isinstance(template['empty'], str) or not template['empty'].strip()):
+            raise ValueError(f'{where}: templates.{lang}.empty must be a line of text')
     for key in ('labelVi', 'labelEn', 'description', 'examples', 'triggers'):
         if not raw.get(key):
             raise ValueError(f'{where}: {key} is missing')

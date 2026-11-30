@@ -1,6 +1,6 @@
 # The tools of the agent service (docs/02 §2.11.3 "Tools"). `default_registry()` holds every tool that is built.
-from . import (compare_periods, get_budget_pace, get_budgets, get_category_totals, get_period_summary, get_streak, get_wallet_balances, list_drafts, list_transactions,
-               query_transactions, suggest_budgets)
+from . import (compare_periods, find_unusual, get_budget_pace, get_budgets, get_category_totals, get_period_summary, get_streak, get_wallet_balances, list_drafts,
+               list_transactions, pick_tip, query_transactions, search_transactions, suggest_budgets)
 from .registry import Tool, ToolRegistry
 
 
@@ -17,8 +17,8 @@ def default_registry():
         name='get_wallet_balances', description='The current balance of each wallet, or of the wallets asked for.',
         args=get_wallet_balances.Args, handler=get_wallet_balances.handle, collections=('wallets', 'transactions')))
     registry.add(Tool(
-        name='compare_periods', description='Income and expense of a period against the period one calendar unit before it (start, end: local days; categoryIds?).',
-        args=compare_periods.Args, handler=compare_periods.handle, collections=('transactions', 'categories'), hidden=('unit',)))
+        name='compare_periods', description='Income and expense of a period against the period one calendar unit before it, and with top the categories that changed most (start, end: local days; categoryIds?; type?; top?).',
+        args=compare_periods.Args, handler=compare_periods.handle, collections=('transactions', 'categories'), hidden=('unit', 'type', 'top')))
     registry.add(Tool(
         name='list_transactions', description='The confirmed transactions over a period (start, end), newest or biggest first, at most 20 (type?, categoryIds?, walletIds?, order, limit).',
         args=list_transactions.Args, handler=list_transactions.handle, collections=('transactions', 'categories', 'wallets')))
@@ -27,7 +27,7 @@ def default_registry():
         args=get_budgets.Args, handler=get_budgets.handle, collections=('budgets', 'transactions', 'categories')))
     registry.add(Tool(
         name='get_budget_pace', description='What is left to spend each day and the month-end projection for each budget of the current month (month: YYYY-MM; categoryIds?).',
-        args=get_budget_pace.Args, handler=get_budget_pace.handle, collections=('budgets', 'transactions')))
+        args=get_budget_pace.Args, handler=get_budget_pace.handle, collections=('budgets', 'transactions'), hidden=('explain',)))
     registry.add(Tool(
         name='suggest_budgets', description='A limit for each expense category of a month: the median of its totals over the 3 months before, rounded up to 50.000 ₫ (month: YYYY-MM).',
         args=suggest_budgets.Args, handler=suggest_budgets.handle, collections=('transactions', 'budgets', 'categories')))
@@ -42,4 +42,13 @@ def default_registry():
     registry.add(Tool(
         name='get_streak', description='How many days in a row the user logged something: Vietnam days with a confirmed transaction, counted back from today (or from yesterday while today has none yet).',
         args=get_streak.Args, handler=get_streak.handle, collections=('transactions',)))
+    registry.add(Tool(
+        name='find_unusual', description='The expenses of a period (start, end: local days) that are more than 3 times the median of their category over the 90 days before it.',
+        args=find_unusual.Args, handler=find_unusual.handle, collections=('transactions', 'categories')))
+    registry.add(Tool(
+        name='pick_tip', description='One tip for the period from the numbered rules R2 (category spike), R3 (pace over budget) and R5 (top category without a budget), with a budget card when it proposes one.',
+        args=pick_tip.Args, handler=pick_tip.handle, collections=('transactions', 'budgets', 'categories'), hidden=('start', 'end', 'unit', 'categoryIds')))
+    registry.add(Tool(
+        name='search_transactions', description='The confirmed transactions over a period (start, end) whose note or receipt merchant contains the text, any accent or case, newest first, at most 20 (text, limit).',
+        args=search_transactions.Args, handler=search_transactions.handle, collections=('transactions', 'categories')))
     return registry

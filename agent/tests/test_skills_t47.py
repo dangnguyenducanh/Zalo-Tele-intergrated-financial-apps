@@ -99,8 +99,8 @@ def test_each_of_the_eight_skills_answers_from_the_fixture_by_rules_with_its_too
 
 
 def test_the_eight_skills_are_the_files_of_the_folder_and_all_enabled_pipeline_skills():
-    """TC-F14-76 The skill folder holds exactly the 8 v1 skills of docs/02 §2.11.3 and the evening digest (T52), each a pipeline skill with the tools of the table (tong_ket_tuan also has compare_periods: decision D18)"""
-    assert sorted(SKILLS) == sorted([*EIGHT, 'ban_tin_toi'])
+    """TC-F14-76 The skill folder holds exactly the 8 v1 skills of docs/02 §2.11.3, the evening digest (T52) and the 3 skills of T57, each a pipeline skill with the tools of the table (tong_ket_tuan also has compare_periods: decision D18)"""
+    assert sorted(SKILLS) == sorted([*EIGHT, 'ban_tin_toi', 'du_bao_cuoi_thang', 'giai_thich_tang_chi', 'tim_giao_dich'])
     assert all(skill.mode == 'pipeline' and skill.enabled for skill in SKILLS.values())
     assert {code: [tool.name for tool in skill.tools] for code, skill in SKILLS.items()} == {
         'thu_chi_ky': ['get_period_summary'],
@@ -108,7 +108,8 @@ def test_the_eight_skills_are_the_files_of_the_folder_and_all_enabled_pipeline_s
         'tong_ket_thang': ['get_period_summary', 'get_category_totals', 'get_budgets', 'suggest_budgets'],
         'chi_theo_danh_muc': ['get_category_totals'], 'so_sanh_ky': ['compare_periods'], 'top_khoan_chi': ['list_transactions'],
         'so_du_vi': ['get_wallet_balances'], 'ngan_sach_con_lai': ['get_budgets', 'get_budget_pace'],
-        'ban_tin_toi': ['get_period_summary', 'list_drafts', 'get_budget_pace', 'get_streak']}
+        'ban_tin_toi': ['get_period_summary', 'list_drafts', 'get_budget_pace', 'get_streak'],
+        'du_bao_cuoi_thang': ['get_budget_pace'], 'giai_thich_tang_chi': ['compare_periods', 'find_unusual', 'pick_tip'], 'tim_giao_dich': ['search_transactions']}
 
 
 def test_the_figures_are_the_independent_sums_of_the_raw_rows_of_the_fixture(desk):
@@ -167,7 +168,7 @@ def test_the_weekly_report_on_wed_25_11_compares_23_to_25_with_16_to_18_and_name
     assert '%' not in compare[0]['display']
     row = turn_row(agent_db, desk.user, 'week')
     call = next(c for c in row['toolCalls'] if c['tool'] == 'compare_periods')
-    assert call['args'] == {'start': '2026-11-23', 'end': '2026-11-29', 'unit': 'week', 'categoryIds': []} and row['skill'] == 'tong_ket_tuan'
+    assert call['args'] == {'start': '2026-11-23', 'end': '2026-11-29', 'unit': 'week', 'categoryIds': [], 'type': None, 'top': None} and row['skill'] == 'tong_ket_tuan'
     assert [c['tool'] for c in row['toolCalls']] == ['get_period_summary', 'get_category_totals', 'compare_periods', 'get_budget_pace']
     assert [f['display'] for f in body['facts'][:3]] == [vi_money(300_000), vi_money(0), vi_money(-300_000)]  # the week's own figures: 300.000 spent on the 25th
     assert shown(body)[-2:] == pace_lines_of_the_25th()

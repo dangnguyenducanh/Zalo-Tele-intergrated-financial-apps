@@ -204,7 +204,7 @@ def rewrite_question(state, deps):
         return {'standalone': reply['question'], 'period': reply['period'], 'periodNamed': reply['named'], 'entities': reply['entities'],
                 'skillCode': reply['skill'], 'retrieval': 'direct', 'reply': reply, 'count': count_in(reply['question'])}
     named = period_in(state['text'], state['today'])
-    entities, ties = lexicon.link(find_period(words_of(state['text'])).rest, state['categories'], state['wallets'], state['language'])
+    entities, ties = lexicon.link(lexicon.without_anchors(find_period(words_of(state['text'])).rest, pipeline_skills(deps, asked=True)), state['categories'], state['wallets'], state['language'])
     return {'standalone': state['text'], 'period': named or default_period(state['today'], state['month']), 'periodNamed': named is not None,
             'count': count_in(state['text']), 'entities': entities, 'ties': ties, 'reply': reply}
 
@@ -248,15 +248,19 @@ def plan_skill(skill, state, deps):
     takes = [set(deps.registry.tools[tool.name].args.model_fields) for tool in skill.tools]
     uses = lambda argument: any(argument in fields for fields in takes)
     language, period, today = state['language'], state['period'], state['today']
+    searching = uses('text')  # a search skill: the words of the question are the text to find, so a word that names a category or a wallet is part of it, not a condition
+    search = lexicon.search_text(state['standalone'] or state['text'], skill.triggers) if searching else None
     used = [entity for entity in state['entities'] if uses(ACCEPTS[entity['kind']])]
-    skipped = [texts.entity_label(entity, language) for entity in state['entities'] if entity not in used]
-    skipped += [texts.tie_label(tie['entities'], language) for tie in state['ties']]
+    skipped = [] if searching else [texts.entity_label(entity, language) for entity in state['entities'] if entity not in used]
+    skipped += [] if searching else [texts.tie_label(tie['entities'], language) for tie in state['ties']]
     if state['periodNamed'] and not (uses('start') or (uses('month') and period.unit == 'month')):
         skipped.append(texts.describe(period, language))
         period = default_period(today, state['month']) if uses('month') else period
     if state['count'] and state['count'] > MAX_LIMIT and uses('limit'):
         skipped.append(texts.capped_count(state['count'], MAX_LIMIT, language))
-    values = {'start': period.start.isoformat(), 'end': period.end.isoformat(), 'unit': unit_of(period), 'limit': state['count'],
+    if searching and not search:
+        return [], used, skipped, period  # nothing to find: no tool runs, and the skill's `empty` line asks what to find
+    values = {'start': period.start.isoformat(), 'end': period.end.isoformat(), 'unit': unit_of(period), 'limit': state['count'], 'text': search,
               'month': f'{period.start:%Y-%m}' if period.unit == 'month' else f'{today:%Y-%m}'}  # a week or a day: the pace and the budgets are of today's month
     plan = []
     for tool, fields in zip(skill.tools, takes):
@@ -348,8 +352,10 @@ def generate_answer(state, deps):
         answer = template['answer'].format(period=texts.describe(period, language), facts=facts, filter=filters)
         skipped = [texts.skipped(state['skipped'], language)] if state['skipped'] else []
         drafts = [draft['id'] for draft in state['results'].get('list_drafts', {}).get('drafts', [])]  # a skill that listed the waiting drafts hands Express their ids
-        card = {'kind': 'drafts', 'ids': drafts} if drafts else None
+        card = state['results'].get('pick_tip', {}).get('card') or ({'kind': 'drafts', 'ids': drafts} if drafts else None)  # or the budget the tip proposes (a proposal: nothing is written)
         return {'answer': '\n'.join([answer, *skipped, f'{texts.SOURCE[language]}: {"; ".join(sources)}']), 'sources': sources, 'card': card}
+    if skill and skill.templates[language].get('empty') and not state['plan']:  # the skill had nothing to run (a search with no text): its own line, not the help text
+        return {'answer': skill.templates[language]['empty'], 'facts': [], 'sources': []}
     examples = [example for row in zip_longest(*(one.examples for one in pipeline_skills(deps, asked=True).values())) for example in row if example]
     return {'answer': texts.help_text(examples, language), 'facts': [], 'sources': []}
 
