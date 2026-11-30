@@ -286,6 +286,20 @@ test('TC-F14-142 the user mix: Telegram gets it now, a multi-app user Telegram o
   expect(await zaloSent()).toBe(0);
 });
 
+test('TC-F14-142 a user saved before notify existed has no such field in the database and counts as off: on a Sunday evening the cron skips them, with no weekly report, no agent turn and no message', async () => {
+  vi.setSystemTime(new Date('2026-11-29T13:05:00Z')); // Sunday 20:05 in Vietnam: the weekly report is due
+  const chat = telegram.chatId();
+  const { insertedId } = await User.collection.insertOne({ email: 'legacy@example.com', name: 'Legacy', passwordHash: 'x', role: 'user', status: 'active', language: 'vi', theme: 'system', createdAt: new Date(), updatedAt: new Date() }); // raw: no Mongoose default is written
+  await ChatLink.create({ userId: insertedId, platform: 'telegram', platformUserId: chat, chatId: chat, displayName: 'Anh' });
+  expect(await User.collection.findOne({ _id: insertedId }, { projection: { notify: 1 } })).not.toHaveProperty('notify');
+  const res = await cron();
+  expect(res.status).toBe(200);
+  expect(res.body).toEqual({ users: 0, sent: 0, pending: 0, stored: 0, skipped: 0, failed: 0 });
+  expect(stub.calls).toHaveLength(0);
+  expect(sent).toHaveLength(0);
+  expect(await notices()).toHaveLength(0);
+});
+
 test('TC-F14-142 a waiting draft is sent again with working buttons on Telegram; a WhatsApp-only user gets no draft', async () => {
   const user = await person([telegram], { notify: 'daily' }, { full: true });
   await say(telegram, 'phở 45k', user.chat.telegram);

@@ -56,11 +56,12 @@ export async function turn({ trigger = 'chat', userId, channel, threadKey, reque
   return answer;
 }
 
-// followUp (docs/02 §2.11.1 rule 7) for a chat: did an answer go to this chat, for this user, in the last 10 minutes? Read from the
-// agent's own rows (a finished turn has its `answer`); `userId` is in the filter, because a chat id outlives the account it was linked to.
+// followUp (docs/02 §2.11.1 rule 7) for a chat: did an answer to a question go to this chat, for this user, in the last 10 minutes? Read from the
+// agent's own rows (a finished turn has its `answer`); `userId` is in the filter, because a chat id outlives the account it was linked to, and `trigger: 'chat'`
+// is, because the evening digest the cron asks for (`schedule`) answers nothing the user said.
 export async function hasRecentAnswer(userId, channel, threadKey) {
   const since = new Date(Date.now() - FOLLOW_UP_MS);
-  return Boolean(await AgentTurn.exists({ userId, channel, threadKey, answer: mongoose.trusted({ $ne: null }), createdAt: mongoose.trusted({ $gte: since }) }));
+  return Boolean(await AgentTurn.exists({ userId, channel, threadKey, trigger: 'chat', answer: mongoose.trusted({ $ne: null }), createdAt: mongoose.trusted({ $gte: since }) }));
 }
 
 // The state of this chat's last ask-back (docs/02 §2.11.3), read the way the agent reads it: 'live' until its `expiresAt`, 'expired' for the

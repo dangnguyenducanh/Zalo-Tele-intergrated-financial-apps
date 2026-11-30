@@ -563,13 +563,14 @@ for (const p of platforms) {
     expect(stub.calls.length).toBe(calls + 1);
   });
 
-  test(`TC-F14-106 ${p.name}: only this user's answers to this chat open the window; another user's row, another chat's and an unanswered turn do not`, async () => {
+  test(`TC-F14-106 ${p.name}: only this user's answers to this chat open the window; another user's row, another chat's, an unanswered turn and a scheduled digest do not`, async () => {
     const user = await linkedUser(p);
     const other = new mongoose.Types.ObjectId();
     await seedTurn(other, p, p.chat); // another user's answer in the same chat id (the chat was linked to someone else before)
     await seedTurn(user.id, p, p.other); // this user's answer, but in another chat
     await seedTurn(user.id, p, p.chat, { answer: null }); // a turn still running: nothing was sent yet
     await seedTurn(user.id, p, p.chat, { createdAt: new Date(Date.now() - 11 * 60_000) }); // too old
+    await seedTurn(user.id, p, p.chat, { trigger: 'schedule', createdAt: new Date(Date.now() - 5 * 60_000) }); // the evening digest the cron asked for: nobody asked a question
     agent();
     await say(p, 'phở 45');
     expect(stub.calls.length).toBe(0);

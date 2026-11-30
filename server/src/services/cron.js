@@ -196,7 +196,8 @@ export async function runDaily(now = new Date()) {
     ...reportsDue(now).map((job) => ({ kind: job.kind, send: (user, findLink) => reportFor(user, findLink, run, job) })),
     { kind: 'recurring', send: (user, findLink) => recurringFor(user, findLink, run) }, // last: the digest cannot list a draft made after it
   ];
-  const due = User.find({ status: 'active', notify: mongoose.trusted({ $ne: 'off' }) }).sort({ _id: 1 }).cursor();
+  // `$in`, not `$ne: 'off'`: a user saved before `notify` existed has no such field, Mongoose adds its default only after the read, and `$ne` would match them
+  const due = User.find({ status: 'active', notify: mongoose.trusted({ $in: ['daily', 'weekly'] }) }).sort({ _id: 1 }).cursor();
   for await (const user of due) {
     counts.users += 1;
     let found; // the user's chat, looked up once and only when a message needs it
