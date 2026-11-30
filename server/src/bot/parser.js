@@ -171,12 +171,19 @@ export function amountCandidates(keys, used, never) {
 
 // The amount in VND ({ value, guessed, … }). An amount with a unit or separators ("50k", "150.000") beats a bare
 // number read as thousands ("2" in "2 ly trà sữa 50k"); otherwise the first one wins.
-function findAmount(keys, used, never) {
+export function findAmount(keys, used, never) {
   const found = amountCandidates(keys, used, never);
   const pick = found.find((a) => !a.guessed) ?? found[0];
   if (!pick) return null;
   pick.indexes.forEach((i) => used.add(i));
   return pick;
+}
+
+// The one amount of a whole message, as a draft would read it (time words and counts are never one: T41), or null. C3 compares the limit the model
+// proposed with it, so a budget is only ever set to a number the user typed (docs/02 §2.11.4).
+export function amountIn(text) {
+  const words = wordsOf(text);
+  return findAmount(words.map(toKey), new Set(), findPeriod(words).indexes)?.value ?? null;
 }
 
 // One normalized word → { value, guessed } or null. See the table in docs/02 §2.5.

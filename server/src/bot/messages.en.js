@@ -18,7 +18,7 @@ export default {
     'A question (e.g. /hoi how much did I spend on food this month) is never recorded as an expense.',
     'Split a bill: "dinner 1tr2 chia 4", or send "chia 3" while a draft is waiting.',
     'Quick fix: "/sua 50k", "/sua mm yesterday", "/sua food" (amount, wallet, date, category). Send "hoàn tác" (or "undo") to delete the last saved item, "khôi phục" if that was a mistake.',
-    'Commands: /today, /month, /dubao (budget forecast), /visao (why spending rose), /ngansach <category> <amount> (set the budget of this month), /hoi (a question), /sua (fix), /tongket (today\'s summary), /tuan (weekly summary), /thang (monthly summary), /chep (copy last month\'s budgets), /dunggoiy (use suggested budgets), /nhac toi|tuan|tat (reminders), /dinhky (recurring bills), /lang vi|en, /help',
+    'Commands: /today, /month, /dubao (budget forecast), /visao (why spending rose), /ngansach <category> <amount> (set the budget of this month), /hoi (a question), /dongy (accept what the assistant proposed), /thoi (decline it), /sua (fix), /tongket (today\'s summary), /tuan (weekly summary), /thang (monthly summary), /chep (copy last month\'s budgets), /dunggoiy (use suggested budgets), /nhac toi|tuan|tat (reminders), /dinhky (recurring bills), /lang vi|en, /help',
   ].join('\n'),
   expense: 'Expense',
   income: 'Income',
@@ -118,4 +118,13 @@ export default {
   recurringOff: 'Reminders are off, so I prepare no drafts. Send /nhac toi or /nhac tuan to turn them on: I prepare a draft the evening before each bill is due, and you save it yourself.',
   // The reply to a bare 1-3 (or an old button) once the assistant's "which one?" ran out (docs/02 §2.11.3): never a draft.
   askBackExpired: 'That question has expired, please ask it again',
+  // C3 (docs/02 §2.11.4): a change the assistant proposed, as a card with ✅ Yes / ✖️ No (Zalo: the typed /dongy and /thoi). `summary` is the agent's card text.
+  actionHint: 'Type /dongy to accept or /thoi to decline.',
+  proposalRefused: 'I could not suggest a change that matches what you wrote. Please say what to do and the amount, for example: "? set the food budget to 3tr".',
+  actionDone: (summary) => `Done: ${summary}`, // the fixed line when the agent cannot word the reply: the change has been made
+  actionCancelled: (summary) => `Cancelled, nothing was changed: ${summary}`,
+  actionGone: 'This action has expired or is no longer valid.',
+  actionAlready: 'This action was already answered.',
+  actionFailed: 'It could not be done: the category or the transaction in this action is gone.',
+  nothingToConfirm: 'There is nothing waiting for your confirmation.',
 };

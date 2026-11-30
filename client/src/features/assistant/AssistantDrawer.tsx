@@ -9,6 +9,7 @@ import { ChevronDown, SendHorizontal, Trash2, X } from '@/components/icons';
 import { apiErrorMessage } from '@/features/categories/helpers';
 import { isApiError } from '@/types/api';
 import { useChatMutation, useClearThreadMutation, useGetThreadQuery, type Fact, type ThreadTurn } from './assistantApi';
+import ActionCard, { DeleteUndo } from './ActionCard';
 import CaptureCard from './CaptureCard';
 
 // The "Hỏi Sổ chi tiêu" drawer (docs/05 §5.10.1, docs/02 §2.11.5). It is mounted once in AppLayout and opened by the Dashboard button
@@ -61,6 +62,7 @@ function Panel({ titleId, inputRef }: { titleId: string; inputRef: RefObject<HTM
   const [sending, setSending] = useState<{ requestId: string; message: string } | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [announcement, setAnnouncement] = useState({ key: 0, text: '' });
+  const [undoable, setUndoable] = useState<string | null>(null); // the transaction a confirmed delete card removed, while Undo is offered
   // The next three change at once, between two renders, so they are refs: a double click must not send twice.
   const busy = useRef(false);
   const stopped = useRef(false);
@@ -210,7 +212,7 @@ function Panel({ titleId, inputRef }: { titleId: string; inputRef: RefObject<HTM
         {empty && <Chips label={t('starters.label')} items={starters} onPick={(text) => void send(text)} disabled={!canSend} />}
         <Box role="log" aria-label={t('thread')} aria-live="off" sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
           {turns.map((turn) => (
-            <TurnView key={turn.id} turn={turn} active={turn.id === newest && quiet} onAsk={(text) => void send(text)} />
+            <TurnView key={turn.id} turn={turn} active={turn.id === newest && quiet} onAsk={(text) => void send(text)} onDeleted={setUndoable} />
           ))}
           {sending && (
             <>
@@ -252,6 +254,7 @@ function Panel({ titleId, inputRef }: { titleId: string; inputRef: RefObject<HTM
       <Box sx={visuallyHidden} role="status">
         <span key={announcement.key}>{announcement.text}</span>
       </Box>
+      <DeleteUndo transactionId={undoable} onClose={() => setUndoable(null)} />
 
       <Box component="form" noValidate onSubmit={(event) => event.preventDefault()} sx={{ px: 2, pt: 1.5, pb: 2, borderTop: 1, borderColor: 'divider' }}>
         <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
@@ -313,11 +316,11 @@ function Chips({ label, items, onPick, disabled }: { label: string; items: Choic
 }
 
 // One question and what came back: the answer with its badge, or the capture card. `active`: the newest answer, the only one with chips.
-function TurnView({ turn, active, onAsk }: { turn: ThreadTurn; active: boolean; onAsk: (text: string) => void }) {
+function TurnView({ turn, active, onAsk, onDeleted }: { turn: ThreadTurn; active: boolean; onAsk: (text: string) => void; onDeleted: (transactionId: string) => void }) {
   return (
     <>
       {turn.question && <UserBubble text={turn.question} />}
-      {turn.capture ? <CaptureCard result={turn.capture} /> : turn.text ? <Answer turn={turn} active={active} onAsk={onAsk} /> : null}
+      {turn.capture ? <CaptureCard result={turn.capture} /> : turn.text ? <Answer turn={turn} active={active} onAsk={onAsk} onDeleted={onDeleted} /> : null}
     </>
   );
 }
@@ -325,7 +328,7 @@ function TurnView({ turn, active, onAsk }: { turn: ThreadTurn; active: boolean; 
 // "Nguồn: Giao dịch…" and "Giao dịch…" are both seen in sources; the line is built here, so the prefix is dropped.
 const bare = (source: string) => source.replace(/^(Nguồn|Source)\s*:\s*/i, '');
 
-function Answer({ turn, active, onAsk }: { turn: ThreadTurn; active: boolean; onAsk: (text: string) => void }) {
+function Answer({ turn, active, onAsk, onDeleted }: { turn: ThreadTurn; active: boolean; onAsk: (text: string) => void; onDeleted: (transactionId: string) => void }) {
   const { t } = useTranslation('assistant');
   const ai = turn.route === 'agent'; // the local model worded it; every other route is a template
   const dispatch = useAppDispatch();
@@ -339,6 +342,7 @@ function Answer({ turn, active, onAsk }: { turn: ThreadTurn; active: boolean; on
         {ai && <Box component="span" sx={visuallyHidden}>{t('badge.aiDescription')}</Box>}
       </Box>
       <Typography sx={{ whiteSpace: 'pre-line' }}>{turn.text}</Typography>
+      {turn.action && <ActionCard action={turn.action} onDeleted={onDeleted} />}
       {turn.facts.length > 0 && <Facts facts={turn.facts} />}
       {turn.sources.length > 0 && (
         <Typography variant="caption" component="p" sx={{ color: 'text.secondary', mt: 1 }}>

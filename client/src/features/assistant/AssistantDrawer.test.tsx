@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { beforeEach, expect, test } from 'vitest';
@@ -7,7 +7,7 @@ import type { Wallet } from '@/features/wallets/walletsApi';
 import i18n from '@/i18n';
 import { LAN, resetFake, server } from '@/test/fakeApi';
 import { renderApp } from '@/test/renderApp';
-import type { ChatInput, ChatAnswer, ThreadTurn } from './assistantApi';
+import type { Action, ActionResult, ChatInput, ChatAnswer, ThreadTurn } from './assistantApi';
 
 // The "Hỏi Sổ chi tiêu" drawer on the Dashboard, against an in-memory /api/assistant (MSW) with the docs/04 §4.4 shapes
 // (docs/07 §7.9.5 *drawer*, *drawer errors*, ask-back). The Dashboard's own requests answer with empty data.
@@ -49,6 +49,11 @@ let threadGets: number;
 let deletes: number;
 let savedTransactions: unknown[];
 let reply: (body: ChatInput) => Response | ChatAnswer | Promise<Response | ChatAnswer>;
+let confirms: string[]; // ids POSTed to /assistant/actions/:id/confirm
+let cancels: string[]; // ... and /cancel
+let restores: string[]; // ids POSTed to /transactions/:id/restore (the undo after a delete)
+let answerCard: (id: string, yes: boolean) => Response | ActionResult; // what the two action routes answer
+let reads: { budgets: number; wallets: number; transactions: number; stats: number }; // GETs of what a confirmed card must refresh
 
 beforeEach(() => {
   resetFake(LAN, true); // logged in as Lan, UI in Vietnamese
@@ -60,18 +65,45 @@ beforeEach(() => {
   deletes = 0;
   savedTransactions = [];
   reply = () => answer();
+  confirms = [];
+  cancels = [];
+  restores = [];
+  reads = { budgets: 0, wallets: 0, transactions: 0, stats: 0 };
+  answerCard = (id, yes) => ({ id, kind: 'set_budget', status: yes ? 'done' : 'cancelled', text: 'ok' });
   const empty = { income: 0, expense: 0, net: 0, budget: null };
   server.use(
-    http.get('*/api/wallets', () => HttpResponse.json(wallets)),
+    http.get('*/api/wallets', () => {
+      reads.wallets += 1;
+      return HttpResponse.json(wallets);
+    }),
     http.get('*/api/categories', () => HttpResponse.json(categories)),
-    http.get('*/api/budgets', () => HttpResponse.json([])),
-    http.get('*/api/stats/summary', () => HttpResponse.json(empty)),
+    http.get('*/api/budgets', () => {
+      reads.budgets += 1;
+      return HttpResponse.json([]);
+    }),
+    http.get('*/api/stats/summary', () => {
+      reads.stats += 1;
+      return HttpResponse.json(empty);
+    }),
     http.get('*/api/stats/by-category', () => HttpResponse.json([])),
     http.get('*/api/stats/daily', ({ request }) => {
       const month = new URL(request.url).searchParams.get('month') ?? THIS_MONTH;
       return HttpResponse.json(Array.from({ length: 28 }, (_, i) => ({ date: `${month}-${String(i + 1).padStart(2, '0')}`, income: 0, expense: 0 })));
     }),
-    http.get('*/api/transactions', () => HttpResponse.json({ items: [], page: 1, limit: 20, total: 0 })),
+    http.get('*/api/transactions', () => {
+      reads.transactions += 1;
+      return HttpResponse.json({ items: [], page: 1, limit: 20, total: 0 });
+    }),
+    http.post('*/api/transactions/:id/restore', ({ params }) => {
+      restores.push(String(params.id));
+      return HttpResponse.json({ id: params.id, status: 'confirmed', source: 'web', type: 'expense', amount: 45000, walletId: 'w1', categoryId: 'c1', occurredAt: NOW, note: 'phở', deletedAt: null });
+    }),
+    http.post('*/api/assistant/actions/:id/:step', ({ params }) => {
+      const yes = params.step === 'confirm';
+      (yes ? confirms : cancels).push(String(params.id));
+      const result = answerCard(String(params.id), yes);
+      return result instanceof Response ? result : HttpResponse.json(result);
+    }),
     http.post('*/api/transactions', async ({ request }) => {
       const body = await request.json();
       savedTransactions.push(body);
@@ -147,6 +179,7 @@ test('TC-F14-111 an answer shows its badge, its numbers behind a "Số liệu" b
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'Hỏi Sổ chi tiêu' }));
   const log = await screen.findByRole('log', { name: 'Cuộc trò chuyện' });
+  await within(log).findByText('tóm tắt tuần này'); // the log is there before the thread has loaded
 
   const text = log.textContent ?? '';
   expect(text.indexOf('tháng này ăn uống hết bao nhiêu?')).toBeGreaterThan(-1);
@@ -660,4 +693,173 @@ test('TC-F14-229 the model-off lines in English', async () => {
   dialog = await screen.findByRole('dialog', { name: 'Ask Sổ chi tiêu' });
   expect(await within(dialog).findByText('The AI assistant is off for now: answers follow templates only')).toBeInTheDocument();
   expect(within(dialog).queryByRole('link')).not.toBeInTheDocument();
+});
+
+// ---- the confirm card of a change the model proposed (C3, docs/05 §5.10.1; docs/07 *action card*) ----
+
+const BUDGET_SUMMARY = 'Đặt ngân sách Ăn uống tháng 11/2026: 600.000 ₫';
+const BUDGET: Action = { id: 'act1', kind: 'set_budget', args: { categoryId: 'c1', month: '2026-11', limit: 600000 }, summary: BUDGET_SUMMARY, state: 'pending' };
+const DELETE: Action = { id: 'act2', kind: 'delete_transaction', args: { id: 't9' }, summary: 'Xoá giao dịch: phở 45.000 ₫', state: 'pending' };
+const proposal = (action: Action) =>
+  answer({ route: 'agent', text: `Mình đề xuất: ${action.summary}\nChưa có gì thay đổi cho đến khi bạn xác nhận (thẻ hết hạn sau 10 phút).`, facts: [], sources: [], followups: [], action });
+const cardGroup = (dialog: HTMLElement) => within(dialog).findByRole('group', { name: 'Đề xuất của trợ lý' });
+// A card that was answered is drawn again when the thread loads: the text may be found on the card that is about to be replaced. Looking and checking happen in one go.
+const seen = (dialog: HTMLElement, text: string) => waitFor(() => expect(within(dialog).getByText(text)).toBeInTheDocument());
+const yesName = (summary: string) => `Đồng ý: ${summary}`;
+const noName = (summary: string) => `Thôi, không thay đổi: ${summary}`;
+
+async function askForCard(action: Action) {
+  reply = () => proposal(action);
+  const opened = await openDrawer();
+  await opened.user.type(question(), '? đặt ngân sách ăn uống 600k{Enter}');
+  return { ...opened, card: await cardGroup(opened.dialog) };
+}
+
+test('TC-F14-269 an answer with an action shows its summary and two buttons that say the action in full; nothing is sent until one is pressed', async () => {
+  const { dialog, card } = await askForCard(BUDGET);
+  expect(within(card).getByText(BUDGET_SUMMARY)).toBeInTheDocument();
+  const yes = within(card).getByRole('button', { name: yesName(BUDGET_SUMMARY) });
+  const no = within(card).getByRole('button', { name: noName(BUDGET_SUMMARY) });
+  expect(yes).toHaveTextContent('Đồng ý'); // the visible text is the start of the accessible name (WCAG 2.5.3)
+  expect(no).toHaveTextContent('Thôi');
+  expect(within(within(dialog).getByRole('log')).getByText(/Chưa có gì thay đổi cho đến khi bạn xác nhận/)).toBeInTheDocument();
+  expect(confirms).toEqual([]);
+  expect(cancels).toEqual([]);
+});
+
+test('TC-F14-269 Đồng ý confirms the card, shows it done, removes the buttons and refetches budgets, stats, transactions, wallets and the thread', async () => {
+  answerCard = (id) => {
+    thread = [turn('t1', '? đặt ngân sách ăn uống 600k', { route: 'agent', text: 'Mình đề xuất', action: { ...BUDGET, state: 'done' } }), turn('t2', '', { question: null, text: 'Đã xong: Đặt ngân sách Ăn uống\nNgân sách Ăn uống: 600.000 ₫' })];
+    return { id, kind: 'set_budget', status: 'done', text: 'Đã xong' };
+  };
+  const { user, dialog, card } = await askForCard(BUDGET);
+  const before = { ...reads, thread: threadGets };
+
+  await user.click(within(card).getByRole('button', { name: yesName(BUDGET_SUMMARY) }));
+
+  expect(await within(dialog).findByText('Ngân sách Ăn uống: 600.000 ₫', { exact: false })).toBeInTheDocument(); // the thread loaded again, with the agent's reply
+  const group = within(dialog).getByRole('group', { name: 'Đề xuất của trợ lý' });
+  expect(within(group).getByRole('status')).toHaveTextContent('Đã xong.');
+  expect(within(group).queryByRole('button')).not.toBeInTheDocument();
+  expect(confirms).toEqual(['act1']);
+  expect(cancels).toEqual([]);
+  await waitFor(() => {
+    expect(reads.budgets).toBeGreaterThan(before.budgets);
+    expect(reads.wallets).toBeGreaterThan(before.wallets);
+    expect(reads.transactions).toBeGreaterThan(before.transactions);
+    expect(reads.stats).toBeGreaterThan(before.stats);
+    expect(threadGets).toBeGreaterThan(before.thread);
+  });
+});
+
+test('TC-F14-269 two presses on Đồng ý before the page has redrawn send one request', async () => {
+  const { card } = await askForCard(BUDGET);
+  const yes = within(card).getByRole('button', { name: yesName(BUDGET_SUMMARY) });
+  fireEvent.click(yes);
+  fireEvent.click(yes); // the second lands while the first is still on its way
+  await waitFor(() => expect(confirms).toEqual(['act1']));
+  await waitFor(() => expect(cancels).toEqual([]));
+});
+
+for (const [status, code, text] of [
+  [404, 'NOT_FOUND', 'Thao tác này đã hết hạn hoặc không còn hiệu lực.'],
+  [409, 'ACTION_DONE', 'Thao tác này đã được xử lý rồi.'],
+  [422, 'ACTION_FAILED', 'Chưa thực hiện được: danh mục hoặc giao dịch trong thao tác này không còn nữa.'],
+  [500, 'INTERNAL', 'Máy chủ gặp sự cố. Vui lòng thử lại sau.'],
+] as const) {
+  test(`TC-F14-269 a card whose confirm answers ${status} ${code} shows "${text}" and loses its buttons`, async () => {
+    answerCard = () => failure(status, code);
+    const { user, dialog, card } = await askForCard(BUDGET);
+    const before = { ...reads };
+    await user.click(within(card).getByRole('button', { name: yesName(BUDGET_SUMMARY) }));
+    expect(await within(dialog).findByText(text)).toBeInTheDocument();
+    expect(within(await cardGroup(dialog)).queryByRole('button')).not.toBeInTheDocument();
+    expect(reads).toEqual(before); // nothing changed, so nothing is refetched
+  });
+}
+
+test('TC-F14-269 Thôi cancels the card: "Đã huỷ", no write, buttons gone, and only the thread is refetched', async () => {
+  answerCard = (id) => {
+    thread = [turn('t1', '? đặt ngân sách ăn uống 600k', { route: 'agent', text: 'Mình đề xuất', action: { ...BUDGET, state: 'cancelled' } })]; // what the server's thread says after the Thôi
+    return { id, kind: 'set_budget', status: 'cancelled', text: 'Đã huỷ' };
+  };
+  const { user, dialog, card } = await askForCard(BUDGET);
+  const before = { ...reads, thread: threadGets };
+  await user.click(within(card).getByRole('button', { name: noName(BUDGET_SUMMARY) }));
+  await seen(dialog, 'Đã huỷ, không có gì thay đổi.');
+  await waitFor(() => expect(threadGets).toBeGreaterThan(before.thread));
+  expect(within(await cardGroup(dialog)).queryByRole('button')).not.toBeInTheDocument();
+  expect(cancels).toEqual(['act1']);
+  expect(confirms).toEqual([]);
+  expect({ budgets: reads.budgets, wallets: reads.wallets, transactions: reads.transactions, stats: reads.stats }).toEqual({ budgets: before.budgets, wallets: before.wallets, transactions: before.transactions, stats: before.stats });
+});
+
+test('TC-F14-269 a confirmed delete shows the undo snackbar, which restores the transaction; the card says it is done', async () => {
+  answerCard = (id) => {
+    thread = [turn('t1', '? xoá khoản phở hôm qua', { route: 'agent', text: 'Mình đề xuất', action: { ...DELETE, state: 'done' } })]; // what the server's thread says after the confirm
+    return { id, kind: 'delete_transaction', status: 'done', text: 'Đã xong' };
+  };
+  const { user, dialog, card } = await askForCard(DELETE);
+  await user.click(within(card).getByRole('button', { name: yesName(DELETE.summary) }));
+  await seen(dialog, 'Đã xong.');
+
+  const undo = await screen.findByRole('button', { name: 'Hoàn tác' });
+  expect(await screen.findByText('Đã xoá giao dịch')).toBeInTheDocument();
+  await user.click(undo);
+  await waitFor(() => expect(restores).toEqual(['t9']));
+  expect(await screen.findByText('Đã khôi phục giao dịch')).toBeInTheDocument();
+  expect(within(dialog).queryByRole('button', { name: 'Hoàn tác' })).not.toBeInTheDocument();
+});
+
+test('TC-F14-269 a confirmed budget has no undo snackbar', async () => {
+  answerCard = (id) => {
+    thread = [turn('t1', '? đặt ngân sách ăn uống 600k', { route: 'agent', text: 'Mình đề xuất', action: { ...BUDGET, state: 'done' } })];
+    return { id, kind: 'set_budget', status: 'done', text: 'Đã xong' };
+  };
+  const { user, dialog, card } = await askForCard(BUDGET);
+  await user.click(within(card).getByRole('button', { name: yesName(BUDGET_SUMMARY) }));
+  await seen(dialog, 'Đã xong.');
+  expect(screen.queryByRole('button', { name: 'Hoàn tác' })).not.toBeInTheDocument();
+});
+
+test('TC-F14-269 a reloaded thread shows each card in its state: pending has the buttons, done, cancelled and expired have their line and none', async () => {
+  thread = [
+    turn('a1', '? đặt ngân sách ăn uống 600k', { route: 'agent', text: 'Mình đề xuất 1', action: { ...BUDGET, id: 'p', state: 'pending' } }),
+    turn('a2', '? đặt ngân sách đi lại 900k', { route: 'agent', text: 'Mình đề xuất 2', action: { ...BUDGET, id: 'd', summary: 'Đã làm rồi', state: 'done' } }),
+    turn('a3', '? đặt ngân sách nhà ở 2tr', { route: 'agent', text: 'Mình đề xuất 3', action: { ...BUDGET, id: 'c', summary: 'Đã bỏ', state: 'cancelled' } }),
+    turn('a4', '? đặt ngân sách khác 1tr', { route: 'agent', text: 'Mình đề xuất 4', action: { ...BUDGET, id: 'e', summary: 'Quá hạn', state: 'expired' } }),
+  ];
+  const user = userEvent.setup();
+  renderApp('/');
+  await user.click(await screen.findByRole('button', { name: 'Hỏi Sổ chi tiêu' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Hỏi Sổ chi tiêu' });
+  const groups = await within(dialog).findAllByRole('group', { name: 'Đề xuất của trợ lý' });
+  expect(groups).toHaveLength(4);
+  expect(within(groups[0]!).getByRole('button', { name: yesName(BUDGET_SUMMARY) })).toBeInTheDocument();
+  expect(within(groups[0]!).getAllByRole('button')).toHaveLength(2);
+  expect(within(groups[1]!).getByRole('status')).toHaveTextContent('Đã xong.');
+  expect(within(groups[2]!).getByRole('status')).toHaveTextContent('Đã huỷ, không có gì thay đổi.');
+  expect(within(groups[3]!).getByRole('status')).toHaveTextContent('Thao tác này đã hết hạn hoặc không còn hiệu lực.');
+  for (const group of groups.slice(1)) expect(within(group).queryByRole('button')).not.toBeInTheDocument();
+});
+
+test('TC-F14-269 the card is in English for an English user: label, buttons with their full names, and the outcome', async () => {
+  resetFake({ ...LAN, language: 'en' }, true);
+  const summary = 'Set the Food budget for 11/2026: ₫600,000';
+  reply = () => proposal({ ...BUDGET, summary });
+  answerCard = (id) => {
+    thread = [turn('t1', '? set the food budget to 600k', { route: 'agent', text: 'I suggest', action: { ...BUDGET, summary, state: 'done' } })];
+    return { id, kind: 'set_budget', status: 'done', text: 'Done' };
+  };
+  const user = userEvent.setup();
+  renderApp('/');
+  await user.click(await screen.findByRole('button', { name: 'Ask Sổ chi tiêu' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Ask Sổ chi tiêu' });
+  await within(dialog).findByRole('group', { name: 'Suggested questions' });
+  await user.type(screen.getByRole('textbox', { name: 'Your question' }), '? set the food budget to 600k{Enter}');
+  const card = await within(dialog).findByRole('group', { name: "Assistant's suggestion" });
+  expect(within(card).getByRole('button', { name: `No, change nothing: ${summary}` })).toHaveTextContent('No');
+  await user.click(within(card).getByRole('button', { name: `Yes, do this: ${summary}` }));
+  await seen(dialog, 'Done.');
+  expect(within(await within(dialog).findByRole('group', { name: "Assistant's suggestion" })).queryByRole('button')).not.toBeInTheDocument();
 });

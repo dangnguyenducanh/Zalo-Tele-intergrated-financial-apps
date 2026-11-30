@@ -10,13 +10,14 @@ import { Notice } from '../models/Notice.js';
 import { MAX_MONEY, Transaction } from '../models/Transaction.js';
 import { User } from '../models/User.js';
 import { Wallet } from '../models/Wallet.js';
-import { agentConfigured, askBackState, hasRecentAnswer, turn } from '../services/agent.js';
+import { agentConfigured, askBackState, hasRecentAnswer } from '../services/agent.js';
 import { maySend } from '../services/channelUsage.js';
 import { createClaimToken, redeemLinkCode } from '../services/chatLinks.js';
 import { Budget } from '../models/Budget.js';
 import { budgetWarning, copyBudgets, createBudget, listBudgets, monthProgress, PACE_FROM_DAY, setBudget, shiftMonth, suggestBudgets } from '../services/budgets.js';
 import { learnKeyword, topExpenseCategories } from '../services/categories.js';
 import { draftHints } from '../services/draftHints.js';
+import { cancelAction, chatTurn, confirmAction, waitingCard } from '../services/pendingActions.js';
 import { DRAFT_AT, isSure, recurringBills } from '../services/recurring.js';
 import { createReceiptDraft } from '../services/receipts.js';
 import { daily, monthSummary } from '../services/stats.js';
@@ -175,6 +176,7 @@ async function routeText(adapter, link, user, message, command, arg) {
   if (command === 'visao') return askAgent(adapter, link, user.language, message, `/visao ${arg}`.trim(), { skill: EXPLAIN_SKILL });
   if (command === 'ngansach') return budgetCommand(adapter, message.chatId, link.userId, user.language, arg);
   if (command === 'nhac') return setNotify(adapter, link, user.language, message.chatId, arg);
+  if (command === 'dongy' || command === 'thoi') return answerNewestCard(adapter, link, user.language, message.chatId, command === 'dongy'); // Zalo's way to tap ✅ / ✖️ under a card (C3); "ok" and "huy" stay for drafts
   if (command === 'sua') return fixLast(adapter, link, user.language, message.chatId, arg);
   if (command) return reply(adapter, message.chatId, await runCommand(link, user, command, arg));
   const word = normalize(message.text);
@@ -213,7 +215,7 @@ async function askAgent(adapter, link, language, message, text, { skill } = {}) 
   try {
     // requestId = the chat reference: a webhook delivered twice is answered once, because the agent refuses the second as DUPLICATE.
     // `skill` is how the agent knows a command: it never counts against the daily question limit (docs/02 §2.11.4).
-    answer = await turn({ userId: link.userId, channel: platform, threadKey: chatId, requestId: `${platform}:${chatId}:${message.messageId}`, text, skill, language: language === 'en' ? 'en' : 'vi' });
+    answer = await chatTurn({ userId: link.userId, channel: platform, threadKey: chatId, requestId: `${platform}:${chatId}:${message.messageId}`, text, skill, language: language === 'en' ? 'en' : 'vi' });
   } catch (err) {
     if (!(err instanceof AppError)) throw err;
     if (err.code === 'DUPLICATE') return; // answered already: nothing to send twice
@@ -221,6 +223,7 @@ async function askAgent(adapter, link, language, message, text, { skill } = {}) 
   } finally {
     stopTyping();
   }
+  if (answer.action) return sendCard(adapter, chatId, language, answer);
   return skill ? sendReport(adapter, link, language, answer, skill) : sendAnswer(adapter, chatId, answer);
 }
 
@@ -252,6 +255,46 @@ async function sendAnswer(adapter, chatId, { text, sources, card }) {
   const options = card?.kind === 'ask_back' && Array.isArray(card.options) ? card.options : [];
   if (options.length > 0 && adapter.sendChoices && (await maySend(adapter.platform, 'assistant'))) return adapter.sendChoices(chatId, body, options);
   return reply(adapter, chatId, body, 'assistant');
+}
+
+// A confirm card (C3, docs/02 §2.11.4): the agent's text, then ✅ Đồng ý / ✖️ Thôi where the adapter has buttons (`ao:<id>` / `an:<id>`, 27 bytes; Telegram
+// allows 64) or the line that says to type /dongy or /thoi where it has none (Zalo). `chatTurn` has checked the card against the user's own words already.
+async function sendCard(adapter, chatId, language, { text, sources, action }) {
+  const m = messagesFor(language);
+  const body = oneMessage(text, sources);
+  if (!adapter.sendButtons) return reply(adapter, chatId, `${body}\n${m.actionHint}`, 'assistant');
+  return replyWithButtons(adapter, chatId, body, 'assistant', [
+    { text: m.buttons.yes, data: `ao:${action.id}` },
+    { text: m.buttons.no, data: `an:${action.id}` },
+  ]);
+}
+
+// Đồng ý / Thôi, from a tap or from /dongy and /thoi: the service of services/pendingActions.js, and what it says back as one message. A card that is not the
+// user's, is over or was answered already gets its own line; nothing is written then.
+async function answerCard(adapter, chatId, userId, language, yes, id) {
+  const m = messagesFor(language);
+  try {
+    const { text } = await (yes ? confirmAction : cancelAction)(userId, id);
+    return reply(adapter, chatId, oneMessage(text), 'other');
+  } catch (err) {
+    if (!(err instanceof AppError)) throw err;
+    return reply(adapter, chatId, { 409: m.actionAlready, 422: m.actionFailed }[err.status] ?? m.actionGone, 'other');
+  }
+}
+
+// /dongy and /thoi: the newest card this chat waits on (its own thread, unexpired).
+async function answerNewestCard(adapter, link, language, chatId, yes) {
+  const card = await waitingCard(link.userId, adapter.platform, chatId);
+  if (!card) return reply(adapter, chatId, messagesFor(language).nothingToConfirm, 'other');
+  return answerCard(adapter, chatId, link.userId, language, yes, String(card._id));
+}
+
+// Telegram's `ao:<id>` (Đồng ý) and `an:<id>` (Thôi). Unlinked and locked chats get nothing (a button has no room for the link instructions).
+export async function handleActionTap(adapter, message, yes, id) {
+  const link = await ChatLink.findOne({ platform: adapter.platform, platformUserId: message.platformUserId });
+  const user = link && (await User.findById(link.userId).lean());
+  if (!user || user.status === 'locked') return;
+  return answerCard(adapter, message.chatId, link.userId, user.language, yes, id);
 }
 
 // A message with buttons under it where the adapter has them (Telegram); the text alone elsewhere, where the user types the command a button stands for.

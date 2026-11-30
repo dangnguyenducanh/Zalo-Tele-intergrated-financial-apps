@@ -55,5 +55,16 @@
     "save": "Save",
     "saved": "Transactions saved: {{count}}",
     "noWallet": "No wallet or category to save to. Add a wallet and a category first."
+  },
+  "action": {
+    "label": "Assistant's suggestion",
+    "confirm": "Yes",
+    "cancel": "No",
+    "confirmLabel": "Yes, do this: {{summary}}",
+    "cancelLabel": "No, change nothing: {{summary}}",
+    "done": "Done.",
+    "cancelled": "Cancelled, nothing was changed.",
+    "expired": "This action has expired or is no longer valid.",
+    "already": "This action was already answered."
   }
 }

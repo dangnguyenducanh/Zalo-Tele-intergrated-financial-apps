@@ -298,7 +298,7 @@ One row per turn of the graph. It replaces the `askTurns` collection of the earl
 | `standalone` | String \| null | the question after `rewrite_question` (a follow-up turned into a full question) |
 | `skill` | String \| null | the code of the skill that ran |
 | `retrieval` | String | `direct` \| `choose` \| `none` (`find_skills`) |
-| `toolCalls` | `[{ tool, args, ok, ms, ids?, error? }]` | `args` after presets and validation; never a `userId`. `ids` (built, T68) are the transaction ids a read tool returned in this call (`list_transactions`, `search_transactions`): a `delete_transaction` proposal may name only one of them, and Express checks a delete card against them |
+| `toolCalls` | `[{ tool, args, ok, ms, ids?, error? }]` | `args` after presets and validation; never a `userId`. `ids` (built, T68) are the transaction ids a read tool returned in this call (`list_transactions`, `search_transactions`): a `delete_transaction` proposal may name only one of them, and Express checks a delete card against them (built, T69: Express reads `toolCalls` and `actionId`, and `question` for the card's words, in `server/src/models/AgentTurn.js`; it never writes them) |
 | `actionId` | ObjectId → pendingActions \| null | the card this turn made (a proposal, T68) or answers (a `confirm` turn); `null` otherwise |
 | `facts` | [Object] | the figures the tools returned, each with the id that the answer's `[[factId]]` placeholders point to |
 | `answer` | String | the reply that was sent |
@@ -384,7 +384,7 @@ The candidate list always comes from the user's non-deleted `categories`, so a r
 - Kept for the receipt eval (Qwen against KIE) and for debugging. In production only `reader: 'qwen'` rows appear (with `RECEIPT_READER=kie`, Express calls KIE directly); the eval runner writes both.
 - The receipt cap counts today's rows per user: 30 a day.
 
-#### `pendingActions` (built, T68: the agent inserts a proposal and reads a card on a confirm; Express's side comes with T69)
+#### `pendingActions` (built, T68: the agent inserts a proposal and reads a card on a confirm; built, T69: Express checks, shows and answers it, `server/src/models/PendingAction.js`)
 
 | Field | Type | Notes |
 |---|---|---|
@@ -393,12 +393,13 @@ The candidate list always comes from the user's non-deleted `categories`, so a r
 | `kind` | String | `set_budget` \| `copy_budgets` \| `delete_transaction` |
 | `args` | Object | by kind: `set_budget {categoryId \| null, month, limit}` (`null`: the overall budget), `copy_budgets {from, to}` (adjacent months), `delete_transaction {id}`; ids as text. **The agent checks the ids and the months, Express checks the words and the amount (decision D27, default taken 2026-11-25; the owner may change it).** The agent's `propose_action` checks before it inserts the row: a category is a live expense category of this user, a transaction is a confirmed row of this user that a tool of this turn returned (`agentTurns.toolCalls[].ids`), the months are this month or the next (a copy is from the month before its target), the limit is a whole number of dong from 1 to 10^13. It checks **no change verb and no amount** and keeps no second money parser, so `limit` may be a number the model chose. Express alone checks the change verb in the user's own message and that a budget limit is the one amount its parser (`findAmount()`) finds in that message, when it shows the card and again before the write, and refuses a mismatch; it also checks the ids again by the usual `userId` query |
 | `summary` | String | the card text, rendered by our code in the language of the request, never by the model |
-| `status` | String | `pending` → `done` (the user confirmed; Express flips it) or `declined` (the user said no; Express flips it, T69). Anything else the agent reads on a confirm turn counts as expired |
+| `status` | String | `pending` → `done` (the user confirmed; Express flips it) or `cancelled` (built, T69: the user said no, or Express would not show the card, which then also has `refused: true`). T68's word `declined` for "the user said no" is not written by Express: Thôi is `cancelled`, its reply is a fixed line from our templates, and the agent's confirm turn is not asked, so the agent's `declined` branch is never reached (it reads anything but `done` as expired; a card Express would not show is never answered by a confirm turn). Express reads an old `declined` as `cancelled` |
+| `refused` | Boolean | built, T69; Express writes it, absent otherwise. `true`: the proposal did not match the user's own words (docs/02 §2.11.4), so no card was shown and the row can never be confirmed (404). Closed with `status: cancelled` in the same write |
 | `expiresAt` | Date | now + 10 minutes |
 | `createdAt` | Date | when the card was proposed |
 
 - **TTL** `{ expiresAt: 1 }` with `expireAfterSeconds: 600` ("TTL 10 minutes after expiry", §2.11.6).
-- The tap flips the row in one atomic update in Express, `{ _id, userId, status: 'pending', expiresAt: { $gt: now } }` → `status: 'done'`, and only then runs the money service. So no money data is written until the user confirms, and a double tap runs it once.
+- The tap flips the row in one atomic update in Express, `{ _id, userId, status: 'pending', expiresAt: { $gt: now } }` → `status: 'done'` (or `'cancelled'` for Thôi), and only then runs the money service (built, T69, `confirmAction()` and `cancelAction()` in `services/pendingActions.js`; a write that cannot be made closes the card as `cancelled`, a failure of the server puts it back to `pending`). So no money data is written until the user confirms, and a double tap runs it once.
 - One pending action per thread is the intent; §2.11 names no index for it, and the agent does not enforce it: each proposal inserts its own row, and a tap acts on the one it names.
 - **The agent reads a card only on a `confirm` turn**, by `_id` **and** `userId` (`load_context`), so another user's id or an unknown one finds nothing and gets the expired line. It never changes a card's status after it inserts it.
 
