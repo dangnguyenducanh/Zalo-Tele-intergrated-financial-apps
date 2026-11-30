@@ -1,0 +1,57 @@
+# A stand-in for vLLM's OpenAI-compatible API (docs/07 §7.9.2, §7.9.3): the REAL agent.llm.ChatModel runs against it through an
+# httpx MockTransport, so a test checks the request we send (json_schema, non-thinking, temperature) and the answer we read, with
+# no GPU, no socket and no weights. Replies are scripted per task (the json_schema's name: "choose", "rewrite"); every chat
+# completion is recorded, so a test can count the calls and read the prompts.
+import json
+
+import httpx
+
+MODEL = 'qwen3.5-2b'
+BASE_URL = 'http://127.0.0.1:8300/v1'
+
+
+class FakeVllm:
+    def __init__(self):
+        self.up = True  # False: the server refuses the connection
+        self.listed = [MODEL]  # what GET /models says is served
+        self.requests = []  # the JSON body of every POST /chat/completions
+        self.timeouts = []  # the timeouts (connect, read, write, pool) each of them was sent with
+        self.checks = 0  # GET /models, the health check
+        self.script = {}  # task → a dict (the JSON the model answers), a callable(body) → dict, or a list of them (used in order)
+        self.fail = None  # 'timeout' | 'status' | 'not_json' | 'wrong_shape' | 'cut': what every chat completion does instead of answering
+        self.usage = {'prompt_tokens': 120, 'completion_tokens': 18, 'total_tokens': 138}
+
+    def handler(self, request):
+        if not self.up:
+            raise httpx.ConnectError('refused', request=request)
+        if request.method == 'GET' and request.url.path.endswith('/models'):
+            self.checks += 1
+            return httpx.Response(200, json={'object': 'list', 'data': [{'id': name, 'object': 'model'} for name in self.listed]})
+        body = json.loads(request.content)
+        self.requests.append(body)
+        self.timeouts.append(request.extensions.get('timeout'))
+        if self.fail == 'timeout':
+            raise httpx.ReadTimeout('too slow', request=request)
+        if self.fail == 'status':
+            return httpx.Response(503, json={'error': {'message': 'overloaded'}})
+        task = body['response_format']['json_schema']['name']
+        reply = self.script[task]
+        if isinstance(reply, list):
+            reply = reply.pop(0)
+        if callable(reply):
+            reply = reply(body)
+        content = {'not_json': 'Xin chào, mình là trợ lý.', 'cut': '{"skill": "so_du', 'wrong_shape': json.dumps({'answer': 42})}.get(self.fail) or json.dumps(reply)
+        return httpx.Response(200, json={
+            'id': 'cmpl-1', 'object': 'chat.completion', 'created': 0, 'model': MODEL, 'usage': self.usage,
+            'choices': [{'index': 0, 'finish_reason': 'length' if self.fail == 'cut' else 'stop', 'message': {'role': 'assistant', 'content': content}}]})
+
+    def chat_model(self, **kwargs):
+        from agent.llm import ChatModel
+
+        client = httpx.Client(transport=httpx.MockTransport(self.handler))
+        return ChatModel(BASE_URL, MODEL, http_client=client, **({'health_seconds': 0} | kwargs))
+
+    @property
+    def prompts(self):
+        """Every message sent to the model, as one text: what a test searches for something that must not be there."""
+        return '\n'.join(message['content'] for body in self.requests for message in body['messages'])

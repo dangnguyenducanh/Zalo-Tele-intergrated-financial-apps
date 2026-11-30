@@ -3,6 +3,7 @@
 # ids and error classes only.
 # POST /v1/turn (T45) runs the question engine of graph.py behind the queue of turn_queue.py; /v1/receipt and
 # /v1/categorize arrive with the next cards. All of them inherit the bearer check, the error shape and the log line.
+# The local model (T63): VLLM_BASE_URL makes a ChatModel (llm.py); /health says whether vLLM is up, and nothing here needs it to be.
 # When the service starts (the lifespan below) sync.py copies the skills and tools to MongoDB and embeds the new ones.
 import hashlib
 import http
@@ -27,6 +28,7 @@ from starlette.websockets import WebSocketClose
 from .config import Settings
 from .embedder import load_embedder
 from .graph import Deps, Duplicate, build_graph, new_state
+from .llm import ChatModel
 from .schemas import TurnRequest
 from .skills import load_skills
 from .sync import sync
@@ -95,6 +97,8 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
     logging.getLogger('pymongo').setLevel(logging.WARNING)
     registry = default_registry()
     skills = skills if skills is not None else load_skills(registry)  # a skill file that is wrong stops the start
+    if chat_model is None and settings.vllm_base_url:  # nothing is asked of vLLM here: it may be stopped, and the service starts and answers by rules all the same
+        chat_model = ChatModel(settings.vllm_base_url, settings.llm_model)
     mongo = MongoClient(settings.mongodb_uri_agent, tz_aware=True)  # aware datetimes: no host time zone can move a day
     deps = Deps(db=mongo.get_default_database(), skills=skills, registry=registry, now=now or (lambda: datetime.now(timezone.utc)),
                 embedder=embedder, chat_model=chat_model)
@@ -167,7 +171,12 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
 
     @app.get('/health')
     def health():
-        # vLLM arrives with T63, so it is "down" until then. No user data and no secret here, ever.
-        return {'vllm': 'down', 'embedder': 'ok', 'model': settings.llm_model, 'gpuFreeMb': gpu_free_mb()}
+        # "ok" when vLLM answers and serves our model (ChatModel.healthy, asked at most every few seconds); no model configured, or any failure, is "down".
+        # No user data and no secret here, ever.
+        try:
+            vllm = 'ok' if deps.chat_model is not None and deps.chat_model.healthy() else 'down'
+        except Exception:
+            vllm = 'down'
+        return {'vllm': vllm, 'embedder': 'ok', 'model': settings.llm_model, 'gpuFreeMb': gpu_free_mb()}
 
     return app
