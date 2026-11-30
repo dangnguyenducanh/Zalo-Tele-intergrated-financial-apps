@@ -1,5 +1,6 @@
-// Receipt photos (docs/02 §2.6, docs/04 §4.8): image → the KIE service's POST /analyze → a draft transaction.
+// Receipt photos (docs/02 §2.6, docs/04 §4.8): image → the agent service's POST /v1/receipt (Qwen) → a draft transaction.
 // Used by the web upload (POST /api/receipts) and by the bots (a photo sent in the chat).
+// Qwen reads every photo (the owner's choice of 2026-11-30). analyzeReceipt and receiptToDraft below are the KIE reader's client, kept but not called.
 import { bestCategory, onDay } from '../bot/parser.js';
 import { env } from '../config/env.js';
 import { Category } from '../models/Category.js';
@@ -8,10 +9,12 @@ import { User } from '../models/User.js';
 import { Wallet } from '../models/Wallet.js';
 import { AppError } from '../utils/AppError.js';
 import { normalize } from '../utils/normalize.js';
+import { readReceipt } from './agent.js';
+import { qwenToDraft } from './receiptQwen.js';
 
 const KIE_TIMEOUT_MS = 120_000; // KIE reads one image at a time (~20 s each), so a photo may wait in its queue
 
-const unreadable = () => new AppError(422, 'RECEIPT_UNREADABLE', 'No total could be read from the receipt');
+export const unreadable = () => new AppError(422, 'RECEIPT_UNREADABLE', 'No total could be read from the receipt');
 
 // What the file really is, from its first bytes (a file name or a declared type can say anything).
 export function imageType(bytes) {
@@ -79,24 +82,25 @@ export function receiptToDraft({ fields, lineItems, reconciliation, timings }, {
 }
 
 // "13/08/2020" → that Vietnamese day at the current time of day (like "dd/mm/yyyy" in the text parser); else now.
-function receiptDate(text, now) {
+export function receiptDate(text, now) {
   const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(text ?? '').trim());
   return (m && onDay(now, Number(m[3]), Number(m[2]), Number(m[1]))) || now;
 }
 
-// A receipt photo → KIE → a draft on the user's default wallet, which the user then confirms or discards.
+// A receipt photo → the agent's Qwen read → a draft on the user's default wallet, which the user then confirms or discards.
 // `source` is 'receipt' for a web upload, or the chat platform (with its chatRef and file reference) for a bot photo.
+// The agent down, busy or too slow throws AGENT_UNAVAILABLE or AGENT_BUSY, no total or an unreadable photo RECEIPT_UNREADABLE, the day's cap RATE_LIMITED: no other reader steps in.
 export async function createReceiptDraft(userId, bytes, { source = 'receipt', chatRef, fileRef } = {}) {
   const type = imageType(bytes);
   if (!type) throw new AppError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Only JPEG and PNG images are supported');
-  const kie = await analyzeReceipt(bytes, type);
+  const answer = await readReceipt({ userId, image: bytes, mime: type, platform: source === 'receipt' ? 'web' : source, fileRef });
 
   const [categories, wallet, user] = await Promise.all([
     Category.find({ userId, type: 'expense', deletedAt: null }).sort({ _id: 1 }).lean(),
     Wallet.findOne({ userId, deletedAt: null, archived: false }).sort({ createdAt: 1, _id: 1 }).lean(),
     User.findById(userId).lean(),
   ]);
-  const draft = receiptToDraft(kie, { categories });
+  const draft = qwenToDraft(answer, { categories });
   draft.receipt.fileRef = fileRef;
   return Transaction.create({ ...draft, walletId: user?.defaultWalletId ?? wallet?._id, userId, status: 'draft', source, chatRef });
 }

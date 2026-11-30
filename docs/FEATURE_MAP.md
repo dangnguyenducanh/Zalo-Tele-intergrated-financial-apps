@@ -57,7 +57,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 | bot-reports | `/today`, `/month`, `/lang vi\|en`, `/nhac toi\|tuan\|tat`, `/tongket`, `/tuan`, `/thang`, `/visao`, `/ngansach <danh mục> <số tiền>`, `/chep`, `/dunggoiy`, `/dinhky`, `/dongy`, `/thoi`, `/help` (and any unknown `/cmd`); Telegram buttons `bc:<YYYY-MM>`, `bs:<YYYY-MM>`, `b:<categoryId>:<limit>`, `ba:<YYYY-MM>:<categoryId>:<limit>`, `bn`, `ao:<actionId>`, `an:<actionId>` | reply keys `today`, `month`, `languageSet`, `notifyDaily`, `notifyWeekly`, `notifyOff`, `notifyUsage`, `digestQuiet`, `copyDone`, `suggestDone`, `recurringHeader`, `recurringItem`, `help` | `server/src/bot/core.js` (`runCommand`, `setNotify`, `askAgent`, `budgetOffer`, `recurringList`, `sendExplanation`, `budgetCommand`, `handleBudgetTip`, `sendCard`, `answerCard`, `handleActionTap`), `server/src/services/pendingActions.js` |
 | daily-cron | `GET /api/cron/daily` (Vercel cron `0 13 * * *`), `POST /api/admin/cron/daily` ("Chạy ngay"); the evening digest it sends | header `Authorization: Bearer <CRON_SECRET>` (cron), admin JWT (button) | `server/src/services/cron.js`, `server/src/routes/cron.js` |
 | bot-linking | `/start CODE`, `/link CODE`, claim link `<APP_URL>/link?t=<token>`; API `/api/chat-links/*` | reply keys `linked`, `invalidCode`, `alreadyLinked`, `pleaseLink`, `tapToLink` | `server/src/services/chatLinks.js`, `server/src/routes/chatLinks.js` |
-| bot-receipt-photos | photo sent in chat; web `POST /api/receipts` | reply keys `readingReceipt`, `receiptItems`, `receiptUnreadable`, `receiptUnavailable` | `server/src/services/receipts.js`, `server/src/bot/core.js` (`readReceipt`) |
+| bot-receipt-photos | photo sent in chat; web `POST /api/receipts` | reply keys `readingReceipt`, `receiptItems`, `receiptUnreadable`, `receiptUnavailable`, `receiptCapReached` | `server/src/services/receipts.js`, `server/src/services/receiptQwen.js`, `server/src/services/agent.js` (`readReceipt`), `server/src/bot/core.js` (`readReceipt`) |
 | webhooks-api | `POST /api/webhooks/telegram`, `POST /api/webhooks/zalo`, `GET\|POST /api/webhooks/whatsapp` | secret header or HMAC, see section | `server/src/routes/webhooks.js` |
 
 ## App shell (router, layout, navigation, theme, language, logout)
@@ -744,7 +744,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 - **Sub-features:**
   - `Choose receipt photo`: opens a hidden `input[type=file]` (`accept="image/*"`). The browser shrinks the photo to 1600 px or less as JPEG, then uploads it.
   - `Reading status`: a polite status line says reading (about 20–40 s) and then done. The new draft appears in `bot-drafts`.
-  - `Error`: failure codes go through `errorMessage`: `UNSUPPORTED_MEDIA_TYPE` (file the browser can't open as an image), `RECEIPT_UNREADABLE`, `KIE_TIMEOUT`, `KIE_UNAVAILABLE`, `PAYLOAD_TOO_LARGE`, `FEATURE_NOT_CONFIGURED`, etc.
+  - `Error`: failure codes go through `errorMessage`: `UNSUPPORTED_MEDIA_TYPE` (file the browser can't open as an image), `RECEIPT_UNREADABLE`, `AGENT_UNAVAILABLE`, `AGENT_BUSY`, `RATE_LIMITED`, `PAYLOAD_TOO_LARGE`, `FEATURE_NOT_CONFIGURED`, etc.
 - **User Navigation Path:**
   1. Open `/bot` (see `bot-inbox`)
   2. In the region `Tải ảnh hoá đơn` / `Upload a receipt`, click button `Chọn ảnh hoá đơn` / `Choose receipt photo`, or set files directly on the hidden input
@@ -756,7 +756,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - Primary action: role `button`, name `Chọn ảnh hoá đơn` / `Choose receipt photo` (bot:upload.button); shows a loading state while busy
   - Inputs: `input[type="file"][accept="image/*"]` with aria-label `Chọn ảnh hoá đơn` / `Choose receipt photo`. It has the `hidden` attribute, so it is not in the accessibility tree: use `setInputFiles` on the `input[type=file]` locator rather than `getByRole`.
   - State indicators: role `status` text `Đang đọc hoá đơn… (khoảng 20–40 giây)` / `Reading the receipt… (about 20–40 seconds)` (bot:upload.reading), then bot:upload.done; error is an `Alert` (role `alert`) with the `errors` text
-- **Verification / Triage Notes:** The real `POST /api/receipts` calls KIE and takes 20–40 s. The e2e server needs a KIE stub or a flag; otherwise the call returns `KIE_UNAVAILABLE` or `FEATURE_NOT_CONFIGURED`. Server errors come back as codes, not text. Only the error text follows a language switch. The upload accepts any image, but the server only supports JPEG or PNG (the client always re-encodes to JPEG). The button and the hidden input share a name, so use the role `button` query for the click.
+- **Verification / Triage Notes:** The real `POST /api/receipts` is read by Qwen through the agent service (`POST ${AGENT_URL}/v1/receipt`, a few seconds, 60 s budget). The e2e server needs the agent service or a stub of `/v1/receipt`; otherwise the call returns `AGENT_UNAVAILABLE` or `FEATURE_NOT_CONFIGURED`. Server errors come back as codes, not text. Only the error text follows a language switch. The upload accepts any image, but the server only supports JPEG or PNG (the client always re-encodes to JPEG). The button and the hidden input share a name, so use the role `button` query for the click.
 
 ## Drafts to review (bot inbox)
 - **ID:** `bot-drafts`
@@ -1278,25 +1278,25 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 ## Receipt photos
 - **ID:** `bot-receipt-photos`
 - **Source Entry Points:**
-  - API / state: `server/src/routes/receipts.js` (`POST /api/receipts`), `server/src/services/receipts.js` (`createReceiptDraft`, `analyzeReceipt`, `imageType`)
+  - API / state: `server/src/routes/receipts.js` (`POST /api/receipts`), `server/src/services/receipts.js` (`createReceiptDraft`, `imageType`), `server/src/services/receiptQwen.js` (`qwenToDraft`), `server/src/services/agent.js` (`readReceipt`). `analyzeReceipt` and `receiptToDraft` (the KIE client) stay in `receipts.js`, unused
   - Bot: `server/src/bot/core.js` (`readReceipt`); downloads in each adapter's `downloadPhoto`
 - **Sub-features:**
   - `Chat photo`: a photo in a linked chat gets "🧾 Đang đọc hoá đơn…", then a draft (merchant, total, category) with the platform's buttons; a second line `🧾 N dòng hàng · …` says whether line items add up to the total.
-  - `Web upload`: `POST /api/receipts`, multipart field `image`, max 4.5 MB → 201 `{ transaction }` (draft, source "receipt"); 400 missing field, 413 too big.
-  - `KIE service`: `POST ${KIE_URL}/analyze` with `X-KIE-Key`, 120 s timeout; errors 502 `KIE_UNAVAILABLE`, 504 `KIE_TIMEOUT`, 422 `RECEIPT_UNREADABLE`, 503 `FEATURE_NOT_CONFIGURED`.
-  - `Fallback`: no AI fallback; unreadable (422 or 415, not JPEG/PNG) gives `receiptUnreadable`, other failures `receiptUnavailable`; both ask the user to type the amount.
+  - `Web upload`: `POST /api/receipts`, multipart field `image`, max 4.5 MB → 201 `{ transaction }` (draft, source "receipt"); 400 missing field, 413 too big, 415 not JPEG or PNG, 422 `RECEIPT_UNREADABLE`, 429 `RATE_LIMITED` (30 reads a day), 503 `AGENT_UNAVAILABLE` / `AGENT_BUSY` / `FEATURE_NOT_CONFIGURED`.
+  - `Reader`: Qwen through the agent service, `POST ${AGENT_URL}/v1/receipt` with `Authorization: Bearer ${AGENT_SECRET}`, `allowLlm: true` always (no switch, no model gate), 60 s budget. There is no other reader: KIE's client code is kept in `receipts.js` but not called.
+  - `Fallback`: none. Unreadable (422 or 415, not JPEG/PNG) gives `receiptUnreadable`, the day's 30 reads used (429) gives `receiptCapReached`, other failures (agent down, busy, over 60 s, not configured) give `receiptUnavailable`; each asks the user to type the amount.
   - `Dedup`: a redelivered photo (same `chatRef`) is not read twice.
 - **User Navigation Path:**
   1. Linked chat (Telegram or Zalo), send a receipt photo (JPEG/PNG)
   2. Bot replies "🧾 Đang đọc hoá đơn…"
-  3. After about 20 s a draft arrives with "✅ Lưu" / "❌ Huỷ" (Telegram), or with the "ok / huy" hint (Zalo)
+  3. After a few seconds (60 s at most) a draft arrives with "✅ Lưu" / "❌ Huỷ" (Telegram), or with the "ok / huy" hint (Zalo)
   4. Confirm or discard (TG-10, TG-11, ZL-08, ZL-09)
 - **Shortcuts / Bot commands:** Send a photo (Telegram `message.photo`, Zalo `message.image.received`, WhatsApp `message.type=image`). No command.
 - **Programmatic Selectors:**
   - Route: `POST /api/receipts` (JWT, multipart `image`); chat photos arrive via the webhooks
-  - Reply keys: `readingReceipt`, `receiptItems`, `receiptUnreadable`, `receiptUnavailable`, `draft`
+  - Reply keys: `readingReceipt`, `receiptItems`, `receiptUnreadable`, `receiptUnavailable`, `receiptCapReached`, `draft`
   - Scripted: `node tools/bot-e2e/bot-e2e.mjs ... --photo <server/test/fixtures/receipts/*.jpg>`, wait up to 60 s
-- **Verification / Triage Notes:** Needs `KIE_URL` / `KIE_API_KEY`; the e2e KIE is stubbed or absent on staging (unverified). A photo needs about 20 s, up to 120 s when queued. Receipt photos are not covered by a WhatsApp scenario.
+- **Verification / Triage Notes:** Needs `AGENT_URL` / `AGENT_SECRET` and the agent service with its model; staging has no agent (decision D19), so a photo there gets `receiptUnavailable` (unverified). A photo needs a few seconds, up to 60 s when queued. Receipt photos are not covered by a WhatsApp scenario.
 
 ## Daily cron and the evening digest
 - **ID:** `daily-cron`

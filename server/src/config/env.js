@@ -55,6 +55,7 @@ export function parseEnv(source) {
       .string()
       .transform((password) => password.replace(/\s/g, '') || undefined)
       .optional(),
+    // The KIE reader's settings (docs/04 §4.8): kept, but since T72 a receipt photo is read through the agent service, so nothing calls KIE.
     KIE_URL: optional(z.url(), 'http://127.0.0.1:9'),
     KIE_API_KEY: optional(z.string(), 'test-kie-key'),
     // The agent service (docs/02 §2.11.6): it is called only when both are set, so unset the API still boots and a question gets

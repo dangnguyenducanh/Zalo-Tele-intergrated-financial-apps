@@ -33,6 +33,7 @@ export default {
   receiptUnavailable: 'Chưa đọc được hoá đơn vì dịch vụ đọc hoá đơn không phản hồi. Hãy gõ số tiền, ví dụ: siêu thị 125k',
   noAmountLines: ({ lines, max }) => `⚠️ Chưa ghi dòng ${lines}: không đọc được số tiền (tối đa ${max}), ví dụ: phở 45k`,
   receiptUnreadable: 'Không tìm thấy tổng tiền trên ảnh này. Hãy gõ số tiền, ví dụ: siêu thị 125k',
+  receiptCapReached: 'Hôm nay bạn đã hết lượt đọc hoá đơn. Hãy gõ số tiền, ví dụ: siêu thị 125k, hoặc gửi lại ảnh vào ngày mai',
   saved: (summary) => `✅ Đã lưu: ${summary}`,
   discarded: (summary) => `❌ Đã huỷ: ${summary}`,
   notFound: 'Không tìm thấy khoản nháp này.',

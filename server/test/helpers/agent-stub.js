@@ -1,11 +1,14 @@
 import { HttpResponse, http } from 'msw';
 import { setupServer } from 'msw/node';
+import recorded from '../fixtures/kie-analyze.json' with { type: 'json' };
 
 // An MSW stub of the agent service's API (docs/07 §7.9.4) on the NODE_ENV=test default of AGENT_URL (config/env.js).
 // POST /v1/turn records every call, answers like the real service, and refuses a second request with the same
 // (userId, requestId) as 409 DUPLICATE, because only the agent deduplicates. A test changes what it answers with
 // `stub.handler = (body) => HttpResponse | object`, or makes it fail with `stub.busy()`, `stub.down()`. GET /health (T64: the drawer asks
 // whether vLLM is up) answers `stub.health()`, an object or a Response, and counts its calls in `stub.healthCalls`.
+// POST /v1/receipt (T72: every receipt photo is read there) records its calls in `stub.receiptCalls` and answers `stub.receiptHandler(body)`,
+// the clean read of receiptAnswer() unless a test changes it; `stub.receiptBusy()` and `stub.receiptDown()` make it fail.
 // Any other host is a test bug: it throws, as in the bot tests (BUG-002).
 export const AGENT_URL = 'http://agent.test';
 export const AGENT_SECRET = 'test-agent-secret';
@@ -21,20 +24,39 @@ export const turnAnswer = (extra = {}) => ({
   ...extra,
 });
 
+// The agent's clean read of the photo that fixtures/kie-analyze.json recorded (docs/04 §4.11 "The shapes of /v1/receipt"): 116.000 ₫, 6 items that add up.
+export const receiptAnswer = (extra = {}) => ({
+  total: 116_000,
+  merchant: recorded.fields.merchant,
+  date: recorded.fields.date,
+  items: recorded.line_items.map((item) => ({ name: item.name, quantity: item.quantity, unitPrice: item.unit_price, amount: item.amount })),
+  currency: 'VND',
+  confidence: 0.9,
+  reconciliation: { isConsistent: true },
+  model: 'qwen3.5-2b',
+  ms: 7466,
+  ...extra,
+});
+
 export const healthAnswer = (extra = {}) => ({ vllm: 'ok', embedder: 'ok', model: 'qwen3.5-2b', gpuFreeMb: 20000, ...extra });
 
 const error = (status, code) => HttpResponse.json({ error: { code, message: code } }, { status });
 
 export function createAgentStub() {
   const calls = []; // { authorization, body } of every /v1/turn request, duplicates included
+  const receiptCalls = []; // the same for every /v1/receipt request
   const seen = new Set();
   const stub = {
     calls,
+    receiptCalls,
     healthCalls: 0,
     health: () => healthAnswer(),
     handler: () => turnAnswer(),
     busy: () => (stub.handler = () => error(503, 'AGENT_BUSY')),
     down: () => (stub.handler = () => error(500, 'INTERNAL')),
+    receiptHandler: () => receiptAnswer(),
+    receiptBusy: () => (stub.receiptHandler = () => error(503, 'AGENT_BUSY')),
+    receiptDown: () => (stub.receiptHandler = () => error(500, 'INTERNAL')),
   };
   const turnRoute = http.post(`${AGENT_URL}/v1/turn`, async ({ request }) => {
     const body = await request.json();
@@ -45,15 +67,22 @@ export function createAgentStub() {
     const answer = await stub.handler(body);
     return answer instanceof Response ? answer : HttpResponse.json(answer);
   });
+  const receiptRoute = http.post(`${AGENT_URL}/v1/receipt`, async ({ request }) => {
+    const body = await request.json();
+    receiptCalls.push({ authorization: request.headers.get('authorization'), body });
+    const answer = await stub.receiptHandler(body);
+    return answer instanceof Response ? answer : HttpResponse.json(answer);
+  });
   const healthRoute = http.get(`${AGENT_URL}/health`, async () => {
     stub.healthCalls += 1;
     const answer = await stub.health();
     return answer instanceof Response ? answer : HttpResponse.json(answer);
   });
-  const server = setupServer(turnRoute, healthRoute);
+  const server = setupServer(turnRoute, receiptRoute, healthRoute);
   return Object.assign(stub, {
     // The route itself, for a test file that already runs its own MSW server (the bot tests stub Telegram and Zalo too).
     route: turnRoute,
+    receiptRoute,
     healthRoute,
     listen: () =>
       server.listen({
@@ -66,8 +95,10 @@ export function createAgentStub() {
     // Between tests: the recorded calls, the remembered requestIds and the answer go back to the start.
     reset: () => {
       calls.length = 0;
+      receiptCalls.length = 0;
       seen.clear();
       stub.handler = () => turnAnswer();
+      stub.receiptHandler = () => receiptAnswer();
       stub.health = () => healthAnswer();
       stub.healthCalls = 0;
       server.resetHandlers();

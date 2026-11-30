@@ -1,4 +1,4 @@
-// The one client of the agent service (docs/04 §4.11 "Express side"): POST /v1/turn with the shared secret as a bearer.
+// The one client of the agent service (docs/04 §4.11 "Express side"): POST /v1/turn and POST /v1/receipt with the shared secret as a bearer.
 // The agent holds the question engine; Express keeps classify, capture and every write. Nothing here is called unless
 // agentConfigured() is true, and the callers answer the help text otherwise (docs/04 §4.2).
 import mongoose from 'mongoose';
@@ -14,6 +14,7 @@ const WEB_BUDGET_MS = 40_000; // docs/02 §2.11.3: a turn has 40 s on the web an
 const CHAT_BUDGET_MS = 25_000;
 const FOLLOW_UP_MS = 10 * 60 * 1000; // an answer opens a follow-up for 10 minutes (docs/02 §2.11.1 rule 7)
 const ASK_BACK_GRACE_MS = 24 * 60 * 60 * 1000; // a lapsed ask-back still gets the "expired" line for a day (docs/02 §2.11.3)
+const RECEIPT_BUDGET_MS = 60_000; // a receipt photo has 60 s: the model reads it in a few seconds, and the agent gives up at 60 s itself
 const HEALTH_TTL_MS = 60_000; // how long the drawer's answer to "is vLLM up?" is kept
 const HEALTH_TIMEOUT_MS = 2_000;
 
@@ -26,9 +27,9 @@ export function vietnamToday(now = new Date()) {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
-// One line with the reason, never the question, the answer or the agent's message: those can hold the user's money (docs/02 §2.11.6, Logs).
-function unavailable(reason) {
-  console.warn(`[agent] turn failed: ${reason}`);
+// One line with the reason, never the question, the answer, the photo or the agent's message: those can hold the user's money (docs/02 §2.11.6, Logs).
+function unavailable(reason, what = 'turn') {
+  console.warn(`[agent] ${what} failed: ${reason}`);
   return new AppError(503, 'AGENT_UNAVAILABLE', 'The assistant is not answering');
 }
 
@@ -43,7 +44,7 @@ export async function runtimeSwitch() {
 }
 
 // The global part of the gate: ASSISTANT_ENABLED and the admin switch, nothing about a user or a channel. false env keeps it shut whatever the switch says,
-// and then the database is not read. Receipts ask this too (decision D29: the user's "Trợ lý" switch does not cover them).
+// and then the database is not read. Receipts do not ask it (the owner's choice of 2026-11-30 replaced decision D29): the agent always reads them.
 export async function globalGateOpen() {
   if (!env.ASSISTANT_ENABLED) return false;
   try {
@@ -140,4 +141,33 @@ export async function askBackState(userId, channel, threadKey) {
     .lean();
   if (!row) return null;
   return row.askBack.expiresAt.getTime() > now ? 'live' : 'expired';
+}
+
+// → the agent's read of one receipt photo, as it sent it: { total, merchant, date, items, currency, confidence, reconciliation, model, ms }, or { error: 'NO_TOTAL' | 'UNREADABLE' }
+// (an answer, not a failure: the caller turns it into RECEIPT_UNREADABLE). Qwen reads every photo (docs/02 §2.6): no model gate is asked, so `allowLlm` is always true, and there is no other reader to fall back to.
+// AGENT_BUSY (503) and RATE_LIMITED (429: the day's 30 reads) pass through; a refused connection, a timeout at 60 s, a 5xx and anything else the agent says are AGENT_UNAVAILABLE.
+// `fileRef` is the chat platform's reference of the photo (the agent keeps it in receiptReads, never the image); it takes 1 to 256 characters, so a web upload sends a stand-in and a longer one is cut.
+export async function readReceipt({ userId, image, mime, platform, fileRef }) {
+  if (!agentConfigured()) throw new AppError(503, 'FEATURE_NOT_CONFIGURED', 'The assistant is not configured (AGENT_URL, AGENT_SECRET)');
+
+  let res;
+  let answer;
+  try {
+    res = await fetch(`${env.AGENT_URL.replace(/\/$/, '')}/v1/receipt`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.AGENT_SECRET}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: String(userId), image: image.toString('base64'), mime, platform, fileRef: String(fileRef || 'upload').slice(0, 256), allowLlm: true }),
+      signal: AbortSignal.timeout(RECEIPT_BUDGET_MS), // also covers reading the answer
+    });
+    answer = await res.json().catch(() => null); // an HTML page from the tunnel is not JSON: it is a failure below
+  } catch (err) {
+    throw unavailable(err.name, 'receipt'); // TimeoutError, TypeError (connection refused) …
+  }
+
+  const code = typeof answer?.error?.code === 'string' && /^[A-Z_]{1,40}$/.test(answer.error.code) ? answer.error.code : '-';
+  if (res.status === 503 && code === 'AGENT_BUSY') throw new AppError(503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment');
+  if (res.status === 429 && code === 'RATE_LIMITED') throw new AppError(429, 'RATE_LIMITED', 'Too many receipts today, try again tomorrow');
+  if (!res.ok) throw unavailable(`status ${res.status} ${code}`, 'receipt');
+  if (answer === null || typeof answer !== 'object' || Array.isArray(answer)) throw unavailable('status 200 with no answer', 'receipt');
+  return answer;
 }

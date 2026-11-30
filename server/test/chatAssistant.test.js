@@ -17,7 +17,6 @@ import { ChatLink } from '../src/models/ChatLink.js';
 import { LinkCode } from '../src/models/LinkCode.js';
 import { Transaction } from '../src/models/Transaction.js';
 import { User } from '../src/models/User.js';
-import recorded from './fixtures/kie-analyze.json' with { type: 'json' };
 import { AGENT_SECRET, AGENT_URL, createAgentStub, turnAnswer } from './helpers/agent-stub.js';
 import { registerUser, resetLoginLimit } from './helpers/auth.js';
 import { clearTestDb, startTestDb, stopTestDb } from './helpers/db.js';
@@ -25,9 +24,6 @@ import { clearTestDb, startTestDb, stopTestDb } from './helpers/db.js';
 // Questions in Telegram and Zalo chats are answered by the agent service (docs/02 §2.11.1, §2.11.3, §2.11.6; docs/04 §4.6, §4.11).
 // Telegram, Zalo and the agent are three MSW stubs in one server: every Bot API call is recorded as { platform, method, body },
 // every /v1/turn call by the agent stub. Time is frozen (Date only) so the 10-minute, 24-hour and quota windows are exact.
-vi.hoisted(() => {
-  process.env.KIE_URL = 'http://kie.test'; // the receipt reader, a made-up host (the NODE_ENV=test default points at a port fetch refuses)
-});
 const background = vi.hoisted(() => []);
 vi.mock('@vercel/functions', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -48,8 +44,8 @@ const outbound = setupServer(
   http.post('https://api.telegram.org/:bot/:method', botApi('telegram')),
   http.post('https://bot-api.zaloplatforms.com/:bot/:method', botApi('zalo')),
   http.get(PHOTO_URL, () => new HttpResponse(PHOTO, { headers: { 'content-type': 'image/jpeg' } })),
-  http.post('http://kie.test/analyze', () => HttpResponse.json(recorded)),
   stub.route,
+  stub.receiptRoute, // the receipt reader (T72)
 );
 
 const NOW = new Date('2026-11-26T05:00:00Z'); // 12:00 in Vietnam
@@ -398,11 +394,16 @@ for (const p of platforms) {
     expect(textOf((await say(p, 'huy'))[0])).toMatch(/^❌ Đã huỷ/);
     expect((await Transaction.find().sort({ _id: 1 }).lean()).map((t) => [t.amount, t.status, t.deletedAt === null])).toEqual([[45_000, 'confirmed', true], [32_000, 'draft', false]]);
 
-    // A line the parser cannot file stays in Khác, a Zalo receipt photo is read by KIE, and none of it goes near the agent.
+    // A line the parser cannot file stays in Khác; a Zalo receipt photo is read by the agent's receipt endpoint (never a turn) and, with the agent down,
+    // gets "type the amount" (T72: no other reader steps in); and no question or note goes near /v1/turn.
     await say(p, 'xyzzy 50k');
     const unfiled = await Transaction.findOne({ note: 'xyzzy' }).lean();
     expect((await Category.findById(unfiled.categoryId)).isFallback).toBe(true);
-    if (p === zalo) expect((await say(p, zalo.photo(p.chat))).map(textOf)).toEqual([viText.readingReceipt, expect.stringContaining('116.000')]);
+    if (p === zalo) {
+      expect((await say(p, zalo.photo(p.chat))).map(textOf)).toEqual([viText.readingReceipt, expect.stringContaining('116.000')]);
+      stub.receiptDown();
+      expect((await say(p, zalo.photo(p.chat))).map(textOf)).toEqual([viText.readingReceipt, viText.receiptUnavailable]);
+    }
     expect(stub.calls).toEqual([]);
   });
 }

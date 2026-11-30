@@ -32,6 +32,7 @@ export default {
   receiptUnavailable: "Couldn't read the receipt because the receipt reader is not answering. Please type the amount, e.g. groceries 125k",
   noAmountLines: ({ lines, max }) => `⚠️ Line ${lines} not recorded: no amount I could read (at most ${max}), e.g. coffee 30k`,
   receiptUnreadable: "Couldn't find a total on this photo. Please type the amount, e.g. groceries 125k",
+  receiptCapReached: "You've used up today's receipt reads. Please type the amount, e.g. groceries 125k, or send the photo again tomorrow",
   saved: (summary) => `✅ Saved: ${summary}`,
   discarded: (summary) => `❌ Discarded: ${summary}`,
   notFound: 'This draft was not found.',

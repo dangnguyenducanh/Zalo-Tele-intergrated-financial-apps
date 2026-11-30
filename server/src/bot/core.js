@@ -829,9 +829,9 @@ async function typedCategory(adapter, link, language, message) {
   return true;
 }
 
-// A receipt photo (docs/02 §2.6): "Reading receipt…", then KIE (about 20 s), then a draft with its buttons that
-// shows merchant · total · category and whether the line items add up. When KIE is down, too slow or finds no
-// total, the user is asked to type the amount instead: there is no AI fallback.
+// A receipt photo (docs/02 §2.6): "Reading receipt…", then the agent's Qwen read (a few seconds, 60 s at most), then a draft with its
+// buttons that shows merchant · total · category and whether the line items add up. When the agent is down, busy, too slow or finds no
+// total, or the day's reads are used up, the user is asked to type the amount instead: no other reader steps in.
 async function readReceipt(adapter, link, language, message) {
   const m = messagesFor(language);
   const chatRef = { platform: adapter.platform, chatId: message.chatId, messageId: `${message.messageId}:1` };
@@ -846,8 +846,9 @@ async function readReceipt(adapter, link, language, message) {
   } catch (err) {
     if (err.code === 11000) return; // the same photo delivered twice at once: the other delivery answers
     const unreadable = err.status === 422 || err.status === 415; // no total found, or not a JPEG/PNG
-    await reply(adapter, message.chatId, unreadable ? m.receiptUnreadable : m.receiptUnavailable, 'capture');
-    if (err instanceof AppError) return; // KIE down, too slow, not configured, or nothing to read
+    const capped = err.status === 429; // the agent's reads of the day are used up
+    await reply(adapter, message.chatId, capped ? m.receiptCapReached : unreadable ? m.receiptUnreadable : m.receiptUnavailable, 'capture');
+    if (err instanceof AppError) return; // the agent down, busy, too slow or not configured, the cap, or nothing to read
     throw err; // anything else (a failed download, a bug) is logged by the webhook
   }
   await ChatLink.updateOne({ _id: link._id }, { pendingTransactionId: transaction._id });
