@@ -17,6 +17,15 @@ def is_follow_up(text):
     return any(keys[:len(marker)] == marker for marker in MARKERS)
 
 
+def kept(typed, rewritten, before):
+    """Whether the model's question still says what the user typed, judged by the rules' own reading of both (graph.read_words): every category and wallet the user's
+    words named is in it, the period their words named is its period, and when they named none its period is `before`, the one the previous answer used (None: that answer
+    had none, a balance, and there is nothing to keep). A question that fails this would answer something else than what was asked."""
+    ids = lambda read: {(one['kind'], one['id']) for one in read['entities']}
+    wanted = typed['named'] or before
+    return ids(typed) <= ids(rewritten) and (wanted is None or (rewritten['period'].start, rewritten['period'].end) == (wanted.start, wanted.end))
+
+
 def period_of(calls):
     """The period the previous turn's tools were given (the first that has one), or None when it had none (a balance) or what it holds is no period
     this service would run. A whole month is a month: that is how a reply names it."""

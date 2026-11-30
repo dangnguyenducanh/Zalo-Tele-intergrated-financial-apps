@@ -179,6 +179,33 @@ def test_a_transaction_the_model_was_not_shown_is_refused(desk, agent_db):
     assert 'action' not in nothing and pending_rows(agent_db) == [] and nothing['text'] == texts.no_proposal('vi')
 
 
+@pytest.mark.parametrize('text,latest', [
+    ('xoá khoản chi cuối cùng của tôi', True), ('xoa khoan gan nhat', True), ('xoá giao dịch mới nhất', True), ('delete my last expense', True), ('delete the most recent one', True), ('Delete the latest', True),
+    ('xoá khoản phở hôm qua', False), ('delete the pho from last week', False), ('xoá khoản cà phê cuối tuần', False), ('đặt ngân sách đi lại 600k', False), ('', False)])
+def test_the_words_that_ask_for_the_newest_row(text, latest):
+    """TC-F14-311 "cuối cùng", "gần nhất", "mới nhất", "latest", "most recent" and "last expense" ask for the newest row, with or without accents; "cuối tuần" is a period, not that"""
+    assert routing.asks_for_latest(text) is latest
+
+
+def test_the_last_transaction_is_the_newest_row_and_a_list_that_was_read_is_not_offered_again(desk, agent_db):
+    """TC-F14-311 "xoá khoản chi cuối cùng của tôi": round two may name only the first (newest) row the list returned, not the foot of the list the model took "last" for, and list_transactions is no longer offered; a question without those words may name every row"""
+    def newest(body):
+        shown = [fact['id'] for fact in payload(body)[1]['facts'] if fact['id'] != 'period']
+        return propose('delete_transaction', transactionIds=[shown[0]])
+    desk.vllm.script['step'] = [propose('none', tool='list_transactions', type='expense'), newest]
+    body = say(desk, 'xoá khoản chi cuối cùng của tôi', requestId='last')
+    first, second = desk.vllm.requests
+    listed = turn_row(agent_db, desk.user, 'last')['toolCalls'][0]['ids']
+    allowed = schema_of(second)['properties']['transactionIds']['items']  # one id is a `const`, more are an `enum`
+    assert len(listed) > 2 and (allowed.get('enum') or [allowed['const']]) == listed[:1]
+    assert 'list_transactions' in schema_of(first)['properties']['tool']['enum'] and 'list_transactions' not in schema_of(second)['properties']['tool']['enum']
+    assert body['action']['kind'] == 'delete_transaction' and body['action']['args'] == {'id': listed[0]} and len(pending_rows(agent_db)) == 1
+    desk.vllm.requests.clear()
+    desk.vllm.script['step'] = [propose('none', tool='list_transactions', type='expense'), delete_pho]
+    say(desk, 'xoá khoản phở hôm qua', requestId='pho')
+    assert set(schema_of(desk.vllm.requests[1])['properties']['transactionIds']['items']['enum']) == {desk.pho, desk.coffee}
+
+
 # ---- TC-F14-252: C3 proposal, copy budgets ----
 
 def test_a_request_to_copy_budgets_goes_from_the_month_before_the_target(desk, agent_db):

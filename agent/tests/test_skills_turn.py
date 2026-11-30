@@ -113,6 +113,23 @@ def test_one_category_over_a_period_is_the_fixtures_total_with_its_period_and_fi
     assert say(rich, 'tháng này đi lại tiêu bao nhiêu')['facts'][0]['display'] == vi_money(85_000)
 
 
+@pytest.mark.parametrize('text,shown', [('ăn uống tháng này', [('Ăn uống', 215_000)]), ('Ăn uống tháng này?', [('Ăn uống', 215_000)]), ('an uong thang nay', [('Ăn uống', 215_000)]),
+                                        ('đi lại ăn uống tháng này', [('Ăn uống', 215_000), ('Đi lại', 85_000)]), ('đi lại tuần trước', [('Đi lại', 0)])])
+def test_a_category_and_a_period_alone_ask_for_that_categorys_total_with_no_model(rich, agent_db, text, shown):
+    """TC-F14-312 A question that is only the name of the user's categories and a period ("ăn uống tháng này", with or without accents) is chi_theo_danh_muc, found `direct`, answered by rules with the model gate open and no model call"""
+    body = say(rich, text, requestId='bare', allowLlm=True)
+    row = turn_row(agent_db, rich.user, 'bare')
+    assert (row['skill'], row['retrieval'], row['route'], row['guard']) == ('chi_theo_danh_muc', 'direct', 'rules', 'pass') and rich.model.calls == 0
+    assert sorted((f['label'], f['display']) for f in body['facts']) == sorted((label, vi_money(amount)) for label, amount in shown)
+
+
+@pytest.mark.parametrize('text', ['ăn uống', 'ngày nào ăn uống nhiều nhất tháng này', 'ăn uống tháng này như thế nào', 'ví momo tháng này', 'tháng này'])
+def test_a_name_with_more_words_or_no_period_or_no_category_is_not_that_question(rich, agent_db, text):
+    """TC-F14-312 Anything else than a category and a period, whatever else the question says, is not read as a category's total: it keeps the route it had before (here the help text, the gate being closed)"""
+    say(rich, text, requestId='other')
+    assert turn_row(agent_db, rich.user, 'other')['retrieval'] != 'direct' or turn_row(agent_db, rich.user, 'other')['skill'] != 'chi_theo_danh_muc'
+
+
 def test_with_no_category_named_the_biggest_ones_come_ranked_with_the_total(rich):
     """TC-F14-68 "chi theo danh mục tháng 10" and "...tháng này" list the top categories biggest first with the total of all, and a month with nothing answers 0, never a failure line"""
     body = say(rich, 'chi theo danh mục tháng này')

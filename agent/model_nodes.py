@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
-from . import llm, model_input, prompts, texts
+from . import llm, model_input, prompts, routing, texts
 from .routing import cosine
 from .tools.period import meaning
 from .tools.propose_action import KINDS
@@ -94,15 +94,16 @@ def call(state, deps, node, task, schema, user, prompt=None, **options):
         return None
 
 
-def rewrite(state, deps, carried):
+def rewrite(state, deps, carried, sampled=False):
     """(question, tokens): the follow-up as a question that stands alone, from what the previous turn carried, and the (prompt, completion) tokens the call
     used. `question` is None when the model failed, or when it wrote a number the user never wrote (a period or a count is read from the question by
-    the rules, so a number of its own would change the answer); `tokens` is None when it failed."""
+    the rules, so a number of its own would change the answer); `tokens` is None when it failed. `sampled`: the second ask at a follow-up, a little hotter."""
     language = state['language']
     previous = {'question': carried['question'], 'skill': carried['skill'].label_vi if language == 'vi' else carried['skill'].label_en,
                 'categories': [category_name(row, language) for row in carried['categories']], 'wallets': [row['name'] for row in carried['wallets']]}
     period = [{'id': 'period', 'label': PREVIOUS_PERIOD[language], 'display': texts.span(carried['period'])}] if carried['period'] else []
-    answer = call(state, deps, 'rewrite_question', 'rewrite', Rewrite, model_input.to_model(question=state['text'], previous=previous, facts=period))
+    answer = call(state, deps, 'rewrite_question', 'rewrite', Rewrite, model_input.to_model(question=state['text'], previous=previous, facts=period),
+                  **({'temperature': llm.WORDING_TEMPERATURE, 'top_p': llm.WORDING_TOP_P} if sampled else {}))
     if answer is None:
         return None, None
     question = model_input.clean(answer.value.question)
@@ -163,6 +164,8 @@ def pick_tool(state, deps, tools, proposing=False):
     language = state['language']
     categories, wallets = state['categories'][:MAX_ROWS], state['wallets'][:MAX_ROWS]
     shown = [one for call in state['toolCalls'] for one in call.get('ids', [])] if proposing else None
+    if shown and routing.asks_for_latest(state['standalone']):
+        shown = shown[:1]  # the rows came newest first (list_transactions' default order): "the last one" is the first, and the model could not tell which
     schema = step_model(tools, [str(row['_id']) for row in categories], [str(row['_id']) for row in wallets], shown)
     named = [{'id': 'period', 'label': NAMED_PERIOD[language], 'display': texts.describe(state['period'], language)}] if state['periodNamed'] else []
     user = model_input.to_model(

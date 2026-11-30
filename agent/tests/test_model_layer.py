@@ -164,7 +164,42 @@ def test_a_follow_up_in_english_and_one_whose_rewrite_is_the_same_question_are_a
     desk.vllm.script['step'] = AGENT_STOP
     same = say(desk, 'and yesterday?', language='en', requestId='same')
     row = turn_row(agent_db, desk.user, 'same')
-    assert (row['standalone'], row['skill'], row['model']) == ('and yesterday?', 'hoi_tu_do', MODEL) and same['route'] == 'fallback' and called(desk, 'rewrite') == 2  # the same words: the rules read them as typed
+    assert (row['standalone'], row['skill'], row['model']) == ('and yesterday?', 'hoi_tu_do', MODEL) and same['route'] == 'fallback' and called(desk, 'rewrite') == 3  # the same words: asked twice (TC-F14-310), the rules read them as typed
+
+
+def test_a_rewrite_that_loses_what_the_user_named_is_asked_again_and_never_used_as_it_is(desk, agent_db):
+    """TC-F14-310 A rewrite that gives the follow-up back, drops the category the user named or the period it asked for, or keeps another period than the one the user left alone is refused by the rules; the model is asked once more (sampled), and a second no-good answer leaves the words as typed"""
+    first = 'tháng này ăn uống hết bao nhiêu?'
+    for number, (earlier, typed, bad, good, label) in enumerate([
+            (first, 'còn đi lại thì sao?', 'còn đi lại thì sao?', 'Tháng này đi lại hết bao nhiêu?', 'Đi lại'),  # the follow-up given back
+            (first, 'còn đi lại?', 'Tháng này ăn uống hết bao nhiêu?', 'Tháng này đi lại hết bao nhiêu?', 'Đi lại'),  # the category the user named is gone
+            (first, 'còn tuần trước?', 'Tháng trước ăn uống hết bao nhiêu?', 'Tuần trước ăn uống hết bao nhiêu?', 'Ăn uống'),  # the period they named is another one
+            ('tuần trước ăn uống hết bao nhiêu?', 'còn đi lại?', 'Tháng này đi lại hết bao nhiêu?', 'Tuần trước đi lại hết bao nhiêu?', 'Đi lại')]):  # the period they left alone changed
+        say(desk, earlier, requestId=f'first-{number}')
+        after(desk, 2 * number + 1)
+        before = called(desk, 'rewrite')
+        desk.vllm.script['rewrite'] = [{'question': bad}, {'question': good}]
+        body = say(desk, typed, requestId=f'follow-{number}')
+        row = turn_row(agent_db, desk.user, f'follow-{number}')
+        assert called(desk, 'rewrite') - before == 2 and (row['standalone'], row['route'], row['skill']) == (good, 'agent', 'chi_theo_danh_muc') and [f['label'] for f in body['facts']] == [label]
+        after(desk, 2 * number + 2)
+    first_ask, second_ask = [b for b in desk.vllm.requests if b['response_format']['json_schema']['name'] == 'rewrite'][:2]
+    assert first_ask['temperature'] == 0.2 and second_ask['temperature'] == 0.7 and second_ask['top_p'] == 0.8  # the second ask is the sampled one
+    say(desk, first, requestId='first-bad')
+    after(desk, 9)
+    before = called(desk, 'rewrite')
+    desk.vllm.script['rewrite'] = [{'question': 'Tháng này ăn uống hết bao nhiêu?'}, {'question': 'Tháng này ăn uống hết bao nhiêu?'}]
+    desk.vllm.script['step'] = AGENT_STOP
+    refused = say(desk, 'còn đi lại?', requestId='refused')
+    row = turn_row(agent_db, desk.user, 'refused')
+    assert called(desk, 'rewrite') - before == 2 and (row['standalone'], row['route'], row['skill'], row['model']) == ('còn đi lại?', 'fallback', 'hoi_tu_do', MODEL) and refused['facts'] == []
+    after(desk, 10)
+    say(desk, first, requestId='first-down')
+    after(desk, 11)
+    before = called(desk, 'rewrite')
+    desk.vllm.fail, desk.vllm.fail_on = 'status', {'rewrite'}
+    say(desk, 'còn đi lại?', requestId='down')
+    assert called(desk, 'rewrite') - before == 1  # a model that failed is not asked again
 
 
 @pytest.mark.parametrize('text,follow', [
@@ -188,9 +223,9 @@ def test_a_rewrite_that_brings_a_number_the_user_never_wrote_is_refused(desk, ag
         body = say(desk, 'còn tuần trước?', requestId=f'bad-{number}')
         row = turn_row(agent_db, desk.user, f'bad-{number}')
         assert (row['standalone'], row['route'], row['model']) == ('còn tuần trước?', 'fallback', MODEL) and body['facts'] == []  # it ran (its tokens are counted), its words were not used
-        assert (row['promptTokens'], row['completionTokens']) == (240, 36)  # the rewrite and the agent mode's one round that found nothing to look up
+        assert (row['promptTokens'], row['completionTokens']) == (360, 54)  # the rewrite asked twice (TC-F14-310) and the agent mode's one round that found nothing to look up
         after(desk, 2 * number + 2)
-    assert called(desk, 'rewrite') == 2
+    assert called(desk, 'rewrite') == 4
     say(desk, 'tháng 10 ăn uống hết bao nhiêu?', requestId='first-oct')  # the digits the user did write, in the follow-up or in the question before it, are fine
     after(desk, 5)
     desk.vllm.script['rewrite'] = {'question': 'Tháng 9 ăn uống hết bao nhiêu?'}

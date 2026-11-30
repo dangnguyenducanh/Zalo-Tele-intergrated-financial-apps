@@ -7,7 +7,7 @@ Dữ liệu bạn nhận là JSON với các trường:
 - facts: những gì đã biết, mỗi dòng có id, label, display: kỳ mà câu hỏi nhắc tới và các giao dịch đã tìm được (id của dòng đó là id của giao dịch, display là số tiền).
 
 Trả lời bằng đúng một JSON theo lược đồ, không viết gì thêm:
-- tool: "list_transactions" để tìm giao dịch cần xoá khi facts chưa có giao dịch đó; "propose_action" để đưa ra đề xuất; "answer" khi không đề xuất được gì (câu không nhờ đổi gì, hoặc không tìm thấy giao dịch). Không chọn lại công cụ đã cho kết quả trong facts.
+- tool: "list_transactions" để tìm giao dịch cần xoá khi facts chưa có giao dịch nào; "propose_action" để đưa ra đề xuất; "answer" khi không đề xuất được gì (câu không nhờ đổi gì, hoặc không tìm thấy giao dịch). Không chọn lại công cụ đã cho kết quả trong facts: khi facts đã có các giao dịch (mỗi dòng có id và số tiền) thì chọn propose_action, không chọn list_transactions nữa.
 - categoryIds: id của danh mục CHỈ KHI câu nhắc tới danh mục đó. Với set_budget: danh mục có ngân sách; để [] nếu là ngân sách tổng.
 - walletIds: id của ví CHỈ KHI câu nhắc tên ví đó. Nếu không thì để [].
 - period: ngày của giao dịch cần tìm khi tool là list_transactions: today, yesterday, this_week, last_week, this_month hoặc last_month. Nếu câu không nói về thời gian thì unspecified.
@@ -15,7 +15,7 @@ Trả lời bằng đúng một JSON theo lược đồ, không viết gì thêm
 - kind: chỉ khi tool là propose_action. set_budget (đặt ngân sách), copy_budgets (chép toàn bộ ngân sách của tháng liền trước sang tháng đích) hoặc delete_transaction (xoá một giao dịch). Mọi trường hợp khác: none.
 - month: tháng đích của set_budget và copy_budgets: this_month (tháng này) hoặc next_month (tháng sau).
 - limit: chỉ cho set_budget; số tiền ngân sách bằng đồng, viết thành số nguyên đúng như người dùng gõ (k là nghìn, tr hoặc triệu là triệu). Mọi trường hợp khác: 0.
-- transactionIds: chỉ cho delete_transaction; id của đúng một giao dịch trong facts mà người dùng muốn xoá. Mọi trường hợp khác: [].
+- transactionIds: chỉ cho delete_transaction; id của đúng một giao dịch trong facts mà người dùng muốn xoá. Các giao dịch trong facts xếp mới nhất trước, nên khoản "cuối cùng", "gần nhất" hay "mới nhất" là dòng ĐẦU TIÊN của các giao dịch. Mọi trường hợp khác: [].
 - measure và groupBy: luôn để sum và none.
 
 Quy tắc: chỉ dùng id và name có trong dữ liệu; không bịa id; không đoán khi không chắc, hãy chọn answer. Người dùng nhờ gì thì đề xuất đúng việc đó, không làm thêm.
@@ -23,4 +23,5 @@ Quy tắc: chỉ dùng id và name có trong dữ liệu; không bịa id; khôn
 Ví dụ (id lấy từ danh sách của bạn):
 - "đặt ngân sách đi lại 600k": tool propose_action, kind set_budget, categoryIds [id của Đi lại], month this_month, limit 600000, transactionIds [].
 - "xoá khoản phở hôm qua": bước đầu tool list_transactions, period yesterday, type expense, categoryIds [id của Ăn uống]; khi facts có giao dịch: tool propose_action, kind delete_transaction, transactionIds [id giao dịch phở]; nếu facts không có giao dịch nào: tool answer.
+- "xoá khoản chi cuối cùng của tôi": bước đầu tool list_transactions, period unspecified, type expense; khi facts có giao dịch: tool propose_action, kind delete_transaction, transactionIds [id của giao dịch đầu tiên trong facts].
 - "chép ngân sách tháng trước sang tháng này": tool propose_action, kind copy_budgets, month this_month.

@@ -47,6 +47,8 @@ ACCEPTS = {'category': 'categoryIds', 'wallet': 'walletIds'}  # the tool argumen
 AGENT_SKILL = 'hoi_tu_do'  # the skill of agent mode: where a question no skill fits goes while the model gate is open
 PROPOSE_SKILL = 'de_xuat_thao_tac'  # C3: where a question with a change verb goes while the gate is open; it can only propose
 EVENT_SKILL = 'ghi_nho'  # T74: the skill of an A7 tap event; it runs only from an event and no question finds it
+BARE_SKILL = 'chi_theo_danh_muc'  # the skill a category and a period alone ("ăn uống tháng này") ask: that category's total over the period
+ASKS = 2  # the model's asks to rewrite one follow-up (the second only when the first answer is no use)
 TYPED = ('get_category_totals', 'list_transactions')  # the tools whose `type` the model's choice of flow sets (the others keep their own default: both flows)
 
 
@@ -228,6 +230,14 @@ def load_context(state, deps):
             'categories': categories, 'wallets': wallets, 'history': list(recent)[::-1], 'pendingAction': pending}
 
 
+def read_words(text, state, deps):
+    """What the rules read in a question: the period its words name (`named`, or None) and the period it is about (`period`: the named one, else this month or the month the
+    request names), the user's categories and wallets its words name and the words that name more than one row."""
+    named = period_in(text, state['today'])
+    entities, ties = lexicon.link(lexicon.without_anchors(find_period(words_of(text)).rest, pipeline_skills(deps, asked=True)), state['categories'], state['wallets'], state['language'])
+    return {'named': named, 'period': named or default_period(state['today'], state['month']), 'entities': entities, 'ties': ties}
+
+
 def rewrite_question(state, deps):
     """The question as the rules read it: the period its words name (else this month, or the month the request names) and
     the user's own categories and wallets its words name. A bare 1-3 that answers this thread's ask-back is read as that
@@ -242,16 +252,22 @@ def rewrite_question(state, deps):
     text, used = state['text'], {}
     carried = followup.carried(state, deps, followable(deps)) if not state['skill'] and followup.is_follow_up(text) else None
     if carried and model_nodes.model_open(state, deps):
-        question, tokens = model_nodes.rewrite(state, deps, carried)
+        typed = read_words(text, state, deps)
+        tokens = None
+        for attempt in range(ASKS):  # the second ask is sampled (a little hotter): the first one gave the same question, or one that lost what the user named
+            question, spent = model_nodes.rewrite(state, deps, carried, sampled=bool(attempt))
+            if spent is None:  # the model failed: it is not asked again
+                break
+            tokens = [a + b for a, b in zip(tokens or (0, 0), spent)]
+            if question and question != text and followup.kept(typed, read_words(question, state, deps), carried['period']):
+                used |= {'rewritten': True, 'route': 'agent'}
+                text = question
+                break
         if tokens:  # the model ran: its tokens are counted whether or not its words are used
-            used = {'model': deps.chat_model.model, 'promptTokens': state['promptTokens'] + tokens[0], 'completionTokens': state['completionTokens'] + tokens[1]}
-        if question and question != text:
-            used |= {'rewritten': True, 'route': 'agent'}
-            text = question
-    named = period_in(text, state['today'])
-    entities, ties = lexicon.link(lexicon.without_anchors(find_period(words_of(text)).rest, pipeline_skills(deps, asked=True)), state['categories'], state['wallets'], state['language'])
-    return {'standalone': text, 'period': named or default_period(state['today'], state['month']), 'periodNamed': named is not None,
-            'count': count_in(text), 'entities': entities, 'ties': ties, 'reply': reply} | used
+            used |= {'model': deps.chat_model.model, 'promptTokens': state['promptTokens'] + tokens[0], 'completionTokens': state['completionTokens'] + tokens[1]}
+    read = read_words(text, state, deps)
+    return {'standalone': text, 'period': read['period'], 'periodNamed': read['named'] is not None, 'count': count_in(text), 'entities': read['entities'], 'ties': read['ties'],
+            'reply': reply} | used
 
 
 def recall_memory(state, deps):
@@ -273,12 +289,21 @@ def recall_memory(state, deps):
     return {'queryVector': vector, 'memories': [{'text': row['text'], 'score': round(score, 3)} for score, row in close]}
 
 
+def bare_category(state):
+    """True when the question is nothing but one or more of the user's own categories and a period they named ("ăn uống tháng này"): no verb, no other word."""
+    rest = find_period(words_of(state['standalone'] or '')).rest
+    return state['periodNamed'] and any(entity['kind'] == 'category' for entity in state['entities']) and lexicon.only_names(rest, state['categories'], state['wallets'], state['language'])
+
+
 def find_skills(state, deps):
     """The hybrid search of routing.py over the enabled pipeline skills: the top 3 with scores, and `direct`, `choose` or `none`. A `none` goes to agent mode (the skill
     hoi_tu_do) when the model gate is open (model_open: the health check comes last, so a closed gate never touches vLLM), else to the help text. The row keeps `none`.
     A question whose own words hold a change verb ("đặt ngân sách đi lại 600k") goes to the proposal skill instead, whatever the search found, and only when the gate is open: with it
     shut the rules answer as they always did. The row keeps what the search said. The verb only routes: whether a card is shown is Express's check (decision D27)."""
-    retrieval, candidates = routing.rank(state['standalone'] or '', state['entities'], pipeline_skills(deps, asked=True), deps.vectors, state['queryVector'])
+    skills = pipeline_skills(deps, asked=True)
+    retrieval, candidates = routing.rank(state['standalone'] or '', state['entities'], skills, deps.vectors, state['queryVector'])
+    if retrieval == 'none' and BARE_SKILL in skills and bare_category(state):  # no skill matched, and the words are only a category and a period: its total, with no model
+        retrieval, candidates = 'direct', [{'code': BARE_SKILL, 'score': 1.0}]
     proposing = agent_skill(deps, PROPOSE_SKILL) is not None and routing.asks_for_change(state['text']) and model_nodes.model_open(state, deps)
     agent = proposing or (retrieval == 'none' and agent_skill(deps) is not None and model_nodes.model_open(state, deps))
     code = PROPOSE_SKILL if proposing else candidates[0]['code'] if retrieval == 'direct' else AGENT_SKILL if agent else None
@@ -412,7 +437,10 @@ def decide_agent(state, deps):
     The round plans nothing, and `done` says whether the model asked to stop: when it said so, or asked for a tool that already ran with these arguments, `done` is true and
     generate_answer asks it to word the facts; when it failed or answered outside its enums, `done` stays false and the template answers from the facts so far."""
     skill = deps.skills[state['skillCode']]
-    picked = model_nodes.pick_tool(state, deps, model_nodes.closest_tools(skill, deps, state['queryVector']), skill.code == PROPOSE_SKILL)
+    tools = model_nodes.closest_tools(skill, deps, state['queryVector'])
+    if skill.code == PROPOSE_SKILL:  # a proposal reads once and then proposes: a tool that already ran is not offered again (the model read the list twice and proposed nothing)
+        tools = [name for name in tools if not any(call['tool'] == name for call in state['toolCalls'])]
+    picked = model_nodes.pick_tool(state, deps, tools, skill.code == PROPOSE_SKILL)
     if picked is None:
         return {'plan': [], 'done': False}
     pick, tokens = picked['pick'], picked['tokens']

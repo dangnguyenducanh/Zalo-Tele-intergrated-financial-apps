@@ -12,7 +12,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from .tools.period import normalize
+from .tools.period import find_period, normalize, words_of
 
 RRF_K = 60
 BEST = 2 / (RRF_K + 1)
@@ -35,6 +35,16 @@ def asks_for_change(text):
     """True when the user's own words hold a change verb as a whole word (punctuation around it is ignored)."""
     words = {word.strip('.,;:!?"\'()[]') for word in unicodedata.normalize('NFC', str(text or '')).lower().split()}
     return bool(words & (CHANGE_VERBS | PLAIN_CHANGE_VERBS))
+
+
+LATEST = ('cuoi cung', 'gan nhat', 'moi nhat', 'latest', 'most recent', 'newest', 'last one', 'last expense', 'last transaction')  # "xoá khoản chi cuối cùng": the newest row
+
+
+def asks_for_latest(text):
+    """True when the words say the newest one ("cuối cùng", "gần nhất", "mới nhất", "latest", "my last expense"), without regard to accents and apart from the period words ("cuối tuần" is a
+    period): the proposal skill then offers the model only the newest row of the list it read, which comes newest first (the model reads "cuối cùng" as the foot of the list)."""
+    folded = fold(find_period(words_of(text)).rest)
+    return any(f' {phrase} ' in folded for phrase in LATEST)
 
 
 def cosine(a, b):
