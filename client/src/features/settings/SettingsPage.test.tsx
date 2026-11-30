@@ -270,3 +270,62 @@ test('TC-F1-21 password: a new password longer than 72 bytes is refused in the b
   expect(next).toHaveAccessibleDescription('Mật khẩu quá dài: tối đa 72 ký tự không dấu (chữ có dấu tính 2–3 ký tự)');
   expect(sent).toEqual([]);
 });
+
+// T54 (docs/05 §5.10.4): the reminder choice, `notify` = off | daily | weekly, saved with PATCH /users/me at once.
+const reminder = () => screen.findByRole('radiogroup', { name: 'Nhắc nhở' });
+
+test('TC-F14-150 reminder: each choice sends only { notify }, shows the saved value, and starts from the saved one', async () => {
+  const user = userEvent.setup();
+  const first = renderApp('/settings');
+
+  const group = await reminder();
+  expect(within(group).getByRole('radio', { name: 'Tắt' })).toBeChecked(); // off by default
+  await user.click(within(group).getByRole('radio', { name: 'Mỗi tối' }));
+  expect(await screen.findByText('Đã lưu cách nhắc nhở')).toBeInTheDocument();
+  expect(within(group).getByRole('radio', { name: 'Mỗi tối' })).toBeChecked();
+  await user.click(within(group).getByRole('radio', { name: 'Hằng tuần' }));
+  await waitFor(() => expect(fake.patches).toEqual([{ notify: 'daily' }, { notify: 'weekly' }]));
+  await waitFor(() => expect(within(group).getByRole('radio', { name: 'Hằng tuần' })).toBeChecked());
+  first.unmount();
+
+  // A new visit shows the saved choice (the user in the session carries `notify`).
+  resetFake({ ...LAN, notify: 'weekly' }, true);
+  renderApp('/settings');
+  expect(within(await reminder()).getByRole('radio', { name: 'Hằng tuần' })).toBeChecked();
+});
+
+test('TC-F14-151 reminder: the text says what each choice sends and where it arrives, in vi and en, without the web banner or WhatsApp', async () => {
+  const vi = renderApp('/settings');
+  const group = await reminder();
+  expect(group).toHaveAccessibleDescription(/Telegram.*Zalo.*tin trả lời tiếp theo/);
+  expect(within(group).getByRole('radio', { name: 'Mỗi tối' })).toHaveAccessibleDescription(/bản tin buổi tối.*báo cáo tuần và tháng/);
+  expect(within(group).getByRole('radio', { name: 'Hằng tuần' })).toHaveAccessibleDescription(/báo cáo tuần và tháng.*Không có bản tin buổi tối.*cảnh báo vượt ngân sách sớm/);
+  expect(within(group).getByRole('radio', { name: 'Tắt' })).toHaveAccessibleDescription('Không gửi nhắc nhở nào.');
+  expect(group.closest('section')).not.toHaveTextContent(/WhatsApp|biểu ngữ|banner/i);
+  vi.unmount();
+
+  resetFake({ ...LAN, language: 'en', notify: 'weekly' }, true);
+  renderApp('/settings');
+  const en = await screen.findByRole('radiogroup', { name: 'Reminders' });
+  expect(within(en).getByRole('radio', { name: 'Every evening' })).toHaveAccessibleDescription(/evening digest.*weekly and monthly reports/);
+  expect(within(en).getByRole('radio', { name: 'Weekly' })).toBeChecked();
+  expect(within(en).getByRole('radio', { name: 'Weekly' })).toHaveAccessibleDescription(/No evening digest.*early over-budget warning/);
+  expect(en).toHaveAccessibleDescription(/Telegram.*Zalo.*next reply/);
+  expect(en.closest('section')).not.toHaveTextContent(/WhatsApp|banner/i);
+});
+
+test('TC-F14-152 reminder: when the save fails the old choice stays, an error shows, and the next try works', async () => {
+  const user = userEvent.setup();
+  server.use(http.patch('*/api/users/me', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x' } }, { status: 500 }), { once: true }));
+  renderApp('/settings');
+
+  const group = await reminder();
+  await user.click(within(group).getByRole('radio', { name: 'Mỗi tối' }));
+  expect(await screen.findByText('Máy chủ gặp sự cố. Vui lòng thử lại sau.')).toBeInTheDocument();
+  await waitFor(() => expect(within(group).getByRole('radio', { name: 'Tắt' })).toBeChecked());
+  expect(within(group).getByRole('radio', { name: 'Mỗi tối' })).not.toBeChecked();
+
+  await user.click(within(group).getByRole('radio', { name: 'Mỗi tối' }));
+  expect(await screen.findByText('Đã lưu cách nhắc nhở')).toBeInTheDocument();
+  await waitFor(() => expect(within(group).getByRole('radio', { name: 'Mỗi tối' })).toBeChecked());
+});

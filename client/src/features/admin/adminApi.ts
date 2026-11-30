@@ -30,6 +30,9 @@ export type AdminStats = {
   transactionsBySource: { web: number; telegram: number; zalo: number; whatsapp: number; receipt: number };
 };
 
+// POST /admin/cron/daily ("Chạy ngay", docs/04 §4.4): counts only, never a name or a text.
+export type CronCounts = { users: number; sent: number; pending: number; stored: number; skipped: number; failed: number };
+
 export const adminApi = api.injectEndpoints({
   endpoints: (builder) => ({
     getAdminUsers: builder.query<AdminUserList, UserFilters & { page: number; limit: number }>({
@@ -43,6 +46,9 @@ export const adminApi = api.injectEndpoints({
     getAdminStats: builder.query<AdminStats, void>({
       query: () => '/admin/stats',
       providesTags: ['AdminUser'], // refetched with the user list
+    }),
+    runDailyCron: builder.mutation<CronCounts, void>({
+      query: () => ({ url: '/admin/cron/daily', method: 'POST' }),
     }),
     getTemplates: builder.query<CategoryTemplate[], CategoryType>({
       query: (type) => ({ url: '/admin/categories', params: { type } }),
@@ -67,6 +73,7 @@ export const {
   useGetAdminUsersQuery,
   useUpdateAdminUserMutation,
   useGetAdminStatsQuery,
+  useRunDailyCronMutation,
   useGetTemplatesQuery,
   useCreateTemplateMutation,
   useUpdateTemplateMutation,

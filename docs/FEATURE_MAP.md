@@ -42,6 +42,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 | settings-page | `/settings` | heading level 1 `Cài đặt` / `Settings` (settings:title) | `client/src/features/settings/SettingsPage.tsx` |
 | settings-profile | `/settings` | form `Hồ sơ` / `Profile`; textbox `Họ tên` / `Name` | `client/src/features/settings/ProfileForm.tsx` |
 | settings-preferences | `/settings` | form `Tuỳ chọn` / `Preferences`; radiogroup `Ngôn ngữ` / `Language` | `client/src/features/settings/PreferencesForm.tsx` |
+| settings-reminder | `/settings` | region `Nhắc nhở` / `Reminders`; radiogroup `Nhắc nhở` / `Reminders` | `client/src/features/settings/ReminderForm.tsx` |
 | settings-password | `/settings` | form `Đổi mật khẩu` / `Change password`; `getByLabelText(/Mật khẩu hiện tại/)` | `client/src/features/settings/PasswordForm.tsx` |
 | settings-sessions | `/settings` | region `Thiết bị đang đăng nhập` / `Logged-in devices` | `client/src/features/settings/SessionsList.tsx` |
 | admin-users | `/admin/users` | heading level 1 `Quản trị người dùng` / `Manage users` (admin:users.title) | `client/src/features/admin/AdminUsersPage.tsx` |
@@ -829,8 +830,8 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - API / state: `client/src/features/settings/settingsApi.ts`, `client/src/features/settings/useSaveProfile.ts`, `client/src/auth/usersApi.ts` (`PATCH /users/me`), `server/src/routes/users.js`, `server/src/routes/sessions.js`, `server/src/services/users.js`, `server/src/services/sessions.js`
   - Bot (if any): none
 - **Sub-features:**
-  - `Profile`, `Preferences`, `Password`, `Sessions`: see the four sections below. Each form saves on its own.
-  - Layout: two columns from the `md` breakpoint (profile and preferences on the left, password and sessions on the right).
+  - `Profile`, `Preferences`, `Reminders`, `Password`, `Sessions`: see the five sections below. Each saves on its own.
+  - Layout: two columns from the `md` breakpoint (profile, preferences and reminders on the left, password and sessions on the right).
 - **User Navigation Path:**
   1. Open `/login`, sign in as userA → wait for the app shell
   2. Click the account menu button `Tài khoản` / `Account` (common:account.menu), then menu item `Cài đặt` / `Settings` (common:account.settings); or the navigation link `Cài đặt` / `Settings` (common:nav.settings; on a phone it is in the `Thêm` / `More` sheet); or open `/settings`
@@ -839,7 +840,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 - **Programmatic Selectors:**
   - Route: `/settings`
   - Container: heading level 1 `Cài đặt` / `Settings` (settings:title); document title `Cài đặt · Sổ chi tiêu`
-  - Primary action: see the four sections below
+  - Primary action: see the five sections below
   - State indicators: snackbar messages per form; errors as Alerts inside each form
 - **Verification / Triage Notes:** Needs a logged-in user. Page parts load `GET /wallets` and `GET /sessions`. Not admin-only.
 
@@ -888,6 +889,26 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - Inputs: role `radiogroup` (`[name="language"]`) in a `group` (fieldset) with legend `Ngôn ngữ` / `Language` (settings:preferences.language), radios named `Tiếng Việt` and `English` (the same in both UI languages, each in its own `lang`); role `radiogroup` (`[name="theme"]`) in a group with legend `Giao diện` / `Theme` (settings:preferences.theme), radios `Sáng`/`Light`, `Tối`/`Dark`, `Theo hệ thống`/`Same as system`
   - State indicators: snackbar `Đã lưu tuỳ chọn` / `Preferences saved` (shown in the newly chosen language); if the profile save fails, a warning snackbar `common:preferenceNotSaved` (the choice still applies on this device until reload)
 - **Verification / Triage Notes:** The language and theme apply on this device at Save, before the server answers. The app bar has separate language and theme buttons (app shell scanner); a change made there shows up in these radios too.
+
+## Settings: reminders
+- **ID:** `settings-reminder`
+- **Source Entry Points:**
+  - UI: `client/src/features/settings/ReminderForm.tsx`, `client/src/features/settings/useSaveProfile.ts`
+  - API / state: `client/src/auth/usersApi.ts` (`PATCH /users/me { notify }`), `server/src/routes/users.js` (`notify: off|daily|weekly`), `server/src/services/cron.js`
+  - Bot (if any): `/nhac toi|tuan|tat` sets the same field
+- **Sub-features:**
+  - `Reminder choice`: three radios `Tắt` / `Off`, `Mỗi tối` / `Every evening`, `Hằng tuần` / `Weekly` (settings:reminder.choices.*), each with a description of what it sends. It saves at once; there is no Save button.
+  - `Where it arrives`: a line under the title (Telegram directly; Zalo with the next bot reply).
+- **User Navigation Path:**
+  1. Open `/settings` (see `settings-page`)
+  2. In the region `Nhắc nhở` / `Reminders`, click a radio → wait for snackbar `Đã lưu cách nhắc nhở` / `Reminder choice saved`
+- **Shortcuts:** none. **Bot commands:** `/nhac toi`, `/nhac tuan`, `/nhac tat`.
+- **Programmatic Selectors:**
+  - Route: `/settings`
+  - Container: region (`section`) named `Nhắc nhở` / `Reminders` (settings:reminder.title, h2)
+  - Inputs: role `radiogroup` (`[name="notify"]`) named `Nhắc nhở` / `Reminders`, described by the "where it arrives" line; radios `Tắt` / `Off`, `Mỗi tối` / `Every evening`, `Hằng tuần` / `Weekly`, each described by its own line (`aria-describedby`)
+  - State indicators: snackbar `Đã lưu cách nhắc nhở` / `Reminder choice saved` (settings:reminder.saved); on a failed save an error snackbar and the radios go back to the saved choice; the radios are disabled while a save runs
+- **Verification / Triage Notes:** Starts from the signed-in user's `notify` (default `off`). The choice sends `{ notify }` only. Weekly users get the weekly and monthly reports but no evening digest (D21).
 
 ## Settings: change password
 - **ID:** `settings-password`
@@ -942,7 +963,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 - **ID:** `admin-users`
 - **Source Entry Points:**
   - UI: `client/src/features/admin/AdminUsersPage.tsx`, `client/src/features/admin/tableSx.ts`, `client/src/components/ConfirmDialog.tsx`; guard `client/src/auth/AdminRoute.tsx` (route in `client/src/features/admin/routes.tsx`)
-  - API / state: `client/src/features/admin/adminApi.ts` (`getAdminUsers`, `updateAdminUser`, `getAdminStats`), `server/src/routes/admin.js` (`GET /api/admin/users`, `PATCH /api/admin/users/:id`, `GET /api/admin/stats`; `requireAuth` plus `requireRole('admin')`), `server/src/services/admin.js`
+  - API / state: `client/src/features/admin/adminApi.ts` (`getAdminUsers`, `updateAdminUser`, `getAdminStats`, `runDailyCron`), `server/src/routes/admin.js` (`GET /api/admin/users`, `PATCH /api/admin/users/:id`, `GET /api/admin/stats`, `POST /api/admin/cron/daily`; `requireAuth` plus `requireRole('admin')`), `server/src/services/admin.js`
   - Bot (if any): none
 - **Sub-features:**
   - `System stats`: four cards in a `dl`: users, active in 7 days, linked chats (with a Telegram/WhatsApp/Zalo breakdown), transactions (with a source breakdown).
@@ -952,6 +973,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - `Make / remove admin`: the change applies within 15 minutes (per the dialog text).
   - `Pagination`: shown only when there is more than one page.
   - Only the actions that change something are offered per row (no `Khoá` on a locked account).
+  - `Run now`: button `Chạy ngay` / `Run now` beside the heading (admin:users.cron.run) runs the daily cron once (`POST /api/admin/cron/daily`). The button waits while it runs; a snackbar shows the counts (`admin:users.cron.done`: users, sent, waiting for Zalo, stored only, skipped, failed; a warning when `failed` is above 0). A second press the same day sends nothing again.
 - **User Navigation Path:**
   1. Open `/login`, sign in as an admin → wait for the app shell
   2. Click navigation link `Quản trị người dùng` / `Manage users` (common:nav.adminUsers; shown only for admins), or open `/admin/users`
@@ -961,7 +983,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 - **Programmatic Selectors:**
   - Route: `/admin/users`. A non-admin sees the forbidden page: heading `Không có quyền truy cập` / `Access denied` text from `common:forbidden.title` (en wording not read; use the key), body `common:forbidden.body`.
   - Container: heading level 1 `Quản trị người dùng` / `Manage users` (admin:users.title); search landmark role `search`; table region (role `region`, focusable) named by its caption `Số người dùng tìm thấy: {N}` / `Users found: {N}` (admin:users.caption)
-  - Primary action: row buttons, aria-label `<action> <user name>`: `Khoá {name}` / `Lock {name}`, `Mở khoá {name}` / `Unlock {name}`, `Cấp quyền quản trị {name}` / `Make admin {name}`, `Bỏ quyền quản trị {name}` / `Remove admin {name}` (admin:users.lock, unlock, makeAdmin, removeAdmin)
+  - Primary action: button `Chạy ngay` / `Run now`, described by the line under it; row buttons, aria-label `<action> <user name>`: `Khoá {name}` / `Lock {name}`, `Mở khoá {name}` / `Unlock {name}`, `Cấp quyền quản trị {name}` / `Make admin {name}`, `Bỏ quyền quản trị {name}` / `Remove admin {name}` (admin:users.lock, unlock, makeAdmin, removeAdmin)
   - Inputs: `[name="q"]` role `searchbox`, `Tìm theo tên hoặc email` / `Search by name or email` (max 100); `[name="role"]` role `combobox` (native select), `Vai trò` / `Role`, options `Tất cả` / `All`, `Người dùng` / `User`, `Quản trị viên` / `Administrator`; `[name="status"]` role `combobox`, `Trạng thái` / `Status`, options `Tất cả` / `All`, `Đang hoạt động` / `Active`, `Đã khoá` / `Locked`; submit button `Tìm` / `Search` (admin:users.apply)
   - Dialog: role `dialog` with the title from `admin:users.confirm.<action>.title` (for example `Khoá tài khoản này?` / `Lock this account?`) and message with name and email; buttons `Huỷ` / `Cancel` (focused first) and a confirm button named like the action (`Khoá` / `Lock`, `Mở khoá` / `Unlock`, `Cấp quyền quản trị` / `Make admin`, `Bỏ quyền quản trị` / `Remove admin`); lock and remove-admin are styled destructive
   - Pagination: role `navigation` (MUI Pagination), buttons aria-label `Trang {n}` / `Page {n}`, `Trang đầu` / `First page`, `Trang cuối` / `Last page`, `Trang sau` / `Next page`, `Trang trước` / `Previous page` (admin:users.pagination.*)

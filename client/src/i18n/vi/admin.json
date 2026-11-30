@@ -8,6 +8,12 @@
     "all": "Tất cả",
     "roles": { "user": "Người dùng", "admin": "Quản trị viên" },
     "statuses": { "active": "Đang hoạt động", "locked": "Đã khoá" },
+    "cron": {
+      "run": "Chạy ngay",
+      "help": "Gửi bản tin buổi tối cho người dùng đã bật, như lúc 20:00. Bấm lại không gửi lại cho cùng ngày.",
+      "done_one": "Đã chạy xong cho {{count}} người dùng: gửi {{sent}}, chờ Zalo {{pending}}, chỉ lưu {{stored}}, bỏ qua {{skipped}}, lỗi {{failed}}.",
+      "done_other": "Đã chạy xong cho {{count}} người dùng: gửi {{sent}}, chờ Zalo {{pending}}, chỉ lưu {{stored}}, bỏ qua {{skipped}}, lỗi {{failed}}."
+    },
     "apply": "Tìm",
     "caption": "Số người dùng tìm thấy: {{count}}",
     "user": "Người dùng",

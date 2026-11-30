@@ -13,6 +13,7 @@ export const LAN: User = {
   language: 'vi',
   theme: 'system',
   defaultWalletId: null,
+  notify: 'off',
 };
 export const PASSWORD = 'secret123';
 export const NEW_PASSWORD = 'brand-new-pass';

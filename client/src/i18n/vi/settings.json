@@ -24,6 +24,25 @@
     "save": "Lưu tuỳ chọn",
     "saved": "Đã lưu tuỳ chọn"
   },
+  "reminder": {
+    "title": "Nhắc nhở",
+    "where": "Bản tin đến Telegram ngay trong chat. Với Zalo, bản tin được gửi kèm tin trả lời tiếp theo của bot, vì Zalo không cho bot nhắn trước.",
+    "saved": "Đã lưu cách nhắc nhở",
+    "choices": {
+      "off": {
+        "label": "Tắt",
+        "help": "Không gửi nhắc nhở nào."
+      },
+      "daily": {
+        "label": "Mỗi tối",
+        "help": "Nhận bản tin buổi tối khoảng 20:00 (chi tiêu hôm nay, khoản nháp đang chờ, hạn mức mỗi ngày), cùng báo cáo tuần và tháng."
+      },
+      "weekly": {
+        "label": "Hằng tuần",
+        "help": "Chỉ báo cáo tuần và tháng. Không có bản tin buổi tối và cảnh báo vượt ngân sách sớm."
+      }
+    }
+  },
   "password": {
     "title": "Đổi mật khẩu",
     "currentPassword": "Mật khẩu hiện tại",

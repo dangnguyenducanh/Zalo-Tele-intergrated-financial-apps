@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, expect, test } from 'vitest';
@@ -233,4 +233,42 @@ test('TC-F11-08 default categories page: tabs, add, edit and delete; the fallbac
   await user.click(screen.getByRole('tab', { name: 'Thu' }));
   expect(await screen.findByRole('rowheader', { name: /Lương/ })).toBeInTheDocument();
   expect(sent('GET').at(-1)!.url.searchParams.get('type')).toBe('income');
+});
+
+// T54 (docs/05 §5.10.5): "Chạy ngay" runs the daily cron now, for the demo, and shows its counts in a snackbar.
+test('TC-F14-153 users page: "Chạy ngay" runs the daily cron once per press and shows the counts', async () => {
+  const user = userEvent.setup();
+  let calls = 0;
+  server.use(
+    http.post('*/api/admin/cron/daily', async () => {
+      calls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 300)); // a slow run: a second click while it runs must send nothing
+      return HttpResponse.json({ users: 3, sent: 2, pending: 1, stored: 0, skipped: 0, failed: 0 });
+    }),
+  );
+  renderApp('/admin/users');
+
+  const button = await screen.findByRole('button', { name: 'Chạy ngay' });
+  expect(button).toHaveAccessibleDescription(/bản tin buổi tối.*người dùng đã bật/);
+  await user.click(button);
+  await waitFor(() => expect(button).toBeDisabled()); // while the run lasts the button is disabled: the next click sends nothing
+  fireEvent.click(button);
+  expect(await screen.findByText('Đã chạy xong cho 3 người dùng: gửi 2, chờ Zalo 1, chỉ lưu 0, bỏ qua 0, lỗi 0.')).toBeInTheDocument();
+  expect(calls).toBe(1);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Chạy ngay' })).toBeEnabled()); // ready for the next press
+});
+
+test('TC-F14-154 users page: "Chạy ngay" failing shows the error, a run with failed users warns, and the button works again', async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.post('*/api/admin/cron/daily', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x' } }, { status: 500 }), { once: true }),
+    http.post('*/api/admin/cron/daily', () => HttpResponse.json({ users: 1, sent: 0, pending: 0, stored: 0, skipped: 0, failed: 1 })),
+  );
+  renderApp('/admin/users');
+
+  await user.click(await screen.findByRole('button', { name: 'Chạy ngay' }));
+  expect(await screen.findByText('Máy chủ gặp sự cố. Vui lòng thử lại sau.')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Chạy ngay' }));
+  const warning = await screen.findByText('Đã chạy xong cho 1 người dùng: gửi 0, chờ Zalo 0, chỉ lưu 0, bỏ qua 0, lỗi 1.');
+  expect(warning.closest('[role="alert"]')).toHaveClass('MuiAlert-colorWarning');
 });
