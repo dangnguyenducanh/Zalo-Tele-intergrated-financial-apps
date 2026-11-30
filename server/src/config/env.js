@@ -1,10 +1,11 @@
 import { z } from 'zod';
 
 // Validates process.env once at startup and fails fast with the names of missing or invalid variables
-// (never their values). Only MONGODB_URI and JWT_ACCESS_SECRET are required. The bot, KIE, APP_URL and
+// (never their values). Only MONGODB_URI and JWT_ACCESS_SECRET are required. The bot, KIE, agent, APP_URL and
 // seed variables are optional and checked only when set, so the API still boots without them; a
 // feature that needs a missing one answers 503 FEATURE_NOT_CONFIGURED. Under NODE_ENV=test every
-// variable has a harmless default, so the automated suites run without server/.env.
+// variable has a harmless default (except GMAIL_USER and GMAIL_APP_PASSWORD, which stay unset), so the
+// automated suites run without server/.env.
 export function parseEnv(source) {
   const isTest = source.NODE_ENV === 'test';
   const required = (schema, testDefault) => (isTest ? schema.default(testDefault) : schema);
@@ -40,8 +41,39 @@ export function parseEnv(source) {
     WHATSAPP_PHONE_NUMBER_ID: optional(z.string().regex(/^\d{1,30}$/), '1234567890'),
     WHATSAPP_APP_SECRET: optional(z.string(), 'test-whatsapp-secret'),
     WHATSAPP_VERIFY_TOKEN: optional(z.string(), 'test-whatsapp-verify-token'),
+    // Email codes (docs/02 §2.12.4): mail is on only when both are set. Unlike the other optional variables they have NO
+    // NODE_ENV=test default, because a default would turn mail on in every suite. Set only in the Vercel dashboard, never in server/.env (D8).
+    // Whitespace around the pasted address is dropped, and only whitespace counts as not set (as for the password).
+    GMAIL_USER: z
+      .string()
+      .trim()
+      .transform((user) => user || undefined)
+      .pipe(z.email().optional())
+      .optional(),
+    // Google shows the app password in four groups; whatever whitespace came with the paste is dropped, and spaces alone count as not set.
+    GMAIL_APP_PASSWORD: z
+      .string()
+      .transform((password) => password.replace(/\s/g, '') || undefined)
+      .optional(),
+    // The KIE reader's settings (docs/04 §4.8): kept, but since T72 a receipt photo is read through the agent service, so nothing calls KIE.
     KIE_URL: optional(z.url(), 'http://127.0.0.1:9'),
     KIE_API_KEY: optional(z.string(), 'test-kie-key'),
+    // The agent service (docs/02 §2.11.6): it is called only when both are set, so unset the API still boots and a question gets
+    // the help text. The test default is a made-up host that is not this machine, so a call nobody stubbed reaches nothing.
+    // AGENT_PUBLIC_URL is only an input of tools/vercel-env-push.sh and is not read here.
+    AGENT_URL: optional(z.url({ protocol: /^https?$/ }), 'http://agent.test'),
+    AGENT_SECRET: optional(z.string(), 'test-agent-secret'),
+    // The daily cron (docs/02 §2.11.2): Vercel sends it as "Authorization: Bearer <CRON_SECRET>". Unset, the cron route answers 401 to everyone,
+    // so deploying without it is safe and sends nothing.
+    CRON_SECRET: optional(z.string(), 'test-cron-secret'),
+    // The model gate (docs/02 §2.11.4, docs/04 §4.11). ASSISTANT_ENABLED is the ceiling the admin's runtime switch cannot lift (default false: the model is
+    // off); ASSISTANT_CHANNELS lists where the model may answer (templates answer on every channel). Only the model: pipeline skills answer either way.
+    ASSISTANT_ENABLED: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
+    ASSISTANT_CHANNELS: z
+      .string()
+      .default('web,telegram,zalo,whatsapp')
+      .transform((list) => list.split(',').map((channel) => channel.trim().toLowerCase()).filter(Boolean))
+      .pipe(z.array(z.enum(['web', 'telegram', 'zalo', 'whatsapp'])).min(1)),
     SEED_ADMIN_EMAIL: z.string().optional(), // used by `npm run seed` only
     SEED_ADMIN_PASSWORD: z.string().optional(),
   });

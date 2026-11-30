@@ -15,6 +15,11 @@
   "drafts_one": "Có {{count}} giao dịch nháp đang chờ xác nhận.",
   "drafts_other": "Có {{count}} giao dịch nháp đang chờ xác nhận.",
   "openInbox": "Xem các bản nháp",
+  "notice": {
+    "title": "Tin nhắn từ bot",
+    "openInbox": "Mở hộp thư Bot",
+    "dismiss": "Đã xem, ẩn tin nhắn"
+  },
   "budgetAlert": {
     "title": "Ngân sách cần chú ý",
     "open": "Xem ngân sách"

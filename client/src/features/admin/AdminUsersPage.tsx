@@ -7,7 +7,8 @@ import { useAuth } from '@/auth/useAuth';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { errorMessage } from '@/i18n/errors';
 import type { User } from '@/types/api';
-import { errorCodeOf, useGetAdminStatsQuery, useGetAdminUsersQuery, useUpdateAdminUserMutation, type UserFilters } from './adminApi';
+import { errorCodeOf, useGetAdminStatsQuery, useGetAdminUsersQuery, useRunDailyCronMutation, useUpdateAdminUserMutation, type UserFilters } from './adminApi';
+import ModelSwitch from './ModelSwitch';
 import { tableWrapperSx } from './tableSx';
 
 const PAGE_SIZE = 20;
@@ -68,9 +69,15 @@ export default function AdminUsersPage() {
   return (
     <>
       <title>{`${t('users.title')} · ${t('common:appName')}`}</title>
-      <Typography variant="h4" component="h1" gutterBottom>
-        {t('users.title')}
-      </Typography>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'flex-start' }, justifyContent: 'space-between', mb: 2 }}>
+        <Typography variant="h4" component="h1">
+          {t('users.title')}
+        </Typography>
+        <Stack spacing={2} sx={{ maxWidth: { sm: 360 } }}>
+          <RunDailyCron />
+          <ModelSwitch />
+        </Stack>
+      </Stack>
       <StatsCards />
 
       <Box component="search" sx={{ my: 3 }}>
@@ -188,6 +195,35 @@ export default function AdminUsersPage() {
         onCancel={() => setPending(null)}
       />
     </>
+  );
+}
+
+// "Chạy ngay" (docs/05 §5.10.5): runs the daily cron now, for the demo. The button waits while the run lasts, and a second run
+// the same day sends nothing again (the server writes a `notices` row before each send). The snackbar shows the counts.
+function RunDailyCron() {
+  const { t } = useTranslation('admin');
+  const dispatch = useAppDispatch();
+  const [run, { isLoading }] = useRunDailyCronMutation();
+  const helpId = useId();
+
+  async function runNow() {
+    try {
+      const { users, ...counts } = await run().unwrap();
+      dispatch(showSnackbar({ message: t('users.cron.done', { count: users, ...counts }), severity: counts.failed > 0 ? 'warning' : 'success' }));
+    } catch (error) {
+      dispatch(showSnackbar({ message: errorMessage(errorCodeOf(error)), severity: 'error' }));
+    }
+  }
+
+  return (
+    <Box>
+      <Button variant="outlined" loading={isLoading} aria-describedby={helpId} onClick={() => void runNow()}>
+        {t('users.cron.run')}
+      </Button>
+      <Typography id={helpId} variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
+        {t('users.cron.help')}
+      </Typography>
+    </Box>
   );
 }
 

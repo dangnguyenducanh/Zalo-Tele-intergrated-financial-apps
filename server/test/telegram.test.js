@@ -8,6 +8,8 @@ import app from '../src/app.js';
 import enText from '../src/bot/messages.en.js';
 import viText from '../src/bot/messages.vi.js';
 import { env } from '../src/config/env.js';
+import { Budget } from '../src/models/Budget.js';
+import { Category } from '../src/models/Category.js';
 import { ChannelUsage } from '../src/models/ChannelUsage.js';
 import { ChatLink } from '../src/models/ChatLink.js';
 import { LinkCode } from '../src/models/LinkCode.js';
@@ -18,6 +20,7 @@ import { setWebhooks } from '../src/scripts/setWebhooks.js';
 import { monthKey, vnDate, vnParts } from '../src/utils/vnTime.js';
 import fixtures from './fixtures/telegram-updates.json' with { type: 'json' };
 import { registerUser, resetLoginLimit } from './helpers/auth.js';
+import { A2_DUBAO_VI, novemberDay, plain, seedPaceMonth } from './helpers/pace.js';
 import { clearTestDb, startTestDb, stopTestDb } from './helpers/db.js';
 
 // The webhook answers 200 first and hands the real work to waitUntil(). Collect that work so a test can wait for it.
@@ -56,8 +59,10 @@ beforeAll(async () => {
 let errorLog;
 beforeEach(() => {
   errorLog = vi.spyOn(console, 'error');
+  delete env.AGENT_URL; // the assistant is off in this file: a question gets the help text (the agent has its own stub in chatAssistant.test.js)
 });
 afterEach(async () => {
+  vi.useRealTimers(); // the pace tests pin the clock
   expect(errorLog).not.toHaveBeenCalled();
   errorLog.mockRestore();
   outbound.resetHandlers();
@@ -365,6 +370,165 @@ test('TC-F8-25 a year or month before the amount is a date: the draft keeps the 
   expect(await Transaction.countDocuments()).toBe(3);
 });
 
+const nfd = (text) => text.normalize('NFD'); // a decomposing keyboard or a paste: "o" + hook-above mark, not the one letter "ỏ"
+
+test('TC-F14-27 a question typed in a Telegram chat gets the help text and makes no draft; a capture still does (docs/02 §2.11.1)', async () => {
+  await linkedUser();
+  const questions = ['tháng 10 thu bao nhiêu', 'tháng 3 năm 2025 tiêu bao nhiêu', '7 ngày qua tiêu bao nhiêu', '?phở 45k', 'hôm nay ăn gì?', '5 khoản chi lớn nhất tuần trước', 'top 3 cafe', '/hoi tháng này ăn uống hết bao nhiêu', '/hoi', '/hỏi phở 45k', '/Hỏi', nfd('/hỏi phở 45k'), nfd('/Hỏi')];
+
+  for (const text of questions) {
+    const replies = await say(text);
+    expect([text, replies.map((c) => c.method), textOf(replies[0])]).toEqual([text, ['sendMessage'], viText.help]);
+    expect(replies[0].body.reply_markup).toBeUndefined(); // no ✅ / ❌: there is no draft
+  }
+  expect(viText.help).toContain('/hoi');
+  expect(await Transaction.countDocuments()).toBe(0);
+  expect(await ChatLink.findOne()).toMatchObject({ pendingTransactionId: null });
+  expect(textOf((await say('ok'))[0])).toBe(viText.nothingPending); // nothing was offered
+
+  // What is no question and has no amount is answered like any line with no number, and a day count is no amount.
+  for (const text of ['chi tiêu 7 ngày qua', 'đã chi gì tháng 9', 'chi tiêu năm 2025', 'hello bot']) expect(textOf((await say(text))[0])).toBe(viText.help);
+  expect(await Transaction.countDocuments()).toBe(0);
+
+  // Captures still become drafts: with a unit, a bare number, an amount word that looks like a question, a date word.
+  for (const text of ['phở 45k', 'phở 45', 'cà phê không đường 25', 'sửa xe 150k', 'tim heo 50', 'crop top 120', 'ăn tối tháng 10 50', 'thuê nhà năm 2026 36tr']) {
+    const replies = await say(text);
+    expect([text, replies.map((c) => c.method)]).toEqual([text, ['sendMessage']]);
+    expect(replies[0].body.reply_markup).toBeDefined(); // ✅ / ❌
+  }
+  expect((await Transaction.find().sort({ _id: 1 }).lean()).map((t) => [t.amount, t.status])).toEqual([
+    [45_000, 'draft'], [45_000, 'draft'], [25_000, 'draft'], [150_000, 'draft'], [50_000, 'draft'], [120_000, 'draft'], [50_000, 'draft'], [36_000_000, 'draft'],
+  ]);
+});
+
+test('TC-F14-27 every existing command is read without case or accents in either Unicode form on Telegram: /Today, /tôday, /MONTH and /Lang vi run as the plain command (docs/02 §2.11.1)', async () => {
+  const { user } = await linkedUser();
+  const reply = async (text) => textOf((await say(text))[0]);
+  const plain = { today: await reply('/today'), month: await reply('/month') };
+  expect(plain.today).toMatch(/^📅 Hôm nay/);
+  expect(plain.month).toMatch(/^📅 Tháng/);
+  for (const [text, command] of [['/Today', 'today'], ['/tôday', 'today'], [nfd('/tôday'), 'today'], ['/MONTH', 'month'], ['/Mônth', 'month'], [nfd('/Mônth'), 'month']]) {
+    expect([text, await reply(text)]).toEqual([text, plain[command]]);
+  }
+  // /lang switches the language whatever the case or accents; each variant starts again from English.
+  for (const text of ['/Lang vi', '/LANG vi', '/Lâng vi', nfd('/Lâng vi')]) {
+    await say('/lang en');
+    expect((await User.findById(user.id)).language).toBe('en');
+    await say(text);
+    expect([text, (await User.findById(user.id)).language]).toEqual([text, 'vi']);
+  }
+  expect(await Transaction.countDocuments()).toBe(0); // a command is never a capture
+});
+
+test('TC-F14-27 the help text lists /hoi, in both languages, and a question in English gets the English one', async () => {
+  await linkedUser();
+  expect(viText.help).toMatch(/\/hoi/);
+  expect(enText.help).toMatch(/\/hoi/);
+  expect(textOf((await say('/lang en'))[0])).toBe(enText.languageSet);
+  expect(textOf((await say('how much did I spend this month?'))[0])).toBe(enText.help);
+  expect(textOf((await say('/hoi tháng này ăn uống hết bao nhiêu'))[0])).toBe(enText.help);
+  expect(await Transaction.countDocuments()).toBe(0);
+});
+
+const dong = (amount, m) => new Intl.NumberFormat(m.locale, { style: 'currency', currency: 'VND' }).format(amount); // as the bot writes money
+
+// Confirmed spending of a user for the last days, so the 90-day median of a category exists (draft check, A6).
+async function seedSpending(userId, categoryId, amounts) {
+  const user = await User.findById(userId);
+  await Transaction.insertMany(
+    amounts.map((amount) => ({ userId, walletId: user.defaultWalletId, categoryId, type: 'expense', amount, occurredAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000), status: 'confirmed' })),
+  );
+}
+
+test('TC-F14-51 "cơm 1tr2 chia 4" in a chat is one draft of 300.000 ₫ with the split in the note (docs/02 §2.11.2 A5)', async () => {
+  await linkedUser();
+  const replies = await say('cơm 1tr2 chia 4');
+  expect(replies.map((c) => c.method)).toEqual(['sendMessage']);
+  expect(textOf(replies[0])).toMatch(/^📝 Chi 300\.000\s₫ · Ăn uống · Tiền mặt · \d\d\/\d\d\/\d{4} · cơm \(1\.200\.000 ₫ ÷ 4\)$/);
+  expect(replies[0].body.reply_markup).toBeDefined(); // ✅ / ❌
+  expect(await Transaction.find().lean()).toMatchObject([{ amount: 300_000, note: 'cơm (1.200.000 ₫ ÷ 4)', status: 'draft' }]);
+});
+
+test('TC-F14-51 a lone "chia N" divides the waiting draft in place: same draft, new amount, the split in the note; "ok" saves the share', async () => {
+  await linkedUser();
+  await say('cơm 1tr2');
+  const [draft] = await Transaction.find().lean();
+  expect(draft.amount).toBe(1_200_000);
+
+  const replies = await say('chia 4');
+  expect(replies.map((c) => c.method)).toEqual(['sendMessage']);
+  expect(textOf(replies[0])).toMatch(/300\.000.*cơm \(1\.200\.000 ₫ ÷ 4\)/);
+  expect(replies[0].body.reply_markup.inline_keyboard[0][0].callback_data).toBe(`c:${draft._id}`); // the same draft, with its buttons
+  expect(await Transaction.find().lean()).toMatchObject([{ _id: draft._id, amount: 300_000, note: 'cơm (1.200.000 ₫ ÷ 4)', status: 'draft' }]);
+
+  // Another kind of bill: case and spaces do not matter, and the share rounds up to 1.000 ₫.
+  await say('phở 100k');
+  expect(textOf((await say('  Chia   3 '))[0])).toMatch(/34\.000.*phở \(100\.000 ₫ ÷ 3\)/);
+  expect(textOf((await say('ok'))[0])).toMatch(/Đã lưu.*34\.000/);
+  expect((await Transaction.find({ status: 'confirmed' }).lean()).map((t) => t.amount)).toEqual([34_000]);
+});
+
+test('TC-F14-52 "chia N" with no waiting draft changes nothing and says so, in the chat\'s language; it is never read as a question or an amount', async () => {
+  await linkedUser();
+  for (const text of ['chia 3', 'Chia 50', 'chia 2']) {
+    const replies = await say(text);
+    expect([text, replies.map((c) => c.method), textOf(replies[0])]).toEqual([text, ['sendMessage'], viText.nothingToSplit]);
+    expect(replies[0].body.reply_markup).toBeUndefined(); // no draft, no buttons
+  }
+  expect(viText.nothingToSplit).not.toBe(viText.help); // it is not the help text a question would get
+  expect(await Transaction.countDocuments()).toBe(0);
+
+  // A draft that is already saved is not waiting any more.
+  await say('phở 45k');
+  await say('ok');
+  expect(textOf((await say('chia 3'))[0])).toBe(viText.nothingToSplit);
+  expect((await Transaction.findOne().lean()).amount).toBe(45_000);
+
+  await say('/lang en');
+  expect(textOf((await say('chia 3'))[0])).toBe(enText.nothingToSplit);
+  expect(enText.nothingToSplit).not.toBe(viText.nothingToSplit);
+});
+
+test('TC-F14-56 /help explains "chia N" in both languages', async () => {
+  await linkedUser();
+  expect(textOf((await say('/help'))[0])).toBe(viText.help);
+  expect(viText.help).toContain('chia 4');
+  expect(enText.help).toContain('chia 4');
+});
+
+test('TC-F14-55 a draft 3× its category\'s usual amount (a guessed "450") carries the check line under it, in the chat\'s language', async () => {
+  const { user, food } = await linkedUser();
+  await seedSpending(user.id, food, [55_000, 55_000, 55_000, 55_000, 55_000]);
+
+  const replies = await say('phở 450');
+  expect(replies).toHaveLength(1); // the hint is inside the draft message: no extra send
+  const lines = textOf(replies[0]).split('\n');
+  expect(lines).toHaveLength(2);
+  expect(lines[0]).toMatch(/^📝 Chi 450\.000\s₫ · Ăn uống/);
+  expect(lines[1]).toBe(viText.hintBig({ name: 'Ăn uống', times: 8, median: dong(55_000, viText) }));
+  expect(lines[1]).toMatch(/gấp 8 lần.*Ăn uống.*55\.000/);
+
+  // The same amount typed with a unit is checked at 5×: 165k is only 3× → no line.
+  expect(textOf((await say('phở 165k'))[0]).split('\n')).toHaveLength(1);
+  expect(textOf((await say('phở 275k'))[0]).split('\n')).toHaveLength(2); // 5× exactly
+
+  await say('/lang en');
+  expect(textOf((await say('lunch 450'))[0]).split('\n')[1]).toBe(enText.hintBig({ name: 'Food & drinks', times: 8, median: dong(55_000, enText) }));
+});
+
+test('TC-F14-55 the same amount and category sent twice within 10 minutes: only the second draft says so; a different amount does not', async () => {
+  await linkedUser();
+  expect(textOf((await say('phở 45k'))[0]).split('\n')).toHaveLength(1);
+  const second = textOf((await say('phở 45k'))[0]).split('\n');
+  expect(second).toHaveLength(2);
+  expect(second[1]).toBe(viText.hintDuplicate({ name: 'Ăn uống' }));
+  expect(textOf((await say('phở 46k'))[0]).split('\n')).toHaveLength(1);
+
+  // Two identical lines in one message: the first is clean, the second is the duplicate of the first.
+  const both = await say('bún 70k\nbún 70k');
+  expect(both.map((c) => textOf(c).split('\n').length)).toEqual([1, 2]);
+});
+
 test("TC-F8-06 ✅ confirms and ❌ discards, only on the presser's own drafts", async () => {
   const a = await linkedUser(CHAT_A);
   const b = await linkedUser(CHAT_B);
@@ -468,6 +632,7 @@ test('TC-F8-11 /today and /month match the statistics API, in the language chose
 });
 
 test('TC-F8-22 /month lists the category budgets with their usage, also without an overall budget (BUG-029)', async () => {
+  novemberDay(4); // before day 5 a budget line has no pace (TC-F14-31 covers the lines with one)
   const a = await linkedUser();
   const month = monthKey(new Date());
   const add = (amount, categoryId) =>
@@ -511,6 +676,118 @@ test('TC-F5-03 confirming an expense past 80 % / 100 % of its budget warns on th
   const income = await a.me.post(`/transactions/${(await draftOf(1_000_000)).id}/confirm`);
   expect(income.status).toBe(200);
   expect(income.body).not.toHaveProperty('budgetWarning');
+});
+
+// The A2 month (seedPaceMonth) of a linked user, with the clock on `day` of November 2026.
+async function paceUser(day = 25) {
+  novemberDay(day);
+  const a = await linkedUser();
+  await seedPaceMonth({ userId: a.user.id, walletId: a.user.defaultWalletId });
+  return a;
+}
+
+test('TC-F14-30 /dubao gives the pace of the overall budget and of each category budget, in the chat\'s language, without the agent', async () => {
+  novemberDay(25);
+  const a = await linkedUser();
+  const before = await say('/dubao'); // no budget yet: one clear line, nothing is stored
+  expect(before.map(textOf)).toEqual([viText.paceNoBudget]);
+  await seedPaceMonth({ userId: a.user.id, walletId: a.user.defaultWalletId });
+
+  expect(plain(textOf((await say('/dubao'))[0]))).toBe(A2_DUBAO_VI);
+  expect(plain(textOf((await say('/Dubao'))[0]))).toBe(A2_DUBAO_VI); // a command is read without case
+  expect(plain(textOf((await say('/dubao cho tháng này'))[0]))).toBe(A2_DUBAO_VI); // and whatever follows it
+  expect(await Transaction.countDocuments()).toBe(2); // only the two spendings seedPaceMonth() wrote: a forecast writes nothing
+  expect(calls.every((call) => call.method === 'sendMessage')).toBe(true); // no agent, no other host (the stub throws on any)
+
+  // English; the last day says "1 day".
+  await say('/lang en');
+  expect(plain(textOf((await say('/dubao'))[0]))).toBe(
+    [
+      '📊 Forecast for 11/2026 (day 25 of 30)',
+      'Overall: spent ₫7,100,000 of ₫8,000,000. ₫900,000 left for 6 days → at most ₫150,000 a day. At this pace the month ends at about ₫8,520,000, over around Nov 29.',
+      'Food & drinks: at most ₫26,000 a day. Month end about ₫1,012,800, over around Nov 30.',
+    ].join('\n'),
+  );
+  novemberDay(30);
+  expect(plain(textOf((await say('/dubao'))[0]))).toMatch(/Overall: spent ₫7,100,000 of ₫8,000,000\. ₫900,000 left for 1 day → at most ₫900,000 a day\. At this pace the month ends at about ₫7,100,000\.\n/);
+  await say('/lang vi');
+
+  // Over the limit: no allowance and no negative number, but the month-end figure stays.
+  novemberDay(25);
+  const category = await Category.findOne({ userId: a.user.id, 'names.vi': 'Nhà ở' });
+  await Transaction.create({ userId: a.user.id, walletId: a.user.defaultWalletId, categoryId: category._id, type: 'expense', amount: 1_000_000, occurredAt: new Date('2026-11-12T05:00:00.000Z') });
+  const over = plain(textOf((await say('/dubao'))[0]));
+  expect(over).toContain('Tổng: đã chi 8.100.000 ₫ / 8.000.000 ₫. Đã vượt ngân sách. Theo nhịp này cuối tháng ≈ 9.720.000 ₫.\n');
+  expect(over).not.toMatch(/-\d|tối đa 0 /);
+
+  // The help text lists it, in both languages.
+  expect(viText.help).toContain('/dubao');
+  expect(enText.help).toContain('/dubao');
+});
+
+test('TC-F14-30 /dubao before day 5 says when it starts; with no budget it says there is nothing to forecast', async () => {
+  const a = await paceUser(4);
+  expect(plain(textOf((await say('/dubao'))[0]))).toBe(plain(viText.paceTooEarly({ day: 4, from: 5 })));
+  expect(viText.paceTooEarly({ day: 4, from: 5 })).toMatch(/ngày 5[^]*ngày 4/);
+  novemberDay(5);
+  expect(plain(textOf((await say('/dubao'))[0]))).toMatch(/^📊 Dự báo tháng 11\/2026 \(ngày 5\/30\)\nTổng: .*tối đa 34\.615 ₫\/ngày/); // day 5 is the first
+  await Budget.deleteMany({ userId: a.user.id });
+  novemberDay(4);
+  expect(textOf((await say('/dubao'))[0])).toBe(viText.paceNoBudget); // nothing to forecast, whatever the day
+  await say('/lang en');
+  expect(textOf((await say('/dubao'))[0])).toBe(enText.paceNoBudget);
+  expect(await Transaction.countDocuments({ status: 'draft' })).toBe(0);
+});
+
+test('TC-F14-31 /month adds the daily limit to each budget line, the same figure as /dubao and GET /budgets', async () => {
+  const a = await paceUser(25);
+  const month = plain(textOf((await say('/month'))[0]));
+  expect(month).toContain('\nNgân sách: 89% (7.100.000 ₫ / 8.000.000 ₫) · tối đa 150.000 ₫/ngày');
+  expect(month).toContain('\nNgân sách "Ăn uống": 84% (844.000 ₫ / 1.000.000 ₫) · tối đa 26.000 ₫/ngày');
+
+  const web = (await a.me.get('/budgets?month=2026-11')).body;
+  expect(web.map((b) => b.pace.perDay)).toEqual([150_000, 26_000]); // the Budgets chip's figures
+  expect(plain(textOf((await say('/dubao'))[0]))).toContain('tối đa 150.000 ₫/ngày');
+
+  // Past the limit a line has no allowance; before day 5 no line has one; English says it in English.
+  const category = await Category.findOne({ userId: a.user.id, 'names.vi': 'Nhà ở' });
+  await Transaction.create({ userId: a.user.id, walletId: a.user.defaultWalletId, categoryId: category._id, type: 'expense', amount: 1_000_000, occurredAt: new Date('2026-11-12T05:00:00.000Z') });
+  expect(plain(textOf((await say('/month'))[0]))).toMatch(/\nNgân sách: 101% \(8\.100\.000 ₫ \/ 8\.000\.000 ₫\)\nNgân sách "Ăn uống": 84% .* · tối đa 26\.000 ₫\/ngày$/);
+  await say('/lang en');
+  expect(plain(textOf((await say('/month'))[0]))).toMatch(/\n"Food & drinks" budget: 84% \(₫844,000 \/ ₫1,000,000\) · at most ₫26,000 a day$/);
+  novemberDay(4);
+  expect(textOf((await say('/month'))[0])).not.toMatch(/at most|·/);
+});
+
+test('TC-F14-32 the confirm warning shows the same daily limit as the Budgets chip, on the bot and the web', async () => {
+  const a = await paceUser(25);
+  const draftOf = (amount) => Transaction.findOne({ amount, status: 'draft' });
+  const foodPace = async () => (await a.me.get('/budgets?month=2026-11')).body.find((b) => b.categoryId === a.food).pace;
+
+  // Bot ✅: food goes to 900.000 of 1.000.000 (90 %), 100.000 left for 6 days.
+  await say('phở 56k');
+  const saved = await press(`c:${(await draftOf(56_000)).id}`);
+  expect(plain(textOf(saved[0]))).toMatch(/Đã lưu[^\n]*\n⚠️ Ngân sách "Ăn uống" đã dùng 90% \(900\.000 ₫ \/ 1\.000\.000 ₫\) · tối đa 16\.666 ₫\/ngày$/);
+  expect((await foodPace()).perDay).toBe(16_666);
+
+  // Web /confirm: the warning carries the pace, the same one.
+  await say('bún 20k');
+  const web = await a.me.post(`/transactions/${(await draftOf(20_000)).id}/confirm`);
+  expect(web.body.budgetWarning).toMatchObject({ percent: 92, pace: { daysLeft: 6, perDay: 13_333 } });
+  expect(await foodPace()).toEqual(web.body.budgetWarning.pace);
+
+  // Over the limit: the 🚨 line has no allowance; the pace says so (perDay null).
+  await say('phở 100k');
+  const over = await press(`c:${(await draftOf(100_000)).id}`);
+  expect(plain(textOf(over[0]))).toMatch(/\n🚨 Vượt ngân sách "Ăn uống": 102% \(1\.020\.000 ₫ \/ 1\.000\.000 ₫\)$/);
+  expect((await foodPace()).perDay).toBeNull();
+
+  // Before day 5 there is no pace and the line is the one it always was.
+  novemberDay(4);
+  await say('/lang en');
+  await say('coffee 10k');
+  expect(plain(textOf((await press(`c:${(await draftOf(10_000)).id}`))[0]))).toMatch(/\n🚨 Over the "Food & drinks" budget: 103% \(₫1,030,000 \/ ₫1,000,000\)$/);
+  expect(await foodPace()).toBeNull();
 });
 
 test('TC-F8-15 a locked account cannot record or confirm anything through its linked chat', async () => {
@@ -874,4 +1151,28 @@ test('TC-F14-23 Telegram is not counted and never silenced by the quota guard, e
   expect((await say('phở 45k'))[0].body.reply_markup.inline_keyboard[0]).toHaveLength(2); // the draft, with ✅ / ❌ (no ✏️ over http)
   expect(textOf((await say('ok'))[0])).toMatch(/Đã lưu.*45\.000/);
   expect(await ChannelUsage.find().lean()).toMatchObject([{ platform: 'zalo', sent: 3000 }]); // nothing counted for Telegram
+});
+
+// docs/02 §2.11.2 A4 on Telegram: the ✅ button records the confirm, so /sua and "hoàn tác" reach it like a typed "ok".
+test('TC-F14-81 TC-F14-82 Telegram: after a ✅ press, /sua edits the transaction and "hoàn tác" / "khôi phục" delete and restore it; /sua with a draft waiting keeps its buttons', async () => {
+  const { user } = await linkedUser();
+  await say('grab 32k');
+  const draft = await Transaction.findOne();
+  await press(`c:${draft.id}`);
+  expect(await ChatLink.findOne()).toMatchObject({ lastConfirmedId: draft._id, lastConfirmedAt: expect.any(Date) });
+
+  const fixed = await say('/sua 40k hôm qua');
+  expect(textOf(fixed[0])).toMatch(/^✏️ Đã sửa: Chi 40\.000/);
+  expect(await Transaction.findById(draft.id)).toMatchObject({ amount: 40_000, status: 'confirmed' });
+
+  expect(textOf((await say('hoàn tác'))[0])).toMatch(/Đã xoá.*40\.000/);
+  expect((await Transaction.findById(draft.id)).deletedAt).toBeInstanceOf(Date);
+  expect(textOf((await say('khôi phục'))[0])).toMatch(/Đã khôi phục.*40\.000/);
+  expect((await Transaction.findById(draft.id)).deletedAt).toBeNull();
+
+  await say('phở 45k');
+  const waiting = await Transaction.findOne({ status: 'draft' });
+  const replies = await say('/sua 50k');
+  expect(replies[0].body.reply_markup.inline_keyboard[0][0].callback_data).toBe(`c:${waiting.id}`);
+  expect(await Transaction.find({ userId: user.id }).sort({ _id: 1 }).lean()).toMatchObject([{ amount: 40_000 }, { amount: 50_000, status: 'draft' }]);
 });

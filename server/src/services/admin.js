@@ -1,10 +1,13 @@
 import mongoose from 'mongoose';
+import { env } from '../config/env.js';
+import { AppSetting } from '../models/AppSetting.js';
 import { Category } from '../models/Category.js';
 import { ChatLink } from '../models/ChatLink.js';
 import { Session } from '../models/Session.js';
 import { Transaction } from '../models/Transaction.js';
 import { User } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
+import { runtimeSwitch } from './agent.js';
 import { seedCategoryTemplates } from './categories.js';
 import { revokeAllSessions } from './sessions.js';
 
@@ -111,4 +114,16 @@ export async function systemStats() {
     chatLinks: countsByKey(links, ['telegram', 'zalo', 'whatsapp']),
     transactionsBySource: countsByKey(transactions, ['web', 'telegram', 'zalo', 'whatsapp', 'receipt']),
   };
+}
+
+// GET /admin/assistant (docs/04 §4.4): the runtime switch for the local model (`appSettings`), and ASSISTANT_ENABLED beside it, the ceiling the switch
+// cannot lift: with `envEnabled` false the model stays off whatever the switch says, so the page can tell the admin.
+export async function getAssistantSwitch() {
+  return { assistantEnabled: await runtimeSwitch(), envEnabled: env.ASSISTANT_ENABLED };
+}
+
+// PATCH /admin/assistant { assistantEnabled }: the next question sees it, with no redeploy. One document, made by the first change.
+export async function setAssistantSwitch(assistantEnabled) {
+  await AppSetting.updateOne({ _id: 'global' }, { assistantEnabled }, { upsert: true });
+  return getAssistantSwitch();
 }

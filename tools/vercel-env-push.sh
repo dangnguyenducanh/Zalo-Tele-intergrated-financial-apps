@@ -1,12 +1,33 @@
 #!/usr/bin/env bash
 # Copy server/.env into a Vercel project's Production environment variables.
 # Usage: tools/vercel-env-push.sh staging|production [KEY...]
-#   With no KEY: push every key (plus the per-target APP_URL, MONGODB_DB, KIE_URL).
+#        tools/vercel-env-push.sh staging|production --remove KEY...
+#   With no KEY: push every key (plus the per-target APP_URL, MONGODB_DB, KIE_URL, and on production AGENT_URL).
 #   With KEYs: push only those (tools/set-secret.sh uses this after saving a secret).
+#   With --remove: delete those variables from that Vercel project. server/.env is not read for them or changed,
+#   so a key that is only in the dashboard (the GMAIL_* pair, docs/06 §6.14) is removed just the same.
 # Values are piped through stdin and NEVER printed or put on a command line; only key names are shown.
 set -euo pipefail
-target="${1:?usage: tools/vercel-env-push.sh staging|production [KEY...]}"
+usage() {
+  cat <<'USAGE'
+Usage: tools/vercel-env-push.sh staging|production [KEY...]
+       tools/vercel-env-push.sh staging|production --remove KEY...
+
+Without a KEY, copies every variable of server/.env to that Vercel project's Production environment; with KEYs, only those.
+With --remove, deletes the named variables from that project (they need not be in server/.env). Redeploy afterwards:
+tools/deploy.sh staging|production. Values are never printed.
+USAGE
+}
+case "${1:-}" in -h | --help) usage; exit 0 ;; esac
+target="${1:?usage: tools/vercel-env-push.sh staging|production [KEY...] | --remove KEY...}"
 shift
+remove=0
+if [ "${1:-}" = "--remove" ]; then
+  remove=1; shift
+  [ $# -gt 0 ] || { usage >&2; exit 2; }
+fi
+# Every argument left is a key, in both modes: a misplaced or misspelled --remove is refused, never pushed as a key.
+for key in "$@"; do [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] || { echo "bad key name: $key" >&2; usage >&2; exit 2; }; done
 root="$(git rev-parse --show-toplevel)"
 env_file="$root/server/.env"
 # The pinned Vercel CLI, from its one definition in tools/deploy.sh.
@@ -25,11 +46,31 @@ export VERCEL_ORG_ID="$(get VERCEL_ORG_ID)"
 case "$target" in
   staging)    export VERCEL_PROJECT_ID="$(get VERCEL_PROJECT_ID_STAGING)"; app_url="$(get STAGING_URL)"; db=finance_staging ;;
   production) export VERCEL_PROJECT_ID="$(get VERCEL_PROJECT_ID_PROD)";    app_url="$(get PROD_URL)";    db=finance ;;
-  *) echo "usage: tools/vercel-env-push.sh staging|production [KEY...]" >&2; exit 2 ;;
+  *) usage >&2; exit 2 ;;
 esac
 
+if [ "$remove" = 1 ]; then
+  [ -n "$VERCEL_ORG_ID" ] && [ -n "$VERCEL_PROJECT_ID" ] || { echo "VERCEL_ORG_ID or the $target project ID is missing from server/.env. Add it, then Retry: tools/vercel-env-push.sh $target --remove $*" >&2; exit 1; }
+  echo "Removing env from Vercel ($target):"
+  failed_keys=()
+  for key in "$@"; do
+    # </dev/null: a prompt (it should not happen with --confirm-name) fails the key instead of hanging the script.
+    if npx -y "$VERCEL_CLI" env rm "$key" --environment production --confirm-name "$key" </dev/null >/dev/null 2>&1; then
+      echo "  removed $key"
+    else
+      echo "  FAILED $key (not removed, or it was not set there)" >&2; failed_keys+=("$key")
+    fi
+  done
+  if [ ${#failed_keys[@]} -gt 0 ]; then
+    echo "Some keys FAILED for $target. Retry: tools/vercel-env-push.sh $target --remove ${failed_keys[*]}" >&2
+    exit 1
+  fi
+  echo "Done ($target, $# removed). Redeploy (tools/deploy.sh $target) for it to take effect."
+  exit 0
+fi
+
 # Local-only keys that must not go to Vercel (or get a per-target value below).
-skip='^(VERCEL_|SEED_|TEST_USER_|PROD_URL|STAGING_URL|APP_URL|MONGODB_DB|PORT|VITE_PORT|WT_SLOT|KIE_URL|KIE_PUBLIC_URL)'
+skip='^(VERCEL_|SEED_|TEST_USER_|PROD_URL|STAGING_URL|APP_URL|MONGODB_DB|PORT|VITE_PORT|WT_SLOT|KIE_URL|KIE_PUBLIC_URL|AGENT_URL|AGENT_PUBLIC_URL)'
 
 all=1; only=" $* "
 [ $# -eq 0 ] || all=0
@@ -51,7 +92,7 @@ push() { # key value
   fi
 }
 # Keys whose Vercel value is computed per target below instead of copied.
-derived() { case "$1" in APP_URL | MONGODB_DB | KIE_URL | KIE_PUBLIC_URL) return 0 ;; esac; return 1; }
+derived() { case "$1" in APP_URL | MONGODB_DB | KIE_URL | KIE_PUBLIC_URL | AGENT_URL | AGENT_PUBLIC_URL) return 0 ;; esac; return 1; }
 
 echo "Pushing env to Vercel ($target):"
 for k in "$@"; do # a requested key that isn't in server/.env is an error, not a silent no-op
@@ -77,6 +118,18 @@ if wanted KIE_URL || wanted KIE_PUBLIC_URL; then
     push KIE_URL "$(get KIE_PUBLIC_URL)"
   else
     echo "  keep KIE_URL local only (Vercel's KIE_URL comes from KIE_PUBLIC_URL: tools/set-secret.sh KIE_PUBLIC_URL)"
+  fi
+fi
+# Vercel's AGENT_URL is the agent service's public tunnel, kept locally in AGENT_PUBLIC_URL (the same way as KIE_URL). The local
+# AGENT_URL, the GPU host's own address, is never sent, not even when AGENT_PUBLIC_URL is empty. Decision D19 (docs/06 §6.13): the agent
+# reads the production database, so staging gets AGENT_URL only when it is named: a full push and AGENT_PUBLIC_URL leave it unset.
+if wanted AGENT_URL || wanted AGENT_PUBLIC_URL; then
+  if [ "$target" = staging ] && [[ "$only" != *" AGENT_URL "* ]]; then
+    echo "  keep AGENT_URL unset on staging (the agent reads production's database; decision D19). To set it anyway: tools/vercel-env-push.sh staging AGENT_URL"
+  elif [ -z "$(get AGENT_PUBLIC_URL)" ]; then
+    echo "  skip AGENT_URL (AGENT_PUBLIC_URL is empty: set it with tools/set-secret.sh AGENT_PUBLIC_URL)"
+  else
+    push AGENT_URL "$(get AGENT_PUBLIC_URL)"
   fi
 fi
 

@@ -1,8 +1,9 @@
-import { Box, Button, Chip, Paper, Stack, TextField } from '@mui/material';
+import { Box, Button, Chip, Paper, Stack, TextField, Typography } from '@mui/material';
 import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
-import { showSnackbar } from '@/app/uiSlice';
+import { assistantAsked, showSnackbar } from '@/app/uiSlice';
+import { isComplete, toInput } from '@/features/assistant/drafts';
 import { categoryName, useGetCategoriesQuery } from '@/features/categories/categoriesApi';
 import { apiErrorMessage } from '@/features/categories/helpers';
 import { signedMoney } from '@/features/transactions/helpers';
@@ -11,21 +12,23 @@ import {
   useCreateTransactionMutation,
   useLazyParseTransactionsQuery,
   useParseTransactionsQuery,
+  type DraftHint,
   type ParsedDraft,
   type ParseResult,
   type TransactionInput,
 } from '@/features/transactions/transactionsApi';
 import { useDebounced } from '@/features/transactions/useDebounced';
 import { useGetWalletsQuery } from '@/features/wallets/walletsApi';
-import { formatDate } from '@/i18n/format';
-
-const isComplete = (draft: ParsedDraft): draft is TransactionInput => Boolean(draft.walletId && draft.categoryId);
+import { formatDate, formatMoney } from '@/i18n/format';
 
 // Which dialog is open: "apply" edits one preview line, "save" is the full add form (Shift+Enter).
 type OpenForm = { mode: 'apply'; index: number; draft: ParsedDraft } | { mode: 'save'; draft: Partial<ParsedDraft> };
 
 // The quick-add box (docs/05 §5.7, F13): type "phở 45k" like in the bot. After a 300 ms pause the server parser
 // (POST /transactions/parse, saves nothing) shows a preview; Enter saves every line, Shift+Enter opens the full form.
+// A question ("tháng 10 thu bao nhiêu") is not money: the server answers question: true, the preview becomes a notice,
+// and Enter, Save, Shift+Enter and "Open full form" do nothing (docs/05 §5.10.2). Only the chip that replaces the preview asks it:
+// it opens the "Hỏi Sổ chi tiêu" drawer, mounted in AppLayout so it works here and on Transactions, and sends the text.
 export default function QuickAdd() {
   const { t } = useTranslation('transactions');
   const dispatch = useAppDispatch();
@@ -52,8 +55,9 @@ export default function QuickAdd() {
   // Lines the parser could not use. Saving only the others would silently lose them, so they are named and Enter waits.
   const skipped = ({ noAmountLines, truncated }: ParseResult) =>
     noAmountLines.length > 0 ? t('quickAdd.noAmountLines', { lines: noAmountLines.join(', ') }) : truncated ? t('quickAdd.tooManyLines') : null;
+  const isQuestion = Boolean(preview.currentData?.question) && value === settled;
   const warning = preview.currentData && value === settled ? skipped(preview.currentData) : null;
-  const hint = preview.error && value === settled ? apiErrorMessage(preview.error) : (warning ?? t('quickAdd.hint'));
+  const hint = preview.error && value === settled ? apiErrorMessage(preview.error) : isQuestion ? t('quickAdd.questionHint') : (warning ?? t('quickAdd.hint'));
 
   function reset(count: number) {
     setText('');
@@ -76,12 +80,13 @@ export default function QuickAdd() {
     if (!value) return;
     try {
       const result = await parse(value, true).unwrap();
+      if (result.question) return; // a question has no drafts: saving "nothing" must not clear the box or say "saved"
       const problem = skipped(result);
       if (problem) return setError(problem);
       const drafts = withEdits(result.drafts, value);
       if (!drafts.every(isComplete)) return setError(t('quickAdd.incomplete'));
       // ponytail: one request per line; if one fails midway the earlier lines stay saved and the text stays.
-      for (const draft of drafts) await createTransaction(draft).unwrap();
+      for (const draft of drafts) await createTransaction(toInput(draft)).unwrap();
       reset(drafts.length);
     } catch (failure) {
       setError(apiErrorMessage(failure)); // e.g. NO_AMOUNT_FOUND, in the user's language
@@ -93,7 +98,9 @@ export default function QuickAdd() {
     let draft: Partial<ParsedDraft> = { note: value };
     if (value) {
       try {
-        draft = withEdits((await parse(value, true).unwrap()).drafts, value)[0] ?? draft;
+        const result = await parse(value, true).unwrap();
+        if (result.question) return; // no form with the question as its note
+        draft = withEdits(result.drafts, value)[0] ?? draft;
       } catch {
         // no amount: the form starts from the text alone
       }
@@ -163,17 +170,31 @@ export default function QuickAdd() {
         </Stack>
       </Box>
 
+      <Box role="status">
+        {isQuestion && <Chip label={t('quickAdd.question')} onClick={() => dispatch(assistantAsked(value))} variant="outlined" color="primary" sx={{ mt: 1.5 }} />}
+      </Box>
+
       {shown.length > 0 && (
         <Stack component="ul" aria-label={t('quickAdd.preview')} spacing={1} sx={{ listStyle: 'none', p: 0, m: 0, mt: 1.5 }}>
           {shown.map((draft, i) => {
             const category = categories.find((c) => c.id === draft.categoryId);
             const wallet = wallets.find((w) => w.id === draft.walletId);
+            const name = category ? categoryName(category, language) : '';
+            const hintText = (hint: DraftHint) =>
+              hint.code === 'big'
+                ? t('quickAdd.hintBig', { times: hint.times, category: name, median: formatMoney(hint.median, language) })
+                : t('quickAdd.hintDuplicate', { category: name });
             return (
               <Stack component="li" key={i} direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
                 {chip(signedMoney(draft.type, draft.amount, language), i, draft)}
                 {chip(category ? categoryName(category, language) : t('quickAdd.noCategory'), i, draft)}
                 {chip(wallet?.name ?? t('quickAdd.noWallet'), i, draft)}
                 {chip(formatDate(draft.occurredAt, language), i, draft)}
+                {draft.hints?.map((hint) => (
+                  <Typography key={hint.code} variant="caption" sx={{ flexBasis: '100%', color: 'warning.dark' }}>
+                    {hintText(hint)}
+                  </Typography>
+                ))}
               </Stack>
             );
           })}

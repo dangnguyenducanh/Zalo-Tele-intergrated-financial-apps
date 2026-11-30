@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -224,6 +224,7 @@ test('TC-F5-07 the dashboard lists category budgets past 80 % and 100 % and link
     limit,
     spent,
     percent: Math.round((spent / limit) * 100),
+    pace: null,
   });
   server.use(
     http.get('*/api/budgets', () =>
@@ -277,4 +278,35 @@ test('TC-F12-05 English counts use the singular for 1 (BUG-024)', async () => {
   expect(i18n.t('transactions:total', { lng: 'en', count: 1 })).toBe('Total: 1 transaction');
   expect(i18n.t('transactions:total', { lng: 'en', count: 2 })).toBe('Total: 2 transactions');
   expect(i18n.t('transactions:total', { lng: 'vi', count: 1 })).toBe('Tổng: 1 giao dịch');
+});
+
+// BUG-046: a chat or another device changes the numbers and no web mutation tag covers it, so the cache served the old
+// totals for 60 s. Every Dashboard query asks again when the page mounts and when the tab regains focus.
+test('TC-F6-08 the Dashboard asks the API again when it is opened again and when the tab regains focus (BUG-046)', async () => {
+  let expense = 2_400_000; // what the API holds; changed behind the page's back, as a chat or another device would
+  const asked: string[] = []; // the path of every request that reaches the API
+  server.use(http.get('*/api/stats/summary', () => HttpResponse.json({ ...summary, expense })));
+  server.events.on('request:start', ({ request }) => void asked.push(new URL(request.url).pathname.replace('/api', '')));
+  const countOf = (path: string) => asked.filter((p) => p === path).length;
+  const queries = ['/stats/summary', '/stats/by-category', '/stats/daily', '/transactions', '/wallets', '/budgets'];
+  try {
+    const { router } = renderApp('/');
+    expect(await screen.findByRole('article', { name: 'Chi tiêu' })).toHaveTextContent(/2\.400\.000\s₫/);
+    const first = Object.fromEntries(queries.map((path) => [path, countOf(path)]));
+
+    // Away and back within the 60 s of the cache.
+    await act(() => router.navigate('/budgets'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ngân sách' })).toBeInTheDocument();
+    expense = 5_000_000;
+    await act(() => router.navigate('/'));
+    await waitFor(() => expect(screen.getByRole('article', { name: 'Chi tiêu' })).toHaveTextContent(/5\.000\.000\s₫/));
+    for (const path of queries) expect(countOf(path), path).toBeGreaterThan(first[path]!);
+
+    // Still on the page, the tab comes back to the front.
+    expense = 7_000_000;
+    act(() => void window.dispatchEvent(new Event('focus')));
+    await waitFor(() => expect(screen.getByRole('article', { name: 'Chi tiêu' })).toHaveTextContent(/7\.000\.000\s₫/));
+  } finally {
+    server.events.removeAllListeners();
+  }
 });

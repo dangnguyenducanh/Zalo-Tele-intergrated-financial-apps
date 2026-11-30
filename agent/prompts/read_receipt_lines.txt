@@ -1,0 +1,1 @@
+Read this Vietnamese receipt photo (it may be sideways or torn). Copy every printed line that has a money amount, top to bottom, with its label exactly as printed (keep the Vietnamese words) and the amount as a VND integer. Do not add or compute any line that is not printed. Answer with exactly one JSON object that fits the schema, and nothing else.

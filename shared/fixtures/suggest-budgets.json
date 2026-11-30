@@ -1,0 +1,88 @@
+{
+  "about": "Suggested budgets for one month (docs/02 section 2.11.2, B4): for each of the user's live expense categories, the median of its monthly totals over the 3 Vietnam months before the month, rounded UP to the next 50.000 (whole dong). A month counts only if the category had spending in it, so a category with 2 months (or 1) uses the median of those. Only confirmed, not deleted expenses count (not a draft, a deleted row, an income, another user's row or a deleted category). Months are Vietnam months (+07). The biggest suggestion comes first, ties by category (the one made first). `rounding` is the pure rule: the median of `totals` (held doubled, so a median of two is exact and never a float), rounded up to a multiple of 50.000. `scenarios` seed a database and call the whole thing: Express's suggestBudgets(userId, month) in services/budgets.js and the agent's suggest_budgets tool must give each scenario's `suggestions`. In a scenario, `categories` are made in the order written (type expense unless set; `deleted` = deleted category; `owner: other` = another user's category); a transaction takes its category's type, is confirmed and not deleted unless `status` / `deleted` say otherwise, and `at` is a UTC instant.",
+  "rounding": [
+    {"name": "the median of three, exact: 200.000", "totals": [100000, 200000, 300000], "suggested": 200000},
+    {"name": "the median of three in any order: 480.000 rounds up to 500.000", "totals": [520000, 480000, 400000], "suggested": 500000},
+    {"name": "two months: the median is the mean, 165.000 rounds up to 200.000", "totals": [120000, 210000], "suggested": 200000},
+    {"name": "one month: 30.000 rounds up to 50.000", "totals": [30000], "suggested": 50000},
+    {"name": "one month: 1 dong rounds up to 50.000", "totals": [1], "suggested": 50000},
+    {"name": "49.999 rounds up to 50.000", "totals": [49999], "suggested": 50000},
+    {"name": "exactly 50.000 stays", "totals": [50000], "suggested": 50000},
+    {"name": "50.001 rounds up to 100.000", "totals": [50001], "suggested": 100000},
+    {"name": "two months of 50.000 stay 50.000", "totals": [50000, 50000], "suggested": 50000},
+    {"name": "two months, median 75.000 rounds up to 100.000", "totals": [50000, 100000], "suggested": 100000},
+    {"name": "two months, median 50.000,5 rounds up to 100.000 (not a float)", "totals": [100000, 1], "suggested": 100000},
+    {"name": "two months, median exactly 100.000 stays", "totals": [99999, 100001], "suggested": 100000},
+    {"name": "three months: the middle one counts, not the mean", "totals": [10, 50000, 9000000], "suggested": 50000},
+    {"name": "a big month: 9.999.999.999.999 rounds up to 10^13", "totals": [9999999999999], "suggested": 10000000000000},
+    {"name": "a big median, still whole dong", "totals": [123456789012345], "suggested": 123456789050000}
+  ],
+  "scenarios": [
+    {
+      "name": "December: Sep, Oct and Nov count; medians of 3, 3, 2 and 1 months, biggest first and a tie by the category made first",
+      "month": "2026-12",
+      "categories": {"food": {}, "move": {}, "fun": {}, "gift": {}},
+      "transactions": [
+        {"category": "food", "amount": 520000, "at": "2026-09-15T05:00:00Z"},
+        {"category": "move", "amount": 200000, "at": "2026-09-15T05:00:00Z"},
+        {"category": "fun", "amount": 120000, "at": "2026-09-15T05:00:00Z"},
+        {"category": "food", "amount": 480000, "at": "2026-10-15T05:00:00Z"},
+        {"category": "move", "amount": 300000, "at": "2026-10-15T05:00:00Z"},
+        {"category": "fun", "amount": 210000, "at": "2026-10-15T05:00:00Z"},
+        {"category": "food", "amount": 400000, "at": "2026-11-15T05:00:00Z"},
+        {"category": "move", "amount": 100000, "at": "2026-11-15T05:00:00Z"},
+        {"category": "gift", "amount": 30000, "at": "2026-10-20T05:00:00Z"}
+      ],
+      "suggestions": [
+        {"category": "food", "suggested": 500000, "months": 3},
+        {"category": "move", "suggested": 200000, "months": 3},
+        {"category": "fun", "suggested": 200000, "months": 2},
+        {"category": "gift", "suggested": 50000, "months": 1}
+      ]
+    },
+    {
+      "name": "November: the window is Aug, Sep, Oct at Vietnam midnights; rows of one month add up; a draft, a deleted row, an income, a deleted category and another user's category never count",
+      "month": "2026-11",
+      "categories": {"food": {}, "salary": {"type": "income"}, "old": {"deleted": true}, "theirs": {"owner": "other"}},
+      "transactions": [
+        {"category": "food", "amount": 300000, "at": "2026-08-31T17:30:00Z"},
+        {"category": "food", "amount": 25000, "at": "2026-09-10T05:00:00Z"},
+        {"category": "food", "amount": 650000, "at": "2026-10-31T16:59:00Z"},
+        {"category": "food", "amount": 900000, "at": "2026-10-31T17:00:00Z"},
+        {"category": "food", "amount": 700000, "at": "2026-07-31T16:59:00Z"},
+        {"category": "food", "amount": 800000, "at": "2026-08-10T05:00:00Z", "status": "draft"},
+        {"category": "food", "amount": 800000, "at": "2026-08-10T05:00:00Z", "deleted": true},
+        {"category": "salary", "amount": 5000000, "at": "2026-09-10T05:00:00Z"},
+        {"category": "old", "amount": 1000000, "at": "2026-09-10T05:00:00Z"},
+        {"category": "theirs", "amount": 4000000, "at": "2026-09-10T05:00:00Z"}
+      ],
+      "suggestions": [
+        {"category": "food", "suggested": 500000, "months": 2}
+      ]
+    },
+    {
+      "name": "January: the window crosses the new year (Oct, Nov, Dec); 1 January 00:10 in Vietnam is not December",
+      "month": "2027-01",
+      "categories": {"food": {}},
+      "transactions": [
+        {"category": "food", "amount": 650000, "at": "2026-10-31T16:59:00Z"},
+        {"category": "food", "amount": 900000, "at": "2026-11-15T05:00:00Z"},
+        {"category": "food", "amount": 5000000, "at": "2026-12-31T17:10:00Z"}
+      ],
+      "suggestions": [
+        {"category": "food", "suggested": 800000, "months": 2}
+      ]
+    },
+    {
+      "name": "nothing to go on: spending only in the month itself, before the window or as income gives no suggestion",
+      "month": "2026-11",
+      "categories": {"food": {}, "salary": {"type": "income"}},
+      "transactions": [
+        {"category": "food", "amount": 400000, "at": "2026-11-05T05:00:00Z"},
+        {"category": "food", "amount": 400000, "at": "2026-07-31T16:59:00Z"},
+        {"category": "salary", "amount": 15000000, "at": "2026-10-05T05:00:00Z"}
+      ],
+      "suggestions": []
+    }
+  ]
+}

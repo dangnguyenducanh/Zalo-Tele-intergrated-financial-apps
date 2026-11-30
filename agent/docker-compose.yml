@@ -1,13 +1,58 @@
-# The agent service and its tunnel on the GPU host (runbook: docs/06 §6.13). Both use the host network and listen on
-# loopback only, so no port is published. vLLM joins this project with T63, and its depends_on is added then.
+# The agent service, its tunnel and vLLM on the GPU host (runbook: docs/06 §6.13). All three use the host network and listen on
+# loopback only, so no port is published. The agent does not need vLLM to start or to answer (a stopped model only means the rules answer).
 name: sochitieu-agent
 
 services:
+  vllm:
+    # Qwen/Qwen3.5-2B on vLLM 0.31.0, the same digest and the same revision as agent/receipts/compose.yaml (a test keeps the two equal, and the
+    # revision equal to agent/models.lock). If the receipts project's `sochitieu-vllm` already runs, start the rest only (docs/06 §6.13): the fixed
+    # container name makes a second copy, another 12 GB of GPU memory, impossible to start.
+    image: vllm/vllm-openai@sha256:c1c9f6fd5c109ba7f0546a59f5b2f15fb87f64c77782e90a27b648b42a8e67c3
+    container_name: sochitieu-vllm
+    network_mode: host # with --host 127.0.0.1 below: reachable from this machine only, and the tunnel never points at it
+    ipc: host
+    # The image's entrypoint is "vllm serve". Flags and pins: docs/06 §6.13. Non-thinking mode is chosen per request by the agent.
+    command:
+      - Qwen/Qwen3.5-2B
+      - --revision
+      - 15852e8c16360a2fea060d615a32b45270f8a8fc
+      - --served-model-name
+      - qwen3.5-2b
+      - --host
+      - 127.0.0.1
+      - --port
+      - "8300"
+      - --max-model-len
+      - "16384"
+      - --gpu-memory-utilization
+      - "0.25"
+      - --max-num-seqs
+      - "8"
+      - --enable-auto-tool-choice
+      - --tool-call-parser
+      - qwen3_coder
+      - --limit-mm-per-prompt
+      - '{"image": 1}'
+      - --no-enable-log-requests # explicit: no request line, and so no prompt, in the log (default off; this keeps it off if a default changes)
+    environment:
+      HF_HOME: ${HF_HOME:?set HF_HOME in agent/.env}
+    volumes:
+      - ${HF_HOME:?set HF_HOME in agent/.env}:${HF_HOME} # the weights, downloaded once
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+    restart: unless-stopped
+
   agent:
     build: .
     image: sochitieu/agent:local
-    network_mode: host # so 127.0.0.1 is the host's loopback: the service on :8310, vLLM later on :8300
-    env_file: .env # the only service that gets the secrets
+    network_mode: host # so 127.0.0.1 is the host's loopback: the service on :8310, vLLM on :8300
+    env_file: .env # the only service that gets the secrets (it holds VLLM_BASE_URL=http://127.0.0.1:8300/v1)
+    depends_on:
+      vllm:
+        condition: service_started
+        required: false # a vLLM that is stopped, or runs in the receipts project, does not stop the agent: with no model it answers by rules
     volumes:
       - ${HF_HOME:?set HF_HOME in agent/.env}:${HF_HOME} # the model cache, downloaded once
     read_only: true # it writes only to the model cache and /tmp

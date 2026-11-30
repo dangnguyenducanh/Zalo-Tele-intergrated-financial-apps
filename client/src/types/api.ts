@@ -2,6 +2,7 @@
 
 export type Language = 'vi' | 'en';
 export type ThemeMode = 'light' | 'dark' | 'system';
+export type Reminder = 'off' | 'daily' | 'weekly';
 
 export type User = {
   id: string;
@@ -12,14 +13,30 @@ export type User = {
   language: Language;
   theme: ThemeMode;
   defaultWalletId: string | null;
+  notify: Reminder; // the evening reminder choice (docs/05 §5.10.4)
+  assistantOn: boolean; // the "Trợ lý" switch, on by default (docs/05 §5.10.4)
 };
+
+// A proactive message the Dashboard banner shows (GET /notices/latest, docs/04 §4.4 Notices): the text is written by the server in the user's language.
+export type Notice = { id: string; kind: string; text: string; createdAt: string };
 
 // POST /auth/register, /auth/login and /auth/refresh all answer with this.
 export type AuthResponse = { accessToken: string; user: User };
 
 export type RegisterInput = { name: string; email: string; password: string; language: Language };
 
-export type UpdateMeInput = Partial<Pick<User, 'name' | 'language' | 'theme' | 'defaultWalletId'>>;
+// POST /auth/register answers 202 instead of 201 when a code was emailed (docs/04 §4.4). No session yet:
+// `email` is the masked address, `signupToken` goes back with the code (decision D1).
+export type SignupPending = { email: string; resendAfter: number; signupToken: string };
+
+// POST /auth/register/verify answers like register today (an AuthResponse); resend answers 202 with this.
+export type VerifySignupInput = { email: string; code: string; signupToken: string };
+export type ResendAnswer = { resendAfter: number };
+
+// POST /auth/password/forgot { email } answers 202 with a ResendAnswer; POST /auth/password/reset answers 204 (no session).
+export type ResetPasswordInput = { email: string; code: string; newPassword: string };
+
+export type UpdateMeInput = Partial<Pick<User, 'name' | 'language' | 'theme' | 'defaultWalletId' | 'notify' | 'assistantOn'>>;
 
 // POST /chat-links/claim/preview: the chat a claim token ("tap to link" in a chat) would link.
 export type ClaimPreview = { platform: 'telegram' | 'zalo' | 'whatsapp'; displayName: string };

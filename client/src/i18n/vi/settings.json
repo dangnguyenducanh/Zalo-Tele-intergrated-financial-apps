@@ -24,6 +24,32 @@
     "save": "Lưu tuỳ chọn",
     "saved": "Đã lưu tuỳ chọn"
   },
+  "reminder": {
+    "title": "Nhắc nhở",
+    "where": "Bản tin đến Telegram ngay trong chat. Với Zalo, bản tin được gửi kèm tin trả lời tiếp theo của bot, vì Zalo không cho bot nhắn trước. Trên web, tin hiện thành một thông báo ở trang Tổng quan trong lần bạn ghé thăm tiếp theo.",
+    "saved": "Đã lưu cách nhắc nhở",
+    "choices": {
+      "off": {
+        "label": "Tắt",
+        "help": "Không gửi nhắc nhở nào."
+      },
+      "daily": {
+        "label": "Mỗi tối",
+        "help": "Nhận bản tin buổi tối khoảng 20:00 (chi tiêu hôm nay, khoản nháp đang chờ, hạn mức mỗi ngày), cùng báo cáo tuần và tháng, và nháp cho các khoản định kỳ (như tiền nhà) vào tối hôm trước ngày đến hạn."
+      },
+      "weekly": {
+        "label": "Hằng tuần",
+        "help": "Chỉ báo cáo tuần và tháng. Không có bản tin buổi tối và cảnh báo vượt ngân sách sớm. Vẫn có nháp cho các khoản định kỳ (như tiền nhà) vào tối hôm trước ngày đến hạn."
+      }
+    }
+  },
+  "assistant": {
+    "title": "Trợ lý",
+    "intro": "Bật để trợ lý dùng mô hình AI khi trả lời câu hỏi của bạn. Tắt thì trợ lý vẫn trả lời, nhưng chỉ theo mẫu có sẵn.",
+    "label": "Trợ lý",
+    "privacy": "Câu hỏi được trả lời trên máy chủ của Sổ chi tiêu, không gửi cho bên thứ ba.",
+    "saved": "Đã lưu cài đặt Trợ lý"
+  },
   "password": {
     "title": "Đổi mật khẩu",
     "currentPassword": "Mật khẩu hiện tại",

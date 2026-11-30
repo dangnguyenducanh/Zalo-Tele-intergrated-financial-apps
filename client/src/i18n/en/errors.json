@@ -12,6 +12,9 @@
   "NOT_FOUND": "Not found.",
   "CONFLICT": "This already exists.",
   "EMAIL_TAKEN": "This email is already used by another account.",
+  "CODE_INVALID": "Wrong code.",
+  "CODE_EXPIRED": "This code has expired. Send a new one.",
+  "EMAIL_SEND_FAILED": "We couldn't send the email. Try again in a few minutes.",
   "NAME_TAKEN": "This name is already used.",
   "WALLET_IN_USE": "This wallet has transactions, so it cannot be deleted. You can archive it instead.",
   "FALLBACK_CATEGORY": "The \"Other\" category cannot be deleted.",
@@ -27,6 +30,11 @@
   "RATE_LIMITED": "Too many attempts. Please try again in a few minutes.",
   "KIE_UNAVAILABLE": "The receipt reader is unavailable. Please try again later.",
   "KIE_TIMEOUT": "Reading the receipt took too long. Please try again.",
+  "DUPLICATE": "This question was already sent.",
+  "AGENT_UNAVAILABLE": "The assistant is under maintenance. Please try again later.",
+  "AGENT_BUSY": "The assistant is answering a lot of people. Please try again in a few seconds.",
   "FEATURE_NOT_CONFIGURED": "This feature is not set up on the server yet.",
-  "INTERNAL": "The server ran into a problem. Please try again later."
+  "INTERNAL": "The server ran into a problem. Please try again later.",
+  "ACTION_DONE": "This action was already answered.",
+  "ACTION_FAILED": "It could not be done: the category or the transaction in this action is gone."
 }

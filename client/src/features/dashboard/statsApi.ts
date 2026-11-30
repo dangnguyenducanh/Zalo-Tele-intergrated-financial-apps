@@ -12,7 +12,8 @@ export type CategoryTotal = { categoryId: string; name: string; total: number; p
 
 export type DayTotal = { date: string; income: number; expense: number }; // one row per day of the month
 
-// Every transaction write invalidates `Stats` (transactionsApi), so the dashboard refreshes by itself.
+// Every web transaction write invalidates `Stats` (transactionsApi). Changes from a chat or another device hit no tag, so the
+// Dashboard also asks again when it opens and on tab focus (DashboardPage, BUG-046).
 export const statsApi = api.injectEndpoints({
   endpoints: (builder) => ({
     getSummary: builder.query<MonthSummary, string>({

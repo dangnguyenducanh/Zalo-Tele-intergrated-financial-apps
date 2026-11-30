@@ -8,6 +8,19 @@
     "all": "All",
     "roles": { "user": "User", "admin": "Administrator" },
     "statuses": { "active": "Active", "locked": "Locked" },
+    "cron": {
+      "run": "Run now",
+      "help": "Sends the evening digest to the users who turned it on, as the 8 pm run does. Pressing it again sends nothing twice for the same day.",
+      "done_one": "Ran for {{count}} user: sent {{sent}}, waiting for Zalo {{pending}}, stored only {{stored}}, skipped {{skipped}}, failed {{failed}}.",
+      "done_other": "Ran for {{count}} users: sent {{sent}}, waiting for Zalo {{pending}}, stored only {{stored}}, skipped {{skipped}}, failed {{failed}}."
+    },
+    "assistant": {
+      "label": "Assistant AI model",
+      "help": "Turns the AI model on or off for everyone, with no redeploy. While it is off the assistant still answers from templates.",
+      "envOff": "The server has ASSISTANT_ENABLED set to false, so the AI model stays off whatever this switch says.",
+      "on": "AI model turned on for everyone.",
+      "off": "AI model turned off for everyone."
+    },
     "apply": "Search",
     "caption": "Users found: {{count}}",
     "user": "User",

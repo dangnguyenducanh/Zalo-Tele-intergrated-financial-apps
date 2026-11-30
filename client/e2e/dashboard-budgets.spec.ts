@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { registerByApi } from './helpers';
 
 // Dashboard and budgets in a real browser against the real API and statistics (in-memory MongoDB, see
 // playwright.config.ts). Every account is new; its money is added through the API, then read on screen.
@@ -18,10 +19,7 @@ type Headers = Record<string, string>;
 
 // Registers a fresh account through the API; returns its email, an Authorization header and its seeded ids.
 async function createAccount(request: APIRequestContext) {
-  const email = `dash-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
-  const res = await request.post('/api/auth/register', { data: { name: 'Lan', email, password: PASSWORD, language: 'vi' } });
-  expect(res.status()).toBe(201);
-  const { accessToken } = (await res.json()) as { accessToken: string };
+  const { email, accessToken } = await registerByApi(request);
   const headers = { Authorization: `Bearer ${accessToken}` };
   const wallets = (await (await request.get('/api/wallets', { headers })).json()) as { id: string }[];
   const categories = (await (await request.get('/api/categories', { headers })).json()) as { id: string; names?: { vi: string } }[];
@@ -100,6 +98,35 @@ test('TC-F6-04 dashboard cards and charts, with text summaries, update after a q
   // Polled: the charts shrink to the new width on their next ResizeObserver callback, not at once.
   await expect.poll(() => page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), { message: 'no sideways scroll on a phone' }).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('dashboard-phone.png'), fullPage: true, animations: 'disabled' });
+});
+
+// BUG-046: the numbers change behind the page's back (a draft confirmed in a chat, a transaction from another device),
+// which no web mutation covers. Written here through the API while the Dashboard is in the cache.
+test('TC-F6-09 the Dashboard cards equal the API after data changed outside the page, on coming back and on tab focus (BUG-046)', async ({ page, request }) => {
+  const { email, headers, walletId, category } = await createAccount(request);
+  const spend = (amount: number) =>
+    addTransaction(request, headers, { type: 'expense', amount, walletId, categoryId: category('Ăn uống'), occurredAt: `${THIS_MONTH}-01T10:00:00+07:00`, note: 'e2e' });
+  const apiExpense = async () => ((await (await request.get(`/api/stats/summary?month=${THIS_MONTH}`, { headers })).json()) as { expense: number }).expense;
+  const expense = page.getByRole('article', { name: 'Chi tiêu' });
+  const money = (amount: number) => new RegExp(`${amount.toLocaleString('vi-VN')}\\s₫`); // 45.000 ₫
+
+  await spend(45_000);
+  await logIn(page, email); // lands on the dashboard and caches its four queries
+  await expect(expense).toContainText(money(45_000));
+
+  await page.getByRole('link', { name: 'Giao dịch', exact: true }).click(); // away, no reload, well inside the 60 s of the cache
+  await expect(page.getByRole('heading', { level: 1, name: 'Giao dịch' })).toBeVisible();
+  await spend(55_000);
+  expect(await apiExpense()).toBe(100_000);
+  await page.getByRole('link', { name: 'Tổng quan', exact: true }).click();
+  await expect(expense).toContainText(money(100_000)); // equals the API, not the 45.000 ₫ in the cache
+  await expect(page.getByRole('list', { name: 'Giao dịch gần đây' }).getByRole('listitem')).toHaveCount(2);
+
+  // On the page already, another device adds one more and this tab comes back to the front.
+  await spend(20_000);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(expense).toContainText(money(120_000));
+  expect(await apiExpense()).toBe(120_000);
 });
 
 test('TC-F5-04 budget bars are green, amber and red with text labels; "Copy from last month" copies with 201', async ({ page, request }, testInfo) => {

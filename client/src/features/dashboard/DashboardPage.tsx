@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link as RouterLink } from 'react-router';
 import { useAppSelector } from '@/app/hooks';
 import { useAuth } from '@/auth/useAuth';
+import AssistantButton from '@/features/assistant/AssistantButton';
 import MoneyText from '@/components/MoneyText';
 import MonthPicker from '@/components/MonthPicker';
 import QuickAdd from '@/components/QuickAdd';
@@ -17,6 +18,7 @@ import { formatDate, formatMoney } from '@/i18n/format';
 import { GRADIENT, moneySx } from '@/theme/theme';
 import { vnToday } from '@/utils/vnToday';
 import { CategoryBreakdown, MonthCompare } from './Charts';
+import NoticeBanner from './NoticeBanner';
 import { useGetByCategoryQuery, useGetDailyQuery, useGetSummaryQuery, type MonthSummary } from './statsApi';
 import { previousMonth } from './weekly';
 
@@ -24,19 +26,24 @@ import { previousMonth } from './weekly';
 // balance on a gradient card beside the month's four figures, this month against last month in weekly columns
 // (spending or income) with a ranked category breakdown, and the latest 5 transactions. Every query is tagged, so a
 // quick add, a budget change or a new month refreshes the numbers by itself.
+// A chat or another device changes the same data and no web mutation tag covers it (BUG-046), so every query the page
+// shows also asks again each time the page opens and when the tab regains focus. The cached numbers stay on screen
+// until the new ones arrive. One options object for all of them: a new query cannot be left out by mistake.
+const FRESH = { refetchOnMountOrArgChange: true, refetchOnFocus: true } as const;
+
 export default function DashboardPage() {
   const { t } = useTranslation('dashboard');
   const { user } = useAuth();
   const month = useAppSelector((s) => s.ui.month);
   // currentData, not data: while another month loads, data still holds the previous month's numbers.
-  const summary = useGetSummaryQuery(month);
-  const byCategory = useGetByCategoryQuery(month);
-  const daily = useGetDailyQuery(month);
-  const previousDaily = useGetDailyQuery(previousMonth(month));
-  const budgets = useGetBudgetsQuery(month);
-  const wallets = useGetWalletsQuery({ includeArchived: true }); // the same cached request as QuickAdd
-  const latest = useGetTransactionsQuery({ status: 'confirmed' }); // newest first; the first page is enough
-  const { data: drafts } = useGetTransactionsQuery({ status: 'draft' }); // only `total` is used
+  const summary = useGetSummaryQuery(month, FRESH);
+  const byCategory = useGetByCategoryQuery(month, FRESH);
+  const daily = useGetDailyQuery(month, FRESH);
+  const previousDaily = useGetDailyQuery(previousMonth(month), FRESH);
+  const budgets = useGetBudgetsQuery(month, FRESH);
+  const wallets = useGetWalletsQuery({ includeArchived: true }, FRESH); // the same cached request as QuickAdd
+  const latest = useGetTransactionsQuery({ status: 'confirmed' }, FRESH); // newest first; the first page is enough
+  const { data: drafts } = useGetTransactionsQuery({ status: 'draft' }, FRESH); // only `total` is used
   // Every query whose numbers the page shows: one failure shows the error and Retry reloads them all, so a failed
   // request never reads as a real 0 ₫ or an empty list. Last month feeds the comparison, so it counts too.
   const stats = [summary, byCategory, daily, previousDaily, budgets, wallets, latest];
@@ -49,11 +56,15 @@ export default function DashboardPage() {
         <Typography variant="h4" component="h1" sx={{ typography: { xs: 'h5', sm: 'h4' } }}>
           {t('common:home.title', { name: user?.name })}
         </Typography>
-        <MonthPicker />
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          <AssistantButton />
+          <MonthPicker />
+        </Stack>
       </Stack>
 
       <QuickAdd />
 
+      <NoticeBanner />
       {drafts && drafts.total > 0 && (
         <Alert
           severity="info"

@@ -10,11 +10,11 @@ The system has **three runtime pieces**:
 
 Telegram and Zalo push messages to **webhooks** on the same Vercel API.
 
-**Built ([§2.10](02-features.md#210-one-tap-linking-and-whatsapp-planned), card T34 #74):** WhatsApp is a third chat app through **Meta's WhatsApp Cloud API**, with the same webhook pattern and bot core as Telegram and Zalo. It stays off until the four WhatsApp settings are set (the owner's Meta setup is in [06-deployment.md §6.12](06-deployment.md#612-whatsapp-cloud-api-meta-setup-planned-210)). Dashed lines in the diagram are planned. Every part of this document marked "planned" describes a change against today's code, not something that exists. Each build PR updates the planned sections in the docs its card's Scope lists; where a card's Scope doesn't list them (T32), the orchestrator opens a docs-only follow-up PR after the merge.
+**Built ([§2.10](02-features.md#210-one-tap-linking-and-whatsapp-planned), card T34 #74):** WhatsApp is a third chat app through **Meta's WhatsApp Cloud API**, with the same webhook pattern and bot core as Telegram and Zalo. It stays off until the four WhatsApp settings are set (the owner's Meta setup is in [06-deployment.md §6.12](06-deployment.md#612-whatsapp-cloud-api-meta-setup-210)). Dashed lines in the diagram are planned. Every part of this document marked "planned" describes a change against today's code, not something that exists. Each build PR updates the planned sections in the docs its card's Scope lists; where a card's Scope doesn't list them (T32), the orchestrator opens a docs-only follow-up PR after the merge.
 
-**Planned ([§2.11](02-features.md#211-assistant-and-agent-features-planned), not built yet):** the bots and the web answer questions about the user's own money, read receipt photos with a local model, and suggest a category when the rules fall back to Khác/Other. A fourth runtime piece does this: an **agent service** (Python 3.12, FastAPI + LangGraph) next to a **vLLM** server that serves **Qwen3.5-2B**, both on the team's GPU host and reached server-to-server through a Cloudflare tunnel, like KIE. Express stays the only public API. It keeps capture (text parser, drafts, ok/huy, buttons), `classify`, the plain commands, auth, **every write** and the cron entry point. A **daily Vercel cron** asks the agent service for the opted-in digests and reports. The rules from §2.11 hold everywhere: nothing goes to a third-party model; a typed amount is parsed only by the rule parser; the bot never saves or changes money data without the user's confirmation; every number in a reply comes from our code and MongoDB. KIE is retired once the local model passes the receipt eval ([§2.11.4 "Local model layer (Qwen3.5-2B on vLLM)"](02-features.md#2114-local-model-layer-qwen35-2b-on-vllm)). The agent design is in §1.9.
+**Planned ([§2.11](02-features.md#211-assistant-and-agent-features), not built yet):** the bots and the web answer questions about the user's own money, read receipt photos with a local model, and suggest a category when the rules fall back to Khác/Other. A fourth runtime piece does this: an **agent service** (Python 3.12, FastAPI + LangGraph) next to a **vLLM** server that serves **Qwen3.5-2B**, both on the team's GPU host and reached server-to-server through a Cloudflare tunnel, like KIE. Express stays the only public API. It keeps capture (text parser, drafts, ok/huy, buttons), `classify`, the plain commands, auth, **every write** and the cron entry point. A **daily Vercel cron** asks the agent service for the opted-in digests and reports. The rules from §2.11 hold everywhere: nothing goes to a third-party model; a typed amount is parsed only by the rule parser; the bot never saves or changes money data without the user's confirmation; every number in a reply comes from our code and MongoDB. KIE is retired once the local model passes the receipt eval ([§2.11.4 "Local model layer (Qwen3.5-2B on vLLM)"](02-features.md#2114-local-model-layer-qwen35-2b-on-vllm)). The agent design is in §1.9.
 
-**Planned ([§2.12](02-features.md#212-email-codes-verified-sign-up-and-password-reset-planned), not built yet):** the API sends 6-digit email codes for sign-up and password reset through **Gmail SMTP**.
+**Planned ([§2.12](02-features.md#212-email-codes-verified-sign-up-and-password-reset); only the mailer is built, T35, and nothing calls it yet):** the API sends 6-digit email codes for sign-up and password reset through **Gmail SMTP**.
 
 ```mermaid
 flowchart LR
@@ -28,7 +28,7 @@ flowchart LR
     subgraph Vercel["Vercel project (Hobby): production or staging"]
         CDN[Static SPA<br/>client/dist]
         API["Express 5 app<br/>(single Vercel Function /api/*)"]
-        CRON["Vercel Cron, daily 0 13 * * *<br/>(planned, §2.11.2)"]
+        CRON["Vercel Cron, daily 0 13 * * *<br/>(built, T53; §2.11.2)"]
     end
 
     subgraph External
@@ -72,11 +72,11 @@ flowchart LR
 | **WhatsApp adapter (§2.10.4)** | Maps WhatsApp Cloud API webhook payloads to bot core messages and button presses; sends text and reply-button messages through the Graph API | `server/src/bot/whatsapp.js`, a third adapter beside Telegram and Zalo, same bot core. The signature check and the setup `GET` are in `routes/webhooks.js` |
 | **Chat linking (§2.10.2–2.10.3)** | Website side: the link card has one button per app from `links: { telegram, whatsapp, zalo }`. Chat side: the bot hands an unlinked chat a claim link, confirmed on the `/link` screen, and the Bot inbox then shows a "Not you? [Unlink]" notice for that link until dismissed | `services/chatLinks.js`. Website codes and claim links share the `linkCodes` collection (exactly one of `userId` or `chat` per row) |
 | **Question path (planned, §2.11.1–2.11.3)** | `classify(text, { followUp })` (pure, in `bot/ask.js`, rules of §2.11.1 unchanged) splits a message into **question** or **capture** before `createDrafts`. A question goes to the agent service's `POST /v1/turn`, which answers with text, facts, sources and an optional confirm card | One entry point for the bots, the web drawer (`POST /api/assistant/chat`) and the QuickAdd chip. No database or model in `classify`. Agent service down → the help text and the plain commands |
-| **Agent client (planned, §2.11)** | `services/agent.js`: one client for the agent service (`AGENT_URL`, `AGENT_SECRET`, timeouts 25 s in chat, 40 s on the web, 60 s for receipts, 3 s for a category, `requestId` passthrough). Maps a 503 or a timeout to the help text, `AGENT_UNAVAILABLE` or `AGENT_BUSY` | Replaces the KIE client when `RECEIPT_READER=qwen`. Performs no model call itself |
+| **Agent client (built in part, T48, §2.11)** | `services/agent.js`: one client for the agent service (`AGENT_URL`, `AGENT_SECRET`, timeouts 25 s in chat and 40 s on the web built; 60 s for receipts and 3 s for a category come with those calls; `requestId` passthrough). Maps a 503 or a timeout to the help text, `AGENT_UNAVAILABLE` or `AGENT_BUSY` | Replaces the KIE client when `RECEIPT_READER=qwen`. Performs no model call itself |
 | **Agent service (planned, §2.11, `agent/`)** | Python 3.12, FastAPI + LangGraph on the GPU host. One compiled graph for turns (chat, confirm, schedule, event) and two small graphs for receipts and categories. Skills and tools are registries in MongoDB; the bge-m3 embedder runs in the same process. Details in §1.9 | Its MongoDB user reads app data and writes only `agent*` collections and `pendingActions` proposals. Every endpoint except `GET /health` needs `Bearer AGENT_SECRET` |
 | **vLLM (planned, §2.11)** | Serves `Qwen/Qwen3.5-2B` as `qwen3.5-2b` on `127.0.0.1:8300` (OpenAI-compatible API), non-thinking mode, guided JSON for structured answers | Only the agent service reaches it. It is never on the tunnel |
-| **Daily cron and notices (planned, §2.11.2)** | One Vercel cron calls `GET /api/cron/daily` once a day. It loops over opted-in users, asks the agent service for each message due today (`/v1/turn`, `trigger: schedule`, §1.3), and sends it. Recurring-bill drafts (B3) are built in Express. A `notices` row (unique `(userId, kind, key)`) is inserted before each send, and `channelUsage` counts Zalo and WhatsApp sends (Zalo built in T49, WhatsApp with T70) | Checked with `CRON_SECRET` through the existing `sameSecret()`. Admins can run it by hand with `POST /api/admin/cron/daily`, because crons don't fire locally |
-| **Mailer and email codes (planned, §2.12)** | `services/mail.js` sends one plain-text + simple-HTML mail, `sendCode({ to, purpose, code, language })`, through Gmail SMTP with `nodemailer`. `emailCodes` holds a pending sign-up or a reset: the code's SHA-256 hash, tries, send times, and for sign-up the bcrypt hash of the password | No account exists until the code is right (§2.12.2). Without the Gmail settings, development logs the code and production registers as today (§2.12.4) |
+| **Daily cron and notices (partly built, T53; §2.11.2)** | One Vercel cron calls `GET /api/cron/daily` once a day. It loops over opted-in users, asks the agent service for each message due today (`/v1/turn`, `trigger: schedule`, §1.3), and sends it. Recurring-bill drafts (B3, built, T62) are made by Express itself after the digest and the reports, with no agent call, for users who turned reminders on (D25); a draft the user has not been shown cannot be reached from chat until it was sent (§2.11.2). A `notices` row (unique `(userId, kind, key)`) is inserted before each send, and `channelUsage` counts Zalo and WhatsApp sends (Zalo built in T49, WhatsApp with T70) | Checked with `CRON_SECRET` through the existing `sameSecret()`. Admins can run it by hand with `POST /api/admin/cron/daily`, because crons don't fire locally |
+| **Mailer (built, T35) and email codes (planned, §2.12)** | `services/mail.js` (built; nothing calls it yet) sends one plain-text + simple-HTML mail, `sendCode({ to, purpose, code, language })`, through Gmail SMTP with `nodemailer`. `emailCodes` holds a pending sign-up or a reset: the code's SHA-256 hash, tries, send times, and for sign-up the bcrypt hash of the password | No account exists until the code is right (§2.12.2). Without the Gmail settings, development logs the code and production registers as today (§2.12.4) |
 | **Text parser** | Rule-based Vietnamese/English parsing of `phở 45k`, `+lương 15tr`, `grab 32k hôm qua` | **No AI fallback**: if nothing parses, the bot replies with usage help |
 | **KIE client** | Sends an image to the KIE service and maps its result to a draft transaction | 120 s timeout. When it fails, the bot asks the user to type the amount. Planned: used only while `RECEIPT_READER=kie`, removed when KIE is retired (§2.11) |
 | **KIE service** | OpenCV preprocessing → PaddleOCR → spatial KIE → line items → total reconciliation | We only call `POST /analyze`, which saves nothing. Its own SQLite and UI are unused. Planned: retired after the receipt eval passes (§2.11) |
@@ -236,7 +236,7 @@ How it works:
 - **The only thing stored for an unlinked chat is its claim link.** It is a random 32-character base64url token (24 bytes), valid 10 minutes, single use, kept only as its SHA-256 in `linkCodes` with the `chat` sub-document; no message text. Each new message replaces it (one atomic upsert, backed by a partial unique index on `chat.platform` + `chat.platformUserId`), so a chat has at most one, even when two messages arrive at once. The TTL index on `expiresAt` removes the row.
 - **`linkCodes` holds two kinds of row.** Exactly one of `userId` (a code made on the website) or `chat` (a claim link made by the bot) is set. Redeeming in the chat (`/link CODE`, `redeemLinkCode`) only matches rows with `userId`; claiming on the website only matches rows with `chat`, so neither works in the other's place.
 - **Same claim pattern as codes.** Checking unused + unexpired and marking used is one atomic update, as in `redeemLinkCode`. If the chat was linked meanwhile, the unique `chatLinks` index on (`platform`, `platformUserId`) refuses the new row: 409 `CHAT_ALREADY_LINKED`, and the token stays spent.
-- **The token stays out of URLs the API logs.** Both endpoints need login and take the token in the body. `ProtectedRoute` redirects to `/login` before a page's code runs and keeps `pathname + search` as the return path, so `/link` sits outside it, and `t` leaves the address bar as the app starts, before its first request ([05-frontend.md §5.9.2](05-frontend.md#592-link-screen-planned-2103)). The first page load itself still has the token in its address, because that is the link the chat taps.
+- **The token stays out of URLs the API logs.** Both endpoints need login and take the token in the body. `ProtectedRoute` redirects to `/login` before a page's code runs and keeps `pathname + search` as the return path, so `/link` sits outside it, and `t` leaves the address bar as the app starts, before its first request ([05-frontend.md §5.9.2](05-frontend.md#592-link-screen-built-2103)). The first page load itself still has the token in its address, because that is the link the chat taps.
 - **The bot speaks from a web request.** After a claim, the API sends the success text to the chat through the adapter for `chat.platform`. It runs in `waitUntil`, like the webhook work; a failed send is only logged and the link stays.
 - **Confirm, not auto-link, and a notice afterwards.** See §1.6 for the threat. `chatLinks.viaClaim` marks a link made this way; the Bot inbox shows "New chat linked from a chat link: **Zalo · Anh**. Not you? [Unlink]" while `viaClaim && !claimNoticeDismissedAt`. Unlink uses `DELETE /api/chat-links/:id`; dismissing calls `PATCH /api/chat-links/:id/claim-notice` (own links only, no body → 204; 404 for another user's or an unknown id).
 
@@ -253,8 +253,8 @@ sequenceDiagram
     participant L as vLLM (Qwen3.5-2B)
     C->>A: "tháng này ăn uống hết bao nhiêu?" (or /hoi …, or POST /api/assistant/chat {message, requestId})
     A->>A: classify → question (pure, no database, no model)
-    A->>A: ASSISTANT_ENABLED, admin runtime switch, channel in ASSISTANT_CHANNELS (else the help text)
-    A->>G: POST /v1/turn {trigger: chat, userId, channel, threadKey, requestId, text, language, today} (Bearer AGENT_SECRET, through the tunnel)
+    A->>A: the model gate (built, T64): ASSISTANT_ENABLED, admin runtime switch, the user's "Trợ lý", channel in ASSISTANT_CHANNELS, Zalo quota → allowLlm true or false (a shut gate does not stop the question)
+    A->>G: POST /v1/turn {trigger: chat, userId, channel, threadKey, requestId, text, language, today, allowLlm} (Bearer AGENT_SECRET, through the tunnel)
     G->>D: ingress: the user's "Trợ lý" switch (users.assistantOn), today's agentTurns count under the channel cap
     G->>D: load_context: categories, wallets, the last 6 turns of this thread
     G->>G: rewrite_question (rules, the LLM only for a follow-up), recall_memory, find_skills (lexical + vector, RRF)
@@ -278,14 +278,14 @@ sequenceDiagram
 What changes against today:
 
 - **A question never becomes money data.** `classify` runs before `createDrafts`, and `POST /api/transactions/parse` returns `question: true` for a question, so QuickAdd's Enter saves nothing (§2.11.1).
-- **Express decides whether to ask; the graph decides how to answer.** Express checks the env switch, the admin runtime switch and the channel. The agent service checks the user's own "Trợ lý" switch (`users.assistantOn`, on by default) and the daily cap: 30 questions a day on the web, 20 on Telegram, 10 on Zalo, 5 on WhatsApp, counted from `agentTurns`.
+- **Express decides whether the model may be used; the graph decides how to answer.** Built (T64): Express works out the model gate once per turn and sends it as `allowLlm` (`services/agent.js`, [04-backend.md §4.11](04-backend.md)): `ASSISTANT_ENABLED`, the admin runtime switch, the user's "Trợ lý" switch, the channel in `ASSISTANT_CHANNELS` and Zalo's quota guard. The gate closes **only the model** (decision D26): the question still goes to the agent service and the pipeline skills and templates answer, so `ASSISTANT_ENABLED=false` means "templates only", never "the help text". To switch the assistant off completely, unset `AGENT_URL` and redeploy. The agent service checks the user's own "Trợ lý" switch (`users.assistantOn`, on by default) and the daily cap: 30 questions a day on the web, 20 on Telegram, 10 on Zalo, 5 on WhatsApp, counted from `agentTurns`. Built (T63): its model gate also needs the turn to have time left (at least 2 s) and vLLM to answer its health check; every check runs before the model is touched, so a closed gate makes no request to it, and a gate that opens and then fails (a timeout, a 503, a reply that is not the asked JSON) leaves the rules' answer.
 - **The badge.** A pipeline skill's answer is a template ("Theo mẫu"). An answer phrased by the model keeps the "AI" badge, which now means the local model.
 - **When the agent service is down or busy**, the chat gets the help text plus the plain commands (`/today`, `/month` …), and the web gets 503 `AGENT_UNAVAILABLE` or `AGENT_BUSY`. Capture never waits on the agent service.
 - **Logs** carry only the request id, the node and the error class, never the question, notes, figures or tool arguments.
 
-### Receipt photo → local model (planned, §2.11, after the receipt eval)
+### Receipt photo → local model (agent side built, T71; Express's switch planned, T72, §2.11, after the receipt eval)
 
-Not built yet. Today every photo goes to KIE (above). Planned: `RECEIPT_READER=qwen|kie` picks the reader. It stays `kie` until the receipt eval passes (Qwen reads at least as many true payable totals as KIE on the eval set, [§2.11.4 "Local model layer (Qwen3.5-2B on vLLM)"](02-features.md#2114-local-model-layer-qwen35-2b-on-vllm)); then the default flips to `qwen` and KIE is retired.
+Built in the agent service (T71): `POST /v1/receipt` and the `receipt_graph` below, tested against a fake vision model. Express does not call it yet, so today every photo goes to KIE (above). Planned (T72): `RECEIPT_READER=qwen|kie` picks the reader. It stays `kie` until the receipt eval passes (Qwen reads at least as many true payable totals as KIE on the eval set, [§2.11.4 "Local model layer (Qwen3.5-2B on vLLM)"](02-features.md#2114-local-model-layer-qwen35-2b-on-vllm)); then the default flips to `qwen` and KIE is retired.
 
 ```mermaid
 sequenceDiagram
@@ -297,18 +297,20 @@ sequenceDiagram
     P->>A: photo
     A-->>P: 200 (webhook), then "🧾 Đang đọc hoá đơn…"
     A->>A: download the photo from the platform (as today)
-    A->>G: POST /v1/receipt {userId, image (base64), mime} (60 s)
+    A->>A: the global model gate (globalGateOpen): closed, no call: KIE, or the bot asks for the amount
+    A->>G: POST /v1/receipt {userId, image (base64), mime, platform, fileRef, allowLlm} (60 s)
     G->>D: ingress: this user's receipts today under 30 (receiptReads)
-    G->>L: read_receipt: the image + prompt, guided JSON {total, merchant, date, items, currency}
+    G->>L: read_receipt: four asks at once with the image: the direct read {merchant, address, date, items, total_payable, currency, confidence}, the copied lines, a transcript, the printed numbers
     G->>G: check_total: payable total only (§2.6 rules in code), else NO_TOTAL
     G->>G: reconcile: line items against the total
     G->>D: save_turn: one receiptReads row (never the image)
-    G-->>A: {total, merchant, date, items, confidence, reconciliation, model, ms} or {error: NO_TOTAL or UNREADABLE}
+    G-->>A: {total, merchant, date, items, currency, confidence, reconciliation, model, ms} or {error: NO_TOTAL or UNREADABLE}
     A->>D: insert the draft (same mapping as §2.6: total → amount, merchant → note, date, items)
     A->>P: the draft + items line + buttons, or the "ok / huy" hint on Zalo
 ```
 
-- **`check_total` is code, not the model.** The total must be a money-shaped number on a TOTAL / TỔNG CỘNG / THANH TOÁN line, or the largest money value after VAT. Years, dates, phone numbers, numbers with a leading zero and document numbers are rejected. Otherwise `NO_TOTAL`, and the bot asks the user to type the amount, as today.
+- **`check_total` is code, not the model** (built, T71). It applies §2.6's "payable total only" rules to what the model read: the model's `total_payable` must be the amount of a copied line whose label names a total or an amount to pay (TỔNG CỘNG, THANH TOÁN, "cần thanh toán", a total after VAT), with no other total line disputing it and nothing printed below it that changes it; with no `total` from the model, the one printed line that passes the same rules. A year, a date, a phone number, a number with a leading zero, a tax code or an invoice number is never such a line, and neither are change, cash, a goods subtotal, VAT, points or another currency. Otherwise `NO_TOTAL`, and the bot asks the user to type the amount, as today. It reuses the picker of the Qwen receipt service (`agent/receipts/picker.py`), so the two readers share the rules. It also does the picker's check against the verbatim re-reads: the read is four asks like the Qwen receipt service's (the direct read, the line copy, a transcript and the printed numbers), the transcript can take a total away or show it only as the goods subtotal, and an amount that neither the transcript nor the numbers print is blank.
+- **The gate (decision D29, the default taken 2026-11-25).** The same off switch covers receipts: `allowLlm` in the call is the global part of the gate only (`ASSISTANT_ENABLED` and the admin runtime switch; Express's `globalGateOpen()`), not the user's "Trợ lý" switch, the channel list or the question caps. With the global gate closed Express makes no call and uses KIE or asks for the amount; the agent's refusal of `allowLlm: false` (503 `AGENT_UNAVAILABLE`, no model call, no row) is the safety net.
 - **The user still confirms.** The model only fills a draft; nothing is saved until ✅ or `ok`.
 - **Agent service down:** KIE reads the photo when `KIE_URL` is set, else the bot asks for the amount.
 
@@ -341,17 +343,17 @@ sequenceDiagram
 
 The suggestion is only a suggestion: the draft stays in Khác/Other until the user taps.
 
-### Daily cron → agent service → notices (planned, §2.11.2)
+### Daily cron → agent service → notices (partly built, T53 and T61; §2.11.2)
 
-Not built yet. Today the bot only answers; nothing runs on a schedule. Planned: one entry in `vercel.json` `crons`, `0 13 * * *` (20:00–20:59 Vietnam time). On Vercel Hobby it runs once a day, on production deployments only, with no retry. That one run decides what is due for each user:
+**Built (T53, T61):** the cron entry, `GET /api/cron/daily`, the admin `POST /api/admin/cron/daily`, the `notices` row and the evening digest `ban_tin_toi` (B1) with its delivery (Telegram directly, Zalo on the next reply); the early over-budget warning (B2, inside the digest, by Express), the weekly report and the monthly report with its two budget buttons (B4, T61); the last row of the table below follows with its card. One entry in `vercel.json` `crons`, `0 13 * * *` (20:00–20:59 Vietnam time). On Vercel Hobby it runs once a day, on production deployments only, with no retry. That one run decides what is due for each user:
 
 | Due when | Skill (`trigger: schedule`) | Feature |
 |---|---|---|
-| Every day | `ban_tin_toi` | B1 evening digest (opt-in, `/nhac toi`) |
-| Every day from day 5, when the B2 rule fires | `du_bao_cuoi_thang` | B2 early over-budget warning, inside the digest |
-| Sunday | `tong_ket_tuan` | B4 weekly report |
-| Day 1 of the month | `tong_ket_thang` | B4 monthly report with next month's suggested budgets ([Chép T11] [Dùng gợi ý]) |
-| The day before a recurring bill is due | none: Express rules (`detectRecurring()`) | B3 recurring draft |
+| Every day, `daily` users | `ban_tin_toi` | B1 evening digest (opt-in, `/nhac toi`) |
+| Every day from day 5, when the B2 rule fires (`daily` users) | none: Express's `pace()` (the agent's role cannot read `notices`, which holds "warned this week") | B2 early over-budget warning, added to the top of the digest; it counts as digest content on an otherwise quiet day |
+| Sunday, `daily` and `weekly` users | `tong_ket_tuan` | B4 weekly report |
+| Day 1 of the month, `daily` and `weekly` users | `tong_ket_thang` with `month` = the month that just ended | B4 monthly report with the new month's suggested budgets, and on Telegram [Chép T11] [Dùng gợi ý] under it |
+| The day before a recurring bill is due | none: Express rules (`detectRecurring()`, built, T62) | B3 recurring draft |
 
 ```mermaid
 sequenceDiagram
@@ -367,13 +369,13 @@ sequenceDiagram
         A->>G: POST /v1/turn {trigger: schedule, skill, userId, channel, language, today}
         G->>D: the skill's pipeline tools (no LLM)
         G-->>A: {text, card?}
-        A->>D: insert notices {userId, kind, key} (unique, so a second fire stops here)
+        A->>D: insert notices {userId, kind, key, text, pending} (unique, so a second fire stops here)
         A->>P: send (Telegram directly, Zalo only on the user's next reply, WhatsApp only within 24 h of their last message)
         A->>D: channelUsage {platform, month} sent += 1 (Zalo and WhatsApp)
     end
 ```
 
-A recurring bill becomes a **draft** the user confirms, never a confirmed transaction. A user linked on several apps gets proactive messages on Telegram only. If the agent service does not answer, that user's message is skipped for the night and no `notices` row is written. The admin "Chạy ngay" button (`POST /api/admin/cron/daily`) runs the same loop for the demo.
+A day 1 that is a Sunday is all of them, each its own turn (its own request id), notice and message. The two buttons under the monthly report are `bc:<month>` and `bs:<month>` (10 bytes), for the month that began: "Chép" copies the month before it with `copyBudgets()`, "Dùng gợi ý" creates the suggestions for it with `createBudget()` and skips a 409; the same as the commands `/chep` and `/dunggoiy`, which Zalo users type. A recurring bill becomes a **draft** the user confirms, never a confirmed transaction. A user linked on several apps gets proactive messages on Telegram only. If the agent service does not answer, that user's message is skipped for the night and no `notices` row is written. The admin "Chạy ngay" button (`POST /api/admin/cron/daily`) runs the same loop for the demo.
 
 ### Confirm a proposed action (planned, §2.11.4, C3)
 
@@ -425,7 +427,7 @@ sequenceDiagram
 What changes against today:
 
 - **No unverified user ever exists.** The account is created only by the right code, so login, refresh, sessions, `requireAuth` and the bots don't change (§2.12, option B).
-- **Forgot password** uses the same codes: `POST /api/auth/password/forgot` always answers 202 and sends inside `waitUntil()` (so a known and an unknown address answer equally fast); `POST /api/auth/password/reset` sets the new hash and revokes every session of that user (§2.12.3).
+- **Forgot password** uses the same codes: `POST /api/auth/password/forgot` always answers 202, writes a code row for every address and mails only an active user, inside `waitUntil()` (so a known and an unknown address answer equally fast and a wrong code on reset reads the same for both); `POST /api/auth/password/reset` sets the new hash, revokes every session of that user and unlinks every chat (§2.12.3).
 - **Limits** (§2.12.1): 10 minutes per code, 5 tries, a resend after 60 s and at most 5 sends per address per hour, and 10 code emails per IP per 15 minutes (`mailRateLimit`), which protects the Gmail account from being stopped.
 - **Without the Gmail settings** (§2.12.4): development writes the code to the server log; production registers as today (201) and `forgot` answers 503 `FEATURE_NOT_CONFIGURED`.
 
@@ -466,11 +468,11 @@ Versions are pinned exactly in the `package.json` files (root, `client/`, `serve
 | Telegram / Zalo | plain `fetch` (no SDK) | — | Both are small HTTP APIs (Telegram: `sendMessage`, `getFile`, `editMessageText`, `answerCallbackQuery`; Zalo: `sendMessage`); about 50 to 70 lines each, so nothing extra to explain at the defense |
 | WhatsApp (§2.10) | Meta's WhatsApp Cloud API, called directly | Graph API `v26.0`, pinned in `bot/whatsapp.js` | One more adapter behind the same bot core and webhook pattern; no provider such as Twilio, no unofficial library. Calls: `POST /<WHATSAPP_PHONE_NUMBER_ID>/messages` (text and reply buttons), `GET /<image.id>` then the media download |
 | Agent client (planned, §2.11) | plain `fetch` (no SDK) | — | `services/agent.js` calls the agent service's four endpoints (§1.9). Express loads no model and no AI SDK |
-| Email (planned, §2.12.5) | nodemailer | pinned at build time | Gmail SMTP on port 465 with an app password; one module, `services/mail.js` |
+| Email (§2.12.5; the mailer is built, T35) | nodemailer | 10.6.1, exact | Gmail SMTP on port 465 with an app password; one module, `services/mail.js` |
 
 ### Agent service (`agent/`, §2.11)
 
-Built so far (T44): the scaffold, with these pins in `agent/requirements.txt`. `sentence-transformers` (and the torch it brings) is in `agent/requirements-model.txt`, which only the Dockerfile installs: CI and the tests never download it or a model. The rest of the service comes with the cards that follow.
+Built so far (T44 the scaffold, T63 the model layer: `agent/llm.py` is the one user of the `openai` pin below), with these pins in `agent/requirements.txt`. `sentence-transformers` (and the torch it brings) is in `agent/requirements-model.txt`, which only the Dockerfile installs: CI and the tests never download it or a model. The rest of the service comes with the cards that follow.
 
 | Concern | Choice | Version | Why |
 |---|---|---|---|
@@ -522,7 +524,7 @@ Zalo-Tele-intergrated-financial-apps/
 │   │   ├── models/         # User, Session, Wallet, Category, Transaction, Budget, ChatLink, LinkCode
 │   │   ├── middleware/     # auth.js, requireRole.js, connectDb.js, rateLimit.js, requestId.js, error.js, notFound.js
 │   │   ├── routes/         # one router per resource; request bodies are parsed with zod inline (no controllers/)
-│   │   ├── services/       # admin, auth, budgets, categories, chatLinks, receipts (KIE client), sessions, stats, transactions, users, wallets
+│   │   ├── services/       # admin, auth, budgets, categories, chatLinks, mail (sendCode, not called yet), receipts (KIE client), sessions, stats, transactions, users, wallets
 │   │   ├── bot/            # core.js, parser.js, messages.{vi,en}.js, telegram.js, zalo.js
 │   │   ├── utils/          # AppError.js, normalize.js, vnTime.js
 │   │   ├── scripts/        # setWebhooks.js: points both bots at a deployed URL
@@ -534,12 +536,12 @@ Zalo-Tele-intergrated-financial-apps/
 ├── tools/
 │   ├── deploy.sh           # deploy the checkout to staging or production (pinned Vercel CLI)
 │   ├── vercel-env-push.sh  # copy server/.env into a Vercel project's env vars (values never printed)
-│   ├── set-secret.sh       # paste a secret into server/.env without showing it, then push it
+│   ├── set-secret.sh       # paste a secret into server/.env without showing it, then push it; --remove KEY... switches one off
 │   ├── wt-env.sh           # per-worktree ports and dev database
 │   ├── bot-e2e/            # real-chat bot checker: bot-e2e.mjs, scenarios.json
 │   └── test-report/        # build-report.mjs: JSON + test results → Excel
-├── .github/workflows/ci.yml # npm ci, typecheck, lint, test, then the agent's pytest, on every PR and push to main
-├── .claude/agents/         # coder, reviewer, merger agent definitions
+├── .github/workflows/ci.yml # npm ci, typecheck, lint, test, then the agent's pytest, on every PR and on pushes to main and staging
+├── .claude/agents/         # orchestrator, coder, reviewer, merger agent definitions
 ├── playwright.config.ts    # e2e: client/e2e against a test API + Vite
 ├── eslint.config.js
 ├── treehouse.toml          # worktree pool settings
@@ -551,13 +553,13 @@ Zalo-Tele-intergrated-financial-apps/
 
 Built (§2.10, card T34): the WhatsApp adapter `server/src/bot/whatsapp.js` beside the Telegram and Zalo ones, and the route `/api/webhooks/whatsapp` in `routes/webhooks.js`. The new variables are `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_NUMBER` (international format, digits only, for `wa.me`) and `ZALO_BOT_URL` (the bot's share link from Zalo Bot Creator). A platform with missing settings is skipped by the webhook-registration script and hidden in the link card.
 
-Planned (§2.11), in Express: `server/src/bot/ask.js` (`classify`), `services/agent.js` (the agent client), `routes/assistant.js` (the drawer's endpoints), the cron route `GET /api/cron/daily` and the admin `POST /api/admin/cron/daily`, a `crons` entry in `vercel.json`, and the drawer in `client/src/features/assistant/`. The question engine (skills, router, typed query, templates) is not in Express: it lives in the agent service. New Vercel variables: `AGENT_URL`, `AGENT_SECRET`, `RECEIPT_READER`, `ASSISTANT_ENABLED`, `ASSISTANT_CHANNELS` and `CRON_SECRET`, all optional: a missing one turns its feature off (§2.11.6). `AGENT_URL` comes from `AGENT_PUBLIC_URL`, as `KIE_URL` comes from `KIE_PUBLIC_URL`.
+Planned (§2.11), in Express: `server/src/bot/ask.js` (`classify`), `services/agent.js` (the agent client), `routes/assistant.js` (the drawer's endpoints), the cron route `GET /api/cron/daily` and the admin `POST /api/admin/cron/daily`, a `crons` entry in `vercel.json`, and the drawer in `client/src/features/assistant/`. The question engine (skills, router, typed query, templates) is not in Express: it lives in the agent service. New Vercel variables: `AGENT_URL`, `AGENT_SECRET`, `RECEIPT_READER`, `ASSISTANT_ENABLED`, `ASSISTANT_CHANNELS` and `CRON_SECRET`, all optional: a missing one turns its feature off (§2.11.6); a missing `ASSISTANT_ENABLED` keeps the model off, a missing `ASSISTANT_CHANNELS` lists all four channels. `AGENT_URL` comes from `AGENT_PUBLIC_URL`, as `KIE_URL` comes from `KIE_PUBLIC_URL`.
 
-A top-level `agent/` folder (Python, runs on the GPU host, not on Vercel; `.vercelignore` keeps it out of Vercel uploads). **Built (T44, the scaffold):** `app.py` (FastAPI: `/health`, the bearer check, Express's error shape, the log line), `config.py` (settings; the service refuses to start without `AGENT_SECRET`, which must be at least 32 characters, or `MONGODB_URI_AGENT`), `embedder.py` (the `Embedder` interface, a fake for tests, and the bge-m3 loader that imports sentence-transformers lazily at the `models.lock` revision), `setup.py` (`python -m agent.setup`: collections, indexes and the `usersForAgent` view), `role.json` (the one definition of the `sochitieu_agent` role), `models.lock`, `requirements*.txt`, `Dockerfile`, `docker-compose.yml` (`agent` and `tunnel`), `.env.example` and `tests/` (pytest, run by `npm run test:agent` and by CI). **Planned (§2.11), later cards:** the graphs, `tools/` (one handler per tool), `skills/*.yaml` (the skill registry's seed), `prompts/` (one system prompt per node, vi and en) and `eval/` (skill, receipt and categorizer evals). File names of the planned parts are left to the builder.
+A top-level `agent/` folder (Python, runs on the GPU host, not on Vercel; `.vercelignore` keeps it out of Vercel uploads). **Built (T44, the scaffold):** `app.py` (FastAPI: `/health`, the bearer check, Express's error shape, the log line), `config.py` (settings; the service refuses to start without `AGENT_SECRET`, which must be at least 32 characters, or `MONGODB_URI_AGENT`), `embedder.py` (the `Embedder` interface, a fake for tests, and the bge-m3 loader that imports sentence-transformers lazily at the `models.lock` revision), `setup.py` (`python -m agent.setup`: collections, indexes and the `usersForAgent` view), `role.json` (the one definition of the `sochitieu_agent` role), `models.lock`, `requirements*.txt`, `Dockerfile`, `docker-compose.yml` (`agent` and `tunnel`), `.env.example` and `tests/` (pytest, run by `npm run test:agent` and by CI). **Built (T63, the model layer):** `llm.py` (the client of vLLM's OpenAI-compatible API: guided JSON in non-thinking mode, the answer validated again with pydantic, one `ModelFailed` for every way a call can fail, and the health check), `model_nodes.py` (the model gate, the two schemas and what is checked about an answer), `model_input.py` (the one serializer of what the model is shown), `followup.py` (what a follow-up may carry from the previous turn), `prompts/` (one system prompt per node and language: `decide` and `rewrite_question`, vi and en) and the `vllm` service in `docker-compose.yml`. **Planned (§2.11), later cards:** the other graphs and `eval/` (skill, receipt and categorizer evals). File names of the planned parts are left to the builder.
 
-Planned (§2.12): `services/mail.js`, the `emailCodes` model, the auth routes `register/verify`, `register/resend`, `password/forgot` and `password/reset`, and the `/verify-email` and `/forgot-password` screens. New variables: `GMAIL_USER` and `GMAIL_APP_PASSWORD`, both optional and both needed for mail (§2.12.4).
+Built (T35, not called yet): `services/mail.js`, the two optional variables `GMAIL_USER` and `GMAIL_APP_PASSWORD` (both needed for mail, §2.12.4), and `tools/set-secret.sh --remove`. Planned (§2.12): the `emailCodes` model, the auth routes `register/verify`, `register/resend`, `password/forgot` and `password/reset`, and the `/verify-email` and `/forgot-password` screens.
 
-File layout inside these folders is left to the builder. **Where the new secrets live:** like the bot tokens, only in `server/.env` (git-ignored) and in the environment variables of the two Vercel projects, put there by `tools/set-secret.sh` ([06-deployment.md §6.13–6.14](06-deployment.md#613-agent-service-and-local-model-planned-211)). They are read only by the server; none of them reaches the client bundle, and none is logged. The agent service's own secrets (`AGENT_SECRET` again, `MONGODB_URI_AGENT`) live only in `agent/.env` on the GPU host.
+File layout inside these folders is left to the builder. **Where the new secrets live:** like the bot tokens, only in `server/.env` (git-ignored) and in the environment variables of the two Vercel projects, put there by `tools/set-secret.sh` ([06-deployment.md §6.13](06-deployment.md#613-agent-service-and-local-model-planned-211)). **The Gmail pair is the exception:** `GMAIL_USER` and `GMAIL_APP_PASSWORD` live only in the Vercel dashboard of the two projects and never in `server/.env`, because every worktree gets a copy of that file and would send real mail (decision D8, [06-deployment.md §6.14](06-deployment.md#614-gmail-smtp-for-email-codes-212)). They are read only by the server; none of them reaches the client bundle, and none is logged. The agent service's own secrets (`AGENT_SECRET` again, `MONGODB_URI_AGENT`) live only in `agent/.env` on the GPU host.
 
 ## 1.6 Key decisions
 
@@ -604,7 +606,7 @@ The limits that shape the planned design are listed once, in [§2.10.1](02-featu
 
 ## 1.9 Agent service and local model (planned, §2.11)
 
-Not built yet. This section is the architecture of [§2.11](02-features.md#211-assistant-and-agent-features-planned) (its [§2.11.4 "Local model layer (Qwen3.5-2B on vLLM)"](02-features.md#2114-local-model-layer-qwen35-2b-on-vllm)). The graph, skills and tools follow the Energy Copilot in `github.com/dangnguyenducanh/environmental-text2sql-`. Choices marked ⚑ are recommendations the owner may change.
+Not built yet. This section is the architecture of [§2.11](02-features.md#211-assistant-and-agent-features) (its [§2.11.4 "Local model layer (Qwen3.5-2B on vLLM)"](02-features.md#2114-local-model-layer-qwen35-2b-on-vllm)). The graph, skills and tools follow the Energy Copilot in `github.com/dangnguyenducanh/environmental-text2sql-`. Choices marked ⚑ are recommendations the owner may change.
 
 ### Components and what each arrow carries
 
@@ -643,7 +645,7 @@ All `POST` with JSON and `Authorization: Bearer ${AGENT_SECRET}`, except `/healt
 | Endpoint | Request | Response |
 |---|---|---|
 | `/v1/turn` | `{trigger: chat\|confirm\|schedule\|event, userId, channel, threadKey, requestId, text?, actionId?, skill?, language, today}` | `{route: rules\|agent, text, facts[], sources[], action?, followups[], card?, steps[], timingsMs}` |
-| `/v1/receipt` | `{userId, image (base64, or a short-lived URL Express fetched from the platform), mime}` | `{total, merchant, date, items[], currency, confidence, reconciliation, model, ms}` or `{error: NO_TOTAL\|UNREADABLE}` |
+| `/v1/receipt` (built, T71) | `{userId, image (base64 of the bytes Express holds, up to 10 MiB), mime (image/jpeg\|image/png), platform, fileRef, allowLlm}`; `allowLlm` is required, and `false` is a 503 with no model call | **200** `{total (integer VND), merchant, date (dd/mm/yyyy, or ""), items[{name, quantity, unitPrice, amount}], currency (VND), confidence (0 to 1), reconciliation {isConsistent}, model, ms}`, or **200** `{error: NO_TOTAL\|UNREADABLE}` |
 | `/v1/categorize` | `{userId, note, merchant?, items?}` | `{categoryId, score, method: embedding\|llm, alternatives[2]}` |
 | `GET /health` | none (no auth, no data) | `{vllm: ok\|down, embedder: ok, model, gpuFreeMb}` |
 
@@ -668,7 +670,7 @@ flowchart LR
 
 | Node | LLM? | What it does |
 |---|---|---|
-| `ingress` | no | Input guard: length ≤ 500, strips control characters, checks the daily cap and the runtime switch |
+| `ingress` | no | Input guard: length ≤ 500, strips control characters, checks the daily cap and the user's own switch (the runtime switch is Express's: it arrives as `allowLlm`) |
 | `load_context` | no | User, language, categories, wallets; the last 6 turns of this thread (`agentTurns`, short-term memory); a pending action when the message confirms or declines one |
 | `rewrite_question` | rules first, LLM only for a follow-up | Links words to the user's categories and wallets (accent-folded lexicon), resolves dates with `period.py` (same rules as §2.11.3: "hôm qua", "tuần trước" Mon–Sun, "tháng 10", "20/11"), and turns a follow-up ("còn tháng trước?") into a standalone question |
 | `recall_memory` | no | Embeds the standalone question once; reads the user's long-term memory rows (`agentMemory`) by cosine ≥ 0.6 |
@@ -682,10 +684,15 @@ flowchart LR
 
 **Two small graphs** in the same service, with no chat state:
 
-- `receipt_graph`: `ingress → read_receipt (VLM, guided JSON) → check_total → reconcile → save_turn`. `check_total` applies §2.6's "payable total only" rules in code (§1.3).
+- `receipt_graph` (built, T71): `ingress → read_receipt (VLM, four guided-JSON asks) → check_total → reconcile → save_turn`. `ingress` counts today's `receiptReads` (30 a user a Vietnam day, else 429 `RATE_LIMITED`); `check_total` applies §2.6's "payable total only" rules in code (§1.3); `reconcile` cleans the items and says whether they add up to the total (within 1.000 ₫); `save_turn` writes the one `receiptReads` row, never the image. It runs behind the same queue as the turns; a model that gives no answer (down, too slow, an error status) is 503 `AGENT_UNAVAILABLE` and no row, a reply that is not the asked JSON is `UNREADABLE`.
 - `categorize_graph`: `embed_note → nearest_category → (tie) llm_choose → save_turn`. A tie is a top-2 gap within 0.05; `llm_choose` picks from the user's own category ids only.
 
-**Prompts:** one system prompt per node in `agent/prompts/` (vi and en), non-thinking mode. Temperature 0.2 for `decide` and `llm_choose`; 0.7 with top_p 0.8 for `read_receipt` and wording (the model card's settings for vision-language use); `max_tokens` 512 (1024 for receipts).
+**Built (T63): the two nodes that may use the model.**
+- **`rewrite_question`** asks the model only for a follow-up: the text starts with *còn*, *thế còn*, *vậy còn*, *and*, *also*, *what about* or *how about*, the thread's last answer can be followed, and the gate is open. "The thread's last answer" is the newest answered `agentTurns` row of this user, channel and thread, at most 10 minutes old, whose skill is enabled and takes no text of the user's (a search is never followed up) and whose categories and wallets still exist and are not deleted (read again, so a deleted one means nothing is carried and the model is not called). The model gets that turn's question, skill, category and wallet names and period, and writes one question that stands alone as guided JSON `{question}`; our rules then read that question like any other (period, linked rows, skill). A question with a number the user never wrote is refused, and a rewrite is never the text of a search.
+- **`decide`** asks the model only for a `choose`: guided JSON `{skill, categoryIds, walletIds, period}` whose enums are the top 3 skills, this user's own category and wallet ids (60 of each at most) and `unspecified`, `today`, `yesterday`, `this_week`, `last_week`, `this_month`, `last_month`. What the words named always wins: the model's period is used only when the question named none, and its ids are added to the rows the words linked. A pick outside the enums fails the pydantic check and counts as no answer. With the gate closed, or any failure, the turn asks back with numbered options as before.
+- **The row** (`agentTurns`) says what happened: `route: agent`, `model` and the token counts when the model's words were used or at least ran; `retrieval` stays what `find_skills` said.
+
+**Prompts:** one system prompt per node in `agent/prompts/` (vi and en), non-thinking mode. Temperature 0.2 for `decide` and `llm_choose`; 0.7 with top_p 0.8 for the wording (the model card's settings); 0 for `read_receipt`; `max_tokens` 512 (3000, 3000, 2000 and 1500 for the four receipt asks, built, T71: `read_receipt.txt`, `read_receipt_lines.txt`, `read_receipt_transcript.txt` and `read_receipt_numbers.txt`, one file each for both languages because the request carries none, with the instructions as text next to the image: the 2B model garbles a photo read whose instructions are in the system role).
 
 ### Skills
 
@@ -701,9 +708,9 @@ Skill registry: the `agentSkills` collection, seeded from `agent/skills/*.yaml` 
 | `top_khoan_chi` | pipeline | chat | `list_transactions` | "5 khoản chi lớn nhất tuần trước" |
 | `so_du_vi` | pipeline | chat | `get_wallet_balances` | "momo còn bao nhiêu?" |
 | `ngan_sach_con_lai` | pipeline | chat | `get_budgets`, `get_budget_pace` | "ngân sách ăn uống còn bao nhiêu" |
-| `du_bao_cuoi_thang` | pipeline | chat, schedule | `get_budget_pace` | `/dubao` |
-| `giai_thich_tang_chi` | pipeline | chat | `compare_periods`, `find_unusual`, `pick_tip` | `/visao` |
-| `tim_giao_dich` | pipeline | chat | `search_transactions` | "đã mua gì ở Circle K tháng này" |
+| `du_bao_cuoi_thang` | pipeline | chat (free text and the web drawer) | `get_budget_pace` | "cuối tháng tiêu hết bao nhiêu nếu cứ thế này"; the chat command `/dubao` stays Express's own reply (D13), and both are tested on `shared/fixtures/pace.json` |
+| `giai_thich_tang_chi` | pipeline | chat | `compare_periods`, `find_unusual`, `pick_tip` | "sao tháng này tiêu nhiều vậy?", `/visao` |
+| `tim_giao_dich` | pipeline | chat | `search_transactions` | "tìm phở", "đã mua gì ở Circle K tháng này" |
 | `hoi_tu_do` | agent | chat | any read tool + `query_transactions`, ≤ 4 steps | a question no pipeline skill fits |
 | `de_xuat_thao_tac` | agent | chat | read tools + `propose_action` | "đặt ngân sách ăn uống 3 triệu" |
 | `ban_tin_toi` | pipeline | schedule (20:00) | `get_period_summary`, `list_drafts`, `get_budget_pace`, `get_streak` | B1 digest |
@@ -716,7 +723,7 @@ Tool registry: the `agentTools` collection, from the handlers in `agent/tools/`.
 |---|---|---|---|
 | `get_period_summary` | read | `start`, `end` (local days) | `transactions` (confirmed, not deleted) |
 | `get_category_totals` | read | `start`, `end`, `type`, `categoryIds?`, `top?` | `transactions`, `categories` |
-| `compare_periods` | read | `start`, `end`, `categoryIds?` (previous period = the same days one unit back, §2.11.3) | `transactions`, `categories` |
+| `compare_periods` | read | `start`, `end`, `categoryIds?` (previous period = the same days one unit back, §2.11.3). The skill that needs them also fills `type` and `top`, the 3 categories that changed most; the model never sees those | `transactions`, `categories` |
 | `list_transactions` | read | `start`, `end`, `type?`, `categoryIds?`, `walletIds?`, `order`, `limit ≤ 20` | `transactions`, `categories`, `wallets` |
 | `search_transactions` | read | `text`, `start`, `end`, `limit ≤ 20` (accent-folded on `note`, `receipt.merchant`) | `transactions` |
 | `query_transactions` | read | the typed query (IR) of §2.11.3: `measure`, `filters`, `groupBy`, `period`, `order`, `limit`; compiled by our code to a MongoDB aggregation (never raw MongoDB from the model) | `transactions`, `categories`, `wallets` |
@@ -724,12 +731,12 @@ Tool registry: the `agentTools` collection, from the handlers in `agent/tools/`.
 | `get_budgets` | read | `month`, `categoryIds?` | `budgets`, `transactions`, `categories` |
 | `get_budget_pace` | read | `month`, `categoryIds?` | `budgets`, `transactions` |
 | `suggest_budgets` | read | `month` (median of the last 3 months, rounded up to 50.000 ₫) | `transactions`, `budgets` |
-| `find_unusual` | read | `start`, `end` (> 3× the category's 90-day median) | `transactions` |
-| `pick_tip` | read | none (numbered rules R2, R3, R5) | `transactions`, `budgets` |
+| `find_unusual` | read | `start`, `end`, `categoryIds?` (> 3× the category's median over the 90 days before the period, at least 5 rows) | `transactions` |
+| `pick_tip` | read | none for the model: the skill fills the period and the categories the question names (numbered rules R2, R3, R5) | `transactions`, `budgets` |
 | `list_drafts` | read | none | `transactions` (status draft) |
 | `get_streak` | read | none | `transactions` |
 | `propose_action` | **write-proposal** | `kind` ∈ set_budget, copy_budgets, delete_transaction; `args` | writes `pendingActions` only |
-| `read_receipt` | read | (the image comes from the request, not the LLM) | none (vLLM) |
+| `read_receipt` (built, T71) | read | (the image comes from the request, not the LLM) | none (vLLM) |
 | `suggest_category` | read | `note`, `merchant?` | `categories`, `agentCategoryVectors`, `agentMemory` |
 | `remember` | write (agent*) | `fact` (e.g. "cafe → Ăn uống"), only after a confirmed A7 tap | `agentMemory` |
 
@@ -748,7 +755,7 @@ Re-embedding: a row whose `embedHash` (SHA-256 of its text) changed is re-embedd
 
 ### Trust boundaries
 
-- **What reaches the model.** The standalone question, the names and ids of this user's categories and wallets (as enums), the facts the tools returned (for agent-mode wording), a receipt image, and a draft's note for a category tie. Never the user's id, name, email, phone, chat names or chat ids, and never a token. All of it stays on the GPU host: nothing goes to a third-party model.
+- **What reaches the model.** The standalone question, the names and ids of this user's categories and wallets (as enums), the facts the tools returned (for agent-mode wording), a receipt image, and a draft's note for a category tie. Never the user's id, name, email, phone, chat names or chat ids, and never a token. All of it stays on the GPU host: nothing goes to a third-party model, and the service refuses to start with a `VLLM_BASE_URL` that is not on this machine. Built (T63): **one serializer** (`agent/model_input.py`) builds every prompt from a short list of named parts (the question, the previous turn, the skills on offer, the user's categories and wallets, facts), so there is no way to hand it an identity; a number, date or period is a fact `{id, label, display}`, free text and names lose e-mails and runs of 8 or more digits (also with spaces or dots between them) to `•••`, and a note or a name is cut to 60 characters after that.
 - **The model cannot choose whose data it reads.** `FORBIDDEN_ARGS` in the tool registry (`userId`, `token`, `query`) are never in a tool's LLM-visible schema and are dropped if the model sends them. Every tool closes over `userId` from the request context, and preset arguments win over LLM arguments.
 - **The model cannot write numbers.** `generate_answer` writes `[[factId]]` placeholders that our code fills; `guard_output` rejects any digit, number word or verdict word not in the facts and falls back to the template.
 - **The agent service cannot change money data or read password hashes.** Its MongoDB user `sochitieu_agent` has a custom role (`agent/role.json`): `find` on `usersForAgent`, a view on `users` that projects only `_id`, `language` and `assistantOn`, and on `categories`, `wallets`, `transactions`, `budgets`; `find`/`insert`/`update` on `pendingActions`; `find`/`insert`/`update`/`remove` on `agentSkills`, `agentTools`, `agentTurns`, `agentMemory`, `agentCategoryVectors`, `receiptReads`. It has **no right on `users`** (a role cannot limit fields, so `find` on `users` would expose every hash; decision D15) and no index or collection right (D14): `python -m agent.setup`, run with the app user, creates them. Writes to app data happen only in Express, through the same services as the web, after the user's confirm where §2.11 requires one.

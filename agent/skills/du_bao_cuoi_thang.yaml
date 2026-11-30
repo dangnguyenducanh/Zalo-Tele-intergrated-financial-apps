@@ -1,0 +1,34 @@
+# The month-end forecast (docs/02 §2.11.2 A2, §2.11.3 "Skills"): where each budget of this month is heading at the pace so far, how much is left to spend each day and the day it
+# would go over, from MongoDB with no model. Decision D13: in chat the command /dubao stays Express's own reply (services/budgets.js pace()); this skill answers the free-text
+# questions and the web drawer, and both are tested on shared/fixtures/pace.json. `explain` makes the tool say why when there is no pace (no budget, before day 5, a month
+# that is not this one) instead of leaving the answer empty.
+code: du_bao_cuoi_thang
+labelVi: Dự báo cuối tháng
+labelEn: Month-end forecast
+description: Theo nhịp chi tiêu từ đầu tháng, cuối tháng mỗi ngân sách sẽ ở mức nào, còn được chi tối đa bao nhiêu mỗi ngày và ngày nào sẽ vượt. Where each budget is heading by the end of the month at the pace so far, the most to spend each day and the day it would go over.
+examples:
+  - cuối tháng tiêu hết bao nhiêu nếu cứ thế này
+  - dự báo chi tiêu cuối tháng
+  - theo nhịp này cuối tháng chi bao nhiêu
+triggers: [/dubao, dự báo, cuối tháng, cứ thế này, theo nhịp này, forecast, month end, end of the month, at this pace]
+anchored: true
+mode: pipeline
+tools:
+  - {name: get_budget_pace, ord: 1, preset: {explain: true}}
+followups:
+  - {vi: "Dự báo chi tiêu cuối tháng", en: "Spending forecast for the month end"}
+  - {vi: "Cuối tháng tôi tiêu hết bao nhiêu?", en: "How much will I have spent by the month end?"}
+maxSteps: 4
+enabled: true
+version: 1
+templates:
+  vi:
+    answer: |-
+      Dự báo cuối tháng cho {period}{filter}, theo nhịp chi tiêu đã xác nhận từ đầu tháng:
+      {facts}
+    sources: Ngân sách đã đặt và chi tiêu đã xác nhận {range}
+  en:
+    answer: |-
+      Month-end forecast for {period}{filter}, at the pace of confirmed spending so far:
+      {facts}
+    sources: The budgets set and confirmed spending {range}

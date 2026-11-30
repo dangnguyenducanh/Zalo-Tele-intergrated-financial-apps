@@ -12,6 +12,9 @@
   "NOT_FOUND": "Không tìm thấy dữ liệu.",
   "CONFLICT": "Dữ liệu đã tồn tại.",
   "EMAIL_TAKEN": "Email này đã được dùng cho một tài khoản khác.",
+  "CODE_INVALID": "Mã không đúng.",
+  "CODE_EXPIRED": "Mã đã hết hạn. Hãy gửi mã mới.",
+  "EMAIL_SEND_FAILED": "Không gửi được email. Vui lòng thử lại sau vài phút.",
   "NAME_TAKEN": "Tên này đã được dùng.",
   "WALLET_IN_USE": "Ví đang có giao dịch nên không xoá được. Bạn có thể lưu trữ ví thay vì xoá.",
   "FALLBACK_CATEGORY": "Không thể xoá danh mục \"Khác\".",
@@ -27,6 +30,11 @@
   "RATE_LIMITED": "Bạn thao tác quá nhiều lần. Vui lòng thử lại sau ít phút.",
   "KIE_UNAVAILABLE": "Dịch vụ đọc hoá đơn đang tạm ngưng. Vui lòng thử lại sau.",
   "KIE_TIMEOUT": "Đọc hoá đơn quá lâu. Vui lòng thử lại.",
+  "DUPLICATE": "Câu hỏi này đã được gửi rồi.",
+  "AGENT_UNAVAILABLE": "Trợ lý đang bận bảo trì, thử lại sau.",
+  "AGENT_BUSY": "Trợ lý đang trả lời nhiều người, thử lại sau vài giây.",
   "FEATURE_NOT_CONFIGURED": "Tính năng này chưa được cấu hình trên máy chủ.",
-  "INTERNAL": "Máy chủ gặp sự cố. Vui lòng thử lại sau."
+  "INTERNAL": "Máy chủ gặp sự cố. Vui lòng thử lại sau.",
+  "ACTION_DONE": "Thao tác này đã được xử lý rồi.",
+  "ACTION_FAILED": "Chưa thực hiện được: danh mục hoặc giao dịch trong thao tác này không còn nữa."
 }

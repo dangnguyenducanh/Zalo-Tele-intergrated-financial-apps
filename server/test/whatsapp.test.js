@@ -14,15 +14,11 @@ import { ChatLink } from '../src/models/ChatLink.js';
 import { LinkCode } from '../src/models/LinkCode.js';
 import { Transaction } from '../src/models/Transaction.js';
 import { User } from '../src/models/User.js';
-import recorded from './fixtures/kie-analyze.json' with { type: 'json' };
 import fixtures from './fixtures/whatsapp-webhooks.json' with { type: 'json' };
+import { createAgentStub } from './helpers/agent-stub.js';
 import { refresh, registerUser, resetLoginLimit } from './helpers/auth.js';
 import { clearTestDb, startTestDb, stopTestDb } from './helpers/db.js';
-
-// KIE is mocked at a made-up host. (The NODE_ENV=test default KIE_URL uses port 9, which fetch refuses outright.)
-vi.hoisted(() => {
-  process.env.KIE_URL = 'http://kie.test';
-});
+import { A2_DUBAO_VI, novemberDay, plain, seedPaceMonth } from './helpers/pace.js';
 
 // The webhook answers 200 first and hands the real work to waitUntil(). Collect that work so a test can wait for it.
 const background = vi.hoisted(() => []);
@@ -43,10 +39,10 @@ const PHONE_NUMBER_ID = '1234567890';
 const APP_SECRET = 'test-whatsapp-secret';
 const VERIFY_TOKEN = 'test-whatsapp-verify-token';
 
-// Every Graph API call the server makes, answered the way Meta answers, and every KIE call. A call without the
+// Every Graph API call the server makes, answered the way Meta answers, and every receipt read (the agent's /v1/receipt, T72). A call without the
 // bearer token gets Meta's "invalid token" error, so a missing Authorization header fails the test that made it.
 const graph = [];
-const kieCalls = [];
+const stub = createAgentStub();
 const unauthorized = () => HttpResponse.json({ error: { message: 'Invalid OAuth access token.', type: 'OAuthException', code: 190 } }, { status: 401 });
 const authorized = (request) => request.headers.get('authorization') === `Bearer ${ACCESS_TOKEN}`;
 const outbound = setupServer(
@@ -66,10 +62,7 @@ const outbound = setupServer(
     if (!authorized(request)) return unauthorized();
     return new HttpResponse(PHOTO, { headers: { 'content-type': 'image/jpeg' } });
   }),
-  http.post('http://kie.test/analyze', () => {
-    kieCalls.push('analyze');
-    return HttpResponse.json(recorded);
-  }),
+  stub.receiptRoute,
 );
 
 beforeAll(async () => {
@@ -89,19 +82,19 @@ beforeEach(() => {
   errorLog = vi.spyOn(console, 'error');
 });
 afterEach(async () => {
+  vi.useRealTimers(); // the pace test pins the clock
   expect(errorLog).not.toHaveBeenCalled();
   errorLog.mockRestore();
   vi.restoreAllMocks();
   outbound.resetHandlers();
   graph.length = 0;
-  kieCalls.length = 0;
+  stub.reset();
   await clearTestDb();
   await resetLoginLimit();
 });
 afterAll(async () => {
   outbound.close();
   await stopTestDb();
-  delete process.env.KIE_URL;
 });
 
 // Two WhatsApp users. The phone number is what must never be stored or returned; B adopted a username, so Meta
@@ -460,7 +453,46 @@ test('TC-F8-33 "phở 45k" → a button message; ✅ saves it, ❌ discards the 
   expect(new Set(graph.map((c) => c.authorization))).toEqual(new Set([`Bearer ${ACCESS_TOKEN}`]));
 });
 
-test('TC-F8-34 a receipt photo is fetched from the Graph API with the token, read by KIE and becomes a draft with buttons; a redelivery repeats nothing', async () => {
+const nfd = (text) => text.normalize('NFD'); // a decomposing keyboard or a paste: "o" + hook-above mark, not the one letter "ỏ"
+
+test('TC-F14-27 a question typed in a WhatsApp chat gets the help text and makes no draft; a capture still gets its button message (docs/02 §2.11.1)', async () => {
+  await linkedUser();
+  graph.length = 0;
+  const questions = ['tháng 10 thu bao nhiêu', 'tháng 3 năm 2025 tiêu bao nhiêu', '7 ngày qua tiêu bao nhiêu', '?phở 45k', '5 khoản chi lớn nhất tuần trước', 'top 3 cafe', '/hoi tháng này ăn uống hết bao nhiêu', '/hoi', '/hỏi phở 45k', '/Hỏi', nfd('/hỏi phở 45k'), nfd('/Hỏi')];
+
+  for (const text of questions) {
+    const replies = await say(text);
+    expect([text, replies.length, textOf(replies[0]), replies[0].body.type]).toEqual([text, 1, viText.help, 'text']); // a plain text, no buttons
+  }
+  expect(viText.help).toContain('/hoi');
+  expect(await Transaction.countDocuments()).toBe(0);
+  for (const text of ['chi tiêu 7 ngày qua', 'đã chi gì tháng 9']) expect(textOf((await say(text))[0])).toBe(viText.help);
+
+  const capture = await say('phở 45');
+  expect(capture[0].body.type).toBe('interactive'); // the three buttons
+  expect(await Transaction.find().lean()).toMatchObject([{ amount: 45_000, status: 'draft', source: 'whatsapp' }]);
+});
+
+test('TC-F14-27 every existing command is read without case or accents in either Unicode form on WhatsApp: /Today, /tôday, /MONTH and /Lang vi run as the plain command (docs/02 §2.11.1)', async () => {
+  const { user } = await linkedUser();
+  const reply = async (text) => textOf((await say(text))[0]);
+  const plain = { today: await reply('/today'), month: await reply('/month') };
+  expect(plain.today).toMatch(/^📅 Hôm nay/);
+  expect(plain.month).toMatch(/^📅 Tháng/);
+  for (const [text, command] of [['/Today', 'today'], ['/tôday', 'today'], [nfd('/tôday'), 'today'], ['/MONTH', 'month'], ['/Mônth', 'month'], [nfd('/Mônth'), 'month']]) {
+    expect([text, await reply(text)]).toEqual([text, plain[command]]);
+  }
+  // /lang switches the language whatever the case or accents; each variant starts again from English.
+  for (const text of ['/Lang vi', '/LANG vi', '/Lâng vi', nfd('/Lâng vi')]) {
+    await say('/lang en');
+    expect((await User.findById(user.id)).language).toBe('en');
+    await say(text);
+    expect([text, (await User.findById(user.id)).language]).toEqual([text, 'vi']);
+  }
+  expect(await Transaction.countDocuments()).toBe(0); // a command is never a capture
+});
+
+test('TC-F8-34 a receipt photo is fetched from the Graph API with the token, read by the agent and becomes a draft with buttons; a redelivery repeats nothing', async () => {
   const { user } = await linkedUser();
   graph.length = 0;
 
@@ -473,7 +505,8 @@ test('TC-F8-34 a receipt photo is fetched from the Graph API with the token, rea
   expect(calls[3].body).toMatchObject({ recipient: USER_A.bsuid, type: 'interactive', interactive: { type: 'button' } });
   expect(textOf(calls[3])).toContain('116.000');
   expect(textOf(calls[3])).toContain(viText.receiptItems({ count: 6, reconciled: true }));
-  expect(kieCalls).toHaveLength(1);
+  expect(stub.receiptCalls).toHaveLength(1);
+  expect(stub.receiptCalls[0].body).toMatchObject({ platform: 'whatsapp', fileRef: MEDIA_ID, mime: 'image/jpeg', allowLlm: true });
 
   const draft = await Transaction.findOne().lean();
   expect(draft).toMatchObject({
@@ -485,22 +518,22 @@ test('TC-F8-34 a receipt photo is fetched from the Graph API with the token, rea
     receipt: { fileRef: MEDIA_ID },
   });
 
-  // The same photo delivered again: no Graph call, no KIE call, no second draft.
+  // The same photo delivered again: no Graph call, no read, no second draft.
   graph.length = 0;
   await deliver(photo);
   await Promise.all([deliver(photo), deliver(photo)]);
   expect(graph).toEqual([]);
-  expect(kieCalls).toHaveLength(1);
+  expect(stub.receiptCalls).toHaveLength(1);
   expect(await Transaction.countDocuments()).toBe(1);
 
   expect(textOf((await press(`c:${draft._id}`))[0])).toMatch(/Đã lưu.*116\.000/);
 });
 
-test('TC-F8-34 a receipt KIE cannot read, or a media id Meta no longer has, tells the user to type the amount', async () => {
+test('TC-F8-34 a receipt the agent cannot read, or a media id Meta no longer has, tells the user to type the amount', async () => {
   await linkedUser();
   graph.length = 0;
 
-  outbound.use(http.post('http://kie.test/analyze', () => HttpResponse.json({ ...recorded, fields: { ...recorded.fields, total: '' } }))); // KIE finds no total
+  stub.receiptHandler = () => ({ error: 'NO_TOTAL' }); // the reader finds no total
   const unreadable = await send(incoming('image'));
   expect(textsOf(unreadable)).toEqual([viText.readingReceipt, viText.receiptUnreadable]);
 
@@ -731,4 +764,18 @@ test('TC-F8-40 /today, /month, /lang, /help, typed ok / huy and an admin lock wo
   expect(textOf((await say('phở 45k'))[0])).toBe(enText.locked);
   expect(textOf((await press(`c:${draft._id}`))[0])).toBe(enText.locked);
   expect(await Transaction.countDocuments({ status: 'draft', deletedAt: null })).toBe(1);
+});
+
+test('TC-F14-30 /dubao and /month give a WhatsApp chat the same pace as Telegram, in one reply each', async () => {
+  novemberDay(25);
+  const { user } = await linkedUser();
+  await seedPaceMonth({ userId: user.id, walletId: user.defaultWalletId });
+  graph.length = 0;
+
+  const dubao = await say('/dubao');
+  expect(dubao).toHaveLength(1);
+  expect(plain(textOf(dubao[0]))).toBe(A2_DUBAO_VI);
+  expect(plain(textOf((await say('/month'))[0]))).toContain('Ngân sách: 89% (7.100.000 ₫ / 8.000.000 ₫) · tối đa 150.000 ₫/ngày');
+  expect(textOf((await say('/help'))[0])).toContain('/dubao');
+  expect(await Transaction.countDocuments()).toBe(2); // only the two spendings seedPaceMonth() wrote: a forecast is not a draft
 });

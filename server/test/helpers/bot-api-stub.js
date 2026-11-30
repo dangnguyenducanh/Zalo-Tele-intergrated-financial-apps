@@ -1,11 +1,17 @@
 // Outbound HTTP for the E2E API server (BUG-002), like the MSW mocks in the Vitest suites: the Telegram and
-// Zalo Bot APIs and the WhatsApp Graph API are answered here, so an E2E run never messages a real chat, even with a real token in the
-// environment. Any other host except localhost fails with a network error, so a new outbound call cannot slip in.
-import { appendFileSync, rmSync } from 'node:fs';
+// Zalo Bot APIs, the WhatsApp Graph API and the agent service are answered here, so an E2E run never messages a real chat or calls a
+// real agent, even with real tokens in the environment. Any other host except localhost fails with a network error, so a new
+// outbound call cannot slip in.
+import { appendFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { http, HttpResponse, passthrough } from 'msw';
 import { setupServer } from 'msw/node';
+import { AgentTurn } from '../../src/models/AgentTurn.js';
+import { Category } from '../../src/models/Category.js';
+import { PendingAction } from '../../src/models/PendingAction.js';
+import { Transaction } from '../../src/models/Transaction.js';
+import { AGENT_SECRET, AGENT_URL } from './agent-stub.js';
 
 // Every stubbed Bot API call as { platform, method, chatId }. Never the token: it is in the URL (Telegram, Zalo) or a header (WhatsApp).
 export const botCalls = [];
@@ -38,6 +44,119 @@ async function answerWhatsApp({ request }) {
   return HttpResponse.json({ messaging_product: 'whatsapp', contacts: [{ input: chatId, user_id: chatId }], messages: [{ id: `wamid.stub${botCalls.length}` }] });
 }
 
+// ---- The agent service (docs/07 §7.9.5 *drawer E2E*) ----
+// POST /v1/turn answers fixed texts, keyed by the question, and writes the agentTurns row like the real agent, so the drawer's thread,
+// "Xoá", the daily count and the ask-back state are the real Express code on real rows. A Playwright spec switches the stub to "down"
+// (500) or "busy" (503 AGENT_BUSY) by writing that word to the file below, one file per API port like the bot replies.
+export const agentModeFile = () => join(tmpdir(), `e2e-agent-${process.env.PORT ?? '4100'}.txt`);
+
+function agentMode() {
+  try {
+    return readFileSync(agentModeFile(), 'utf8').trim();
+  } catch {
+    return 'ok'; // no file, no switch
+  }
+}
+
+const agentError = (status, code) => HttpResponse.json({ error: { code, message: code } }, { status });
+const AGENT_EXAMPLES = ['tháng này ăn uống hết bao nhiêu?', 'momo còn bao nhiêu?', 'tổng kết tuần này'];
+const ASK_BACK_OPTIONS = [
+  { n: 1, label: 'Thu chi theo kỳ · tháng này' },
+  { n: 2, label: 'Chi theo danh mục · Ăn uống' },
+];
+
+// What the stub says to a question; numbers are made up, the E2E proves the screens (the numbers are the skill eval's job, §7.9.6).
+export function cannedAnswer(text) {
+  const question = String(text ?? '').trim().toLowerCase();
+  const rules = (extra) => ({ route: 'rules', facts: [], sources: [], followups: [], card: null, ...extra });
+  if (question === 'tháng 10 thu bao nhiêu')
+    return rules({
+      text: 'Tháng 10 bạn thu 15.000.000 ₫.',
+      facts: [{ id: 'f1', label: 'Thu 10/2026', display: '15.000.000 ₫' }],
+      sources: ['Giao dịch đã xác nhận 1/10–31/10/2026'],
+      followups: ['Còn tháng 9?', 'Chi tiêu tháng 10?'],
+    });
+  if (question === 'tháng này ăn uống hết bao nhiêu?')
+    return rules({
+      text: 'Tháng này bạn chi 45.000 ₫ cho ăn uống.',
+      facts: [{ id: 'f1', label: 'Ăn uống tháng này', display: '45.000 ₫' }],
+      sources: ['Giao dịch đã xác nhận trong tháng này'],
+      followups: ['Còn tháng trước?'],
+    });
+  if (question === 'tổng kết tuần')
+    return { route: 'agent', text: 'Tuần này bạn chi ít hơn tuần trước.', facts: [], sources: ['So sánh cùng kỳ'], followups: [], card: null };
+  if (question === 'chi tiêu' || question === 'chi tiêu hết hạn') {
+    const text = ['Bạn muốn hỏi ý nào?', ...ASK_BACK_OPTIONS.map((o) => `${o.n}. ${o.label}`), 'Trả lời 1-2 trong 10 phút.'].join('\n');
+    return rules({ text, card: { kind: 'ask_back', options: ASK_BACK_OPTIONS } });
+  }
+  if (/^[1-3]$/.test(question)) return rules({ text: `Bạn chọn ý ${question}: Ăn uống tháng này 45.000 ₫.`, sources: ['Giao dịch đã xác nhận trong tháng này'] });
+  return rules({ text: ['Mình trả lời được các câu hỏi về thu chi của bạn, ví dụ:', ...AGENT_EXAMPLES.map((e) => `- ${e}`)].join('\n') });
+}
+
+// A change the model proposed (C3, docs/07 §7.9.5): the stub does what the agent's propose_action does, one pendingActions row (10 minutes) kept on the turn's row
+// as `actionId`, and the reply carries `action`; Express checks the card against the user's own words and shows it. "đặt ngân sách đi lại 600k" is a budget of the
+// user's own Đi lại category for this month (typed as "/hoi đặt ngân sách đi lại 600k": with an amount and no command it is a capture), "xoá khoản cuối cùng" deletes the user's newest transaction, which the turn's read tool "returned" (toolCalls[].ids).
+const money = (amount) => `${amount.toLocaleString('vi-VN')} ₫`;
+async function proposalFor(body) {
+  const question = String(body.text ?? '').trim().toLowerCase().replace(/^\/hoi\s+/, ''); // "/hoi …" is how a request with an amount reaches the agent (classify() reads "đặt … 600k" as a capture)
+  if (question === 'đặt ngân sách đi lại 600k') {
+    const month = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 7); // the Vietnam month
+    const category = await Category.findOne({ userId: body.userId, 'names.vi': 'Đi lại' }, '_id').lean();
+    return { kind: 'set_budget', args: { categoryId: String(category._id), month, limit: 600_000 }, summary: `Đặt ngân sách Đi lại tháng ${month.slice(5)}/${month.slice(0, 4)}: ${money(600_000)}`, toolCalls: [] };
+  }
+  if (question === 'xoá khoản cuối cùng') {
+    const row = await Transaction.findOne({ userId: body.userId, deletedAt: null }, 'amount note').sort({ occurredAt: -1, _id: -1 }).lean();
+    const id = String(row._id);
+    return { kind: 'delete_transaction', args: { id }, summary: `Xoá giao dịch: ${row.note}, ${money(row.amount)}`, toolCalls: [{ tool: 'list_transactions', ok: true, ids: [id] }] };
+  }
+  return null;
+}
+
+// The agent's confirm turn after a tap (no model): the card's summary as done. It leaves its own row, which answers the card and is never one.
+async function answerConfirm(body) {
+  const row = await PendingAction.findOne({ _id: body.actionId, userId: body.userId }).lean();
+  const text = row?.status === 'done' ? `Đã xong: ${row.summary}` : 'Thao tác này không còn hiệu lực.';
+  await AgentTurn.create({ userId: body.userId, channel: row?.channel ?? 'web', threadKey: row?.threadKey ?? 'web', requestId: body.requestId, trigger: 'confirm', command: false, question: null, answer: text, route: 'rules', facts: [], sources: [], followups: [], actionId: row?._id, clearedAt: null, createdAt: new Date() });
+  return HttpResponse.json({ route: 'rules', text, facts: [], sources: [], followups: [], steps: [], timingsMs: [] });
+}
+
+async function answerTurn({ request }) {
+  const mode = agentMode();
+  if (mode === 'busy') return agentError(503, 'AGENT_BUSY');
+  if (mode === 'down') return agentError(500, 'INTERNAL');
+  if (request.headers.get('authorization') !== `Bearer ${AGENT_SECRET}`) return agentError(401, 'UNAUTHORIZED');
+  const body = await request.json();
+  if (await AgentTurn.exists({ userId: body.userId, requestId: body.requestId })) return agentError(409, 'DUPLICATE'); // the row is the memory, as in the agent
+  if (body.trigger === 'confirm') return answerConfirm(body);
+  const proposal = await proposalFor(body);
+  const card = proposal && (await PendingAction.create({ userId: body.userId, channel: body.channel, threadKey: body.threadKey, ...proposal, status: 'pending', expiresAt: new Date(Date.now() + 10 * 60 * 1000), createdAt: new Date() }));
+  const answer = proposal
+    ? { route: 'agent', text: `Mình đề xuất: ${proposal.summary}\nChưa có gì thay đổi cho đến khi bạn xác nhận (thẻ hết hạn sau 10 phút).`, facts: [], sources: [], followups: [], card: null, action: { id: String(card._id), kind: proposal.kind, args: proposal.args, summary: proposal.summary } }
+    : cannedAnswer(body.text);
+  const asksBack = answer.card?.kind === 'ask_back';
+  const lapsed = body.text === 'chi tiêu hết hạn'; // an ask-back whose ten minutes are over, to meet "Câu hỏi đã hết hạn"
+  await AgentTurn.create({
+    userId: body.userId,
+    channel: body.channel,
+    threadKey: body.threadKey,
+    requestId: body.requestId,
+    trigger: body.trigger,
+    command: false,
+    question: body.text,
+    answer: answer.text,
+    route: answer.route,
+    facts: answer.facts,
+    sources: answer.sources,
+    followups: answer.followups,
+    ...(asksBack && { card: answer.card, askBack: { question: 'Bạn muốn hỏi ý nào?', options: ASK_BACK_OPTIONS, expiresAt: new Date(Date.now() + (lapsed ? -11 : 10) * 60 * 1000) } }),
+    ...(proposal && { actionId: card._id, toolCalls: proposal.toolCalls }),
+    clearedAt: null,
+    createdAt: new Date(),
+  });
+  console.info('[bot-api-stub] agent turn answered'); // never the question
+  return HttpResponse.json({ ...answer, steps: [], timingsMs: [] });
+}
+
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 
 // Starts intercepting fetch and node:http in this process. Returns the MSW server (close() stops it).
@@ -47,6 +166,7 @@ export function stubOutboundHttp() {
     http.post('https://api.telegram.org/:bot/:method', answer('telegram')),
     http.post('https://bot-api.zaloplatforms.com/:bot/:method', answer('zalo')),
     http.post('https://graph.facebook.com/:version/:phoneNumberId/messages', answerWhatsApp),
+    http.post(`${AGENT_URL}/v1/turn`, answerTurn),
     // Anything else: this machine passes through (the KIE service runs on 127.0.0.1), any other host fails
     // with a network error, so the caller's fetch throws and the reason is in the server log.
     http.all('*', ({ request }) => {

@@ -5,12 +5,15 @@ import { requireRole } from '../middleware/requireRole.js';
 import {
   createTemplate,
   deleteTemplate,
+  getAssistantSwitch,
   listTemplates,
   listUsers,
+  setAssistantSwitch,
   systemStats,
   updateTemplate,
   updateUser,
 } from '../services/admin.js';
+import { runDaily } from '../services/cron.js';
 import { keywordList, uiText } from './categories.js';
 
 // /api/admin/* (docs/04 §4.4 Admin): only admins get past this line, everyone else gets 403 FORBIDDEN.
@@ -64,6 +67,20 @@ router.delete('/categories/:id', async (req, res) => {
 
 router.get('/stats', async (req, res) => {
   res.json(await systemStats());
+});
+
+// The runtime switch for the local model (docs/02 §2.11.5): read, and set. It only closes the model gate; the rules keep answering.
+router.get('/assistant', async (req, res) => {
+  res.json(await getAssistantSwitch());
+});
+
+router.patch('/assistant', async (req, res) => {
+  res.json(await setAssistantSwitch(z.object({ assistantEnabled: z.boolean() }).parse(req.body).assistantEnabled));
+});
+
+// "Chạy ngay" (docs/02 §2.11.2): the daily cron's loop, run now. Crons don't fire locally, and the demo needs it. A second press sends nothing again.
+router.post('/cron/daily', async (req, res) => {
+  res.json(await runDaily());
 });
 
 export default router;

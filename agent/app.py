@@ -1,7 +1,10 @@
 # The agent service's HTTP shell (docs/04 §4.11 "Agent service API"): /health without auth, a bearer check on
 # every other path (so on all of /v1/), for http and websocket alike, Express's error shape, and a log line that holds
 # ids and error classes only.
-# The question engine (/v1/turn, /v1/receipt, /v1/categorize) arrives with the next cards and inherits all of this.
+# POST /v1/turn (T45) runs the question engine of graph.py behind the queue of turn_queue.py; POST /v1/receipt (T71) runs receipt_graph.py behind the same
+# queue; POST /v1/categorize (T74) runs categorize_graph behind it too. All of them inherit the bearer check, the error shape and the log line.
+# The local model (T63): VLLM_BASE_URL makes a ChatModel (llm.py); /health says whether vLLM is up, and nothing here needs it to be.
+# When the service starts (the lifespan below) sync.py copies the skills and tools to MongoDB and embeds the new ones.
 import hashlib
 import http
 import logging
@@ -9,17 +12,30 @@ import re
 import sys
 import time
 import uuid
+from contextlib import asynccontextmanager, suppress
+from datetime import datetime, timezone
 from hmac import compare_digest
 
+from bson import ObjectId
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
+from pymongo import MongoClient
 from starlette.websockets import WebSocketClose
 
+from .categorize_graph import Unavailable, build_categorize_graph, new_categorize_state
 from .config import Settings
 from .embedder import load_embedder
+from .graph import Deps, Duplicate, build_graph, new_state
+from .llm import ChatModel
+from .receipt_graph import RateLimited, ReaderUnavailable, build_receipt_graph, new_receipt_state
+from .schemas import CategorizeRequest, ReceiptRequest, TurnRequest
+from .skills import load_skills
+from .sync import sync
+from .tools import default_registry
+from .turn_queue import Busy, TurnQueue
 
 log = logging.getLogger('uvicorn.error')  # the container log; uvicorn's own access log is off (Dockerfile)
 REQUEST_ID = re.compile(r'[A-Za-z0-9:._-]{1,128}')  # Express sends the chat reference <platform>:<chatId>:<messageId>
@@ -74,13 +90,37 @@ def gpu_free_mb():
         return None
 
 
-def create_app(settings=None, embedder=None):
+def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skills=None, queue=None):
+    """The service. The keyword arguments are for tests: a fixed clock, a fake chat model, other skills, a smaller queue."""
     settings = settings or Settings.from_env()  # raises ConfigError: the service refuses to start
     embedder = embedder or load_embedder(settings)  # the real one loads bge-m3 here, so it is loaded when we answer
+    # pymongo's own DEBUG log writes every command and reply (the user's question, the ids, the amounts): keep it off even
+    # when someone turns DEBUG on for the rest. Our logs hold ids, node names, times and error classes only.
+    logging.getLogger('pymongo').setLevel(logging.WARNING)
+    registry = default_registry()
+    skills = skills if skills is not None else load_skills(registry)  # a skill file that is wrong stops the start
+    if chat_model is None and settings.vllm_base_url:  # nothing is asked of vLLM here: it may be stopped, and the service starts and answers by rules all the same
+        chat_model = ChatModel(settings.vllm_base_url, settings.llm_model)
+    mongo = MongoClient(settings.mongodb_uri_agent, tz_aware=True)  # aware datetimes: no host time zone can move a day
+    deps = Deps(db=mongo.get_default_database(), skills=skills, registry=registry, now=now or (lambda: datetime.now(timezone.utc)),
+                embedder=embedder, chat_model=chat_model)
+    graph = build_graph(deps)
+    receipt_graph = build_receipt_graph(deps)
+    categorize_graph = build_categorize_graph(deps)
+    queue = queue or TurnQueue()
+
+    @asynccontextmanager
+    async def lifespan(app):
+        sync(deps)  # nothing is served until it is done; a database or an embedder that fails stops the start
+        yield
+        mongo.close()
+
     # No /docs, /redoc or /openapi.json: the tunnel would show them without a secret.
-    app = FastAPI(title='sochitieu-agent', docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.settings = settings
-    app.state.embedder = embedder
+    app = FastAPI(title='sochitieu-agent', docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.settings, app.state.embedder, app.state.mongo = settings, embedder, mongo
+    app.state.deps, app.state.graph, app.state.queue, app.state.receipt_graph = deps, graph, queue, receipt_graph
+    app.state.categorize_graph = categorize_graph
+    app.state.sync = lambda: sync(deps)  # what the lifespan runs: tests that do not enter it call this
 
     # Added first, so it sits inside the logger below (the last one added is the outermost): a 401 is logged too.
     app.add_middleware(RequireSecret, secret=settings.agent_secret)
@@ -89,6 +129,7 @@ def create_app(settings=None, embedder=None):
     async def log_and_hide_errors(request: Request, call_next):
         request_id = request.headers.get('x-request-id', '')
         request_id = request_id if REQUEST_ID.fullmatch(request_id) else uuid.uuid4().hex
+        request.state.request_id = request_id  # the turn's log lines carry it too
         started = time.perf_counter()
         try:
             response = await call_next(request)
@@ -113,9 +154,61 @@ def create_app(settings=None, embedder=None):
         details = [{'path': '.'.join(str(part) for part in e['loc'][1:]), 'issue': e['type']} for e in exc.errors()]
         return error_response(422, 'VALIDATION_ERROR', 'Invalid input', details)
 
+    @app.post('/v1/turn')
+    def turn(body: TurnRequest, request: Request):
+        # A plain `def`: FastAPI runs it in a thread, so pymongo and the graph never block the event loop.
+        started = time.monotonic()
+        try:
+            with queue.slot():
+                state = graph.invoke(new_state(body, request.state.request_id, deps, started))
+        except Busy:
+            return error_response(503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment')
+        except Duplicate:
+            return error_response(409, 'DUPLICATE', 'This request was already answered')
+        except Exception:
+            # A crash after ingress leaves a row with no answer, and the redelivery would then be refused as a duplicate.
+            with suppress(Exception):
+                deps.db['agentTurns'].delete_one({'userId': ObjectId(body.userId), 'requestId': body.requestId, 'answer': None})
+            raise
+        reply = {'route': state['route'], 'text': state['answer'], 'facts': state['facts'], 'sources': state['sources'],
+                 'followups': state['followups'], 'steps': state['steps'], 'timingsMs': state['timingsMs']}
+        return reply | {key: state[key] for key in ('action', 'card') if state[key]}
+
+    @app.post('/v1/receipt')
+    def receipt(body: ReceiptRequest, request: Request):
+        # Decision D29: the gate of a receipt is Express's global one (`allowLlm`) and a model to ask; the user's own switch and the question caps do not apply.
+        # A closed gate is a 503 with no model call and no row, whatever else is wrong with the user.
+        if not body.allowLlm or deps.chat_model is None:
+            return error_response(503, 'AGENT_UNAVAILABLE', 'Receipt reading is not available')
+        try:
+            with queue.slot():  # the turns' queue: vLLM has 8 sequences for both
+                return receipt_graph.invoke(new_receipt_state(body, request.state.request_id, time.monotonic()))['reply']
+        except Busy:
+            return error_response(503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment')
+        except RateLimited:
+            return error_response(429, 'RATE_LIMITED', 'Too many receipts today, try again tomorrow')
+        except ReaderUnavailable:
+            return error_response(503, 'AGENT_UNAVAILABLE', 'The receipt reader is not answering')
+
+    @app.post('/v1/categorize')
+    def categorize(body: CategorizeRequest):
+        # A suggestion is neither a question nor a receipt: no cap, and its row is `trigger: event`, so it never uses up the question cap. It waits in the same queue as the turns (vLLM has 8 sequences for all).
+        try:
+            with queue.slot():
+                return categorize_graph.invoke(new_categorize_state(body, time.monotonic()))['reply']
+        except Busy:
+            return error_response(503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment')
+        except Unavailable:
+            return error_response(503, 'AGENT_UNAVAILABLE', 'The category suggestion is not available')
+
     @app.get('/health')
     def health():
-        # vLLM arrives with T63, so it is "down" until then. No user data and no secret here, ever.
-        return {'vllm': 'down', 'embedder': 'ok', 'model': settings.llm_model, 'gpuFreeMb': gpu_free_mb()}
+        # "ok" when vLLM answers and serves our model (ChatModel.healthy, asked at most every few seconds); no model configured, or any failure, is "down".
+        # No user data and no secret here, ever.
+        try:
+            vllm = 'ok' if deps.chat_model is not None and deps.chat_model.healthy() else 'down'
+        except Exception:
+            vllm = 'down'
+        return {'vllm': vllm, 'embedder': 'ok', 'model': settings.llm_model, 'gpuFreeMb': gpu_free_mb()}
 
     return app

@@ -1,11 +1,13 @@
 import { Box, Stack, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
+import AssistantForm from './AssistantForm';
 import PasswordForm from './PasswordForm';
 import PreferencesForm from './PreferencesForm';
 import ProfileForm from './ProfileForm';
+import ReminderForm from './ReminderForm';
 import SessionsList from './SessionsList';
 
-// /settings (docs/05 §5.7): profile, preferences, password and the logged-in devices.
+// /settings (docs/05 §5.7): profile, preferences, the assistant switch, reminders, password and the logged-in devices.
 // Two columns on a desktop, one on a phone. Each part saves on its own.
 export default function SettingsPage() {
   const { t } = useTranslation('settings');
@@ -19,6 +21,8 @@ export default function SettingsPage() {
         <Stack spacing={3}>
           <ProfileForm />
           <PreferencesForm />
+          <AssistantForm />
+          <ReminderForm />
         </Stack>
         <Stack spacing={3}>
           <PasswordForm />

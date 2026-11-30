@@ -3,31 +3,42 @@
 import { MAX_MONEY } from '../models/Transaction.js';
 import { normalize } from '../utils/normalize.js';
 import { dayRange, vnDate, vnParts } from '../utils/vnTime.js';
+import { UNIT_WORD, findPeriod, toKey, wordsOf } from './period.js';
 
 const MAX_LINES = 10;
 const NOTE_MAX = 200;
 const DAY_MS = 24 * 60 * 60 * 1000; // exact in Vietnam: no daylight saving
 const INCOME_WORDS = ['luong', 'thuong', 'nhan', 'salary', 'bonus', 'received'];
+const SPLIT_MIN = 2; // "chia N": N people share the bill (docs/02 §2.11.2 A5)
+const SPLIT_MAX = 50;
 const YESTERDAY_WORDS = ['hqua', 'yesterday']; // plus the two words "hom qua"
-const UNIT_WORD = /^(k|nghin|ngan|ng|tr|trieu|m|d|vnd)$/; // a unit written apart: "45 k", "1 triệu"
 
 // A message → one result per non-empty line (first 10 lines only); null where a line has no amount.
 export function parseText(text, ctx) {
   const lines = String(text ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-  return lines.slice(0, MAX_LINES).map((line) => parseLine(line, ctx));
+  return lines.slice(0, MAX_LINES).map((line) => readLine(line, ctx));
 }
 
 // One line → { type, amount, categoryId, walletId, occurredAt, note }, or null when there is no amount.
-export function parseLine(text, { categories = [], wallets = [], defaultWalletId, now = new Date() } = {}) {
+export function parseLine(text, ctx) {
+  const draft = readLine(text, ctx);
+  if (draft) delete draft.guessed;
+  return draft;
+}
+
+// parseLine() plus `guessed`: the amount was a bare number read as thousands ("phở 45"), which the draft check
+// watches more closely (A6). parseText() keeps it for the services; parseLine() leaves it out.
+export function readLine(text, { categories = [], wallets = [], defaultWalletId, now = new Date() } = {}) {
   const line = String(text ?? '').trim();
-  const words = line.replace(/^\+/, '').split(/\s+/).filter(Boolean); // original words, kept for the note
+  const words = wordsOf(line); // original words, kept for the note
   const keys = words.map(toKey); // the same words, normalized for matching
   const used = new Set(); // indexes of words that were dates, wallets or the amount
 
   const occurredAt = findDate(keys, used, now);
   const walletId = findWallet(keys, used, wallets) ?? defaultWalletId ?? wallets[0]?._id ?? null;
-  const amount = findAmount(keys, used);
-  if (amount === null) return null;
+  const people = findSplit(keys, used); // before the amount, so the N is never read as money (A5)
+  const found = findAmount(keys, used, findPeriod(words).indexes);
+  if (found === null) return null;
 
   const rest = keys.filter((_, i) => !used.has(i));
   const matchText = ` ${rest.join(' ').replace(/[^a-z0-9]+/g, ' ').trim()} `; // padded so keywords match whole words
@@ -39,14 +50,65 @@ export function parseLine(text, { categories = [], wallets = [], defaultWalletId
   const type = isIncome ? 'income' : 'expense';
   const ofType = categories.filter((c) => c.type === type);
   const category = bestCategory(ofType, matchText) ?? ofType.find((c) => c.isFallback) ?? null;
-  const note = words.filter((_, i) => !used.has(i)).join(' ').slice(0, NOTE_MAX);
+  const left = words.filter((_, i) => !used.has(i)).join(' ');
+  const split = people ? splitBill(found.value, people, left) : { amount: found.value, note: left.slice(0, NOTE_MAX) };
 
-  return { type, amount, categoryId: category?._id ?? null, walletId, occurredAt, note };
+  return { type, amount: split.amount, categoryId: category?._id ?? null, walletId, occurredAt, note: split.note, guessed: found.guessed };
 }
 
-// "Phở," → "pho": normalized, without punctuation around it.
-function toKey(word) {
-  return normalize(word).replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
+// "/sua mm hôm qua 50k phim" → { changes, guessed }: the wallet, date, amount and category the text names, found with the
+// parser's own functions, and only those. `categories` are the ones the fixed transaction may use (its type). `changes` is {}
+// when the text names none of them; `guessed` is true for a bare number read as thousands.
+export function readFixes(text, { categories = [], wallets = [], now = new Date() } = {}) {
+  const words = wordsOf(text);
+  const keys = words.map(toKey);
+  const used = new Set();
+  const changes = {};
+  const occurredAt = findDate(keys, used, now);
+  if (used.size > 0) changes.occurredAt = occurredAt;
+  const walletId = findWallet(keys, used, wallets);
+  if (walletId) changes.walletId = walletId;
+  const found = findAmount(keys, used, findPeriod(words).indexes);
+  if (found) changes.amount = found.value;
+  const rest = keys.filter((_, i) => !used.has(i));
+  const category = bestCategory(categories, ` ${rest.join(' ').replace(/[^a-z0-9]+/g, ' ').trim()} `);
+  if (category) changes.categoryId = category._id;
+  return { changes, guessed: Boolean(found?.guessed) };
+}
+
+// "/ngansach ăn uống 3tr" (its text after the command) → { name: 'ăn uống', amount: 3000000 }: the amount is read by the parser's own rules ("150k", "1,5tr",
+// "2.500.000"; the last one written, so a category name with a number in it keeps it) and the rest is the category's name. null when there is no amount.
+export function readBudget(text) {
+  const words = wordsOf(text);
+  const found = amountCandidates(words.map(toKey), new Set(), new Set()).at(-1);
+  return found ? { name: words.filter((_, i) => !found.indexes.includes(i)).join(' '), amount: found.value } : null;
+}
+
+// "chia 4" → 4: the words "chia" and a whole number from 2 to 50 are used up, so the N is never an amount
+// ("chia 1" and "chia 51" are not a split and stay in the note). null when there is no such pair.
+function findSplit(keys, used) {
+  for (let i = 0; i < keys.length - 1; i++) {
+    const people = /^\d{1,2}$/.test(keys[i + 1]) ? Number(keys[i + 1]) : 0;
+    if (keys[i] === 'chia' && !used.has(i) && !used.has(i + 1) && people >= SPLIT_MIN && people <= SPLIT_MAX) {
+      used.add(i).add(i + 1);
+      return people;
+    }
+  }
+  return null;
+}
+
+// A total shared by `people` → { amount, note }: each share rounded up to the next 1.000 ₫, and the note with
+// "(1.200.000 ₫ ÷ 4)" at its end (the note is cut short, not the label, to stay within 200 characters).
+// The chat's lone "chia N" divides a waiting draft with the same function.
+export function splitBill(total, people, note = '') {
+  const label = `(${total.toLocaleString('vi-VN')} ₫ ÷ ${people})`;
+  return { amount: Math.ceil(total / people / 1000) * 1000, note: `${note.slice(0, NOTE_MAX - label.length - 1)} ${label}`.trim() };
+}
+
+// A message that is only "chia 4" (case, accents and spaces ignored) → 4; null for anything else, or an N outside 2-50.
+export function loneSplit(text) {
+  const people = Number(/^chia (\d{1,2})$/.exec(normalize(text))?.[1]);
+  return people >= SPLIT_MIN && people <= SPLIT_MAX ? people : null;
 }
 
 // "hôm qua" / "hqua" / "yesterday" → now − 1 day; "dd/mm" or "dd/mm/yyyy" → that day; otherwise now.
@@ -91,32 +153,37 @@ function findWallet(keys, used, wallets) {
   return null;
 }
 
-// The amount in VND. An amount with a unit or separators ("50k", "150.000") beats a bare
-// number read as thousands ("2" in "2 ly trà sữa 50k"); otherwise the first one wins.
-// A bare year or month after "năm" / "tháng" is a date, never the amount (BUG-039).
-function findAmount(keys, used) {
+// Every amount the words could be, in the order written: { value, guessed, explicit, indexes }. A number that is
+// part of a time word or a count (`never`, from findPeriod(): "tháng 10", "năm 2026", "7 ngày qua", "top 3", "5 khoản";
+// BUG-039, D9) is not one, unless a money unit follows it ("tháng 10k", "tháng 10 k"). `explicit` is an amount nobody had
+// to guess (docs/02 §2.11.1 rule 5): a unit, thousands separators or 5+ digits; a bare 1-4 digit number is not.
+export function amountCandidates(keys, used, never) {
   const found = [];
   for (let i = 0; i < keys.length; i++) {
     if (used.has(i)) continue;
     const next = keys[i + 1];
     const withUnit = next && !used.has(i + 1) && UNIT_WORD.test(next) ? readAmount(keys[i] + next) : null;
-    const amount = withUnit ?? (isYearOrMonth(keys, i) ? null : readAmount(keys[i]));
-    if (amount) found.push({ ...amount, indexes: withUnit ? [i, i + 1] : [i] });
+    const amount = withUnit ?? (never.has(i) ? null : readAmount(keys[i]));
+    if (amount) found.push({ ...amount, explicit: Boolean(withUnit) || !/^\d{1,4}$/.test(keys[i]), indexes: withUnit ? [i, i + 1] : [i] });
   }
+  return found;
+}
+
+// The amount in VND ({ value, guessed, … }). An amount with a unit or separators ("50k", "150.000") beats a bare
+// number read as thousands ("2" in "2 ly trà sữa 50k"); otherwise the first one wins.
+export function findAmount(keys, used, never) {
+  const found = amountCandidates(keys, used, never);
   const pick = found.find((a) => !a.guessed) ?? found[0];
   if (!pick) return null;
   pick.indexes.forEach((i) => used.add(i));
-  return pick.value;
+  return pick;
 }
 
-// "năm 2026" (year 1900–2099) or "tháng 10" (month 1–12): the plain number at keys[i] is a date.
-// "50k" and "2.026" are not plain numbers, so they stay money.
-function isYearOrMonth(keys, i) {
-  const [before, key] = [keys[i - 1], keys[i]];
-  const n = Number(key);
-  if (before === 'nam') return /^\d{4}$/.test(key) && n >= 1900 && n <= 2099;
-  if (before === 'thang') return /^\d{1,2}$/.test(key) && n >= 1 && n <= 12;
-  return false;
+// The one amount of a whole message, as a draft would read it (time words and counts are never one: T41), or null. C3 compares the limit the model
+// proposed with it, so a budget is only ever set to a number the user typed (docs/02 §2.11.4).
+export function amountIn(text) {
+  const words = wordsOf(text);
+  return findAmount(words.map(toKey), new Set(), findPeriod(words).indexes)?.value ?? null;
 }
 
 // One normalized word → { value, guessed } or null. See the table in docs/02 §2.5.

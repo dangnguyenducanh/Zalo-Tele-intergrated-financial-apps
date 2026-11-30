@@ -1,0 +1,1 @@
+List every number printed on this receipt, top to bottom, exactly as the characters appear on the paper (keep dots and commas). Only copy what you can see; never add or compute numbers. Answer with exactly one JSON object that fits the schema, and nothing else.

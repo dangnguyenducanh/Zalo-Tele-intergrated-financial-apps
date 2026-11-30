@@ -1,0 +1,46 @@
+# The free question (docs/02 §2.11.3 "Skills", agent mode): a question no pipeline skill fits, answered when the model gate is open. The model is offered the 6 of these tools closest
+# to the question and picks one per round, at most `maxSteps` rounds (docs/04 §4.11 "The model layer"); our code builds each tool's arguments from the user's words and the model's
+# enums and runs it. The figures are the tools' facts; when the model says it is done it words them with [[factId]] placeholders that the guard checks and our code fills, else the
+# template below answers from the same facts. No question finds this skill (`searchable: false`): find_skills ranks pipeline skills only, and `none` is what sends a turn here.
+# Left out of the tools: `search_transactions` (it needs a text the model cannot write: the search skill answers "tìm phở") and `pick_tip` (the skills that explain a rise fill its rules).
+code: hoi_tu_do
+labelVi: Hỏi tự do
+labelEn: Free question
+description: Câu hỏi về tiền của bạn mà các kỹ năng khác chưa trả lời được. Mô hình chọn công cụ chỉ đọc, tối đa vài lượt, rồi diễn đạt số liệu. A question about your money that no other skill fits, answered from read-only tools.
+examples:
+  - ngày nào trong tuần tôi hay tiêu nhiều nhất
+  - trung bình mỗi ngày tôi tiêu bao nhiêu
+  - which weekday do I spend the most on
+triggers: [hỏi tự do, câu hỏi khác, free question]
+mode: agent
+searchable: false
+tools:
+  - {name: get_period_summary, ord: 1, preset: {}}
+  - {name: get_category_totals, ord: 2, preset: {}}
+  - {name: compare_periods, ord: 3, preset: {}}
+  - {name: list_transactions, ord: 4, preset: {}}
+  - {name: query_transactions, ord: 5, preset: {}}
+  - {name: get_wallet_balances, ord: 6, preset: {}}
+  - {name: get_budgets, ord: 7, preset: {}}
+  - {name: get_budget_pace, ord: 8, preset: {explain: true}}
+  - {name: suggest_budgets, ord: 9, preset: {}}
+  - {name: find_unusual, ord: 10, preset: {}}
+  - {name: list_drafts, ord: 11, preset: {}}
+  - {name: get_streak, ord: 12, preset: {}}
+followups:
+  - {vi: "Tháng này tiêu bao nhiêu?", en: "How much did I spend this month?"}
+  - {vi: "Tuần trước tiêu bao nhiêu?", en: "How much did I spend last week?"}
+maxSteps: 4
+enabled: true
+version: 1
+templates:
+  vi:
+    answer: |-
+      Mình tìm được các số liệu sau cho câu hỏi của bạn:
+      {facts}
+    sources: Giao dịch, ví và ngân sách đã xác nhận {range}
+  en:
+    answer: |-
+      Here is what I found for your question:
+      {facts}
+    sources: Confirmed transactions, wallets and budgets {range}

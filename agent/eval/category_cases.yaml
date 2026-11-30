@@ -1,0 +1,115 @@
+# The notes of the categorizer eval (docs/07 §7.9.6 "Categorizer eval", agent/eval/categories.py): 100 synthetic expense notes, each with the category it belongs to among the app's default
+# categories (the names of server/src/seed/templates.js). They are made up for this eval: Vietnamese with and without diacritics, slang, brand and shop names, a few in English. Some say a
+# keyword of their category outright (the app's parser files those without help), half say none (they are what falls back to Khác and what the suggestion is for), one holds a keyword
+# of the wrong category ("ốp lưng điện thoại" holds "dien thoai", a Bills keyword) and four belong to Khác on purpose (what the suggestion must not force into a category).
+# A field is `id`, `note`, `label` and optionally `merchant`. Grow the file from real notes that were filed wrongly, never with a real user's text (the repo is public).
+cases:
+  # Ăn uống
+  - {id: C001, note: "phở bò tái", label: Ăn uống}
+  - {id: C002, note: "cơm tấm sườn", label: Ăn uống}
+  - {id: C003, note: "trà sữa gongcha", label: Ăn uống}
+  - {id: C004, note: "cafe sáng với đồng nghiệp", label: Ăn uống}
+  - {id: C005, note: "bánh tráng trộn", label: Ăn uống}
+  - {id: C006, note: "hủ tiếu nam vang", label: Ăn uống}
+  - {id: C007, note: "lẩu thái cuối tuần", label: Ăn uống}
+  - {id: C008, note: "pizza 4ps", label: Ăn uống}
+  - {id: C009, note: "ca phe sua da", label: Ăn uống}
+  - {id: C010, note: "highlands coffee", label: Ăn uống}
+  - {id: C011, note: "quán nhậu bạn cũ", label: Ăn uống}
+  - {id: C012, note: "bún đậu mắm tôm", label: Ăn uống}
+  - {id: C013, note: "bua toi voi ban", label: Ăn uống}
+  - {id: C014, note: "trà đào cam sả", label: Ăn uống}
+  - {id: C015, note: "kfc", label: Ăn uống}
+  - {id: C016, note: "kem tràng tiền", label: Ăn uống}
+  - {id: C017, note: "ăn sáng", label: Ăn uống}
+  - {id: C018, note: "tiền chợ", label: Ăn uống}
+  # Đi lại
+  - {id: C019, note: "grab về nhà", label: Đi lại}
+  - {id: C020, note: "đổ xăng xe máy", label: Đi lại}
+  - {id: C021, note: "taxi sân bay", label: Đi lại}
+  - {id: C022, note: "vé xe khách", label: Đi lại}
+  - {id: C023, note: "gửi xe tháng", label: Đi lại}
+  - {id: C024, note: "be bike đi làm", label: Đi lại}
+  - {id: C025, note: "vé tàu về quê", label: Đi lại}
+  - {id: C026, note: "phí cầu đường", label: Đi lại}
+  - {id: C027, note: "rửa xe", label: Đi lại}
+  - {id: C028, note: "ve may bay da nang", label: Đi lại}
+  - {id: C029, note: "grab bike", label: Đi lại}
+  - {id: C030, note: "thay nhớt xe", label: Đi lại}
+  - {id: C031, note: "xe buýt", label: Đi lại}
+  - {id: C032, note: "uber", label: Đi lại}
+  # Mua sắm
+  - {id: C033, note: "shopee đơn hàng", label: Mua sắm}
+  - {id: C034, note: "mua áo khoác", label: Mua sắm}
+  - {id: C035, note: "lazada", label: Mua sắm}
+  - {id: C036, note: "giày thể thao", label: Mua sắm}
+  - {id: C037, note: "quần áo mùa đông", label: Mua sắm}
+  - {id: C038, note: "siêu thị bigc", label: Mua sắm}
+  - {id: C039, note: "winmart", label: Mua sắm}
+  - {id: C040, note: "mua túi xách", label: Mua sắm}
+  - {id: C041, note: "ốp lưng điện thoại", label: Mua sắm}
+  - {id: C042, note: "mua mỹ phẩm", label: Mua sắm}
+  - {id: C043, note: "uniqlo", label: Mua sắm}
+  - {id: C044, note: "đồ gia dụng", label: Mua sắm}
+  - {id: C045, note: "tiki", label: Mua sắm}
+  # Hoá đơn
+  - {id: C046, note: "tiền điện t11", label: Hoá đơn}
+  - {id: C047, note: "tiền nước", label: Hoá đơn}
+  - {id: C048, note: "wifi nhà", label: Hoá đơn}
+  - {id: C049, note: "internet viettel", label: Hoá đơn}
+  - {id: C050, note: "cước điện thoại", label: Hoá đơn}
+  - {id: C051, note: "tiền rác tháng này", label: Hoá đơn}
+  - {id: C052, note: "phí quản lý chung cư", label: Hoá đơn}
+  - {id: C053, note: "hoa don gas", label: Hoá đơn}
+  - {id: C054, note: "nạp 4g", label: Hoá đơn}
+  - {id: C055, note: "tien dien thang 10", label: Hoá đơn}
+  - {id: C056, note: "truyền hình cáp", label: Hoá đơn}
+  # Nhà ở
+  - {id: C057, note: "tiền nhà tháng này", label: Nhà ở}
+  - {id: C058, note: "tien tro", label: Nhà ở}
+  - {id: C059, note: "thuê nhà", label: Nhà ở}
+  - {id: C060, note: "đặt cọc phòng", label: Nhà ở}
+  - {id: C061, note: "sửa điều hòa", label: Nhà ở}
+  - {id: C062, note: "mua nệm giường", label: Nhà ở}
+  - {id: C063, note: "rent", label: Nhà ở}
+  - {id: C064, note: "nội thất phòng khách", label: Nhà ở}
+  # Giải trí
+  - {id: C065, note: "xem phim cgv", label: Giải trí}
+  - {id: C066, note: "netflix", label: Giải trí}
+  - {id: C067, note: "spotify premium", label: Giải trí}
+  - {id: C068, note: "game pass", label: Giải trí}
+  - {id: C069, note: "karaoke với team", label: Giải trí}
+  - {id: C070, note: "vé concert", label: Giải trí}
+  - {id: C071, note: "đi du lịch đà lạt", label: Giải trí}
+  - {id: C072, note: "bowling", label: Giải trí}
+  - {id: C073, note: "steam", label: Giải trí}
+  - {id: C074, note: "movie night", label: Giải trí}
+  - {id: C075, note: "câu cá cuối tuần", label: Giải trí}
+  - {id: C076, note: "xem bóng đá", label: Giải trí}
+  # Sức khoẻ
+  - {id: C077, note: "mua thuốc cảm", label: Sức khoẻ}
+  - {id: C078, note: "khám bệnh", label: Sức khoẻ}
+  - {id: C079, note: "nha khoa niềng răng", label: Sức khoẻ}
+  - {id: C080, note: "pharmacy", label: Sức khoẻ}
+  - {id: C081, note: "vitamin c", label: Sức khoẻ}
+  - {id: C082, note: "xét nghiệm máu", label: Sức khoẻ}
+  - {id: C083, note: "tập gym", label: Sức khoẻ}
+  - {id: C084, note: "massage", label: Sức khoẻ}
+  - {id: C085, note: "bảo hiểm y tế", label: Sức khoẻ}
+  - {id: C086, note: "benh vien da khoa", label: Sức khoẻ}
+  # Giáo dục
+  - {id: C087, note: "học phí", label: Giáo dục}
+  - {id: C088, note: "mua sách", label: Giáo dục}
+  - {id: C089, note: "khóa học tiếng anh", label: Giáo dục}
+  - {id: C090, note: "course udemy", label: Giáo dục}
+  - {id: C091, note: "lệ phí thi ielts", label: Giáo dục}
+  - {id: C092, note: "tài liệu ôn thi", label: Giáo dục}
+  - {id: C093, note: "sách giáo khoa", label: Giáo dục}
+  - {id: C094, note: "photo giáo trình", label: Giáo dục}
+  - {id: C095, note: "gia sư toán", label: Giáo dục}
+  - {id: C096, note: "book", label: Giáo dục}
+  # Khác
+  - {id: C097, note: "quyên góp từ thiện", label: Khác}
+  - {id: C098, note: "tặng quà đám cưới", label: Khác}
+  - {id: C099, note: "linh tinh", label: Khác}
+  - {id: C100, note: "mừng tuổi", label: Khác}

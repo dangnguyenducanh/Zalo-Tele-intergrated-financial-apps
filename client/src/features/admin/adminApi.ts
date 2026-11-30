@@ -30,6 +30,13 @@ export type AdminStats = {
   transactionsBySource: { web: number; telegram: number; zalo: number; whatsapp: number; receipt: number };
 };
 
+// POST /admin/cron/daily ("Chạy ngay", docs/04 §4.4): counts only, never a name or a text.
+export type CronCounts = { users: number; sent: number; pending: number; stored: number; skipped: number; failed: number };
+
+// GET and PATCH /admin/assistant (docs/04 §4.4): the runtime switch for the local model, and ASSISTANT_ENABLED beside it. With `envEnabled` false the model
+// stays off whatever the switch says.
+export type AssistantSwitch = { assistantEnabled: boolean; envEnabled: boolean };
+
 export const adminApi = api.injectEndpoints({
   endpoints: (builder) => ({
     getAdminUsers: builder.query<AdminUserList, UserFilters & { page: number; limit: number }>({
@@ -43,6 +50,23 @@ export const adminApi = api.injectEndpoints({
     getAdminStats: builder.query<AdminStats, void>({
       query: () => '/admin/stats',
       providesTags: ['AdminUser'], // refetched with the user list
+    }),
+    runDailyCron: builder.mutation<CronCounts, void>({
+      query: () => ({ url: '/admin/cron/daily', method: 'POST' }),
+    }),
+    getAssistantSwitch: builder.query<AssistantSwitch, void>({
+      query: () => '/admin/assistant',
+    }),
+    setAssistantSwitch: builder.mutation<AssistantSwitch, { assistantEnabled: boolean }>({
+      query: (body) => ({ url: '/admin/assistant', method: 'PATCH', body }),
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          dispatch(adminApi.util.updateQueryData('getAssistantSwitch', undefined, () => data));
+        } catch {
+          // the caller shows the failure
+        }
+      },
     }),
     getTemplates: builder.query<CategoryTemplate[], CategoryType>({
       query: (type) => ({ url: '/admin/categories', params: { type } }),
@@ -67,6 +91,9 @@ export const {
   useGetAdminUsersQuery,
   useUpdateAdminUserMutation,
   useGetAdminStatsQuery,
+  useRunDailyCronMutation,
+  useGetAssistantSwitchQuery,
+  useSetAssistantSwitchMutation,
   useGetTemplatesQuery,
   useCreateTemplateMutation,
   useUpdateTemplateMutation,
