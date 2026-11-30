@@ -107,7 +107,7 @@ def test_the_words_of_a_period_phrase_are_not_linked():
 
 # ---- skill ranking ----
 
-SKILLS = load_skills(default_registry())
+SKILLS = {code: skill for code, skill in load_skills(default_registry()).items() if skill.searchable}  # what find_skills ranks: the evening digest (T52) is run by name only
 CODES = sorted(SKILLS)  # the 8 v1 skills (T47)
 DIMENSIONS = len(CODES) + 1  # one place for each skill's own direction and one that no skill has: a query there is near nothing
 

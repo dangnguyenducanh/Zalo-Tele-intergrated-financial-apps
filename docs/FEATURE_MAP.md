@@ -21,7 +21,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 | dashboard-month-compare | `/` | figure `Chi tiêu tháng này` / `Spending this month` (dashboard:compare.expense); switch group `Xem` / `Show` (dashboard:compare.switch) | `client/src/features/dashboard/Charts.tsx` |
 | dashboard-category-breakdown | `/` | figure `Chi tiêu theo danh mục` / `Spending by category` (dashboard:byCategory.title) | `client/src/features/dashboard/Charts.tsx` |
 | dashboard-latest-transactions | `/` | region `Giao dịch gần đây` / `Recent transactions` (dashboard:latest.title); link `Xem tất cả` / `See all` | `client/src/features/dashboard/DashboardPage.tsx` |
-| dashboard-page (drafts banner, budget warnings, load error) | `/` | role `status` (drafts banner, budget warning); role `alert` + button `Thử lại` / `Retry` (dashboard:retry) | `client/src/features/dashboard/DashboardPage.tsx` |
+| dashboard-page (proactive-message banner, drafts banner, budget warnings, load error) | `/` | role `status` (message from the bot `Tin nhắn từ bot` / `Message from the bot`, drafts banner, budget warning); role `alert` + button `Thử lại` / `Retry` (dashboard:retry) | `client/src/features/dashboard/DashboardPage.tsx` |
 | transactions-page | `/transactions` (nav link `Giao dịch` / `Transactions`) | role `heading` level 1 `Giao dịch` / `Transactions` (transactions:title) | `client/src/features/transactions/TransactionsPage.tsx` |
 | transactions-filters | `/transactions?q=&from=&to=&type=&walletId=&categoryId=&status=&page=` | role `search` `Bộ lọc giao dịch` / `Transaction filters` (transactions:filters.label) | `client/src/features/transactions/TransactionFilters.tsx` |
 | transactions-list | `/transactions` | role `region` (table, `sm` and up) or role `list` (phone), name `Danh sách giao dịch` / `Transaction list` (transactions:listLabel) | `client/src/features/transactions/TransactionList.tsx` |
@@ -42,6 +42,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 | settings-page | `/settings` | heading level 1 `Cài đặt` / `Settings` (settings:title) | `client/src/features/settings/SettingsPage.tsx` |
 | settings-profile | `/settings` | form `Hồ sơ` / `Profile`; textbox `Họ tên` / `Name` | `client/src/features/settings/ProfileForm.tsx` |
 | settings-preferences | `/settings` | form `Tuỳ chọn` / `Preferences`; radiogroup `Ngôn ngữ` / `Language` | `client/src/features/settings/PreferencesForm.tsx` |
+| settings-reminder | `/settings` | region `Nhắc nhở` / `Reminders`; radiogroup `Nhắc nhở` / `Reminders` | `client/src/features/settings/ReminderForm.tsx` |
 | settings-password | `/settings` | form `Đổi mật khẩu` / `Change password`; `getByLabelText(/Mật khẩu hiện tại/)` | `client/src/features/settings/PasswordForm.tsx` |
 | settings-sessions | `/settings` | region `Thiết bị đang đăng nhập` / `Logged-in devices` | `client/src/features/settings/SessionsList.tsx` |
 | admin-users | `/admin/users` | heading level 1 `Quản trị người dùng` / `Manage users` (admin:users.title) | `client/src/features/admin/AdminUsersPage.tsx` |
@@ -51,7 +52,8 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 | bot-zalo | Zalo bot, webhook `POST /api/webhooks/zalo`; same commands plus typed `ok` / `huy` / bare amount | header `X-Bot-Api-Secret-Token`; events `message.text.received`, `message.image.received` | `server/src/bot/zalo.js` |
 | bot-whatsapp | WhatsApp bot, webhooks `GET` + `POST /api/webhooks/whatsapp`; same commands | `hub.verify_token`; header `X-Hub-Signature-256`; button ids `c:<id>` / `x:<id>` / `e:<id>` | `server/src/bot/whatsapp.js` |
 | bot-capture | any text line with an amount, e.g. `phở 45k`, `+lương 15tr`; `ok` / `huy` | draft reply `messages.draft` ("📝 ..."), `buttons.save/discard/edit` | `server/src/bot/core.js` (`handleMessage`, `createDrafts`), `server/src/bot/parser.js` |
-| bot-reports | `/today`, `/month`, `/lang vi\|en`, `/help` (and any unknown `/cmd`) | reply keys `today`, `month`, `languageSet`, `help` | `server/src/bot/core.js` (`runCommand`) |
+| bot-reports | `/today`, `/month`, `/lang vi\|en`, `/nhac toi\|tuan\|tat`, `/tongket`, `/tuan`, `/thang`, `/visao`, `/ngansach <danh mục> <số tiền>`, `/chep`, `/dunggoiy`, `/dinhky`, `/help` (and any unknown `/cmd`); Telegram buttons `bc:<YYYY-MM>`, `bs:<YYYY-MM>`, `b:<categoryId>:<limit>`, `ba:<YYYY-MM>:<categoryId>:<limit>`, `bn` | reply keys `today`, `month`, `languageSet`, `notifyDaily`, `notifyWeekly`, `notifyOff`, `notifyUsage`, `digestQuiet`, `copyDone`, `suggestDone`, `recurringHeader`, `recurringItem`, `help` | `server/src/bot/core.js` (`runCommand`, `setNotify`, `askAgent`, `budgetOffer`, `recurringList`, `sendExplanation`, `budgetCommand`, `handleBudgetTip`) |
+| daily-cron | `GET /api/cron/daily` (Vercel cron `0 13 * * *`), `POST /api/admin/cron/daily` ("Chạy ngay"); the evening digest it sends | header `Authorization: Bearer <CRON_SECRET>` (cron), admin JWT (button) | `server/src/services/cron.js`, `server/src/routes/cron.js` |
 | bot-linking | `/start CODE`, `/link CODE`, claim link `<APP_URL>/link?t=<token>`; API `/api/chat-links/*` | reply keys `linked`, `invalidCode`, `alreadyLinked`, `pleaseLink`, `tapToLink` | `server/src/services/chatLinks.js`, `server/src/routes/chatLinks.js` |
 | bot-receipt-photos | photo sent in chat; web `POST /api/receipts` | reply keys `readingReceipt`, `receiptItems`, `receiptUnreadable`, `receiptUnavailable` | `server/src/services/receipts.js`, `server/src/bot/core.js` (`readReceipt`) |
 | webhooks-api | `POST /api/webhooks/telegram`, `POST /api/webhooks/zalo`, `GET\|POST /api/webhooks/whatsapp` | secret header or HMAC, see section | `server/src/routes/webhooks.js` |
@@ -232,6 +234,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 - **Sub-features:**
   - `Greeting + month picker`: h1 `Xin chào, {name}` / `Hello, {name}` (common:home.title) and the shared `MonthPicker`. The month lives in the redux `ui.month`, so it is shared with Budgets.
   - `Quick add`: the `QuickAdd` box is mounted here (see the `quick-add` section).
+  - `Message from the bot banner` (T55): `NoticeBanner`, `Alert` with role `status` named `Tin nhắn từ bot` / `Message from the bot` (dashboard:notice.title), shown only when `GET /api/notices/latest` (`client/src/features/dashboard/noticesApi.ts`) answers a notice; it holds the server-written text (line breaks kept), a link `Mở hộp thư Bot` / `Open Bot inbox` (dashboard:notice.openInbox) to `/bot` and a button `Đã xem, ẩn tin nhắn` / `Seen, dismiss the message` (dashboard:notice.dismiss) that sends `POST /api/notices/:id/seen`. Server: `server/src/routes/notices.js`, `server/src/services/notices.js`.
   - `Drafts banner`: `Alert` with role `status`, shown only when there are draft transactions (dashboard:drafts, `Có {n} giao dịch nháp đang chờ xác nhận.` / `{n} draft transaction(s) are waiting for confirmation.`). It holds a link-styled button `Xem các bản nháp` / `Review drafts` (dashboard:openInbox) that goes to `/bot`.
   - `Load-error alert`: if any dashboard query fails, `Alert` (error) `Không tải được số liệu của tháng.` / `Could not load this month's numbers.` (dashboard:loadError). Its button `Thử lại` / `Retry` (dashboard:retry) refetches every query.
   - `Budget warnings`: `Alert` with role `status`, titled `Ngân sách cần chú ý` / `Budgets to watch` (dashboard:budgetAlert.title). It lists category budgets past 80 % or 100 %. The button `Xem ngân sách` / `See budgets` (dashboard:budgetAlert.open) goes to `/budgets`. Rows read `{category}: {level} · {detail}` using the budgets namespace. It renders nothing when no category budget is flagged.
@@ -828,8 +831,8 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - API / state: `client/src/features/settings/settingsApi.ts`, `client/src/features/settings/useSaveProfile.ts`, `client/src/auth/usersApi.ts` (`PATCH /users/me`), `server/src/routes/users.js`, `server/src/routes/sessions.js`, `server/src/services/users.js`, `server/src/services/sessions.js`
   - Bot (if any): none
 - **Sub-features:**
-  - `Profile`, `Preferences`, `Password`, `Sessions`: see the four sections below. Each form saves on its own.
-  - Layout: two columns from the `md` breakpoint (profile and preferences on the left, password and sessions on the right).
+  - `Profile`, `Preferences`, `Reminders`, `Password`, `Sessions`: see the five sections below. Each saves on its own.
+  - Layout: two columns from the `md` breakpoint (profile, preferences and reminders on the left, password and sessions on the right).
 - **User Navigation Path:**
   1. Open `/login`, sign in as userA → wait for the app shell
   2. Click the account menu button `Tài khoản` / `Account` (common:account.menu), then menu item `Cài đặt` / `Settings` (common:account.settings); or the navigation link `Cài đặt` / `Settings` (common:nav.settings; on a phone it is in the `Thêm` / `More` sheet); or open `/settings`
@@ -838,7 +841,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 - **Programmatic Selectors:**
   - Route: `/settings`
   - Container: heading level 1 `Cài đặt` / `Settings` (settings:title); document title `Cài đặt · Sổ chi tiêu`
-  - Primary action: see the four sections below
+  - Primary action: see the five sections below
   - State indicators: snackbar messages per form; errors as Alerts inside each form
 - **Verification / Triage Notes:** Needs a logged-in user. Page parts load `GET /wallets` and `GET /sessions`. Not admin-only.
 
@@ -887,6 +890,26 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - Inputs: role `radiogroup` (`[name="language"]`) in a `group` (fieldset) with legend `Ngôn ngữ` / `Language` (settings:preferences.language), radios named `Tiếng Việt` and `English` (the same in both UI languages, each in its own `lang`); role `radiogroup` (`[name="theme"]`) in a group with legend `Giao diện` / `Theme` (settings:preferences.theme), radios `Sáng`/`Light`, `Tối`/`Dark`, `Theo hệ thống`/`Same as system`
   - State indicators: snackbar `Đã lưu tuỳ chọn` / `Preferences saved` (shown in the newly chosen language); if the profile save fails, a warning snackbar `common:preferenceNotSaved` (the choice still applies on this device until reload)
 - **Verification / Triage Notes:** The language and theme apply on this device at Save, before the server answers. The app bar has separate language and theme buttons (app shell scanner); a change made there shows up in these radios too.
+
+## Settings: reminders
+- **ID:** `settings-reminder`
+- **Source Entry Points:**
+  - UI: `client/src/features/settings/ReminderForm.tsx`, `client/src/features/settings/useSaveProfile.ts`
+  - API / state: `client/src/auth/usersApi.ts` (`PATCH /users/me { notify }`), `server/src/routes/users.js` (`notify: off|daily|weekly`), `server/src/services/cron.js`
+  - Bot (if any): `/nhac toi|tuan|tat` sets the same field
+- **Sub-features:**
+  - `Reminder choice`: three radios `Tắt` / `Off`, `Mỗi tối` / `Every evening`, `Hằng tuần` / `Weekly` (settings:reminder.choices.*), each with a description of what it sends (Mỗi tối and Hằng tuần also name the drafts for recurring bills; Tắt does not). It saves at once; there is no Save button.
+  - `Where it arrives`: a line under the title (Telegram directly; Zalo with the next bot reply; on the web as a banner on the Dashboard at the next visit).
+- **User Navigation Path:**
+  1. Open `/settings` (see `settings-page`)
+  2. In the region `Nhắc nhở` / `Reminders`, click a radio → wait for snackbar `Đã lưu cách nhắc nhở` / `Reminder choice saved`
+- **Shortcuts:** none. **Bot commands:** `/nhac toi`, `/nhac tuan`, `/nhac tat`.
+- **Programmatic Selectors:**
+  - Route: `/settings`
+  - Container: region (`section`) named `Nhắc nhở` / `Reminders` (settings:reminder.title, h2)
+  - Inputs: role `radiogroup` (`[name="notify"]`) named `Nhắc nhở` / `Reminders`, described by the "where it arrives" line; radios `Tắt` / `Off`, `Mỗi tối` / `Every evening`, `Hằng tuần` / `Weekly`, each described by its own line (`aria-describedby`)
+  - State indicators: snackbar `Đã lưu cách nhắc nhở` / `Reminder choice saved` (settings:reminder.saved); on a failed save an error snackbar and the radios go back to the saved choice; the radios are disabled while a save runs
+- **Verification / Triage Notes:** Starts from the signed-in user's `notify` (default `off`). The choice sends `{ notify }` only. Weekly users get the weekly and monthly reports but no evening digest (D21).
 
 ## Settings: change password
 - **ID:** `settings-password`
@@ -941,7 +964,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 - **ID:** `admin-users`
 - **Source Entry Points:**
   - UI: `client/src/features/admin/AdminUsersPage.tsx`, `client/src/features/admin/tableSx.ts`, `client/src/components/ConfirmDialog.tsx`; guard `client/src/auth/AdminRoute.tsx` (route in `client/src/features/admin/routes.tsx`)
-  - API / state: `client/src/features/admin/adminApi.ts` (`getAdminUsers`, `updateAdminUser`, `getAdminStats`), `server/src/routes/admin.js` (`GET /api/admin/users`, `PATCH /api/admin/users/:id`, `GET /api/admin/stats`; `requireAuth` plus `requireRole('admin')`), `server/src/services/admin.js`
+  - API / state: `client/src/features/admin/adminApi.ts` (`getAdminUsers`, `updateAdminUser`, `getAdminStats`, `runDailyCron`), `server/src/routes/admin.js` (`GET /api/admin/users`, `PATCH /api/admin/users/:id`, `GET /api/admin/stats`, `POST /api/admin/cron/daily`; `requireAuth` plus `requireRole('admin')`), `server/src/services/admin.js`
   - Bot (if any): none
 - **Sub-features:**
   - `System stats`: four cards in a `dl`: users, active in 7 days, linked chats (with a Telegram/WhatsApp/Zalo breakdown), transactions (with a source breakdown).
@@ -951,6 +974,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - `Make / remove admin`: the change applies within 15 minutes (per the dialog text).
   - `Pagination`: shown only when there is more than one page.
   - Only the actions that change something are offered per row (no `Khoá` on a locked account).
+  - `Run now`: button `Chạy ngay` / `Run now` beside the heading (admin:users.cron.run) runs the daily cron once (`POST /api/admin/cron/daily`). The button waits while it runs; a snackbar shows the counts (`admin:users.cron.done`: users, sent, waiting for Zalo, stored only, skipped, failed; a warning when `failed` is above 0). A second press the same day sends nothing again.
 - **User Navigation Path:**
   1. Open `/login`, sign in as an admin → wait for the app shell
   2. Click navigation link `Quản trị người dùng` / `Manage users` (common:nav.adminUsers; shown only for admins), or open `/admin/users`
@@ -960,7 +984,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 - **Programmatic Selectors:**
   - Route: `/admin/users`. A non-admin sees the forbidden page: heading `Không có quyền truy cập` / `Access denied` text from `common:forbidden.title` (en wording not read; use the key), body `common:forbidden.body`.
   - Container: heading level 1 `Quản trị người dùng` / `Manage users` (admin:users.title); search landmark role `search`; table region (role `region`, focusable) named by its caption `Số người dùng tìm thấy: {N}` / `Users found: {N}` (admin:users.caption)
-  - Primary action: row buttons, aria-label `<action> <user name>`: `Khoá {name}` / `Lock {name}`, `Mở khoá {name}` / `Unlock {name}`, `Cấp quyền quản trị {name}` / `Make admin {name}`, `Bỏ quyền quản trị {name}` / `Remove admin {name}` (admin:users.lock, unlock, makeAdmin, removeAdmin)
+  - Primary action: button `Chạy ngay` / `Run now`, described by the line under it; row buttons, aria-label `<action> <user name>`: `Khoá {name}` / `Lock {name}`, `Mở khoá {name}` / `Unlock {name}`, `Cấp quyền quản trị {name}` / `Make admin {name}`, `Bỏ quyền quản trị {name}` / `Remove admin {name}` (admin:users.lock, unlock, makeAdmin, removeAdmin)
   - Inputs: `[name="q"]` role `searchbox`, `Tìm theo tên hoặc email` / `Search by name or email` (max 100); `[name="role"]` role `combobox` (native select), `Vai trò` / `Role`, options `Tất cả` / `All`, `Người dùng` / `User`, `Quản trị viên` / `Administrator`; `[name="status"]` role `combobox`, `Trạng thái` / `Status`, options `Tất cả` / `All`, `Đang hoạt động` / `Active`, `Đã khoá` / `Locked`; submit button `Tìm` / `Search` (admin:users.apply)
   - Dialog: role `dialog` with the title from `admin:users.confirm.<action>.title` (for example `Khoá tài khoản này?` / `Lock this account?`) and message with name and email; buttons `Huỷ` / `Cancel` (focused first) and a confirm button named like the action (`Khoá` / `Lock`, `Mở khoá` / `Unlock`, `Cấp quyền quản trị` / `Make admin`, `Bỏ quyền quản trị` / `Remove admin`); lock and remove-admin are styled destructive
   - Pagination: role `navigation` (MUI Pagination), buttons aria-label `Trang {n}` / `Page {n}`, `Trang đầu` / `First page`, `Trang cuối` / `Last page`, `Trang sau` / `Next page`, `Trang trước` / `Previous page` (admin:users.pagination.*)
@@ -1040,7 +1064,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   4. Send two lines `grab 32k` / `cafe 25k` → two drafts (TG-04); press "❌ Huỷ" → "❌ Đã huỷ: ..." (TG-05)
   5. Send `/today` → "📅 Hôm nay ... Chi: ..." (TG-07)
   6. Send `xin chào` → help text, nothing stored (TG-08); send `/start ABC234` when linked → `alreadyLinked` (TG-09)
-- **Shortcuts / Bot commands:** Telegram: `/start CODE` (link), `/link CODE`, `/today`, `/month`, `/lang vi` | `/lang en`, `/help`; `/start` with no code and any unknown command return the help text; `/today@botname` form is accepted. Typed `ok` / `huy` also work (see `bot-capture`). Photo upload (see `bot-receipt-photos`).
+- **Shortcuts / Bot commands:** Telegram: `/start CODE` (link), `/link CODE`, `/today`, `/month`, `/lang vi` | `/lang en`, `/nhac toi|tuan|tat`, `/tongket`, `/tuan`, `/thang`, `/visao`, `/ngansach`, `/chep`, `/dunggoiy`, `/dinhky`, `/help`; `/start` with no code and any unknown command return the help text; `/today@botname` form is accepted. Typed `ok` / `huy` also work (see `bot-capture`). Photo upload (see `bot-receipt-photos`).
 - **Programmatic Selectors:**
   - Route: `POST /api/webhooks/telegram` (200 at once, work continues in background; 401 `UNAUTHENTICATED` on bad secret)
   - Auth header: `X-Telegram-Bot-Api-Secret-Token` = `TELEGRAM_WEBHOOK_SECRET`
@@ -1059,7 +1083,8 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 - **Sub-features:**
   - `No buttons`: a draft is the text plus `replyHint`; the user answers by typing `ok`, `huy` or a new amount.
   - `Amount-only correction`: a single line with only an amount (note empty, e.g. `55k`) while a draft waits edits that draft's amount (`correctDraft`, same service as `PATCH /transactions/:id`) and resends it.
-  - `Pending order`: `ok` / `huy` act on `chatLinks.pendingTransactionId` or else the newest waiting draft from the chat; the reply names the next waiting draft (`nextPending`).
+  - `Pending order`: `ok` / `huy` act on `chatLinks.pendingTransactionId` or else the newest waiting draft from the chat; the reply names the next waiting draft (`nextPending`). A recurring-bill draft not shown yet (`transactions.undelivered`) is never one of them.
+  - `Recurring-bill draft`: the cron makes it the evening before a bill is due (B3) and Zalo cannot be messaged first, so it follows the reply to the user's next text message (`showWaitingRecurring`, one per reply, under the `proactive` guard) with the line `recurringLead` above the draft; only then do `ok`, `huy` and `55k` reach it.
   - `Monthly quota`: every sent message is counted (`recordSend('zalo')`); free plan 3,000/month; non-capture/link replies stop when nearly used up.
   - `Private chats only`: `chat_type` must be `PRIVATE`; only text and image events are handled.
   - `Link`: the Zalo link from the Bot page (`ZALO_BOT_URL`) carries no data, so the user pastes `/link CODE`.
@@ -1071,7 +1096,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   5. Send `ok` with nothing waiting → "Không có khoản nháp nào đang chờ." (ZL-06)
   6. Send two lines `an sang 30k` / `tra sua 40k` → two drafts; `ok` saves newest and names the next; second `ok` saves the older (ZL-10 to ZL-13)
   7. Send `/month` (ZL-07, ZL-14)
-- **Shortcuts / Bot commands:** Zalo: `/link CODE`, `/start CODE`, `/today`, `/month`, `/lang vi|en`, `/help`; typed `ok`, `huy`; a bare amount such as `55k` to correct the waiting draft; photo.
+- **Shortcuts / Bot commands:** Zalo: `/link CODE`, `/start CODE`, `/today`, `/month`, `/lang vi|en`, `/nhac toi|tuan|tat`, `/tongket`, `/tuan`, `/thang`, `/visao`, `/ngansach`, `/chep`, `/dunggoiy`, `/dinhky`, `/help`; typed `ok`, `huy`; a bare amount such as `55k` to correct the waiting draft; photo.
 - **Programmatic Selectors:**
   - Route: `POST /api/webhooks/zalo` (401 on bad secret)
   - Auth header: `X-Bot-Api-Secret-Token` = `ZALO_WEBHOOK_SECRET`
@@ -1099,7 +1124,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   2. Send `phở 45k` → interactive message with buttons "✅ Lưu", "❌ Huỷ", "✏️ Sửa"
   3. Tap "✅ Lưu" → new message "✅ Đã lưu: ..."
   4. Send `/today` or `/month`
-- **Shortcuts / Bot commands:** WhatsApp: `/link CODE`, `/start CODE`, `/today`, `/month`, `/lang vi|en`, `/help`; typed `ok`, `huy`; photo. Non-text message types get the help reply.
+- **Shortcuts / Bot commands:** WhatsApp: `/link CODE`, `/start CODE`, `/today`, `/month`, `/lang vi|en`, `/nhac toi|tuan|tat`, `/chep`, `/dunggoiy`, `/dinhky`, `/ngansach` (`/tongket`, `/tuan`, `/thang` and `/visao` answer the help text until T70), `/help`; typed `ok`, `huy`; photo. Non-text message types get the help reply.
 - **Programmatic Selectors:**
   - Route: `GET /api/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=…&hub.challenge=…`; `POST /api/webhooks/whatsapp` (200 always once signed)
   - Auth: query `hub.verify_token` = `WHATSAPP_VERIFY_TOKEN`; header `X-Hub-Signature-256` with `WHATSAPP_APP_SECRET`
@@ -1121,7 +1146,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - `Income`: line starting with `+`, words `luong thuong nhan salary bonus received`, or a matching income category keyword; otherwise expense.
   - `Date words`: `hôm qua` / `hqua` / `yesterday`, `dd/mm`, `dd/mm/yyyy`.
   - `Wallet and category`: a word equal to a wallet alias (`mm`, `tm`, `ck`...) picks the wallet, else the user's default wallet, else the first; category by longest whole-word keyword, else the fallback category; leftover words are the note (max 200 chars).
-  - `ok` / `huy`: typed, accent-insensitive, confirm or discard the pending draft (all platforms; the only way on Zalo).
+  - `ok` / `huy`: typed, accent-insensitive, confirm or discard the pending draft (all platforms; the only way on Zalo). A recurring-bill draft the cron made and the chat has not shown yet (`transactions.undelivered`) is never the pending draft, so neither `ok` / `huy` nor a bare amount, `/sua`, `chia N` or a typed category name touch it; `pendingDraft()` leaves it out (see `bot-reports` for how it is made and shown).
   - `Confirm`: same service as the web, adds a budget warning line (`budgetWarning`, over at 100%).
   - `Discard`: soft delete of a draft only.
   - `Correction`: Zalo only, bare-amount reply edits the waiting draft; Telegram and WhatsApp use the ✏️ button which opens the web Bot inbox `/bot`.
@@ -1143,24 +1168,39 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 ## Bot reports and commands
 - **ID:** `bot-reports`
 - **Source Entry Points:**
-  - API / state: `server/src/services/stats.js` (`daily`, `monthSummary`), `server/src/services/budgets.js` (`listBudgets`), `server/src/services/users.js` (`updateMe`)
-  - Bot: `server/src/bot/core.js` (`runCommand`, `readCommand`)
+  - API / state: `server/src/services/stats.js` (`daily`, `monthSummary`), `server/src/services/budgets.js` (`listBudgets`, `copyBudgets`, `createBudget`, `suggestBudgets`, `earlyWarnings`), `server/src/services/users.js` (`updateMe`), `server/src/services/agent.js` (`turn`, for `/tongket`, `/tuan`, `/thang`), `server/src/services/cron.js` (the evening digest, the Sunday and day-1 reports, the recurring-bill drafts), `server/src/services/recurring.js` (`detectRecurring`, `recurringBills`)
+  - Bot: `server/src/bot/core.js` (`runCommand`, `readCommand`, `setNotify`, `askAgent`, `sendReport`, `budgetOffer`, `handleBudgetButton`, `earlyWarningText`, `recurringList`, `showRecurringDraft`, `showWaitingRecurring`, `sendExplanation`, `budgetCommand`, `handleBudgetTip`), `server/src/bot/parser.js` (`readBudget`), `server/src/bot/telegram.js` (`sendButtons`, the `bc:` / `bs:` presses, `pressBudgetTip`), `server/src/services/budgets.js` (`setBudget`)
 - **Sub-features:**
   - `/today`: today's expense and income (Asia/Ho_Chi_Minh day) from the same statistics as the dashboard; confirmed transactions only.
   - `/month`: month expense and income, the overall budget usage, then each category budget fullest first (also when there is no overall budget).
   - `/lang vi|en`: sets the user's language, same setting as web Settings; replies `languageSet`.
+  - `/nhac toi|tuan|tat` (accents and case ignored): sets `users.notify` to `daily` / `weekly` / `off`, the same field as `PATCH /api/users/me { notify }`; replies what was chosen plus where it arrives (`notifyHowTelegram`, `notifyHowZalo`); any other word replies `notifyUsage` and changes nothing.
+  - `/tongket`: the evening digest now (agent skill `ban_tin_toi`, a chat turn that names its skill, so a command and no question); one message cut at a line end within 1,500 characters; on Telegram the waiting drafts come again with ✅ / ❌; an empty digest replies `digestQuiet`; agent unset or down replies the help text.
+  - `/tuan`, `/thang`: the weekly or monthly report now (agent skills `tong_ket_tuan`, `tong_ket_thang`; a chat turn that names its skill with the text `/tuan` or `/thang`, so a command and no question); this week or this month so far; one message cut at a line end within 1,500 characters; on Telegram `/thang` has `📋 Chép T11` and `✨ Dùng gợi ý` under it (for next month's budgets); agent unset, down or busy replies the help text.
+  - `/visao` (agent skill `giai_thich_tang_chi`; a chat turn that names its skill with the text `/visao` and what follows it, so a command and no question): why spending rose against the same days before and one tip; one message within 1,500 characters. When the tip proposes a budget for a category, Telegram has the button `💰 Đặt 750.000 ₫` (`buttons.setBudget`) under it, Zalo ends with `budgetTipHint` and the line `/ngansach Đi lại 750000` to type. Agent unset, down or busy replies the help text.
+  - The tip button's tap writes nothing: it replies `budgetAsk` (category, month, new limit and old one) with `✅ Đồng ý` (`ba:<YYYY-MM>:<categoryId>:<limit>`) and `✖️ Thôi` (`bn`); Đồng ý writes the month in its data and replies `budgetCreated`, `budgetChanged` or `budgetSame`; Thôi replies `budgetCancelled`; a category that is not the user's gets `budgetGone`.
+  - `/ngansach <category> <amount>` (Express only, no agent): this month's budget for one of the user's own expense categories (name without case or accents), the amount read by the parser; replies `budgetCreated` ("✅ Đã đặt ngân sách \"Ăn uống\" tháng 11/2026: 3.000.000 ₫."), `budgetChanged` (from old to new) or `budgetSame`; an unreadable amount or an empty name replies `budgetUsage`, an unknown category `budgetNoCategory`; nothing is written then.
+  - `/chep`, `/dunggoiy` (Express only, no agent): for this month, `/chep` copies last month's budgets (`copyBudgets`), `/dunggoiy` creates the suggested ones (`suggestBudgets` + `createBudget`, a budget that exists is kept); the reply says what was created (`copyDone` / `copyNothing`, `suggestDone` / `suggestAllThere` / `suggestNothing`). The Telegram buttons under the monthly report do the same for the month in their data (`bc:2026-12`, `bs:2026-12`).
+  - `/dinhky` (Express only, no agent; Vietnamese only): lists the recurring bills found in the last 180 days, one line each (`recurringItem`: name, amount, days between, next date, confidence, times), at most 8, only those sure enough for a draft (0.7); with reminders off the last line (`recurringOff`) says drafts come only after `/nhac toi` or `/nhac tuan`, with them on `recurringOn`; nothing found replies `recurringNone`.
+  - The cron's messages (not a command): the evening digest starts with the early over-budget warning (B2) for `daily` users; the weekly report on Sunday evening and the monthly report on day 1 go to `daily` and `weekly` users; the evening before a recurring bill is due `daily` and `weekly` users get it as a draft (B3, `recurringLead` above the draft; Telegram with ✅ / ❌, Zalo after the reply to the next message; WhatsApp none until T70), see the daily cron in `docs/02` §2.11.2.
   - `/help`: help text; also the reply to `/start` without a code and to any unknown command, and to text with no amount.
   - Command parsing: `/cmd`, `/cmd@botname`, case-insensitive, argument after whitespace.
 - **User Navigation Path:**
   1. In a linked chat send `/today` → "📅 Hôm nay dd/mm/yyyy / Chi: … / Thu: …"
   2. Send `/month` → "📅 Tháng mm/yyyy / Chi / Thu / Ngân sách …"
   3. Send `/lang en` → "Switched to English."; `/lang vi` → "Đã chuyển sang tiếng Việt."
-- **Shortcuts / Bot commands:** Telegram, Zalo, WhatsApp (identical): `/today`, `/month`, `/lang vi`, `/lang en`, `/help`. No `/hoi` or assistant command exists in code.
+  4. Send `/nhac toi` → "🔔 Đã bật bản tin buổi tối …" plus where it arrives; `/nhac tat` → "🔕 Đã tắt nhắc …"
+  5. Send `/tongket` → the digest ("🌙 …" lines from the agent), or `digestQuiet`
+  6. Send `/tuan` or `/thang` → the report from the agent; on Telegram `/thang` ends with the buttons `📋 Chép T11` / `✨ Dùng gợi ý` (tap one → "Đã tạo N ngân sách cho 12/2026 …")
+  7. Send `/chep` or `/dunggoiy` (the Zalo way) → "Đã tạo N ngân sách cho 12/2026 (ngân sách đã có giữ nguyên)." or the line that there is nothing to do
+  8. Send `/visao` → the report with the tip; on Telegram tap `💰 Đặt …` → the question "Đặt ngân sách …?" with `✅ Đồng ý` / `✖️ Thôi`; tap `✅ Đồng ý` → "✅ Đã đặt ngân sách …". Send `/ngansach ăn uống 3tr` → "✅ Đã đặt ngân sách …" (or "đổi … từ … thành …")
+  9. Send `/dinhky` → "🔁 Khoản định kỳ trong 180 ngày qua:" and a line such as "• Tiền nhà ~3.500.000 ₫ · ~31 ngày/lần · lần tới ~01/12 · tin cậy 0,79 (5 lần)", then the line about drafts
+- **Shortcuts / Bot commands:** Telegram, Zalo, WhatsApp (identical): `/today`, `/month`, `/lang vi`, `/lang en`, `/nhac toi`, `/nhac tuan`, `/nhac tat`, `/tongket`, `/tuan`, `/thang`, `/visao` (the assistant ones answer only on Telegram and Zalo), `/ngansach`, `/chep`, `/dunggoiy`, `/dinhky`, `/help`; Telegram buttons `bc:<YYYY-MM>` and `bs:<YYYY-MM>` under the monthly report, `b:<categoryId>:<limit>` under the `/visao` tip and `ba:…` / `bn` under its question.
 - **Programmatic Selectors:**
   - Route: none (via the webhooks)
-  - Commands: `/today`, `/month`, `/lang <vi|en>`, `/help`
-  - Reply keys: `today`, `month` (`Tháng`/`Month`, `Ngân sách`/`Budget`), `languageSet`, `help`, `overallBudget`, `budgetWarning`
-  - vi help text: "Gửi mỗi khoản trên một dòng ... Lệnh: /today (hôm nay), /month (tháng này), /lang vi|en, /help"
+  - Commands: `/today`, `/month`, `/lang <vi|en>`, `/nhac <toi|tuan|tat>`, `/tongket`, `/tuan`, `/thang`, `/visao`, `/ngansach <category> <amount>`, `/chep`, `/dunggoiy`, `/dinhky`, `/help`; Telegram callback data `bc:<YYYY-MM>`, `bs:<YYYY-MM>`, `b:<categoryId>:<limit>`, `ba:<YYYY-MM>:<categoryId>:<limit>`, `bn`
+  - Reply keys: `today`, `month` (`Tháng`/`Month`, `Ngân sách`/`Budget`), `languageSet`, `notifyDaily`, `notifyWeekly`, `notifyOff`, `notifyHowTelegram`, `notifyHowZalo`, `notifyUsage`, `digestQuiet`, `copyDone`, `copyNothing`, `suggestDone`, `suggestAllThere`, `suggestNothing`, `earlyWarning`, `recurringLead`, `recurringHeader`, `recurringItem`, `recurringNone`, `recurringOn`, `recurringOff`, `buttons.copyBudgets/useSuggested/setBudget/yes/no`, `budgetUsage`, `budgetNoCategory`, `budgetGone`, `budgetCreated`, `budgetChanged`, `budgetSame`, `budgetAsk`, `budgetCancelled`, `budgetTipHint`, `help`, `overallBudget`, `budgetWarning`
+  - vi help text: "Gửi mỗi khoản trên một dòng ... Lệnh: /today (hôm nay), /month (tháng này), /dubao (dự báo ngân sách), /visao (vì sao chi nhiều hơn), /ngansach <danh mục> <số tiền> (đặt ngân sách tháng này), /hoi (câu hỏi), /sua (sửa), /tongket (tổng kết hôm nay), /tuan (tổng kết tuần), /thang (tổng kết tháng), /chep (chép ngân sách tháng trước), /dunggoiy (dùng ngân sách gợi ý), /nhac toi|tuan|tat (nhắc), /dinhky (khoản định kỳ), /lang vi|en, /help"
 - **Verification / Triage Notes:** TG-07 (`/today`), ZL-07, ZL-14 (`/month`). Seed confirmed transactions first; drafts are not counted. Replies of kind `other` are skipped by `maySend` when the platform's monthly quota is nearly used up.
 
 ## Bot linking (link codes, deep links, claim links)
@@ -1210,6 +1250,26 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - Reply keys: `readingReceipt`, `receiptItems`, `receiptUnreadable`, `receiptUnavailable`, `draft`
   - Scripted: `node tools/bot-e2e/bot-e2e.mjs ... --photo <server/test/fixtures/receipts/*.jpg>`, wait up to 60 s
 - **Verification / Triage Notes:** Needs `KIE_URL` / `KIE_API_KEY`; the e2e KIE is stubbed or absent on staging (unverified). A photo needs about 20 s, up to 120 s when queued. Receipt photos are not covered by a WhatsApp scenario.
+
+## Daily cron and the evening digest
+- **ID:** `daily-cron`
+- **Source Entry Points:**
+  - API / state: `server/src/routes/cron.js` (mounted at `/api/cron`), `server/src/routes/admin.js` (`POST /cron/daily`), `server/src/services/cron.js` (`runDaily`), `server/src/models/Notice.js`, `server/src/services/agent.js` (`turn`, `trigger: schedule`), `vercel.json` (`crons`)
+  - Bot: `server/src/bot/core.js` (`sendProactive`, `carryNotices`, `fitLines`)
+- **Sub-features:**
+  - `GET /api/cron/daily`: Vercel's cron (`0 13 * * *`, 20:00 Vietnam time) with `Authorization: Bearer <CRON_SECRET>`; with `CRON_SECRET` unset every call is 401. Answers `{ users, sent, pending, stored, skipped, failed }`.
+  - `POST /api/admin/cron/daily` ("Chạy ngay"): admin only, the same loop; a second press sends nothing again.
+  - The loop: active users whose `notify` is `daily` or `weekly` (none saved counts as off); only `daily` users get the evening digest; a `notices` row (`kind: digest`, `key` the Vietnam date) is written before the send.
+  - Delivery: Telegram directly (then the waiting drafts again with buttons); Zalo-only: the text waits (`pending`) and rides on the user's next text reply while Zalo's count is under 2,000; WhatsApp-only and no chat: the row only.
+- **User Navigation Path:**
+  1. Opt in: send `/nhac toi` in a linked chat (or `PATCH /api/users/me { "notify": "daily" }`)
+  2. Admin runs `POST /api/admin/cron/daily` (no UI button yet) → Telegram gets the digest; on Zalo send any command such as `/today` → the reply ends with the digest
+- **Shortcuts / Bot commands:** `/nhac toi|tuan|tat`, `/tongket` (see `bot-reports`)
+- **Programmatic Selectors:**
+  - Routes: `GET /api/cron/daily`, `POST /api/admin/cron/daily`
+  - Env: `CRON_SECRET` (optional)
+  - Data: collection `notices` `{ userId, kind, key, text, pending, createdAt }`, unique on `(userId, kind, key)`; `users.notify`
+- **Verification / Triage Notes:** needs the agent service (`AGENT_URL`, `AGENT_SECRET`) and a linked chat; the end-to-end server's agent stub answers `/v1/turn` with canned text and has no `ban_tin_toi` text, so the digest is covered by the Vitest suite (`server/test/proactive.test.js`). Crons do not fire locally or on a branch deploy; staging shares the bot tokens, so remove `CRON_SECRET` there unless it should send.
 
 ## Webhook API entry points
 - **ID:** `webhooks-api`

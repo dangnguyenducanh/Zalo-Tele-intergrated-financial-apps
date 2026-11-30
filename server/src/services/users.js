@@ -12,7 +12,7 @@ export async function getUser(userId) {
   return user;
 }
 
-// PATCH /users/me. `changes` was already filtered by zod to name, language, theme and defaultWalletId.
+// PATCH /users/me, and the bot's /lang and /nhac. `changes` was already filtered by zod to name, language, theme, notify and defaultWalletId.
 export async function updateMe(userId, changes) {
   if (changes.defaultWalletId) await assertOwnWallet(userId, changes.defaultWalletId);
   const user = await User.findByIdAndUpdate(userId, changes, { returnDocument: 'after', runValidators: true });

@@ -28,7 +28,7 @@ flowchart LR
     subgraph Vercel["Vercel project (Hobby): production or staging"]
         CDN[Static SPA<br/>client/dist]
         API["Express 5 app<br/>(single Vercel Function /api/*)"]
-        CRON["Vercel Cron, daily 0 13 * * *<br/>(planned, §2.11.2)"]
+        CRON["Vercel Cron, daily 0 13 * * *<br/>(built, T53; §2.11.2)"]
     end
 
     subgraph External
@@ -72,10 +72,10 @@ flowchart LR
 | **WhatsApp adapter (§2.10.4)** | Maps WhatsApp Cloud API webhook payloads to bot core messages and button presses; sends text and reply-button messages through the Graph API | `server/src/bot/whatsapp.js`, a third adapter beside Telegram and Zalo, same bot core. The signature check and the setup `GET` are in `routes/webhooks.js` |
 | **Chat linking (§2.10.2–2.10.3)** | Website side: the link card has one button per app from `links: { telegram, whatsapp, zalo }`. Chat side: the bot hands an unlinked chat a claim link, confirmed on the `/link` screen, and the Bot inbox then shows a "Not you? [Unlink]" notice for that link until dismissed | `services/chatLinks.js`. Website codes and claim links share the `linkCodes` collection (exactly one of `userId` or `chat` per row) |
 | **Question path (planned, §2.11.1–2.11.3)** | `classify(text, { followUp })` (pure, in `bot/ask.js`, rules of §2.11.1 unchanged) splits a message into **question** or **capture** before `createDrafts`. A question goes to the agent service's `POST /v1/turn`, which answers with text, facts, sources and an optional confirm card | One entry point for the bots, the web drawer (`POST /api/assistant/chat`) and the QuickAdd chip. No database or model in `classify`. Agent service down → the help text and the plain commands |
-| **Agent client (planned, §2.11)** | `services/agent.js`: one client for the agent service (`AGENT_URL`, `AGENT_SECRET`, timeouts 25 s in chat, 40 s on the web, 60 s for receipts, 3 s for a category, `requestId` passthrough). Maps a 503 or a timeout to the help text, `AGENT_UNAVAILABLE` or `AGENT_BUSY` | Replaces the KIE client when `RECEIPT_READER=qwen`. Performs no model call itself |
+| **Agent client (built in part, T48, §2.11)** | `services/agent.js`: one client for the agent service (`AGENT_URL`, `AGENT_SECRET`, timeouts 25 s in chat and 40 s on the web built; 60 s for receipts and 3 s for a category come with those calls; `requestId` passthrough). Maps a 503 or a timeout to the help text, `AGENT_UNAVAILABLE` or `AGENT_BUSY` | Replaces the KIE client when `RECEIPT_READER=qwen`. Performs no model call itself |
 | **Agent service (planned, §2.11, `agent/`)** | Python 3.12, FastAPI + LangGraph on the GPU host. One compiled graph for turns (chat, confirm, schedule, event) and two small graphs for receipts and categories. Skills and tools are registries in MongoDB; the bge-m3 embedder runs in the same process. Details in §1.9 | Its MongoDB user reads app data and writes only `agent*` collections and `pendingActions` proposals. Every endpoint except `GET /health` needs `Bearer AGENT_SECRET` |
 | **vLLM (planned, §2.11)** | Serves `Qwen/Qwen3.5-2B` as `qwen3.5-2b` on `127.0.0.1:8300` (OpenAI-compatible API), non-thinking mode, guided JSON for structured answers | Only the agent service reaches it. It is never on the tunnel |
-| **Daily cron and notices (planned, §2.11.2)** | One Vercel cron calls `GET /api/cron/daily` once a day. It loops over opted-in users, asks the agent service for each message due today (`/v1/turn`, `trigger: schedule`, §1.3), and sends it. Recurring-bill drafts (B3) are built in Express. A `notices` row (unique `(userId, kind, key)`) is inserted before each send, and `channelUsage` counts Zalo and WhatsApp sends (Zalo built in T49, WhatsApp with T70) | Checked with `CRON_SECRET` through the existing `sameSecret()`. Admins can run it by hand with `POST /api/admin/cron/daily`, because crons don't fire locally |
+| **Daily cron and notices (partly built, T53; §2.11.2)** | One Vercel cron calls `GET /api/cron/daily` once a day. It loops over opted-in users, asks the agent service for each message due today (`/v1/turn`, `trigger: schedule`, §1.3), and sends it. Recurring-bill drafts (B3, built, T62) are made by Express itself after the digest and the reports, with no agent call, for users who turned reminders on (D25); a draft the user has not been shown cannot be reached from chat until it was sent (§2.11.2). A `notices` row (unique `(userId, kind, key)`) is inserted before each send, and `channelUsage` counts Zalo and WhatsApp sends (Zalo built in T49, WhatsApp with T70) | Checked with `CRON_SECRET` through the existing `sameSecret()`. Admins can run it by hand with `POST /api/admin/cron/daily`, because crons don't fire locally |
 | **Mailer (built, T35) and email codes (planned, §2.12)** | `services/mail.js` (built; nothing calls it yet) sends one plain-text + simple-HTML mail, `sendCode({ to, purpose, code, language })`, through Gmail SMTP with `nodemailer`. `emailCodes` holds a pending sign-up or a reset: the code's SHA-256 hash, tries, send times, and for sign-up the bcrypt hash of the password | No account exists until the code is right (§2.12.2). Without the Gmail settings, development logs the code and production registers as today (§2.12.4) |
 | **Text parser** | Rule-based Vietnamese/English parsing of `phở 45k`, `+lương 15tr`, `grab 32k hôm qua` | **No AI fallback**: if nothing parses, the bot replies with usage help |
 | **KIE client** | Sends an image to the KIE service and maps its result to a draft transaction | 120 s timeout. When it fails, the bot asks the user to type the amount. Planned: used only while `RECEIPT_READER=kie`, removed when KIE is retired (§2.11) |
@@ -341,17 +341,17 @@ sequenceDiagram
 
 The suggestion is only a suggestion: the draft stays in Khác/Other until the user taps.
 
-### Daily cron → agent service → notices (planned, §2.11.2)
+### Daily cron → agent service → notices (partly built, T53 and T61; §2.11.2)
 
-Not built yet. Today the bot only answers; nothing runs on a schedule. Planned: one entry in `vercel.json` `crons`, `0 13 * * *` (20:00–20:59 Vietnam time). On Vercel Hobby it runs once a day, on production deployments only, with no retry. That one run decides what is due for each user:
+**Built (T53, T61):** the cron entry, `GET /api/cron/daily`, the admin `POST /api/admin/cron/daily`, the `notices` row and the evening digest `ban_tin_toi` (B1) with its delivery (Telegram directly, Zalo on the next reply); the early over-budget warning (B2, inside the digest, by Express), the weekly report and the monthly report with its two budget buttons (B4, T61); the last row of the table below follows with its card. One entry in `vercel.json` `crons`, `0 13 * * *` (20:00–20:59 Vietnam time). On Vercel Hobby it runs once a day, on production deployments only, with no retry. That one run decides what is due for each user:
 
 | Due when | Skill (`trigger: schedule`) | Feature |
 |---|---|---|
-| Every day | `ban_tin_toi` | B1 evening digest (opt-in, `/nhac toi`) |
-| Every day from day 5, when the B2 rule fires | `du_bao_cuoi_thang` | B2 early over-budget warning, inside the digest |
-| Sunday | `tong_ket_tuan` | B4 weekly report |
-| Day 1 of the month | `tong_ket_thang` | B4 monthly report with next month's suggested budgets ([Chép T11] [Dùng gợi ý]) |
-| The day before a recurring bill is due | none: Express rules (`detectRecurring()`) | B3 recurring draft |
+| Every day, `daily` users | `ban_tin_toi` | B1 evening digest (opt-in, `/nhac toi`) |
+| Every day from day 5, when the B2 rule fires (`daily` users) | none: Express's `pace()` (the agent's role cannot read `notices`, which holds "warned this week") | B2 early over-budget warning, added to the top of the digest; it counts as digest content on an otherwise quiet day |
+| Sunday, `daily` and `weekly` users | `tong_ket_tuan` | B4 weekly report |
+| Day 1 of the month, `daily` and `weekly` users | `tong_ket_thang` with `month` = the month that just ended | B4 monthly report with the new month's suggested budgets, and on Telegram [Chép T11] [Dùng gợi ý] under it |
+| The day before a recurring bill is due | none: Express rules (`detectRecurring()`, built, T62) | B3 recurring draft |
 
 ```mermaid
 sequenceDiagram
@@ -367,13 +367,13 @@ sequenceDiagram
         A->>G: POST /v1/turn {trigger: schedule, skill, userId, channel, language, today}
         G->>D: the skill's pipeline tools (no LLM)
         G-->>A: {text, card?}
-        A->>D: insert notices {userId, kind, key} (unique, so a second fire stops here)
+        A->>D: insert notices {userId, kind, key, text, pending} (unique, so a second fire stops here)
         A->>P: send (Telegram directly, Zalo only on the user's next reply, WhatsApp only within 24 h of their last message)
         A->>D: channelUsage {platform, month} sent += 1 (Zalo and WhatsApp)
     end
 ```
 
-A recurring bill becomes a **draft** the user confirms, never a confirmed transaction. A user linked on several apps gets proactive messages on Telegram only. If the agent service does not answer, that user's message is skipped for the night and no `notices` row is written. The admin "Chạy ngay" button (`POST /api/admin/cron/daily`) runs the same loop for the demo.
+A day 1 that is a Sunday is all of them, each its own turn (its own request id), notice and message. The two buttons under the monthly report are `bc:<month>` and `bs:<month>` (10 bytes), for the month that began: "Chép" copies the month before it with `copyBudgets()`, "Dùng gợi ý" creates the suggestions for it with `createBudget()` and skips a 409; the same as the commands `/chep` and `/dunggoiy`, which Zalo users type. A recurring bill becomes a **draft** the user confirms, never a confirmed transaction. A user linked on several apps gets proactive messages on Telegram only. If the agent service does not answer, that user's message is skipped for the night and no `notices` row is written. The admin "Chạy ngay" button (`POST /api/admin/cron/daily`) runs the same loop for the demo.
 
 ### Confirm a proposed action (planned, §2.11.4, C3)
 
@@ -701,9 +701,9 @@ Skill registry: the `agentSkills` collection, seeded from `agent/skills/*.yaml` 
 | `top_khoan_chi` | pipeline | chat | `list_transactions` | "5 khoản chi lớn nhất tuần trước" |
 | `so_du_vi` | pipeline | chat | `get_wallet_balances` | "momo còn bao nhiêu?" |
 | `ngan_sach_con_lai` | pipeline | chat | `get_budgets`, `get_budget_pace` | "ngân sách ăn uống còn bao nhiêu" |
-| `du_bao_cuoi_thang` | pipeline | chat, schedule | `get_budget_pace` | `/dubao` |
-| `giai_thich_tang_chi` | pipeline | chat | `compare_periods`, `find_unusual`, `pick_tip` | `/visao` |
-| `tim_giao_dich` | pipeline | chat | `search_transactions` | "đã mua gì ở Circle K tháng này" |
+| `du_bao_cuoi_thang` | pipeline | chat (free text and the web drawer) | `get_budget_pace` | "cuối tháng tiêu hết bao nhiêu nếu cứ thế này"; the chat command `/dubao` stays Express's own reply (D13), and both are tested on `shared/fixtures/pace.json` |
+| `giai_thich_tang_chi` | pipeline | chat | `compare_periods`, `find_unusual`, `pick_tip` | "sao tháng này tiêu nhiều vậy?", `/visao` |
+| `tim_giao_dich` | pipeline | chat | `search_transactions` | "tìm phở", "đã mua gì ở Circle K tháng này" |
 | `hoi_tu_do` | agent | chat | any read tool + `query_transactions`, ≤ 4 steps | a question no pipeline skill fits |
 | `de_xuat_thao_tac` | agent | chat | read tools + `propose_action` | "đặt ngân sách ăn uống 3 triệu" |
 | `ban_tin_toi` | pipeline | schedule (20:00) | `get_period_summary`, `list_drafts`, `get_budget_pace`, `get_streak` | B1 digest |
@@ -716,7 +716,7 @@ Tool registry: the `agentTools` collection, from the handlers in `agent/tools/`.
 |---|---|---|---|
 | `get_period_summary` | read | `start`, `end` (local days) | `transactions` (confirmed, not deleted) |
 | `get_category_totals` | read | `start`, `end`, `type`, `categoryIds?`, `top?` | `transactions`, `categories` |
-| `compare_periods` | read | `start`, `end`, `categoryIds?` (previous period = the same days one unit back, §2.11.3) | `transactions`, `categories` |
+| `compare_periods` | read | `start`, `end`, `categoryIds?` (previous period = the same days one unit back, §2.11.3). The skill that needs them also fills `type` and `top`, the 3 categories that changed most; the model never sees those | `transactions`, `categories` |
 | `list_transactions` | read | `start`, `end`, `type?`, `categoryIds?`, `walletIds?`, `order`, `limit ≤ 20` | `transactions`, `categories`, `wallets` |
 | `search_transactions` | read | `text`, `start`, `end`, `limit ≤ 20` (accent-folded on `note`, `receipt.merchant`) | `transactions` |
 | `query_transactions` | read | the typed query (IR) of §2.11.3: `measure`, `filters`, `groupBy`, `period`, `order`, `limit`; compiled by our code to a MongoDB aggregation (never raw MongoDB from the model) | `transactions`, `categories`, `wallets` |
@@ -724,8 +724,8 @@ Tool registry: the `agentTools` collection, from the handlers in `agent/tools/`.
 | `get_budgets` | read | `month`, `categoryIds?` | `budgets`, `transactions`, `categories` |
 | `get_budget_pace` | read | `month`, `categoryIds?` | `budgets`, `transactions` |
 | `suggest_budgets` | read | `month` (median of the last 3 months, rounded up to 50.000 ₫) | `transactions`, `budgets` |
-| `find_unusual` | read | `start`, `end` (> 3× the category's 90-day median) | `transactions` |
-| `pick_tip` | read | none (numbered rules R2, R3, R5) | `transactions`, `budgets` |
+| `find_unusual` | read | `start`, `end`, `categoryIds?` (> 3× the category's median over the 90 days before the period, at least 5 rows) | `transactions` |
+| `pick_tip` | read | none for the model: the skill fills the period and the categories the question names (numbered rules R2, R3, R5) | `transactions`, `budgets` |
 | `list_drafts` | read | none | `transactions` (status draft) |
 | `get_streak` | read | none | `transactions` |
 | `propose_action` | **write-proposal** | `kind` ∈ set_budget, copy_budgets, delete_transaction; `args` | writes `pendingActions` only |

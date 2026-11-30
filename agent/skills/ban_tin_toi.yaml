@@ -1,0 +1,35 @@
+# The evening digest (docs/02 §2.11.2 B1): today's income and spending, the drafts still waiting, what is left to spend each day of this month's budgets and the
+# logging streak, from MongoDB with no model. The cron runs it each evening with trigger: schedule and /tongket runs it now (a chat turn that names the skill).
+# It is run by name and never found by a question (searchable: false). digest.py decides when it says one line or nothing; list_drafts' ids go back in the card.
+code: ban_tin_toi
+labelVi: Bản tin tối
+labelEn: Evening digest
+description: Bản tin cuối ngày gồm thu chi hôm nay, nháp đang chờ, mức chi tối đa mỗi ngày của ngân sách và chuỗi ngày ghi chép. The evening digest, with today's income and spending, the drafts still waiting, the daily budget limit and the logging streak.
+examples:
+  - bản tin tối
+triggers: [bản tin tối, evening digest]
+searchable: false
+defaultPeriod: day
+mode: pipeline
+tools:
+  - {name: get_period_summary, ord: 1, preset: {}}
+  - {name: list_drafts, ord: 2, preset: {}}
+  - {name: get_budget_pace, ord: 3, preset: {}}
+  - {name: get_streak, ord: 4, preset: {}}
+followups:
+  - {vi: "Ngân sách còn lại", en: "Budget left"}
+  - {vi: "Tổng kết tuần này", en: "Weekly summary"}
+maxSteps: 4
+enabled: true
+version: 1
+templates:
+  vi:
+    answer: |-
+      Bản tin tối {period}:
+      {facts}
+    sources: Giao dịch đã xác nhận {range}; nháp đang chờ; ngân sách tháng này; chuỗi ghi chép
+  en:
+    answer: |-
+      Evening digest for {period}:
+      {facts}
+    sources: Confirmed transactions {range}; the drafts waiting; this month's budgets; the logging streak

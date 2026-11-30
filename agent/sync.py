@@ -21,7 +21,7 @@ def skill_fields(skill):
     return {'labelVi': skill.label_vi, 'labelEn': skill.label_en, 'description': skill.description, 'examples': skill.examples,
             'triggers': skill.triggers, 'mode': skill.mode, 'schedule': None, 'followups': skill.followups, 'maxSteps': skill.max_steps,
             'tools': [{'name': tool.name, 'ord': tool.ord, 'preset': tool.preset, 'monthShift': tool.month_shift} for tool in skill.tools], 'pairs': skill.pairs,
-            'anchored': skill.anchored, 'defaultPeriod': skill.default_period, 'enabled': skill.enabled, 'version': skill.version}
+            'anchored': skill.anchored, 'defaultPeriod': skill.default_period, 'searchable': skill.searchable, 'enabled': skill.enabled, 'version': skill.version}
 
 
 def tool_fields(tool):

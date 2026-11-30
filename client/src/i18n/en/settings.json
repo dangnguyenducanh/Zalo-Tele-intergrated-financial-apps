@@ -24,6 +24,25 @@
     "save": "Save preferences",
     "saved": "Preferences saved"
   },
+  "reminder": {
+    "title": "Reminders",
+    "where": "The digest arrives in your Telegram chat directly. On Zalo it is added to the bot's next reply to you, because Zalo does not let a bot message first. On the web it appears as a banner on your Dashboard the next time you visit.",
+    "saved": "Reminder choice saved",
+    "choices": {
+      "off": {
+        "label": "Off",
+        "help": "No reminders."
+      },
+      "daily": {
+        "label": "Every evening",
+        "help": "An evening digest around 8 pm (today's spending, drafts still waiting, your daily limit), plus the weekly and monthly reports, and drafts for your recurring bills (like rent) the evening before they are due."
+      },
+      "weekly": {
+        "label": "Weekly",
+        "help": "Only the weekly and monthly reports. No evening digest and no early over-budget warning. You still get drafts for your recurring bills (like rent) the evening before they are due."
+      }
+    }
+  },
   "password": {
     "title": "Change password",
     "currentPassword": "Current password",

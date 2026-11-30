@@ -1,0 +1,36 @@
+# Why spending changed (docs/02 §2.11.2 A3, §2.11.3 "Skills"): the period against the same days one unit before it (the one comparison rule of compare_periods), the 3
+# categories that changed most, the expenses more than 3 times their category's 90-day median and one tip from the numbered rules R2, R3 and R5, from MongoDB with no
+# model. The tip that proposes a budget comes back as card {kind: budget_tip, categoryId, limit}; nothing is written. The skill's tools take their period from the question
+# (default: this month, so "/visao" with no text is this month so far against the same days last month).
+code: giai_thich_tang_chi
+labelVi: Vì sao chi nhiều
+labelEn: Why spending changed
+description: Giải thích vì sao chi tiêu tăng hay giảm so với cùng kỳ trước, ba danh mục thay đổi nhiều nhất, khoản chi bất thường và một gợi ý. Why spending went up or down against the same days before, the three categories that changed most, the unusual expenses and one tip.
+examples:
+  - sao tháng này tiêu nhiều vậy?
+  - vì sao tuần này chi nhiều hơn
+  - khoản nào bất thường tháng này
+triggers: [/visao, vì sao, tại sao, sao tháng, sao tuần, sao hôm, sao tiêu, sao chi, tiêu nhiều vậy, chi nhiều vậy, chi nhiều hơn, tiêu nhiều hơn, giải thích, bất thường, why, explain, unusual]
+anchored: true
+mode: pipeline
+tools:
+  - {name: compare_periods, ord: 1, preset: {type: expense, top: 3}}
+  - {name: find_unusual, ord: 2, preset: {}}
+  - {name: pick_tip, ord: 3, preset: {}}
+followups:
+  - {vi: "Vì sao tháng này chi nhiều?", en: "Why is my spending up this month?"}
+  - {vi: "Có khoản chi nào bất thường không?", en: "Any unusual expenses?"}
+maxSteps: 4
+enabled: true
+version: 1
+templates:
+  vi:
+    answer: |-
+      Chi tiêu {period}{filter} so với cùng kỳ liền trước, tính các giao dịch đã xác nhận:
+      {facts}
+    sources: So sánh cùng kỳ {range}; trung vị 90 ngày của từng danh mục
+  en:
+    answer: |-
+      Spending {period}{filter} against the same days before, confirmed transactions only:
+      {facts}
+    sources: Same-days comparison {range}; the 90-day median of each category

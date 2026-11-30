@@ -76,6 +76,14 @@ export function readFixes(text, { categories = [], wallets = [], now = new Date(
   return { changes, guessed: Boolean(found?.guessed) };
 }
 
+// "/ngansach ăn uống 3tr" (its text after the command) → { name: 'ăn uống', amount: 3000000 }: the amount is read by the parser's own rules ("150k", "1,5tr",
+// "2.500.000"; the last one written, so a category name with a number in it keeps it) and the rest is the category's name. null when there is no amount.
+export function readBudget(text) {
+  const words = wordsOf(text);
+  const found = amountCandidates(words.map(toKey), new Set(), new Set()).at(-1);
+  return found ? { name: words.filter((_, i) => !found.indexes.includes(i)).join(' '), amount: found.value } : null;
+}
+
 // "chia 4" → 4: the words "chia" and a whole number from 2 to 50 are used up, so the N is never an amount
 // ("chia 1" and "chia 51" are not a split and stay in the note). null when there is no such pair.
 function findSplit(keys, used) {

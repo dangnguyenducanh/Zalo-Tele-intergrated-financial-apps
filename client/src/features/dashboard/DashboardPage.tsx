@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link as RouterLink } from 'react-router';
 import { useAppSelector } from '@/app/hooks';
 import { useAuth } from '@/auth/useAuth';
+import AssistantButton from '@/features/assistant/AssistantButton';
 import MoneyText from '@/components/MoneyText';
 import MonthPicker from '@/components/MonthPicker';
 import QuickAdd from '@/components/QuickAdd';
@@ -17,6 +18,7 @@ import { formatDate, formatMoney } from '@/i18n/format';
 import { GRADIENT, moneySx } from '@/theme/theme';
 import { vnToday } from '@/utils/vnToday';
 import { CategoryBreakdown, MonthCompare } from './Charts';
+import NoticeBanner from './NoticeBanner';
 import { useGetByCategoryQuery, useGetDailyQuery, useGetSummaryQuery, type MonthSummary } from './statsApi';
 import { previousMonth } from './weekly';
 
@@ -49,11 +51,15 @@ export default function DashboardPage() {
         <Typography variant="h4" component="h1" sx={{ typography: { xs: 'h5', sm: 'h4' } }}>
           {t('common:home.title', { name: user?.name })}
         </Typography>
-        <MonthPicker />
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          <AssistantButton />
+          <MonthPicker />
+        </Stack>
       </Stack>
 
       <QuickAdd />
 
+      <NoticeBanner />
       {drafts && drafts.total > 0 && (
         <Alert
           severity="info"

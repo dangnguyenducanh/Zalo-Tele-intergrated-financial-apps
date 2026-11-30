@@ -19,14 +19,15 @@ export default {
     'Câu hỏi (ví dụ: /hoi tháng này ăn uống hết bao nhiêu) không được ghi thành khoản chi.',
     'Chia hoá đơn: "cơm 1tr2 chia 4", hoặc gửi "chia 3" khi có khoản nháp đang chờ.',
     'Sửa nhanh: "/sua 50k", "/sua mm hôm qua", "/sua ăn uống" (số tiền, ví, ngày, danh mục). Gõ "hoàn tác" để xoá khoản vừa lưu, "khôi phục" nếu xoá nhầm.',
-    'Lệnh: /today (hôm nay), /month (tháng này), /dubao (dự báo ngân sách), /hoi (câu hỏi), /sua (sửa), /lang vi|en, /help',
+    'Lệnh: /today (hôm nay), /month (tháng này), /dubao (dự báo ngân sách), /visao (vì sao chi nhiều hơn), /ngansach <danh mục> <số tiền> (đặt ngân sách tháng này), /hoi (câu hỏi), /sua (sửa), /tongket (tổng kết hôm nay), /tuan (tổng kết tuần), /thang (tổng kết tháng), /chep (chép ngân sách tháng trước), /dunggoiy (dùng ngân sách gợi ý), /nhac toi|tuan|tat (nhắc), /dinhky (khoản định kỳ), /lang vi|en, /help',
   ].join('\n'),
   expense: 'Chi',
   income: 'Thu',
   draft: (summary) => `📝 ${summary}`,
   replyHint: 'Trả lời "ok" để lưu, "huy" để huỷ, hoặc chỉ số tiền đúng (ví dụ 55k) để sửa.',
   nextPending: (summary) => `⏭️ Khoản nháp tiếp theo đang chờ: ${summary}`,
-  buttons: { save: '✅ Lưu', discard: '❌ Huỷ', edit: '✏️ Sửa' },
+  // `copyBudgets` and `useSuggested` are the two buttons under the monthly report (B4); `month` is the number of the month whose budgets are copied (11 → "T11").
+  buttons: { save: '✅ Lưu', discard: '❌ Huỷ', edit: '✏️ Sửa', copyBudgets: (month) => `📋 Chép T${month}`, useSuggested: '✨ Dùng gợi ý', setBudget: (limit) => `💰 Đặt ${limit}`, yes: '✅ Đồng ý', no: '✖️ Thôi' },
   readingReceipt: '🧾 Đang đọc hoá đơn…',
   receiptItems: ({ count, reconciled }) => `🧾 ${count} dòng hàng · ${reconciled ? 'cộng lại khớp tổng tiền' : 'cộng lại không khớp tổng tiền, hãy kiểm tra'}`,
   receiptUnavailable: 'Chưa đọc được hoá đơn vì dịch vụ đọc hoá đơn không phản hồi. Hãy gõ số tiền, ví dụ: siêu thị 125k',
@@ -64,7 +65,36 @@ export default {
   paceDate: (day, month) => `${dd(day)}/${dd(month)}`,
   paceTooEarly: ({ day, from }) => `Dự báo chỉ có từ ngày ${from} của tháng (hôm nay là ngày ${day}): mới vài ngày thì chưa đủ số liệu để đoán.`,
   paceNoBudget: 'Tháng này chưa có ngân sách nên chưa có gì để dự báo. Hãy đặt ngân sách trên trang Ngân sách của web.',
+  // B2, the early warning that starts the evening digest (docs/02 §2.11.2). `overDate` is null when the straight-line month never goes over its limit.
+  earlyWarning: ({ name, percent, day, projectedEnd, limit, overDate, perDay, daysLeft }) =>
+    `⚠️ Ngân sách "${name}" mới dùng ${percent}% sau ${day} ngày, nhưng theo nhịp này cuối tháng ≈ ${projectedEnd} / ${limit}${overDate ? ` (vượt khoảng ${overDate})` : ''}.\n` +
+    `Để vừa: ${paceDaily(perDay)} trong ${daysLeft} ngày còn lại.`,
+  // /chep and /dunggoiy (B4): `month` is 'MM/YYYY'. They say what was created and what was left as it was.
+  copyDone: ({ month, count }) => `Đã tạo ${count} ngân sách cho ${month} (ngân sách đã có giữ nguyên).`,
+  copyNothing: ({ from, to }) => `Không có ngân sách nào để chép: tháng ${from} chưa đặt ngân sách nào, hoặc tháng ${to} đã có hết.`,
+  suggestDone: ({ month, count, kept }) => `Đã tạo ${count} ngân sách gợi ý cho ${month} (theo trung vị 3 tháng trước)${kept > 0 ? `; ${kept} ngân sách đã có giữ nguyên` : ''}.`,
+  suggestAllThere: ({ month }) => `Tháng ${month} đã có đủ các ngân sách gợi ý, không đổi gì.`,
+  suggestNothing: ({ month }) => `Chưa có chi tiêu nào trong 3 tháng trước tháng ${month} để gợi ý ngân sách.`,
+  // /ngansach and the tip button of /visao (docs/02 §2.11.2 A3). `month` is 'MM/YYYY'; `old` is null when the category has no budget that month.
+  budgetUsage: 'Dùng: /ngansach <danh mục> <số tiền>, ví dụ: /ngansach ăn uống 3tr (đặt ngân sách tháng này cho danh mục chi đó).',
+  budgetNoCategory: (name) => `Không thấy danh mục chi "${name}". Gõ đúng tên một danh mục chi của bạn, ví dụ: /ngansach ăn uống 3tr`,
+  budgetGone: 'Không tìm thấy danh mục này nữa nên mình không đặt ngân sách.',
+  budgetCreated: ({ name, month, limit }) => `✅ Đã đặt ngân sách "${name}" tháng ${month}: ${limit}.`,
+  budgetChanged: ({ name, month, old, limit }) => `✅ Đã đổi ngân sách "${name}" tháng ${month} từ ${old} thành ${limit}.`,
+  budgetSame: ({ name, month, limit }) => `Ngân sách "${name}" tháng ${month} đã là ${limit}, không đổi gì.`,
+  budgetAsk: ({ name, month, limit, old }) => (old ? `Đặt ngân sách "${name}" tháng ${month} thành ${limit} (đang là ${old})?` : `Đặt ngân sách "${name}" tháng ${month} là ${limit}?`),
+  budgetCancelled: 'Đã bỏ qua, ngân sách không đổi.',
+  budgetTipHint: (command) => `Để đặt ngân sách này, gõ: ${command}`,
   languageSet: 'Đã chuyển sang tiếng Việt.',
+  // /nhac (docs/02 §2.11.2 B1): the reply says what was chosen, then (notifyHow*) where it arrives on this chat app. Off needs no "where".
+  notifyDaily: '🔔 Đã bật bản tin buổi tối: khoảng 20:00 mình gửi tổng kết ngày (chi tiêu hôm nay, khoản nháp đang chờ, hạn mức mỗi ngày, chuỗi ngày ghi chép), cùng báo cáo tuần và tháng, và nháp cho các khoản định kỳ (như tiền nhà) vào tối hôm trước ngày đến hạn. Tắt bằng /nhac tat.',
+  notifyWeekly: '🔔 Đã chọn báo cáo tuần: mình gửi báo cáo tuần và tháng, không gửi bản tin mỗi tối, nhưng vẫn soạn nháp cho các khoản định kỳ (như tiền nhà) vào tối hôm trước ngày đến hạn. Đổi bằng /nhac toi hoặc /nhac tat.',
+  notifyOff: '🔕 Đã tắt nhắc. Gõ /nhac toi để bật lại bản tin buổi tối.',
+  notifyHowTelegram: 'Mình gửi thẳng vào chat này.',
+  notifyHowZalo: 'Zalo không cho bot nhắn trước, nên mình gửi kèm tin trả lời tiếp theo của bạn.',
+  notifyUsage: 'Dùng: /nhac toi (bản tin mỗi tối), /nhac tuan (báo cáo tuần và tháng), /nhac tat (tắt).',
+  // /tongket on a day that has nothing to report (the evening digest says nothing then).
+  digestQuiet: 'Hôm nay chưa có khoản chi nào và không có khoản nháp đang chờ.',
   nothingToSplit: 'Không có khoản nháp nào đang chờ để chia. Hãy gửi khoản trước, ví dụ: cơm 1tr2 chia 4',
   fixed: (summary) => `✏️ Đã sửa: ${summary}`,
   nothingToFix: 'Không có khoản nào để sửa: không có khoản nháp đang chờ và không có khoản nào vừa lưu trong 15 phút qua.',
@@ -79,4 +109,13 @@ export default {
   learned: ({ name, word }) => `Đã chuyển sang ${name} và ghi nhớ "${word}". Lần sau mình tự xếp (sửa ở trang Danh mục).`,
   moved: ({ name }) => `Đã chuyển sang ${name}.`,
   hasCategory: 'Khoản này đã có danh mục rồi.',
+  // B3 (docs/02 §2.11.2): the recurring-bill draft the cron prepares, and /dinhky. `name` is the first 2 words of the bill's note.
+  recurringLead: (name) => `🔁 Ngày mai bạn thường chi "${name}". Nháp sẵn, kiểm tra rồi lưu nhé:`,
+  recurringHeader: '🔁 Khoản định kỳ trong 180 ngày qua:',
+  recurringItem: ({ name, amount, every, next, confidence, count }) => `• ${name} ~${amount} · ~${every} ngày/lần · lần tới ~${next} · tin cậy ${confidence} (${count} lần)`,
+  recurringNone: 'Chưa thấy khoản định kỳ nào chắc chắn. Mình cần một khoản ghi từ 3 lần trở lên, cách nhau đều đặn, trong 180 ngày qua.',
+  recurringOn: 'Tối hôm trước ngày đến hạn mình soạn sẵn một nháp cho từng khoản; bạn xem rồi mới lưu.',
+  recurringOff: 'Nhắc nhở đang tắt nên mình chưa soạn nháp. Gõ /nhac toi hoặc /nhac tuan để bật: mình soạn sẵn nháp vào tối hôm trước ngày đến hạn, bạn xem rồi mới lưu.',
+  // The reply to a bare 1-3 (or an old button) once the assistant's "which one?" ran out (docs/02 §2.11.3): never a draft.
+  askBackExpired: 'Câu hỏi đã hết hạn, hãy hỏi lại',
 };

@@ -1,7 +1,7 @@
 # compare_periods(start, end, unit?, categoryIds?): income and expense of a period against the period before it (docs/02 §2.11.3 "Number rules").
 # The rule is the one of compareRange() in server/src/utils/vnTime.js and of the Dashboard's MonthCompare (sameDays.ts); all three are tested on
 # shared/fixtures/compare-range.json. `unit` is what period.py knows about the phrase (day, week, month, year): the model never sets it, so it is
-# left out of the schema the model is shown (Tool.hidden).
+# left out of the schema the model is shown (Tool.hidden). With `top`, the answer also names the categories whose total changed most (A3, "why did I spend more").
 from calendar import monthrange
 from datetime import date, timedelta
 from typing import Literal
@@ -10,10 +10,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..money import money
 from .get_period_summary import day_start
+from .registry import Limit
 from .scope import MAX_TIME_MS, ObjectIdText, category_name, confirmed, own_ids
 
 UNITS = ('day', 'week', 'month', 'year')
-LABELS = {'vi': {'expense': 'Chi', 'income': 'Thu', 'versus': 'so với cùng kỳ trước'}, 'en': {'expense': 'Expense', 'income': 'Income', 'versus': 'vs the period before'}}
+LABELS = {'vi': {'expense': 'Chi', 'income': 'Thu', 'versus': 'so với cùng kỳ trước', 'change': 'Thay đổi', 'other': 'Khác'},
+          'en': {'expense': 'Expense', 'income': 'Income', 'versus': 'vs the period before', 'change': 'Change', 'other': 'Other'}}
 
 
 def days_in_month(year, month):
@@ -89,6 +91,8 @@ class Args(BaseModel):
     end: date  # included
     unit: Literal['day', 'week', 'month', 'year'] | None = None  # from period.py, never from the model
     categoryIds: list[ObjectIdText] = Field(default_factory=list, max_length=20)
+    type: Literal['expense', 'income'] | None = None  # only this flow in the answer (none: both, or those of the categories asked for)
+    top: Limit | None = None  # also the categories whose total of `type` (expense when it is not given) changed most
 
     @model_validator(mode='after')
     def in_order(self):
@@ -105,6 +109,21 @@ def flows(ctx, first, last, ids):
     rows = ctx.db['transactions'].aggregate([{'$match': match}, {'$group': {'_id': '$type', 'total': {'$sum': '$amount'}}}], maxTimeMS=MAX_TIME_MS)
     totals = {row['_id']: round(row['total']) for row in rows}
     return {'income': totals.get('income', 0), 'expense': totals.get('expense', 0)}
+
+
+def category_totals(ctx, first, last, kind, ids=()):
+    """{categoryId: total} in whole dong of the confirmed rows of `kind` over the days first..last (of the categories `ids` when given)."""
+    match = {**confirmed(ctx), 'type': kind, 'occurredAt': {'$gte': day_start(first), '$lt': day_start(last + timedelta(days=1))}}
+    if ids:
+        match['categoryId'] = {'$in': ids}
+    rows = ctx.db['transactions'].aggregate([{'$match': match}, {'$group': {'_id': '$categoryId', 'total': {'$sum': '$amount'}}}], maxTimeMS=MAX_TIME_MS)
+    return {row['_id']: round(row['total']) for row in rows}
+
+
+def biggest_changes(now, before, top):
+    """[(categoryId, now, before)] for the `top` categories whose total changed most, either way and by the size of the change; one that did not change is left out."""
+    moves = [(cid, now.get(cid, 0), before.get(cid, 0)) for cid in {*now, *before}]
+    return sorted((move for move in moves if move[1] != move[2]), key=lambda move: (-abs(move[1] - move[2]), str(move[0])))[:top]
 
 
 def days_text(first, last):
@@ -148,9 +167,18 @@ def handle(ctx, args):
     now, before = flows(ctx, first, last, ids), flows(ctx, before_first, before_last, ids)
     labels = LABELS.get(ctx.language, LABELS['vi'])
     named = ' · ' + ', '.join(category_name(row, ctx.language) for row in rows) if rows else ''
-    shown = [flow for flow in ('expense', 'income') if not rows or any(row.get('type') == flow for row in rows)]
+    shown = [flow for flow in ('expense', 'income') if args.type in (None, flow) and (not rows or any(row.get('type') == flow for row in rows))]
     vs = 'so với' if ctx.language == 'vi' else 'vs'
     facts = [{'id': flow, 'label': f"{labels[flow]}{named} {labels['versus']}",
               'display': f"{money(now[flow], ctx.language)} ({days_text(first, last)}) {vs} {money(before[flow], ctx.language)} ({days_text(before_first, before_last)}), "
                          f"{change_text(flow, now[flow], before[flow], ctx.language)}"} for flow in shown]
-    return {'current': {'from': first.isoformat(), 'to': last.isoformat(), **now}, 'previous': {'from': before_first.isoformat(), 'to': before_last.isoformat(), **before}}, facts
+    data = {'current': {'from': first.isoformat(), 'to': last.isoformat(), **now}, 'previous': {'from': before_first.isoformat(), 'to': before_last.isoformat(), **before}}
+    if args.top:
+        kind = args.type or 'expense'
+        moves = biggest_changes(category_totals(ctx, first, last, kind, ids), category_totals(ctx, before_first, before_last, kind, ids), args.top)
+        names = {row['_id']: row for row in ctx.db['categories'].find(
+            {'userId': ctx.user_id, '_id': {'$in': [cid for cid, _, _ in moves]}}, {'name': 1, 'names': 1}, max_time_ms=MAX_TIME_MS)}  # a deleted one too
+        facts += [{'id': str(cid), 'label': f"{labels['change']} · {category_name(names.get(cid, {}), ctx.language) or labels['other']}",
+                   'display': f"{money(n, ctx.language)} {vs} {money(b, ctx.language)}, {change_text(kind, n, b, ctx.language)}"} for cid, n, b in moves]
+        data['categories'] = [{'categoryId': str(cid), 'now': n, 'before': b} for cid, n, b in moves]
+    return data, facts

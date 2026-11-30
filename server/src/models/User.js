@@ -12,6 +12,9 @@ const userSchema = new mongoose.Schema(
     language: { type: String, enum: ['vi', 'en'], default: 'vi' },
     theme: { type: String, enum: ['light', 'dark', 'system'], default: 'system' },
     defaultWalletId: { type: mongoose.Schema.Types.ObjectId, ref: 'Wallet', default: null },
+    // The evening reminder (docs/02 §2.11.2 B1, decision D21): off, or daily (the evening digest, plus the weekly and monthly reports), or
+    // weekly (the weekly and monthly reports only). The cron reads it; `/nhac toi|tuan|tat` and PATCH /users/me write it.
+    notify: { type: String, enum: ['off', 'daily', 'weekly'], default: 'off' },
     // When every session was last revoked (theft or admin lock). A refresh that was already under way checks it (BUG-006).
     sessionsRevokedAt: { type: Date, default: null },
   },

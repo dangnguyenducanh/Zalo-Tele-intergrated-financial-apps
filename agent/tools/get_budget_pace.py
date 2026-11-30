@@ -11,6 +11,10 @@ from .scope import MonthText, ObjectIdText
 PACE_FROM_DAY = 5  # a straight-line projection from fewer days overstates early-month spending such as rent
 MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 LABELS = {'vi': 'Dự báo', 'en': 'Forecast'}
+WHY = {  # what a forecast question is told when there is no pace to show (`explain`)
+    'vi': {'no_budget': 'chưa đặt ngân sách nào cho tháng này', 'past': 'chỉ dự báo được tháng hiện tại', 'early': f'dự báo chỉ có từ ngày {PACE_FROM_DAY} của tháng'},
+    'en': {'no_budget': 'no budget set for this month', 'past': 'only the current month can be forecast', 'early': f'the forecast starts on day {PACE_FROM_DAY} of the month'},
+}
 
 
 def pace(spent, limit, day, days_in_month):
@@ -33,6 +37,7 @@ class Args(BaseModel):
     model_config = ConfigDict(extra='forbid')
     month: MonthText  # 'YYYY-MM': only the current Vietnam month has a pace
     categoryIds: list[ObjectIdText] = Field(default_factory=list, max_length=20)
+    explain: bool = False  # the forecast skill sets it: with no pace to show, one line says why instead of nothing (the digest and the budgets skill leave it off)
 
 
 def sentence(row, month_number, language):
@@ -58,5 +63,8 @@ def handle(ctx, args):
         row['pace'] = pace(row['spent'], row['limit'], ctx.today.day, monthrange(year, number)[1]) if current else None
     facts = [{'id': 'overall' if row['categoryId'] is None else str(row['categoryId']), 'label': f"{LABELS.get(ctx.language, LABELS['vi'])} · {row['name']}",
               'display': sentence(row, number, ctx.language)} for row in rows if row['pace']]
+    if args.explain and not facts:
+        why = WHY.get(ctx.language, WHY['vi'])
+        facts = [{'id': 'none', 'label': LABELS.get(ctx.language, LABELS['vi']), 'display': why['no_budget'] if not rows else why['early'] if current else why['past']}]
     data = [{'categoryId': None if row['categoryId'] is None else str(row['categoryId']), **{key: row[key] for key in ('name', 'limit', 'spent', 'pace')}} for row in rows]
     return {'month': args.month, 'budgets': data}, facts

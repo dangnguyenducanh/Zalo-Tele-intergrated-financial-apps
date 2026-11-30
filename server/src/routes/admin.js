@@ -11,6 +11,7 @@ import {
   updateTemplate,
   updateUser,
 } from '../services/admin.js';
+import { runDaily } from '../services/cron.js';
 import { keywordList, uiText } from './categories.js';
 
 // /api/admin/* (docs/04 §4.4 Admin): only admins get past this line, everyone else gets 403 FORBIDDEN.
@@ -64,6 +65,11 @@ router.delete('/categories/:id', async (req, res) => {
 
 router.get('/stats', async (req, res) => {
   res.json(await systemStats());
+});
+
+// "Chạy ngay" (docs/02 §2.11.2): the daily cron's loop, run now. Crons don't fire locally, and the demo needs it. A second press sends nothing again.
+router.post('/cron/daily', async (req, res) => {
+  res.json(await runDaily());
 });
 
 export default router;

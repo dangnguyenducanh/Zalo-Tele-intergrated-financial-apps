@@ -80,7 +80,7 @@ class ToolRegistry:
             args = tool.args(**merged)
         except (ValidationError, TypeError):
             return done('INVALID_ARGS')
-        clean = args.model_dump(mode='json')
+        clean = args.model_dump(mode='json', by_alias=True)  # the names the model used: a field with an alias (`from`) is logged under it
         try:
             data, facts = POOL.submit(tool.handler, ctx, args).result(timeout=min(tool.timeout_ms / 1000, left))
         except FutureTimeout:

@@ -24,9 +24,9 @@ from bson import ObjectId
 from langgraph.graph import END, START, StateGraph
 from pymongo.errors import DuplicateKeyError
 
-from . import askback, lexicon, routing, texts
+from . import askback, digest, lexicon, routing, texts
 from .routing import cosine
-from .tools.period import VN, count_in, default_period, find_period, period_in, unit_of, week_period, words_of
+from .tools.period import VN, count_in, day_period, default_period, find_period, period_in, unit_of, week_period, words_of
 from .tools.registry import MAX_LIMIT, ToolContext
 from .tools.scope import MAX_TIME_MS
 
@@ -41,6 +41,11 @@ ACCEPTS = {'category': 'categoryIds', 'wallet': 'walletIds'}  # the tool argumen
 
 class Duplicate(Exception):
     """The same requestId for this user arrived twice: the answer to the first one stands (409 DUPLICATE)."""
+
+
+class ScheduledTurnFailed(Exception):
+    """A scheduled turn could not run its skill (a tool failed, or the skill is unknown): the turn ends as a 500 and leaves no row, so Express skips this user's
+    message this run instead of sending a help text or a "try again" line nobody asked for."""
 
 
 class TurnState(TypedDict, total=False):
@@ -83,6 +88,7 @@ class TurnState(TypedDict, total=False):
     plan: list
     toolCalls: list
     facts: list
+    results: dict  # {tool name: the data it returned}: what digest.py judges the evening digest by (not stored: the facts and the tool calls are)
     answer: str
     sources: list
     action: dict | None
@@ -115,7 +121,7 @@ def new_state(request, turn_id, deps, started=None):
         language=request.language, today=request.today, month=request.month, allowLlm=request.allowLlm,
         deadline=started + BUDGET_SECONDS.get(request.channel, 25), command=False, blocked=None, user=None, categories=[], wallets=[],
         history=[], pendingAction=None, standalone=None, period=None, periodNamed=False, count=None, entities=[], ties=[], reply=None, queryVector=None,
-        memories=[], candidates=[], retrieval='none', skillCode=None, askBack=None, filters=[], skipped=[], plan=[], toolCalls=[], facts=[], answer='', sources=[], action=None, card=None, followups=[], route='rules',
+        memories=[], candidates=[], retrieval='none', skillCode=None, askBack=None, filters=[], skipped=[], plan=[], toolCalls=[], facts=[], results={}, answer='', sources=[], action=None, card=None, followups=[], route='rules',
         guard='pass', steps=[], timingsMs=[])
 
 
@@ -134,9 +140,10 @@ def day_start(now):
     return local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
 
 
-def pipeline_skills(deps):
-    """The skills this turn may run: enabled, and pipeline ones (agent mode needs the model, which arrives with T63)."""
-    return {code: skill for code, skill in deps.skills.items() if skill.enabled and skill.mode == 'pipeline'}
+def pipeline_skills(deps, asked=False):
+    """The skills this turn may run: enabled, and pipeline ones (agent mode needs the model, which arrives with T63). `asked`: only those a free question may
+    find; the evening digest is run by name (the cron, /tongket) and no question lands on it."""
+    return {code: skill for code, skill in deps.skills.items() if skill.enabled and skill.mode == 'pipeline' and (skill.searchable or not asked)}
 
 
 # ---- nodes ----
@@ -197,7 +204,7 @@ def rewrite_question(state, deps):
         return {'standalone': reply['question'], 'period': reply['period'], 'periodNamed': reply['named'], 'entities': reply['entities'],
                 'skillCode': reply['skill'], 'retrieval': 'direct', 'reply': reply, 'count': count_in(reply['question'])}
     named = period_in(state['text'], state['today'])
-    entities, ties = lexicon.link(find_period(words_of(state['text'])).rest, state['categories'], state['wallets'], state['language'])
+    entities, ties = lexicon.link(lexicon.without_anchors(find_period(words_of(state['text'])).rest, pipeline_skills(deps, asked=True)), state['categories'], state['wallets'], state['language'])
     return {'standalone': state['text'], 'period': named or default_period(state['today'], state['month']), 'periodNamed': named is not None,
             'count': count_in(state['text']), 'entities': entities, 'ties': ties, 'reply': reply}
 
@@ -223,7 +230,7 @@ def recall_memory(state, deps):
 
 def find_skills(state, deps):
     """The hybrid search of routing.py over the enabled pipeline skills: the top 3 with scores, and `direct`, `choose` or `none`."""
-    retrieval, candidates = routing.rank(state['standalone'] or '', state['entities'], pipeline_skills(deps), deps.vectors, state['queryVector'])
+    retrieval, candidates = routing.rank(state['standalone'] or '', state['entities'], pipeline_skills(deps, asked=True), deps.vectors, state['queryVector'])
     return {'candidates': candidates, 'retrieval': retrieval, 'skillCode': candidates[0]['code'] if retrieval == 'direct' else None}
 
 
@@ -241,15 +248,19 @@ def plan_skill(skill, state, deps):
     takes = [set(deps.registry.tools[tool.name].args.model_fields) for tool in skill.tools]
     uses = lambda argument: any(argument in fields for fields in takes)
     language, period, today = state['language'], state['period'], state['today']
+    searching = uses('text')  # a search skill: the words of the question are the text to find, so a word that names a category or a wallet is part of it, not a condition
+    search = lexicon.search_text(state['standalone'] or state['text'], skill.triggers) if searching else None
     used = [entity for entity in state['entities'] if uses(ACCEPTS[entity['kind']])]
-    skipped = [texts.entity_label(entity, language) for entity in state['entities'] if entity not in used]
-    skipped += [texts.tie_label(tie['entities'], language) for tie in state['ties']]
+    skipped = [] if searching else [texts.entity_label(entity, language) for entity in state['entities'] if entity not in used]
+    skipped += [] if searching else [texts.tie_label(tie['entities'], language) for tie in state['ties']]
     if state['periodNamed'] and not (uses('start') or (uses('month') and period.unit == 'month')):
         skipped.append(texts.describe(period, language))
         period = default_period(today, state['month']) if uses('month') else period
     if state['count'] and state['count'] > MAX_LIMIT and uses('limit'):
         skipped.append(texts.capped_count(state['count'], MAX_LIMIT, language))
-    values = {'start': period.start.isoformat(), 'end': period.end.isoformat(), 'unit': unit_of(period), 'limit': state['count'],
+    if searching and not search:
+        return [], used, skipped, period  # nothing to find: no tool runs, and the skill's `empty` line asks what to find
+    values = {'start': period.start.isoformat(), 'end': period.end.isoformat(), 'unit': unit_of(period), 'limit': state['count'], 'text': search,
               'month': f'{period.start:%Y-%m}' if period.unit == 'month' else f'{today:%Y-%m}'}  # a week or a day: the pace and the budgets are of today's month
     plan = []
     for tool, fields in zip(skill.tools, takes):
@@ -280,6 +291,8 @@ def decide(state, deps):
         period = state['period']
     elif skill.default_period == 'week':
         period = week_period(state['today'])
+    elif skill.default_period == 'day':
+        period = day_period(state['today'])
     else:
         period = state['period'] or default_period(state['today'], state['month'])
     plan, used, skipped, period = plan_skill(skill, {**state, 'period': period}, deps)
@@ -290,7 +303,7 @@ def act(state, deps):
     """Run the planned tools through the registry. A failed tool is a step with ok: false, never a crash. (A confirm has
     no tool to run: Express did the write before it called us.)"""
     context = ToolContext(user_id=state['userId'], today=state['today'], language=state['language'], deadline=state['deadline'], db=deps.db)
-    calls, facts = [], []
+    calls, facts, results = [], [], {}
     for step in state['plan']:
         result = deps.registry.call(step['tool'], step['args'], step['preset'], context)
         call = {'tool': step['tool'], 'args': result.args, 'ok': result.ok, 'ms': result.ms}
@@ -298,11 +311,12 @@ def act(state, deps):
             call['error'] = result.error
         calls.append(call)
         facts += result.facts
+        results[step['tool']] = result.data
         extra = f' error={result.error}' if result.error else ''
         log.info('request=%s node=act ms=%d tool=%s%s', state['turnId'], result.ms, step['tool'], extra)
         if result.dropped:
             log.info('request=%s node=act tool=%s guard=dropped_args', state['turnId'], step['tool'])
-    return {'toolCalls': calls, 'facts': facts if all(c['ok'] for c in calls) else []}
+    return {'toolCalls': calls, 'facts': facts if all(c['ok'] for c in calls) else [], 'results': results}
 
 
 def generate_answer(state, deps):
@@ -310,6 +324,8 @@ def generate_answer(state, deps):
     everything else."""
     language, blocked, pending, reply = state['language'], state['blocked'], state['pendingAction'], state['reply']
     skill = deps.skills.get(state['skillCode'])
+    if state['trigger'] == 'schedule' and (skill is None or any(not call['ok'] for call in state['toolCalls'])):
+        raise ScheduledTurnFailed
     if blocked == 'capped':
         return {'answer': texts.cap_line(CAPS[state['channel']], language), 'route': 'capped', 'facts': [], 'sources': []}
     if blocked == 'too_long':
@@ -324,6 +340,10 @@ def generate_answer(state, deps):
         return {'answer': texts.ask_back(state['askBack']['question'], state['askBack']['options'], language), 'facts': [], 'sources': []}
     if skill and any(not call['ok'] for call in state['toolCalls']):
         return {'answer': texts.failed(language), 'facts': [], 'sources': []}
+    if skill and skill.code == digest.SKILL:
+        verdict = digest.verdict(state['results'])
+        if verdict != 'send':  # one line, or '' for nothing: Express sends nothing for an empty text
+            return {'answer': texts.nudge(language) if verdict == 'nudge' else '', 'facts': [], 'sources': []}
     if skill and state['facts']:
         template, period = skill.templates[language], state['period']
         facts = '\n'.join(f"- {fact['label']}: {fact['display']}" for fact in state['facts'])
@@ -331,8 +351,12 @@ def generate_answer(state, deps):
         filters = ' · ' + ', '.join(entity['name'] for entity in state['filters']) if state['filters'] else ''
         answer = template['answer'].format(period=texts.describe(period, language), facts=facts, filter=filters)
         skipped = [texts.skipped(state['skipped'], language)] if state['skipped'] else []
-        return {'answer': '\n'.join([answer, *skipped, f'{texts.SOURCE[language]}: {"; ".join(sources)}']), 'sources': sources}
-    examples = [example for row in zip_longest(*(one.examples for one in pipeline_skills(deps).values())) for example in row if example]
+        drafts = [draft['id'] for draft in state['results'].get('list_drafts', {}).get('drafts', [])]  # a skill that listed the waiting drafts hands Express their ids
+        card = state['results'].get('pick_tip', {}).get('card') or ({'kind': 'drafts', 'ids': drafts} if drafts else None)  # or the budget the tip proposes (a proposal: nothing is written)
+        return {'answer': '\n'.join([answer, *skipped, f'{texts.SOURCE[language]}: {"; ".join(sources)}']), 'sources': sources, 'card': card}
+    if skill and skill.templates[language].get('empty') and not state['plan']:  # the skill had nothing to run (a search with no text): its own line, not the help text
+        return {'answer': skill.templates[language]['empty'], 'facts': [], 'sources': []}
+    examples = [example for row in zip_longest(*(one.examples for one in pipeline_skills(deps, asked=True).values())) for example in row if example]
     return {'answer': texts.help_text(examples, language), 'facts': [], 'sources': []}
 
 
@@ -353,7 +377,7 @@ def save_turn(state, deps):
     """Complete the row that ingress inserted: the answer and everything that led to it."""
     done = {'standalone': state['standalone'], 'skill': state['skillCode'], 'retrieval': state['retrieval'], 'toolCalls': state['toolCalls'],
             'facts': state['facts'], 'sources': state['sources'], 'followups': state['followups'], 'card': state['card'],
-            'askBack': state['askBack'], 'answer': state['answer'], 'route': state['route'], 'guard': state['guard'], 'steps': state['steps'], 'timingsMs': state['timingsMs']}
+            'askBack': state['askBack'], 'answer': state['answer'] or None, 'route': state['route'], 'guard': state['guard'], 'steps': state['steps'], 'timingsMs': state['timingsMs']}
     deps.db['agentTurns'].update_one({'userId': state['userId'], 'requestId': state['requestId']}, {'$set': done})
     return {}
 

@@ -15,6 +15,11 @@
   "drafts_one": "{{count}} draft transaction is waiting for confirmation.",
   "drafts_other": "{{count}} draft transactions are waiting for confirmation.",
   "openInbox": "Review drafts",
+  "notice": {
+    "title": "Message from the bot",
+    "openInbox": "Open Bot inbox",
+    "dismiss": "Seen, dismiss the message"
+  },
   "budgetAlert": {
     "title": "Budgets to watch",
     "open": "See budgets"

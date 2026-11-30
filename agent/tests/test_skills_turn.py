@@ -18,7 +18,7 @@ from agent.tools import default_registry
 from turn_helpers import (NOW, STATS, FakeChatModel, ask, en_money, fixture_balance, make_user, make_wallet, seed_stats, seed_wallets, turn_row,
                           vi_money)
 
-SKILLS = load_skills(default_registry())
+SKILLS = {code: skill for code, skill in load_skills(default_registry()).items() if skill.searchable}  # the skills a question can find: the evening digest (T52) is run by name only
 FIND = ['ingress', 'load_context', 'rewrite_question', 'recall_memory', 'find_skills']
 PIPELINE = [*FIND, 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
 ASK_BACK = [*FIND, 'decide', 'generate_answer', 'guard_output', 'suggest_followups', 'save_turn']

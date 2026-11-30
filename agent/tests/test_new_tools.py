@@ -56,7 +56,7 @@ def test_the_week_so_far_is_compared_with_the_same_days_of_the_week_before(mongo
     user = make_user(world)
     seed_stats(world, user)
     result = call(mongo, agent_db.name, user, 'compare_periods', WEEK)
-    assert result.ok and result.args == {'start': '2026-11-23', 'end': '2026-11-29', 'unit': 'week', 'categoryIds': []}
+    assert result.ok and result.args == {'start': '2026-11-23', 'end': '2026-11-29', 'unit': 'week', 'categoryIds': [], 'type': None, 'top': None}
     assert result.data == {'current': {'from': '2026-11-23', 'to': '2026-11-25', 'income': 0, 'expense': 300_000},
                            'previous': {'from': '2026-11-16', 'to': '2026-11-18', 'income': 0, 'expense': 0}}
     assert [f['id'] for f in result.facts] == ['expense', 'income']

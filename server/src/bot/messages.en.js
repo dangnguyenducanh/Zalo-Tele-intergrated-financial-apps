@@ -18,14 +18,15 @@ export default {
     'A question (e.g. /hoi how much did I spend on food this month) is never recorded as an expense.',
     'Split a bill: "dinner 1tr2 chia 4", or send "chia 3" while a draft is waiting.',
     'Quick fix: "/sua 50k", "/sua mm yesterday", "/sua food" (amount, wallet, date, category). Send "hoàn tác" (or "undo") to delete the last saved item, "khôi phục" if that was a mistake.',
-    'Commands: /today, /month, /dubao (budget forecast), /hoi (a question), /sua (fix), /lang vi|en, /help',
+    'Commands: /today, /month, /dubao (budget forecast), /visao (why spending rose), /ngansach <category> <amount> (set the budget of this month), /hoi (a question), /sua (fix), /tongket (today\'s summary), /tuan (weekly summary), /thang (monthly summary), /chep (copy last month\'s budgets), /dunggoiy (use suggested budgets), /nhac toi|tuan|tat (reminders), /dinhky (recurring bills), /lang vi|en, /help',
   ].join('\n'),
   expense: 'Expense',
   income: 'Income',
   draft: (summary) => `📝 ${summary}`,
   replyHint: 'Reply "ok" to save, "huy" to discard, or just the right amount (e.g. 55k) to correct it.',
   nextPending: (summary) => `⏭️ Next draft waiting: ${summary}`,
-  buttons: { save: '✅ Save', discard: '❌ Discard', edit: '✏️ Edit' },
+  // `copyBudgets` and `useSuggested` are the two buttons under the monthly report (B4); `month` is the number of the month whose budgets are copied (11 → "Nov").
+  buttons: { save: '✅ Save', discard: '❌ Discard', edit: '✏️ Edit', copyBudgets: (month) => `📋 Copy ${MONTHS[month - 1]}`, useSuggested: '✨ Use suggestions', setBudget: (limit) => `💰 Set ${limit}`, yes: '✅ Yes', no: '✖️ No' },
   readingReceipt: '🧾 Reading receipt…',
   receiptItems: ({ count, reconciled }) => `🧾 ${count} line items · ${reconciled ? 'they add up to the total' : 'they do not add up to the total, please check'}`,
   receiptUnavailable: "Couldn't read the receipt because the receipt reader is not answering. Please type the amount, e.g. groceries 125k",
@@ -63,7 +64,37 @@ export default {
   paceDate: (day, month) => `${MONTHS[month - 1]} ${day}`,
   paceTooEarly: ({ day, from }) => `The forecast starts on day ${from} of the month (today is day ${day}): a few days of spending is too little to go on.`,
   paceNoBudget: 'There is no budget for this month, so there is nothing to forecast. Set one on the Budgets page of the web app.',
+  // B2, the early warning that starts the evening digest (docs/02 §2.11.2). `overDate` is null when the straight-line month never goes over its limit.
+  earlyWarning: ({ name, percent, day, projectedEnd, limit, overDate, perDay, daysLeft }) =>
+    `⚠️ The "${name}" budget is only ${percent}% used after ${day} days, but at this pace the month ends at about ${projectedEnd} / ${limit}${overDate ? ` (over around ${overDate})` : ''}.\n` +
+    `To stay within it: ${paceDaily(perDay)} for the ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left.`,
+  // /chep and /dunggoiy (B4): `month` is 'MM/YYYY'. They say what was created and what was left as it was.
+  copyDone: ({ month, count }) => `Created ${count} ${count === 1 ? 'budget' : 'budgets'} for ${month} (budgets already there are kept).`,
+  copyNothing: ({ from, to }) => `Nothing to copy: ${from} has no budgets, or ${to} has them all already.`,
+  suggestDone: ({ month, count, kept }) =>
+    `Created ${count} suggested ${count === 1 ? 'budget' : 'budgets'} for ${month} (from the median of the 3 months before)${kept > 0 ? `; ${kept} already there ${kept === 1 ? 'was' : 'were'} kept` : ''}.`,
+  suggestAllThere: ({ month }) => `${month} already has all the suggested budgets, nothing changed.`,
+  suggestNothing: ({ month }) => `There is no spending in the 3 months before ${month} to suggest budgets from.`,
+  // /ngansach and the tip button of /visao (docs/02 §2.11.2 A3). `month` is 'MM/YYYY'; `old` is null when the category has no budget that month.
+  budgetUsage: 'Use: /ngansach <category> <amount>, for example /ngansach transport 3tr (sets this month\'s budget for that expense category).',
+  budgetNoCategory: (name) => `No expense category called "${name}". Type the name of one of your expense categories, for example /ngansach transport 3tr`,
+  budgetGone: 'That category is gone, so no budget was set.',
+  budgetCreated: ({ name, month, limit }) => `✅ Budget "${name}" for ${month} set to ${limit}.`,
+  budgetChanged: ({ name, month, old, limit }) => `✅ Budget "${name}" for ${month} changed from ${old} to ${limit}.`,
+  budgetSame: ({ name, month, limit }) => `The "${name}" budget for ${month} is already ${limit}, nothing changed.`,
+  budgetAsk: ({ name, month, limit, old }) => (old ? `Set the "${name}" budget for ${month} to ${limit} (it is ${old} now)?` : `Set the "${name}" budget for ${month} to ${limit}?`),
+  budgetCancelled: 'Skipped, the budget is unchanged.',
+  budgetTipHint: (command) => `To set this budget, type: ${command}`,
   languageSet: 'Switched to English.',
+  // /nhac (docs/02 §2.11.2 B1): the reply says what was chosen, then (notifyHow*) where it arrives on this chat app. Off needs no "where".
+  notifyDaily: '🔔 Evening digest is on: around 8 pm I send the day\'s summary (today\'s spending, drafts still waiting, your daily limit, your logging streak), plus the weekly and monthly reports, and drafts for your recurring bills (like rent) the evening before they are due. Turn it off with /nhac tat.',
+  notifyWeekly: '🔔 Weekly reports are on: I send the weekly and monthly reports, not the evening digest, but still drafts for your recurring bills (like rent) the evening before they are due. Change it with /nhac toi or /nhac tat.',
+  notifyOff: '🔕 Reminders are off. Send /nhac toi to turn the evening digest back on.',
+  notifyHowTelegram: 'I send it straight to this chat.',
+  notifyHowZalo: 'Zalo does not let a bot message first, so I add it to my next reply to you.',
+  notifyUsage: 'Use: /nhac toi (evening digest), /nhac tuan (weekly and monthly reports), /nhac tat (off).',
+  // /tongket on a day that has nothing to report (the evening digest says nothing then).
+  digestQuiet: 'Nothing spent today and no drafts waiting.',
   nothingToSplit: 'There is no draft waiting to split. Send the item first, e.g. dinner 1tr2 chia 4',
   fixed: (summary) => `✏️ Fixed: ${summary}`,
   nothingToFix: 'Nothing to fix: no draft is waiting and nothing was saved from this chat in the last 15 minutes.',
@@ -78,4 +109,13 @@ export default {
   learned: ({ name, word }) => `Moved to ${name} and remembered "${word}". Next time I file it myself (edit it on the Categories page).`,
   moved: ({ name }) => `Moved to ${name}.`,
   hasCategory: 'This one already has a category.',
+  // B3 (docs/02 §2.11.2): the recurring-bill draft the cron prepares, and /dinhky. `name` is the first 2 words of the bill's note.
+  recurringLead: (name) => `🔁 Tomorrow you usually pay "${name}". A draft is ready, check it and save:`,
+  recurringHeader: '🔁 Recurring bills in the last 180 days:',
+  recurringItem: ({ name, amount, every, next, confidence, count }) => `• ${name} ~${amount} · every ~${every} days · next ~${next} · confidence ${confidence} (${count} times)`,
+  recurringNone: 'No sure recurring bill yet. I need something logged 3 or more times, evenly spaced, within the last 180 days.',
+  recurringOn: 'The evening before one is due I prepare a draft for it; you look at it and save it yourself.',
+  recurringOff: 'Reminders are off, so I prepare no drafts. Send /nhac toi or /nhac tuan to turn them on: I prepare a draft the evening before each bill is due, and you save it yourself.',
+  // The reply to a bare 1-3 (or an old button) once the assistant's "which one?" ran out (docs/02 §2.11.3): never a draft.
+  askBackExpired: 'That question has expired, please ask it again',
 };
