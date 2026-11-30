@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import type { User } from '@/types/api';
+import type { Notice, User } from '@/types/api';
 
 // A small in-memory stand-in for the docs/04 auth endpoints, used by the component tests (MSW).
 
@@ -36,6 +36,8 @@ export const fake = {
   reset: null as PendingReset | null,
   forgotBodies: [] as unknown[], // bodies sent to POST /auth/password/forgot
   resetBodies: [] as unknown[], // bodies sent to POST /auth/password/reset
+  notice: null as Notice | null, // what GET /notices/latest answers (the unseen proactive message), null when none
+  seen: [] as string[], // ids sent to POST /notices/:id/seen
 };
 
 export const CODE = '123456'; // the code the fake "mails"
@@ -52,6 +54,8 @@ export function resetFake(account: User | null = LAN, loggedIn = false) {
   fake.reset = null;
   fake.forgotBodies = [];
   fake.resetBodies = [];
+  fake.notice = null;
+  fake.seen = [];
 }
 
 const fail = (status: number, code: string, details?: unknown) => HttpResponse.json({ error: { code, message: code, details } }, { status });
@@ -120,6 +124,12 @@ export const server = setupServer(
   }),
   http.post('*/api/auth/logout', () => {
     fake.loggedIn = false;
+    return new HttpResponse(null, { status: 204 });
+  }),
+  http.get('*/api/notices/latest', () => HttpResponse.json(fake.notice)),
+  http.post('*/api/notices/:id/seen', ({ params }) => {
+    fake.seen.push(String(params.id));
+    fake.notice = null; // the server marks it and every older one seen
     return new HttpResponse(null, { status: 204 });
   }),
   http.patch('*/api/users/me', async ({ request }) => {

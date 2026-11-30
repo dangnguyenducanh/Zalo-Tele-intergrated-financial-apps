@@ -26,7 +26,7 @@
   },
   "reminder": {
     "title": "Reminders",
-    "where": "The digest arrives in your Telegram chat directly. On Zalo it is added to the bot's next reply to you, because Zalo does not let a bot message first.",
+    "where": "The digest arrives in your Telegram chat directly. On Zalo it is added to the bot's next reply to you, because Zalo does not let a bot message first. On the web it appears as a banner on your Dashboard the next time you visit.",
     "saved": "Reminder choice saved",
     "choices": {
       "off": {

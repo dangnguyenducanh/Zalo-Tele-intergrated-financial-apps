@@ -424,10 +424,19 @@ One test per trigger path through the compiled graph. The fake chat model return
 
 **Built by T54 (the reminder choice and "Chạy ngay"; `client/src/features/settings/SettingsPage.test.tsx` and `client/src/features/admin/AdminPages.test.tsx`, Vitest + React Testing Library + MSW, no model):** the reminder half and the "Chạy ngay" half of *Settings and admin switches* are TC-F14-150 … TC-F14-154.
 - **TC-F14-150** Settings: the radios Tắt, Mỗi tối and Hằng tuần send only `{ notify }` (`daily`, then `weekly`) with a success snackbar and show the saved value; a user who is already weekly opens with Hằng tuần checked.
-- **TC-F14-151** the text, in vi and en: Mỗi tối names the evening digest and the weekly and monthly reports; Hằng tuần names the reports and says there is no evening digest and no early over-budget warning (D21); the group says Telegram directly and Zalo with the next reply; the section never mentions WhatsApp or the web banner.
+- **TC-F14-151** the text, in vi and en: Mỗi tối names the evening digest and the weekly and monthly reports; Hằng tuần names the reports and says there is no evening digest and no early over-budget warning (D21); the group says Telegram directly and Zalo with the next reply, and (T55) that on the web the message appears as a banner on the Dashboard at the next visit; the section never mentions WhatsApp.
 - **TC-F14-152** a failed save shows the translated error, the radios go back to the saved choice, and the next try saves.
 - **TC-F14-153** Admin · Users: "Chạy ngay" sends one `POST /api/admin/cron/daily` per run (a second click while it runs sends nothing), has its description (`aria-describedby`) and shows the counts in a snackbar, counts only.
 - **TC-F14-154** a failed run shows the translated error; a run with `failed` above 0 shows a warning snackbar, not a success one; the button works again.
+
+**Built by T55 (the web banner for proactive messages; `server/test/notices.test.js`, Vitest + Supertest on a real in-memory MongoDB, and `client/src/features/dashboard/NoticeBanner.test.tsx`, Vitest + React Testing Library + MSW, no model):**
+- **TC-F14-160** `GET /api/notices/latest`: `null` with no notice; a notice older than 7 days, one with no text and a seen one are skipped; the newest unseen one answers `{ id, kind, text, createdAt }` with the line breaks and no `userId`.
+- **TC-F14-161** `POST /api/notices/:id/seen`: 204; that notice and every older one get `seenAt`, a newer one stays and shows next; asking again is 204 and the banner ends at `null`.
+- **TC-F14-162** a notice is its owner's: another user's id and an unknown id answer 404 `NOT_FOUND` and change nothing, a malformed id is 400, another user and an admin get `null` from `latest`, no token is 401.
+- **TC-F14-163** the Dashboard banner (`role="status"`, named) shows the text with its line breaks, a link to `/bot` and the dismiss button.
+- **TC-F14-164** dismissing sends one `POST /api/notices/:id/seen` and the banner goes; a failed request keeps the banner, shows the translated error, and the next press works.
+- **TC-F14-165** no banner and no error when there is no unseen notice or when the lookup fails.
+- **TC-F14-166** keyboard use (focus the button, Enter dismisses) and the fixed strings in English for an English user.
 
 **Built by T53 (the daily cron, `notices`, the evening digest, `/nhac` and `/tongket`; `server/test/proactive.test.js`, Vitest + Supertest on a real in-memory MongoDB, MSW stubs for Telegram, Zalo and the agent, time frozen at 20:05 Vietnam time on 26/11/2026, no model):** *daily cron* is TC-F14-140 … TC-F14-146, with the notify half of *Settings switch* as TC-F14-147, `/tongket` as TC-F14-148 and the deploy settings as TC-F14-149.
 - **TC-F14-140** the secret: no header, a wrong Bearer, another scheme, the bare secret, a near miss, and with `CRON_SECRET` unset the empty, made-up and right-looking Bearers all answer 401 with nothing asked or sent; the right one answers 200 with the counts; `POST` on the cron path is 404; `POST /api/admin/cron/daily` is 401 without login, 403 for a user and runs the same loop for an admin, and the second press sends nothing again.
@@ -573,7 +582,7 @@ Not a row of §2.11.8, but the rule at the top of §2.11 ("nothing goes to a thi
 - **Some skill examples are not questions to `classify`.** "5 khoản chi lớn nhất tuần trước" is one since T41 (rule 5b, decision D10: an `N khoản` or `top N` with no other number left). "đã mua gì ở Circle K tháng này" has no `?`, no `bao nhiêu`, no number and no strong marker, so in chat it still falls to capture (no amount → help text); it works in the drawer or with `?` or `/hoi`. Either the cue list grows or the example changes.
 - **`CRON_SECRET` unset:** §2.11 doesn't say whether the cron route then answers 401, 503 or is off. *daily cron* needs one answer.
 - **The real cron** can't run locally or in CI. "Chạy ngay" proves the code path; only the *Evening digest* charter proves the schedule.
-- **The web proactive banner** (§2.11.6) has no endpoint or design, so no case covers it yet.
+- ~~**The web proactive banner** (§2.11.6) has no endpoint or design, so no case covers it yet.~~ **Closed (D23, T55):** TC-F14-160 … 166 cover it. The 375 px wrap is checked in the browser (PR screenshots at 375 and 1280 px, light and dark), not in jsdom.
 - **Delivery-dependent rules** (Zalo "rides on the next reply", WhatsApp's 24-hour window) are checked with stubs only; WhatsApp waits for §2.10.
 - **The tunnel URL changes on restart.** No automated test can catch a stale `AGENT_URL` on Vercel; the demo-day checks of docs/06 and the *Agent service stopped* charter cover it.
 

@@ -21,7 +21,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 | dashboard-month-compare | `/` | figure `Chi tiêu tháng này` / `Spending this month` (dashboard:compare.expense); switch group `Xem` / `Show` (dashboard:compare.switch) | `client/src/features/dashboard/Charts.tsx` |
 | dashboard-category-breakdown | `/` | figure `Chi tiêu theo danh mục` / `Spending by category` (dashboard:byCategory.title) | `client/src/features/dashboard/Charts.tsx` |
 | dashboard-latest-transactions | `/` | region `Giao dịch gần đây` / `Recent transactions` (dashboard:latest.title); link `Xem tất cả` / `See all` | `client/src/features/dashboard/DashboardPage.tsx` |
-| dashboard-page (drafts banner, budget warnings, load error) | `/` | role `status` (drafts banner, budget warning); role `alert` + button `Thử lại` / `Retry` (dashboard:retry) | `client/src/features/dashboard/DashboardPage.tsx` |
+| dashboard-page (proactive-message banner, drafts banner, budget warnings, load error) | `/` | role `status` (message from the bot `Tin nhắn từ bot` / `Message from the bot`, drafts banner, budget warning); role `alert` + button `Thử lại` / `Retry` (dashboard:retry) | `client/src/features/dashboard/DashboardPage.tsx` |
 | transactions-page | `/transactions` (nav link `Giao dịch` / `Transactions`) | role `heading` level 1 `Giao dịch` / `Transactions` (transactions:title) | `client/src/features/transactions/TransactionsPage.tsx` |
 | transactions-filters | `/transactions?q=&from=&to=&type=&walletId=&categoryId=&status=&page=` | role `search` `Bộ lọc giao dịch` / `Transaction filters` (transactions:filters.label) | `client/src/features/transactions/TransactionFilters.tsx` |
 | transactions-list | `/transactions` | role `region` (table, `sm` and up) or role `list` (phone), name `Danh sách giao dịch` / `Transaction list` (transactions:listLabel) | `client/src/features/transactions/TransactionList.tsx` |
@@ -234,6 +234,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 - **Sub-features:**
   - `Greeting + month picker`: h1 `Xin chào, {name}` / `Hello, {name}` (common:home.title) and the shared `MonthPicker`. The month lives in the redux `ui.month`, so it is shared with Budgets.
   - `Quick add`: the `QuickAdd` box is mounted here (see the `quick-add` section).
+  - `Message from the bot banner` (T55): `NoticeBanner`, `Alert` with role `status` named `Tin nhắn từ bot` / `Message from the bot` (dashboard:notice.title), shown only when `GET /api/notices/latest` (`client/src/features/dashboard/noticesApi.ts`) answers a notice; it holds the server-written text (line breaks kept), a link `Mở hộp thư Bot` / `Open Bot inbox` (dashboard:notice.openInbox) to `/bot` and a button `Đã xem, ẩn tin nhắn` / `Seen, dismiss the message` (dashboard:notice.dismiss) that sends `POST /api/notices/:id/seen`. Server: `server/src/routes/notices.js`, `server/src/services/notices.js`.
   - `Drafts banner`: `Alert` with role `status`, shown only when there are draft transactions (dashboard:drafts, `Có {n} giao dịch nháp đang chờ xác nhận.` / `{n} draft transaction(s) are waiting for confirmation.`). It holds a link-styled button `Xem các bản nháp` / `Review drafts` (dashboard:openInbox) that goes to `/bot`.
   - `Load-error alert`: if any dashboard query fails, `Alert` (error) `Không tải được số liệu của tháng.` / `Could not load this month's numbers.` (dashboard:loadError). Its button `Thử lại` / `Retry` (dashboard:retry) refetches every query.
   - `Budget warnings`: `Alert` with role `status`, titled `Ngân sách cần chú ý` / `Budgets to watch` (dashboard:budgetAlert.title). It lists category budgets past 80 % or 100 %. The button `Xem ngân sách` / `See budgets` (dashboard:budgetAlert.open) goes to `/budgets`. Rows read `{category}: {level} · {detail}` using the budgets namespace. It renders nothing when no category budget is flagged.
@@ -898,7 +899,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - Bot (if any): `/nhac toi|tuan|tat` sets the same field
 - **Sub-features:**
   - `Reminder choice`: three radios `Tắt` / `Off`, `Mỗi tối` / `Every evening`, `Hằng tuần` / `Weekly` (settings:reminder.choices.*), each with a description of what it sends. It saves at once; there is no Save button.
-  - `Where it arrives`: a line under the title (Telegram directly; Zalo with the next bot reply).
+  - `Where it arrives`: a line under the title (Telegram directly; Zalo with the next bot reply; on the web as a banner on the Dashboard at the next visit).
 - **User Navigation Path:**
   1. Open `/settings` (see `settings-page`)
   2. In the region `Nhắc nhở` / `Reminders`, click a radio → wait for snackbar `Đã lưu cách nhắc nhở` / `Reminder choice saved`

@@ -294,14 +294,14 @@ test('TC-F14-150 reminder: each choice sends only { notify }, shows the saved va
   expect(within(await reminder()).getByRole('radio', { name: 'Hằng tuần' })).toBeChecked();
 });
 
-test('TC-F14-151 reminder: the text says what each choice sends and where it arrives, in vi and en, without the web banner or WhatsApp', async () => {
+test('TC-F14-151 reminder: the text says what each choice sends and where it arrives, and where it arrives (Telegram, Zalo, the web banner), in vi and en, without WhatsApp', async () => {
   const vi = renderApp('/settings');
   const group = await reminder();
-  expect(group).toHaveAccessibleDescription(/Telegram.*Zalo.*tin trả lời tiếp theo/);
+  expect(group).toHaveAccessibleDescription(/Telegram.*Zalo.*tin trả lời tiếp theo.*Trên web.*Tổng quan.*lần bạn ghé thăm tiếp theo/);
   expect(within(group).getByRole('radio', { name: 'Mỗi tối' })).toHaveAccessibleDescription(/bản tin buổi tối.*báo cáo tuần và tháng/);
   expect(within(group).getByRole('radio', { name: 'Hằng tuần' })).toHaveAccessibleDescription(/báo cáo tuần và tháng.*Không có bản tin buổi tối.*cảnh báo vượt ngân sách sớm/);
   expect(within(group).getByRole('radio', { name: 'Tắt' })).toHaveAccessibleDescription('Không gửi nhắc nhở nào.');
-  expect(group.closest('section')).not.toHaveTextContent(/WhatsApp|biểu ngữ|banner/i);
+  expect(group.closest('section')).not.toHaveTextContent(/WhatsApp/i);
   vi.unmount();
 
   resetFake({ ...LAN, language: 'en', notify: 'weekly' }, true);
@@ -310,8 +310,8 @@ test('TC-F14-151 reminder: the text says what each choice sends and where it arr
   expect(within(en).getByRole('radio', { name: 'Every evening' })).toHaveAccessibleDescription(/evening digest.*weekly and monthly reports/);
   expect(within(en).getByRole('radio', { name: 'Weekly' })).toBeChecked();
   expect(within(en).getByRole('radio', { name: 'Weekly' })).toHaveAccessibleDescription(/No evening digest.*early over-budget warning/);
-  expect(en).toHaveAccessibleDescription(/Telegram.*Zalo.*next reply/);
-  expect(en.closest('section')).not.toHaveTextContent(/WhatsApp|banner/i);
+  expect(en).toHaveAccessibleDescription(/Telegram.*Zalo.*next reply.*On the web.*banner.*Dashboard.*next time you visit/);
+  expect(en.closest('section')).not.toHaveTextContent(/WhatsApp/i);
 });
 
 test('TC-F14-152 reminder: when the save fails the old choice stays, an error shows, and the next try works', async () => {

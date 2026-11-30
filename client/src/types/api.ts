@@ -16,6 +16,9 @@ export type User = {
   notify: Reminder; // the evening reminder choice (docs/05 §5.10.4)
 };
 
+// A proactive message the Dashboard banner shows (GET /notices/latest, docs/04 §4.4 Notices): the text is written by the server in the user's language.
+export type Notice = { id: string; kind: string; text: string; createdAt: string };
+
 // POST /auth/register, /auth/login and /auth/refresh all answer with this.
 export type AuthResponse = { accessToken: string; user: User };
 

@@ -394,14 +394,15 @@ The candidate list always comes from the user's non-deleted `categories`, so a r
 - The tap flips the row in one atomic update in Express, `{ _id, userId, status: 'pending', expiresAt: { $gt: now } }` → `status: 'done'`, and only then runs the money service. So no money data is written until the user confirms, and a double tap runs it once.
 - One pending action per thread is the intent; §2.11 names no index for it.
 
-#### `notices` (built, T53: the evening digest; the other kinds follow with their cards)
+#### `notices` (built, T53: the evening digest; the other kinds follow with their cards; `seenAt` built, T55)
 
 | Field | Type | Notes |
 |---|---|---|
 | `userId` | ObjectId → User | required |
 | `kind` | String | which proactive message, required: `digest` (T53); the early warning, the weekly and monthly reports add their own |
 | `key` | String | required; what makes it unique within its kind: the Vietnam date `YYYY-MM-DD` for the digest; the week, or the budget and week for B2 (at most one warning per budget per week) |
-| `text` | String | what was sent, or will be: the whole text the agent wrote, before any cut to 1,500 characters (decision D22). The web shows it (T55) |
+| `text` | String | what was sent, or will be: the whole text the agent wrote, before any cut to 1,500 characters (decision D22). The web banner shows it (built, T55) |
+| `seenAt` | Date | default `null` (built, T55). Set when the user dismisses the Dashboard banner: the dismissed notice and every older unseen one of the same user get it. The banner shows only a notice with `seenAt: null`, created in the last 7 days |
 | `pending` | Boolean | default `false`. Zalo only: the app cannot message first, so the row waits (`true`) until the user's next text reply carries it; the flip to `false` is one atomic update, so two replies at once cannot both carry it |
 | `createdAt` | Date | set on insert (no `updatedAt`) |
 

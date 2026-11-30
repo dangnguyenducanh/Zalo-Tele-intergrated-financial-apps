@@ -10,6 +10,7 @@ const noticeSchema = new mongoose.Schema(
     kind: { type: String, required: true }, // 'digest' (T53); the weekly and monthly reports and the early warning add their own
     key: { type: String, required: true }, // what makes it one of its kind: the Vietnam date 'YYYY-MM-DD' for the digest
     text: { type: String, default: '' }, // what was (or will be) said, whole: the web shows it (T55)
+    seenAt: { type: Date, default: null }, // set when the user dismisses the web banner (T55); null until then
     pending: { type: Boolean, default: false }, // Zalo only: the cron cannot message first, so the text waits for the user's next reply
   },
   { timestamps: { createdAt: true, updatedAt: false }, collection: 'notices' },

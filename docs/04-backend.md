@@ -201,6 +201,15 @@ All paths are prefixed with `/api`. Bodies are JSON unless noted. 🔒 = needs J
 
 *Planned error codes are written `CODE` (status) in this section until the build PR adds `errors.DUPLICATE`, `errors.AGENT_UNAVAILABLE`, `errors.AGENT_BUSY`, `errors.CODE_INVALID`, `errors.CODE_EXPIRED` and `errors.EMAIL_SEND_FAILED` (vi + en), because TC-F12-03 reads codes written as status-then-code from this file and requires a translation for each.*
 
+### Notices (built, T55; §2.11.6)
+
+`routes/notices.js`, `requireAuth`, own notices only (`services/notices.js`). The web banner's two calls.
+
+| Method | Path | Auth | Body | Success | Errors |
+|---|---|---|---|---|---|
+| GET | `/notices/latest` | 🔒 | — | **200** `{ id, kind, text, createdAt }` of the user's newest notice that has text, `seenAt: null` and `createdAt` in the last 7 days; **200** `null` when there is none | 401 |
+| POST | `/notices/:id/seen` | 🔒 | — | **204**: sets `seenAt` on this notice and on every older unseen notice of the user; asking again is also 204 | 400 (malformed id), 401, 404 `NOT_FOUND` (another user's or an unknown id; nothing changes) |
+
 ### Admin 👑
 
 | Method | Path | Body / query | Success | Errors |

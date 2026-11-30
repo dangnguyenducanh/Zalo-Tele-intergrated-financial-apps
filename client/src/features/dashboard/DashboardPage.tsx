@@ -18,6 +18,7 @@ import { formatDate, formatMoney } from '@/i18n/format';
 import { GRADIENT, moneySx } from '@/theme/theme';
 import { vnToday } from '@/utils/vnToday';
 import { CategoryBreakdown, MonthCompare } from './Charts';
+import NoticeBanner from './NoticeBanner';
 import { useGetByCategoryQuery, useGetDailyQuery, useGetSummaryQuery, type MonthSummary } from './statsApi';
 import { previousMonth } from './weekly';
 
@@ -58,6 +59,7 @@ export default function DashboardPage() {
 
       <QuickAdd />
 
+      <NoticeBanner />
       {drafts && drafts.total > 0 && (
         <Alert
           severity="info"
