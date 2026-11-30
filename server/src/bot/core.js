@@ -16,6 +16,7 @@ import { createClaimToken, redeemLinkCode } from '../services/chatLinks.js';
 import { budgetWarning, copyBudgets, createBudget, listBudgets, monthProgress, PACE_FROM_DAY, shiftMonth, suggestBudgets } from '../services/budgets.js';
 import { learnKeyword, topExpenseCategories } from '../services/categories.js';
 import { draftHints } from '../services/draftHints.js';
+import { DRAFT_AT, isSure, recurringBills } from '../services/recurring.js';
 import { createReceiptDraft } from '../services/receipts.js';
 import { daily, monthSummary } from '../services/stats.js';
 import { confirmTransaction, deleteTransaction, parseTransactions, restoreTransaction, updateTransaction } from '../services/transactions.js';
@@ -158,6 +159,13 @@ export async function handleMessage(adapter, message) {
   if (user.status === 'locked') return reply(adapter, message.chatId, messagesFor(user.language).locked); // admin lock covers the bots too
   if (message.photo) return readReceipt(adapter, link, user.language, message); // a status line like "Reading receipt…" never carries a notice
   adapter = carryNotices(adapter, link.userId);
+  const handled = await routeText(adapter, link, user, message, command, arg);
+  await showWaitingRecurring(adapter, link, user.language); // after the reply: the message is answered against the drafts the user has been shown
+  return handled;
+}
+
+// The text of a linked, active chat, by the rules of the comment above handleMessage.
+async function routeText(adapter, link, user, message, command, arg) {
   if (command === 'hoi') return askAgent(adapter, link, user.language, message, arg);
   if (command === 'tongket') return askAgent(adapter, link, user.language, message, '/tongket', { skill: DIGEST_SKILL }); // the digest now: a command (decision D16), never a question; what follows the word is ignored
   if (Object.hasOwn(REPORT_SKILLS, command)) return askAgent(adapter, link, user.language, message, `/${command}`, { skill: REPORT_SKILLS[command] }); // the week or the month so far now: a command too, what follows the word is ignored
@@ -269,11 +277,11 @@ async function sendReport(adapter, link, language, { text, card }, skill) {
 }
 
 // The drafts a digest lists, sent again as drafts with their buttons (the ones that work: ✅ saves, ❌ discards). The ids come from the agent,
-// so only this user's waiting drafts are sent, whatever it names. One that fails to go out is logged and the others still go.
+// so only this user's waiting drafts that were shown before are sent, whatever it names. One that fails to go out is logged and the others still go.
 async function resendDrafts(adapter, link, language, ids) {
   const wanted = [...new Set(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && /^[0-9a-f]{24}$/i.test(id)) : [])];
   if (wanted.length === 0) return;
-  const rows = await Transaction.find({ _id: mongoose.trusted({ $in: wanted }), userId: link.userId, status: 'draft', deletedAt: null });
+  const rows = await Transaction.find({ _id: mongoose.trusted({ $in: wanted }), userId: link.userId, status: 'draft', deletedAt: null, undelivered: mongoose.trusted({ $ne: true }) }); // not one the user has not been shown
   const m = messagesFor(language);
   for (const id of wanted) {
     const draft = rows.find((row) => row.id === id.toLowerCase());
@@ -418,6 +426,50 @@ export async function sendLinked(adapter, chatId, userId) {
   await reply(adapter, chatId, await linkedText(userId), 'link');
 }
 
+// B3 (docs/02 §2.11.2): a recurring-bill draft the cron made is shown to its chat for the first time: its text with the buttons (Telegram) or the
+// "ok / huy" hint (Zalo), under a line saying why it is there. The flag goes only once the send went through, so a refusal throws here and the draft stays
+// out of reach. It becomes what "ok" acts on unless a draft the user already saw is waiting: that one stays first, and its reply names this one.
+export async function showRecurringDraft(adapter, link, language, transaction) {
+  const m = messagesFor(language);
+  const current = await pendingDraft(link);
+  const draft = await draftMessage(adapter, transaction, m);
+  await adapter.sendDraft(link.chatId, { ...draft, text: `${m.recurringLead(transaction.note)}\n${draft.text}` }, language);
+  await Transaction.updateOne({ _id: transaction._id }, { $unset: { undelivered: 1 } });
+  if (!current) await ChatLink.updateOne({ _id: link._id }, { pendingTransactionId: transaction._id });
+}
+
+// Zalo cannot be messaged first, so the oldest recurring draft that waits for this chat comes after the reply to the user's next message, one per reply,
+// while T49's `proactive` guard allows (under 2,000 Zalo messages a month). Never throws: the reply it follows has gone out, and the draft waits for the next one.
+async function showWaitingRecurring(adapter, link, language) {
+  if (adapter.platform !== 'zalo') return; // Telegram's draft is sent by the cron itself
+  try {
+    const waiting = await Transaction.findOne({ userId: link.userId, status: 'draft', deletedAt: null, undelivered: true, 'chatRef.platform': link.platform, 'chatRef.chatId': link.chatId }).sort({ _id: 1 });
+    if (!waiting || !(await maySend('zalo', 'proactive'))) return;
+    await showRecurringDraft(adapter, await ChatLink.findById(link._id), language, waiting); // the link again: the message just handled may have changed its pointer
+  } catch (err) {
+    console.warn(`[recurring] a draft could not be shown: ${err.name}`);
+  }
+}
+
+// /dinhky (docs/02 §2.11.2 B3): the bills the cron would prepare a draft for, with the date of the next one. Express answers it itself, so it works with the agent down.
+// A bill that is not sure enough for a draft is not listed. With reminders off it says why no draft comes.
+// ponytail: a bill the user stopped paying is listed, with a next date in the past, until its rows are 180 days old; a "stopped" rule needs a decision on how late is late.
+async function recurringList(userId, user, m) {
+  const confidence = new Intl.NumberFormat(m.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const bills = (await recurringBills(userId)).filter((bill) => isSure(bill.confidence, DRAFT_AT)).slice(0, 8);
+  const lines = bills.map((bill) =>
+    m.recurringItem({
+      name: bill.name.charAt(0).toUpperCase() + bill.name.slice(1),
+      amount: money(bill.amount, m),
+      every: bill.every,
+      next: m.paceDate(Number(bill.next.slice(8)), Number(bill.next.slice(5, 7))),
+      confidence: confidence.format(bill.confidence),
+      count: bill.count,
+    }),
+  );
+  return [lines.length > 0 ? m.recurringHeader : m.recurringNone, ...lines, user.notify === 'off' ? m.recurringOff : m.recurringOn].join('\n');
+}
+
 // The daily limit of a budget's pace (docs/02 §2.11.2 A2) as money text; null when it has none (before day 5, or the limit is reached).
 const dailyText = (pace, m) => (pace?.perDay == null ? null : money(pace.perDay, m));
 
@@ -477,6 +529,7 @@ async function runCommand(link, user, command, arg) {
     });
   }
   if (command === 'dubao') return forecast(link.userId, m, now);
+  if (command === 'dinhky') return recurringList(link.userId, user, m);
   const language = arg.toLowerCase();
   if (command === 'lang' && (language === 'vi' || language === 'en')) {
     await updateMe(link.userId, { language }); // the same setting as on the web Settings page
@@ -489,7 +542,8 @@ async function runCommand(link, user, command, arg) {
 // draft, else the newest draft from this chat that still waits (a message with several lines makes several).
 // null when nothing from this chat waits.
 async function pendingDraft(link) {
-  const waiting = { userId: link.userId, status: 'draft', deletedAt: null };
+  // A recurring-bill draft the cron made and the chat has not shown yet (B3) is `undelivered`: no word of the user's can act on what they have not seen.
+  const waiting = { userId: link.userId, status: 'draft', deletedAt: null, undelivered: mongoose.trusted({ $ne: true }) };
   const pending = link.pendingTransactionId && (await Transaction.findOne({ _id: link.pendingTransactionId, ...waiting }));
   return pending || Transaction.findOne({ ...waiting, 'chatRef.platform': link.platform, 'chatRef.chatId': link.chatId }).sort({ _id: -1 });
 }

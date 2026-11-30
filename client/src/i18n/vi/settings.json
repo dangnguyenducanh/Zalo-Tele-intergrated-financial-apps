@@ -35,11 +35,11 @@
       },
       "daily": {
         "label": "Mỗi tối",
-        "help": "Nhận bản tin buổi tối khoảng 20:00 (chi tiêu hôm nay, khoản nháp đang chờ, hạn mức mỗi ngày), cùng báo cáo tuần và tháng."
+        "help": "Nhận bản tin buổi tối khoảng 20:00 (chi tiêu hôm nay, khoản nháp đang chờ, hạn mức mỗi ngày), cùng báo cáo tuần và tháng, và nháp cho các khoản định kỳ (như tiền nhà) vào tối hôm trước ngày đến hạn."
       },
       "weekly": {
         "label": "Hằng tuần",
-        "help": "Chỉ báo cáo tuần và tháng. Không có bản tin buổi tối và cảnh báo vượt ngân sách sớm."
+        "help": "Chỉ báo cáo tuần và tháng. Không có bản tin buổi tối và cảnh báo vượt ngân sách sớm. Vẫn có nháp cho các khoản định kỳ (như tiền nhà) vào tối hôm trước ngày đến hạn."
       }
     }
   },

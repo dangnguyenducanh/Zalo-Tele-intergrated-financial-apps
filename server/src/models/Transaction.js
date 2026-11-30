@@ -44,6 +44,9 @@ const transactionSchema = new mongoose.Schema(
     status: { type: String, enum: ['draft', 'confirmed'], default: 'confirmed' }, // bots create drafts
     source: { type: String, enum: ['web', 'telegram', 'zalo', 'whatsapp', 'receipt'], default: 'web' },
     chatRef: { type: chatRefSchema, default: undefined },
+    // Only a recurring-bill draft the cron made (B3): true until its text was sent to the chat, so "ok", a correction or a category name
+    // cannot reach a draft the user has not seen (bot/core.js pendingDraft). Absent on every other row, and never part of the API.
+    undelivered: { type: Boolean, default: undefined },
     receipt: { type: receiptSchema, default: undefined },
     deletedAt: { type: Date, default: null },
   },
@@ -54,6 +57,7 @@ const transactionSchema = new mongoose.Schema(
       transform: (doc, ret) => {
         ret.id = String(ret._id);
         delete ret._id;
+        delete ret.undelivered;
         return ret;
       },
     },

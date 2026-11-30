@@ -121,6 +121,7 @@ Indexes: `{ userId: 1, type: 1, deletedAt: 1 }`.
 | `status` | String | `draft` \| `confirmed` (web entries are created `confirmed`) |
 | `source` | String | `web` \| `telegram` \| `zalo` \| `whatsapp` \| `receipt` (a bot photo takes its platform as `source`; `receipt` stays for web uploads) |
 | `chatRef` | `{ platform, chatId, messageId }` | for bot drafts; used to edit/answer the bot message and for idempotency |
+| `undelivered` | Boolean, absent unless `true` | **built, T62.** Only a recurring-bill draft the daily cron made (B3) carries it, until its text was sent to its chat. While it is `true` no chat message can reach the draft (`ok`, `huy`, a Zalo amount correction, `/sua`, `chia N`, a typed category name; the digest does not send it again); the web Bot inbox lists it as any draft. Cleared (`$unset`) after a successful send, and never part of the API's JSON |
 | `receipt` | `{ merchant, address, date, total, items:[{name, quantity, unitPrice, amount}], reconciled: Boolean, kieMs: Number, fileRef: String }` | only for receipt drafts |
 | `deletedAt` | Date \| null | |
 
@@ -130,7 +131,9 @@ Indexes:
 - `{ userId: 1, walletId: 1 }`: wallet balance
 - `{ "chatRef.platform": 1, "chatRef.chatId": 1, "chatRef.messageId": 1 }` **unique, partial** (only when `chatRef` exists). `messageId` is `"<platform message id>:<line>"` (a receipt uses line 1). If Telegram, Zalo or WhatsApp retries the same webhook, no second draft is created. `chatRef.platform` is `telegram` \| `zalo` \| `whatsapp` (without `whatsapp` every WhatsApp draft would fail validation); for WhatsApp, `chatId` is the BSUID and `messageId` is `"<wamid>:<line>"` (§3.6).
 
-*Planned (§2.11, see §3.7):* `note` and `receipt.merchant` are saved NFC-normalized, and drafts made by the daily cron use `chatRef.messageId = rec:<date>:<key>`.
+*Planned (§2.11, see §3.7):* `note` and `receipt.merchant` are saved NFC-normalized.
+
+*Built (T62, §2.11.2 B3):* a recurring-bill draft made by the daily cron uses `chatRef.messageId = rec:<due date>:<key>` (`rec:2026-12-01:tien-nha`: the day the bill is due, then the note's first 2 words without accents, joined with `-`), has `source` equal to the chat's platform, is made flagged `undelivered`, and is made in one chat only. The unique `chatRef` index stops a second run in that chat; the cron also looks for any row of the same user with that `messageId` (any chat, any status, soft-deleted too) before it makes one, so a changed chat, or a bill the user saved or discarded, gets no second draft.
 
 ### `budgets`
 
@@ -154,7 +157,7 @@ A budget whose category was deleted is hidden from the list and skipped by "copy
 | `platformUserId` | String | Telegram `from.id` / Zalo `from.id` / WhatsApp: the user's business-scoped user ID (BSUID), never the phone number (§3.6) |
 | `chatId` | String | where to send replies (WhatsApp: the same BSUID) |
 | `displayName` | String | shown on the Bot inbox (WhatsApp: the profile name) |
-| `pendingTransactionId` | ObjectId → Transaction \| null | the draft a typed `ok`/`huy` (Telegram and Zalo) or a Zalo amount-only correction acts on; set by text and receipt drafts. If it is no longer a waiting draft, the newest waiting draft from that chat is used. |
+| `pendingTransactionId` | ObjectId → Transaction \| null | the draft a typed `ok`/`huy` (Telegram and Zalo) or a Zalo amount-only correction acts on; set by text and receipt drafts, and by a recurring-bill draft once it was shown (unless a draft the user had seen already waits). If it is no longer a waiting draft, the newest waiting draft from that chat is used. **A draft with `transactions.undelivered` set is never picked, by the pointer or by the fallback** (§3.3 `transactions`, decision D25, built T62). |
 | `viaClaim` | Boolean | default `false`; `true` for a link made by a claim link (§2.10.5). Older rows read as `false` through the default, so no migration |
 | `claimNoticeDismissedAt` | Date \| null | when the user dismissed the "Not you? [Unlink]" notice; the Bot inbox shows it while `viaClaim && !claimNoticeDismissedAt` |
 
@@ -528,7 +531,8 @@ The role is created in Atlas (Database Access → Custom Roles); the steps are i
 | `chatLinks` | `lastConfirmedId` | — | **new** ObjectId → Transaction \| null; the last transaction this chat confirmed. `/sua` edits it within 15 minutes of the confirm (when no draft waits), and `hoàn tác` deletes it |
 | `categories` | `keywords` | edited on the Categories page | also grows from chat (A7): when a draft fell back to Khác/Other and the user taps a category, `$addToSet` adds the note's first word, stored the same way as today (lower-case, no diacritics). Skipped if another of the user's categories already has that word. Express writes it; the agent service then re-embeds that category (its `embedHash` changed) and `remember` stores the fact in `agentMemory` |
 | `transactions` | `note`, `receipt.merchant` | saved as typed | saved **NFC-normalized** |
-| `transactions` | `chatRef.messageId` | `"<platform message id>:<line>"` | a recurring-bill draft made by the cron (B3) uses `rec:<date>:<key>`, so the unique partial `chatRef` index makes a rerun create no second draft. The draft is made in one chat only |
+| `transactions` | `chatRef.messageId` | `"<platform message id>:<line>"` | **built, T62** (§3.3): a recurring-bill draft made by the cron (B3) uses `rec:<due date>:<key>`, so the unique partial `chatRef` index makes a rerun create no second draft. The draft is made in one chat only |
+| `transactions` | `undelivered` | — | **new, built (T62)** Boolean, absent unless `true`: a cron draft the user has not been shown (§3.3). No migration: older rows simply lack it |
 | `transactions` | `receipt.kieMs` | how long KIE took | with `RECEIPT_READER=qwen`, the agent's read time (`ms`). §2.11 does not rename the field; which reader made a draft is in `receiptReads.reader` |
 
 - New fields get their defaults through the schema, so existing rows need no migration. §2.11 does not say whether existing `note` values are re-saved in NFC.
@@ -542,7 +546,7 @@ The role is created in Atlas (Database Access → Custom Roles); the steps are i
 | Any range | `confirmedInRange(start, end)` generalizes today's `confirmedInMonth` (§3.4) to any `occurredAt` range (Express); the agent's tools run the same `$match` |
 | Compare with before | `compareRange()` in `utils/vnTime` (Express) and `period.py` (agent) shift the period by one calendar unit of the period (§2.11.3): Mon 23–Wed 25/11 → Mon 16–Wed 18/11; 01–25/11 → 01–25/10 |
 | Category median | per category, the median of the last 90 days of confirmed expenses (A3 unusual rows, A6 draft check, which needs ≥ 5 samples) |
-| Recurring bills | 180 days of confirmed expenses grouped by the note's first 2 words (B3, `detectRecurring()`) |
+| Recurring bills | 180 days of confirmed expenses grouped by the note's first 2 words (B3, `detectRecurring()` in `services/recurring.js`, built, T62) |
 | Typed query | `query_transactions` compiles a validated typed query (§2.11.3) to the pipeline in our code, never raw MongoDB from the model; `$limit` comes after totals and shares are computed |
 
 ## 3.8 Email codes (planned, §2.12)

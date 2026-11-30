@@ -18,7 +18,7 @@ export default {
     'A question (e.g. /hoi how much did I spend on food this month) is never recorded as an expense.',
     'Split a bill: "dinner 1tr2 chia 4", or send "chia 3" while a draft is waiting.',
     'Quick fix: "/sua 50k", "/sua mm yesterday", "/sua food" (amount, wallet, date, category). Send "hoàn tác" (or "undo") to delete the last saved item, "khôi phục" if that was a mistake.',
-    'Commands: /today, /month, /dubao (budget forecast), /hoi (a question), /sua (fix), /tongket (today\'s summary), /tuan (weekly summary), /thang (monthly summary), /chep (copy last month\'s budgets), /dunggoiy (use suggested budgets), /nhac toi|tuan|tat (reminders), /lang vi|en, /help',
+    'Commands: /today, /month, /dubao (budget forecast), /hoi (a question), /sua (fix), /tongket (today\'s summary), /tuan (weekly summary), /thang (monthly summary), /chep (copy last month\'s budgets), /dunggoiy (use suggested budgets), /nhac toi|tuan|tat (reminders), /dinhky (recurring bills), /lang vi|en, /help',
   ].join('\n'),
   expense: 'Expense',
   income: 'Income',
@@ -77,8 +77,8 @@ export default {
   suggestNothing: ({ month }) => `There is no spending in the 3 months before ${month} to suggest budgets from.`,
   languageSet: 'Switched to English.',
   // /nhac (docs/02 §2.11.2 B1): the reply says what was chosen, then (notifyHow*) where it arrives on this chat app. Off needs no "where".
-  notifyDaily: '🔔 Evening digest is on: around 8 pm I send the day\'s summary (today\'s spending, drafts still waiting, your daily limit, your logging streak), plus the weekly and monthly reports. Turn it off with /nhac tat.',
-  notifyWeekly: '🔔 Weekly reports are on: I send the weekly and monthly reports, not the evening digest. Change it with /nhac toi or /nhac tat.',
+  notifyDaily: '🔔 Evening digest is on: around 8 pm I send the day\'s summary (today\'s spending, drafts still waiting, your daily limit, your logging streak), plus the weekly and monthly reports, and drafts for your recurring bills (like rent) the evening before they are due. Turn it off with /nhac tat.',
+  notifyWeekly: '🔔 Weekly reports are on: I send the weekly and monthly reports, not the evening digest, but still drafts for your recurring bills (like rent) the evening before they are due. Change it with /nhac toi or /nhac tat.',
   notifyOff: '🔕 Reminders are off. Send /nhac toi to turn the evening digest back on.',
   notifyHowTelegram: 'I send it straight to this chat.',
   notifyHowZalo: 'Zalo does not let a bot message first, so I add it to my next reply to you.',
@@ -99,6 +99,13 @@ export default {
   learned: ({ name, word }) => `Moved to ${name} and remembered "${word}". Next time I file it myself (edit it on the Categories page).`,
   moved: ({ name }) => `Moved to ${name}.`,
   hasCategory: 'This one already has a category.',
+  // B3 (docs/02 §2.11.2): the recurring-bill draft the cron prepares, and /dinhky. `name` is the first 2 words of the bill's note.
+  recurringLead: (name) => `🔁 Tomorrow you usually pay "${name}". A draft is ready, check it and save:`,
+  recurringHeader: '🔁 Recurring bills in the last 180 days:',
+  recurringItem: ({ name, amount, every, next, confidence, count }) => `• ${name} ~${amount} · every ~${every} days · next ~${next} · confidence ${confidence} (${count} times)`,
+  recurringNone: 'No sure recurring bill yet. I need something logged 3 or more times, evenly spaced, within the last 180 days.',
+  recurringOn: 'The evening before one is due I prepare a draft for it; you look at it and save it yourself.',
+  recurringOff: 'Reminders are off, so I prepare no drafts. Send /nhac toi or /nhac tuan to turn them on: I prepare a draft the evening before each bill is due, and you save it yourself.',
   // The reply to a bare 1-3 (or an old button) once the assistant's "which one?" ran out (docs/02 §2.11.3): never a draft.
   askBackExpired: 'That question has expired, please ask it again',
 };

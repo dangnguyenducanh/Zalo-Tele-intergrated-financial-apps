@@ -19,7 +19,7 @@ export default {
     'Câu hỏi (ví dụ: /hoi tháng này ăn uống hết bao nhiêu) không được ghi thành khoản chi.',
     'Chia hoá đơn: "cơm 1tr2 chia 4", hoặc gửi "chia 3" khi có khoản nháp đang chờ.',
     'Sửa nhanh: "/sua 50k", "/sua mm hôm qua", "/sua ăn uống" (số tiền, ví, ngày, danh mục). Gõ "hoàn tác" để xoá khoản vừa lưu, "khôi phục" nếu xoá nhầm.',
-    'Lệnh: /today (hôm nay), /month (tháng này), /dubao (dự báo ngân sách), /hoi (câu hỏi), /sua (sửa), /tongket (tổng kết hôm nay), /tuan (tổng kết tuần), /thang (tổng kết tháng), /chep (chép ngân sách tháng trước), /dunggoiy (dùng ngân sách gợi ý), /nhac toi|tuan|tat (nhắc), /lang vi|en, /help',
+    'Lệnh: /today (hôm nay), /month (tháng này), /dubao (dự báo ngân sách), /hoi (câu hỏi), /sua (sửa), /tongket (tổng kết hôm nay), /tuan (tổng kết tuần), /thang (tổng kết tháng), /chep (chép ngân sách tháng trước), /dunggoiy (dùng ngân sách gợi ý), /nhac toi|tuan|tat (nhắc), /dinhky (khoản định kỳ), /lang vi|en, /help',
   ].join('\n'),
   expense: 'Chi',
   income: 'Thu',
@@ -77,8 +77,8 @@ export default {
   suggestNothing: ({ month }) => `Chưa có chi tiêu nào trong 3 tháng trước tháng ${month} để gợi ý ngân sách.`,
   languageSet: 'Đã chuyển sang tiếng Việt.',
   // /nhac (docs/02 §2.11.2 B1): the reply says what was chosen, then (notifyHow*) where it arrives on this chat app. Off needs no "where".
-  notifyDaily: '🔔 Đã bật bản tin buổi tối: khoảng 20:00 mình gửi tổng kết ngày (chi tiêu hôm nay, khoản nháp đang chờ, hạn mức mỗi ngày, chuỗi ngày ghi chép), cùng báo cáo tuần và tháng. Tắt bằng /nhac tat.',
-  notifyWeekly: '🔔 Đã chọn báo cáo tuần: mình gửi báo cáo tuần và tháng, không gửi bản tin mỗi tối. Đổi bằng /nhac toi hoặc /nhac tat.',
+  notifyDaily: '🔔 Đã bật bản tin buổi tối: khoảng 20:00 mình gửi tổng kết ngày (chi tiêu hôm nay, khoản nháp đang chờ, hạn mức mỗi ngày, chuỗi ngày ghi chép), cùng báo cáo tuần và tháng, và nháp cho các khoản định kỳ (như tiền nhà) vào tối hôm trước ngày đến hạn. Tắt bằng /nhac tat.',
+  notifyWeekly: '🔔 Đã chọn báo cáo tuần: mình gửi báo cáo tuần và tháng, không gửi bản tin mỗi tối, nhưng vẫn soạn nháp cho các khoản định kỳ (như tiền nhà) vào tối hôm trước ngày đến hạn. Đổi bằng /nhac toi hoặc /nhac tat.',
   notifyOff: '🔕 Đã tắt nhắc. Gõ /nhac toi để bật lại bản tin buổi tối.',
   notifyHowTelegram: 'Mình gửi thẳng vào chat này.',
   notifyHowZalo: 'Zalo không cho bot nhắn trước, nên mình gửi kèm tin trả lời tiếp theo của bạn.',
@@ -99,6 +99,13 @@ export default {
   learned: ({ name, word }) => `Đã chuyển sang ${name} và ghi nhớ "${word}". Lần sau mình tự xếp (sửa ở trang Danh mục).`,
   moved: ({ name }) => `Đã chuyển sang ${name}.`,
   hasCategory: 'Khoản này đã có danh mục rồi.',
+  // B3 (docs/02 §2.11.2): the recurring-bill draft the cron prepares, and /dinhky. `name` is the first 2 words of the bill's note.
+  recurringLead: (name) => `🔁 Ngày mai bạn thường chi "${name}". Nháp sẵn, kiểm tra rồi lưu nhé:`,
+  recurringHeader: '🔁 Khoản định kỳ trong 180 ngày qua:',
+  recurringItem: ({ name, amount, every, next, confidence, count }) => `• ${name} ~${amount} · ~${every} ngày/lần · lần tới ~${next} · tin cậy ${confidence} (${count} lần)`,
+  recurringNone: 'Chưa thấy khoản định kỳ nào chắc chắn. Mình cần một khoản ghi từ 3 lần trở lên, cách nhau đều đặn, trong 180 ngày qua.',
+  recurringOn: 'Tối hôm trước ngày đến hạn mình soạn sẵn một nháp cho từng khoản; bạn xem rồi mới lưu.',
+  recurringOff: 'Nhắc nhở đang tắt nên mình chưa soạn nháp. Gõ /nhac toi hoặc /nhac tuan để bật: mình soạn sẵn nháp vào tối hôm trước ngày đến hạn, bạn xem rồi mới lưu.',
   // The reply to a bare 1-3 (or an old button) once the assistant's "which one?" ran out (docs/02 §2.11.3): never a draft.
   askBackExpired: 'Câu hỏi đã hết hạn, hãy hỏi lại',
 };

@@ -314,6 +314,20 @@ test('TC-F14-151 reminder: the text says what each choice sends and where it arr
   expect(en.closest('section')).not.toHaveTextContent(/WhatsApp/i);
 });
 
+test('TC-F14-198 reminder: both Every evening and Weekly say that recurring bills come as drafts the evening before, Off does not, in vi and en', async () => {
+  const vi = renderApp('/settings');
+  const group = await reminder();
+  for (const name of ['Mỗi tối', 'Hằng tuần']) expect(within(group).getByRole('radio', { name })).toHaveAccessibleDescription(/nháp cho các khoản định kỳ.*tối hôm trước ngày đến hạn/);
+  expect(within(group).getByRole('radio', { name: 'Tắt' })).not.toHaveAccessibleDescription(/định kỳ/);
+  vi.unmount();
+
+  resetFake({ ...LAN, language: 'en' }, true);
+  renderApp('/settings');
+  const en = await screen.findByRole('radiogroup', { name: 'Reminders' });
+  for (const name of ['Every evening', 'Weekly']) expect(within(en).getByRole('radio', { name })).toHaveAccessibleDescription(/drafts for your recurring bills.*the evening before they are due/);
+  expect(within(en).getByRole('radio', { name: 'Off' })).not.toHaveAccessibleDescription(/recurring/);
+});
+
 test('TC-F14-152 reminder: when the save fails the old choice stays, an error shows, and the next try works', async () => {
   const user = userEvent.setup();
   server.use(http.patch('*/api/users/me', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x' } }, { status: 500 }), { once: true }));

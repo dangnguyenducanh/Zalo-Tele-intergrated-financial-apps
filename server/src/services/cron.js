@@ -1,13 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
-import { earlyWarningText, sendProactive } from '../bot/core.js';
+import { earlyWarningText, sendProactive, showRecurringDraft } from '../bot/core.js';
 import { telegram } from '../bot/telegram.js';
 import { ChatLink } from '../models/ChatLink.js';
+import { Category } from '../models/Category.js';
 import { Notice } from '../models/Notice.js';
+import { Transaction } from '../models/Transaction.js';
 import { User } from '../models/User.js';
-import { monthKey, vnParts } from '../utils/vnTime.js';
+import { Wallet } from '../models/Wallet.js';
+import { monthKey, vnDate, vnParts } from '../utils/vnTime.js';
 import { agentConfigured, turn, vietnamToday } from './agent.js';
 import { earlyWarnings, shiftMonth } from './budgets.js';
+import { DRAFT_AT, ZALO_DRAFT_AT, isSure, recurringBills } from './recurring.js';
 
 // The daily cron (docs/02 §2.11.2 "Cron engine", docs/04 §4.11): Vercel calls GET /api/cron/daily once a day at 20:00 Vietnam time, and an admin
 // can run the same loop by hand (POST /api/admin/cron/daily). It decides what each opted-in user is due, asks the agent service for the text
@@ -16,6 +20,7 @@ import { earlyWarnings, shiftMonth } from './budgets.js';
 //
 // What a user is due (decision D21): `daily` users get the evening digest, with the early over-budget warning (B2) in it; `daily` and `weekly` users get
 // the weekly report on Sunday evening and the monthly report on day 1 (B4). A day 1 that is a Sunday is all three: each its own message and notice.
+// Every user in the loop, `daily` or `weekly`, may also get a recurring bill as a draft the evening before it is due (B3, decision D25; no agent needed).
 
 const DIGEST = { kind: 'digest', skill: 'ban_tin_toi' };
 const CHAT_ORDER = ['telegram', 'zalo', 'whatsapp']; // a user on several apps gets Telegram only, else Zalo; WhatsApp has no proactive send until T70
@@ -118,6 +123,66 @@ async function reportFor(user, findLink, { requestId }, { kind, skill, key, mont
   return deliver(user, link, { kind, key, text: answer.text, card: answer.card, budgetsFor });
 }
 
+// B3 (docs/02 §2.11.2): the bills due tomorrow become drafts, never saved by the cron. A draft goes to one chat: the user's first of Telegram, Zalo (WhatsApp
+// has none until T70), so a user with no such chat gets none. Zalo needs more confidence (the draft costs a message and has no buttons) and cannot be
+// messaged first: the draft is made flagged `undelivered` and the user's next reply brings it (bot/core.js). On Telegram it is sent now and a failed send keeps the flag.
+// → one result per bill due: 'sent', 'pending' (Zalo), 'skipped' (it has a draft already, or its wallet or category is gone), 'failed'. Nothing due → [].
+const RECURRING_CHATS = ['telegram', 'zalo'];
+
+async function recurringFor(user, findLink, { now }) {
+  const link = await findLink();
+  if (!RECURRING_CHATS.includes(link?.platform)) return [];
+  const bar = link.platform === 'zalo' ? ZALO_DRAFT_AT : DRAFT_AT;
+  const { year, month, day } = vnParts(now);
+  const tomorrow = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+  const due = (await recurringBills(user._id, now)).filter((bill) => bill.next === tomorrow && isSure(bill.confidence, bar));
+  const results = [];
+  for (const bill of due) {
+    try {
+      results.push(await draftBill(user, link, bill));
+    } catch (err) {
+      console.warn(`[cron] recurring draft failed: ${err.code ?? err.name}`); // never the note or the amount
+      results.push('failed');
+    }
+  }
+  return results;
+}
+
+// `rec:<due date>:<key>` is the draft's chatRef.messageId: the unique chatRef index stops a second run of one chat, and the check below stops a second
+// draft in another chat (the chosen one may change), and one for a bill whose draft the user saved or discarded.
+async function draftBill(user, link, bill) {
+  const messageId = `rec:${bill.next}:${bill.key}`;
+  if (await Transaction.exists({ userId: user._id, 'chatRef.messageId': messageId })) return 'skipped';
+  const [wallet, category] = await Promise.all([
+    Wallet.exists({ _id: bill.walletId, userId: user._id, deletedAt: null, archived: false }),
+    Category.exists({ _id: bill.categoryId, userId: user._id, deletedAt: null }),
+  ]);
+  if (!wallet || !category) return 'skipped'; // ponytail: no fallback to the default wallet or Khác; the bill comes back when the user logs it again
+  const [dueYear, dueMonth, dueDay] = bill.next.split('-').map(Number);
+  let draft;
+  try {
+    draft = await Transaction.create({
+      userId: user._id,
+      walletId: bill.walletId,
+      categoryId: bill.categoryId,
+      type: 'expense',
+      amount: bill.amount,
+      note: bill.name,
+      occurredAt: vnDate(dueYear, dueMonth, dueDay),
+      status: 'draft',
+      source: link.platform,
+      chatRef: { platform: link.platform, chatId: link.chatId, messageId },
+      undelivered: true,
+    });
+  } catch (err) {
+    if (err.code === 11000) return 'skipped'; // another run made it between the check and now
+    throw err;
+  }
+  if (link.platform === 'zalo') return 'pending';
+  await showRecurringDraft(telegram, link, user.language, draft);
+  return 'sent';
+}
+
 // Runs the loop once. → { users, sent, pending, stored, skipped, failed } (counts only: never a name, text or figure). Each message a user is due counts on
 // its own, and one that fails does not stop the others of that user.
 // One sequential loop, as the agent service answers one turn at a time on one GPU. ponytail: it must finish inside the function's 300 s
@@ -129,6 +194,7 @@ export async function runDaily(now = new Date()) {
   const messages = [
     { kind: DIGEST.kind, send: (user, findLink) => digestFor(user, findLink, run) },
     ...reportsDue(now).map((job) => ({ kind: job.kind, send: (user, findLink) => reportFor(user, findLink, run, job) })),
+    { kind: 'recurring', send: (user, findLink) => recurringFor(user, findLink, run) }, // last: the digest cannot list a draft made after it
   ];
   const due = User.find({ status: 'active', notify: mongoose.trusted({ $ne: 'off' }) }).sort({ _id: 1 }).cursor();
   for await (const user of due) {
@@ -137,7 +203,7 @@ export async function runDaily(now = new Date()) {
     const findLink = () => (found ??= chatOf(user._id));
     for (const { kind, send } of messages) {
       try {
-        counts[await send(user, findLink)] += 1;
+        for (const result of [].concat(await send(user, findLink))) counts[result] += 1; // a message gives one result, the recurring bills one each
       } catch (err) {
         counts.failed += 1;
         console.warn(`[cron] ${kind} failed: ${err.code ?? err.name}`); // never the text, a figure or a name
