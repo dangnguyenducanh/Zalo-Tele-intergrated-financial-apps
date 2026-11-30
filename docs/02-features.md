@@ -5,7 +5,7 @@
 | Action | Guest | User | Admin |
 |---|:-:|:-:|:-:|
 | Register, log in | ✅ | — | — |
-| *Planned (§2.12):* confirm sign-up with an emailed code; reset a forgotten password by email | ✅ | — | — |
+| Confirm sign-up with an emailed code; reset a forgotten password by email (§2.12) | ✅ | — | — |
 | Manage own wallets, categories, transactions, budgets | — | ✅ | ✅ (own data only) |
 | Link Telegram/Zalo/WhatsApp, use the bots | — | ✅ | ✅ |
 | See own statistics, sessions; change language/theme/password | — | ✅ | ✅ |
@@ -13,8 +13,8 @@
 | Manage **default categories** (templates copied to new users) | — | — | ✅ |
 | See system stats (users, linked chats, transactions by source) | — | — | ✅ |
 | Read other users' transactions | — | — | ❌ (privacy by design) |
-| *Planned (§2.11):* ask the assistant; turn the assistant and reminders on or off | — | ✅ | ✅ |
-| *Planned (§2.11):* switch the local model on/off at runtime, run the daily cron now | — | — | ✅ |
+| Ask the assistant; turn the assistant and reminders on or off (§2.11) | — | ✅ | ✅ |
+| Switch the local model on/off at runtime, run the daily cron now (§2.11) | — | — | ✅ |
 
 Enforced by `requireAuth` on all private routes and `requireRole('admin')` on `/api/admin/*`. Every query for user data filters by `userId` from the JWT, so a user can never load someone else's documents by guessing IDs (the API returns 404).
 
@@ -24,7 +24,7 @@ Each feature is a complete slice (screen → API → collection), and most have 
 
 | # | Feature | Create / Read / Update / Delete | Screen(s) |
 |---|---|---|---|
-| F1 | **Account & auth**: register, login, logout, silent refresh, change password, sessions list, log out other devices. *Planned (§2.12):* the account is created only after a 6-digit emailed code is entered; "Forgot password?" by emailed code | C R U D (sessions) | Login, Register, Settings, *Verify email, Forgot password (planned)* |
+| F1 | **Account & auth**: register, login, logout, silent refresh, change password, sessions list, log out other devices. With email codes on (§2.12), the account is created only after a 6-digit emailed code is entered; "Forgot password?" by emailed code | C R U D (sessions) | Login, Register, Settings, Verify email, Forgot password |
 | F2 | **Wallets**: cash, bank, e-wallet, credit card; opening balance (may be negative for a credit card); computed current balance; archive | C R U D | Wallets |
 | F3 | **Categories**: expense/income, icon, colour, **bot keywords**; seeded from defaults on register | C R U D | Categories |
 | F4 | **Transactions**: add/edit/delete; filter by date range, type, wallet, category, status, text; pagination | C R U D | Transactions |
@@ -37,36 +37,36 @@ Each feature is a complete slice (screen → API → collection), and most have 
 | F11 | **Admin**: users (lock/unlock, role), default categories, system stats | C R U D | Admin users, Admin categories |
 | F12 | **Preferences**: language vi/en, theme light/dark/system; saved per user and in localStorage | U | Settings, app bar |
 | F13 | **Web quick add**: a text box on the Dashboard and Transactions pages. You type `phở 45k` (same syntax as the bot), see a live preview (amount, category, wallet, date), and press Enter to save. A line with no amount, or past the 10th, is named inline and nothing is saved until it is fixed. The full form is one click away | C | Dashboard, Transactions |
-| F14 | *Planned (§2.11):* **Assistant**: questions about your own money in chat and in the Dashboard drawer (rules first, then a local model on our own GPU), budget pace, why-did-I-spend-more, fix/undo/split from chat; the model may propose a change that you confirm | R (C U D only through confirm) | Dashboard drawer, (chat) |
-| F15 | *Planned (§2.11):* **Proactive notices**: opt-in evening digest, early budget warning, weekly/monthly report, recurring bills prepared as drafts | C (drafts, notices) | (chat), Settings |
+| F14 | **Assistant** (§2.11; held: the assistant on WhatsApp, T70, and the category suggestion in chat and web, T75): questions about your own money in chat and in the Dashboard drawer (rules first, then a local model on our own GPU), budget pace, why-did-I-spend-more, fix/undo/split from chat; the model may propose a change that you confirm | R (C U D only through confirm) | Dashboard drawer, (chat) |
+| F15 | **Proactive notices** (§2.11): opt-in evening digest, early budget warning, weekly/monthly report, recurring bills prepared as drafts | C (drafts, notices) | (chat), Settings |
 
 > **The web app works without the bots.** Customers who don't use Telegram or Zalo record everything on the website, with the quick-add box (F13) or the full add/edit form (F4). The bots are an extra way in, not the only one.
 
 ### Non-goals (kept out on purpose)
 - Transfers between wallets, multiple currencies (VND only), tags, *automatically posted* recurring transactions, data import/export. (§2.11 B3, built in T62, only prepares recurring bills as drafts the user confirms.)
-- Any third-party AI/LLM, and any model parsing typed text: a typed amount is read only by the rule parser (§2.5). *Planned §2.11:* a local model (Qwen3.5-2B on our own GPU host) may answer questions through the app's own read-only tools, read a receipt photo into a draft the user confirms (§2.6), and suggest a category. No data goes to a third party.
+- Any third-party AI/LLM, and any model parsing typed text: a typed amount is read only by the rule parser (§2.5). Since §2.11 a local model (Qwen3.5-2B on our own GPU host, off until the server's `ASSISTANT_ENABLED` is set and an admin turns it on) may answer questions through the app's own read-only tools, read a receipt photo into a draft the user confirms (§2.6), and suggest a category. No data goes to a third party.
 - Storing receipt images. The bot keeps the chat platform's file reference; only the reader's result is stored on the transaction.
 - Unofficial WhatsApp libraries (Baileys, whatsapp-web.js): they break WhatsApp's terms, get numbers banned and need an always-on server. WhatsApp goes through Meta's Cloud API only (§2.10).
 - Messages the WhatsApp bot sends first (reminders, alerts outside a reply): they need paid, pre-approved Meta templates. The bot only replies.
 - Bots in group chats, on every platform.
 
-## 2.3 Screens (11 routes, plus `/link` planned in §2.10 and `/verify-email`, `/forgot-password` planned in §2.12; the slides require at least 6)
+## 2.3 Screens (14 routes; the slides require at least 6)
 
 | Route | Screen | Main content |
 |---|---|---|
-| `/login` | Login | Email + password, language and theme switch. *Planned (§2.12):* "Quên mật khẩu? / Forgot password?" link |
-| `/register` | Register | Name, email, password (+confirm; at least 8 characters, at most 72 bytes); the language picked in the corner switch becomes the profile language. *Planned (§2.12):* submitting sends a code and goes to `/verify-email` instead of logging in |
-| `/verify-email` *(planned)* | Verify email | "Check your email": the 6-digit code box, Resend (after 60 s), "Wrong email? Change it", "Check spam/junk" (§2.12.2) |
-| `/forgot-password` *(planned)* | Forgot password | Email → code + new password + confirm → back to Login (§2.12.3) |
-| `/` | Dashboard | **Quick-add box** at the top; month picker; "Drafts waiting" banner linking to Bot inbox; "Budgets to watch" banner (category budgets past 80 % / 100 %); total-balance card beside four figure cards (income, expense, net, budget left); this month vs last month in weekly columns with a Chi tiêu / Thu nhập switch, and a figure and sentence that compare the same days ("cùng kỳ tháng trước", §2.11.3); ranked category list; latest 5 transactions; one error banner with Retry for every query whose numbers the page shows. *Planned (§2.11.5):* "✨ Hỏi Sổ chi tiêu" header button opening the assistant drawer |
+| `/login` | Login | Email + password, language and theme switch, and the link "Quên mật khẩu? / Forgot password?" (§2.12) |
+| `/register` | Register | Name, email, password (+confirm; at least 8 characters, at most 72 bytes); the language picked in the corner switch becomes the profile language. With email codes on (§2.12), submitting sends a code and goes to `/verify-email` instead of logging in |
+| `/verify-email` | Verify email | "Check your email": the 6-digit code box, Resend (after 60 s), "Wrong email? Change it", "Check spam/junk" (§2.12.2) |
+| `/forgot-password` | Forgot password | Email → code + new password + confirm → back to Login (§2.12.3) |
+| `/` | Dashboard | **Quick-add box** at the top; month picker; "Drafts waiting" banner linking to Bot inbox; "Budgets to watch" banner (category budgets past 80 % / 100 %); total-balance card beside four figure cards (income, expense, net, budget left); this month vs last month in weekly columns with a Chi tiêu / Thu nhập switch, and a figure and sentence that compare the same days ("cùng kỳ tháng trước", §2.11.3); ranked category list; latest 5 transactions; one error banner with Retry for every query whose numbers the page shows. A "✨ Hỏi Sổ chi tiêu" header button opens the assistant drawer (§2.11.5), and a "Tin nhắn từ bot" banner shows the bot's proactive message (§2.11.6) |
 | `/transactions` | Transactions | **Quick-add box**, filter bar, paginated table (cards on mobile), add/edit dialog, delete with undo snackbar |
 | `/wallets` | Wallets | Wallet cards with balance; add/edit/archive/delete |
 | `/categories` | Categories | Tabs expense/income; list with icon/colour/keywords; add/edit/delete |
 | `/budgets` | Budgets | Month picker; overall and per-category limits with progress bar; add/edit/delete; copy last month |
-| `/bot` | Bot inbox | Link Telegram/Zalo (code, deep link, QR), linked accounts, drafts list (source icon, receipt items), upload receipt. *Planned:* the link card of §2.10.2 with WhatsApp |
-| `/link` *(planned)* | Link a chat | Opened from the bot's "tap to link" message: "Link **Zalo · Anh** to your account?" with Confirm / Cancel (§2.10.3). Logs in first if needed |
-| `/settings` | Settings | Profile, password, language, theme, sessions (current + others, revoke). *Planned (§2.11):* "Trợ lý" switch (on by default) and reminder choice |
-| `/admin/users` | Admin · Users | System stats (F11), search, role/status chips, lock/unlock, change role. *Planned (§2.11):* runtime assistant switch, "Chạy ngay" cron button |
+| `/bot` | Bot inbox | Link Telegram/Zalo (code, deep link, QR), linked accounts, drafts list (source icon, receipt items), upload receipt; the link card of §2.10.2 with WhatsApp |
+| `/link` | Link a chat | Opened from the bot's "tap to link" message: "Link **Zalo · Anh** to your account?" with Confirm / Cancel (§2.10.3). Logs in first if needed |
+| `/settings` | Settings | Profile, password, language, theme, sessions (current + others, revoke). "Trợ lý" switch (on by default) and reminder choice (§2.11) |
+| `/admin/users` | Admin · Users | System stats (F11), search, role/status chips, lock/unlock, change role. runtime assistant switch, "Chạy ngay" cron button (§2.11) |
 | `/admin/categories` | Admin · Default categories | Template list (vi/en names, keywords), add/edit/delete |
 | `*` | 404 | Link home |
 
@@ -82,7 +82,7 @@ The same **bot core** serves every platform. Only sending/receiving and confirm 
 | Receive photo | `message.photo` → `getFile` → download | `message.photo_url` → download | `message.image.id` → `GET /<media-id>` → `url` → download with the access token (the URL lives 5 minutes) |
 | Message limit | 4096 chars | 2000 chars | 4096 chars for text; 1024 for the body of a button message; button titles ≤ 20 chars |
 
-**Commands:** `/start` (welcome or link), `/link CODE`, `/help`, `/today` (today's spending), `/month` (month total, the overall budget and each category budget with its usage, fullest first), `/lang vi|en`, and `/hoi <question>` (built, T41). A command name is read like capture text: case and accents are ignored, and so is the decomposed Unicode form (`/Today`, `/tôday` and `/Lang vi` run `/today` and `/lang vi`; `/Hỏi` is `/hoi`). A question never becomes a draft: `/hoi …` and any text `classify` reads as a question (§2.11.1) get the help text, which lists `/hoi`, and nothing is stored, until the question engine of §2.11.3 exists. `/tuan`, `/thang` (the weekly and monthly report), `/chep` (copy last month's budgets) and `/dunggoiy` (use the suggested budgets) are built (T61, §2.11.6). `/dinhky` (the recurring bills the bot has found) is built (T62, §2.11.2 B3). `/visao` (why spending rose, with a budget tip) and `/ngansach <category> <amount>` (set this month's budget) are built (T58, §2.11.2 A3). `/dongy` and `/thoi` (answer a confirm card of the assistant by typing, T69, §2.11.4) are built. *Planned (§2.11.6):* `/dubao`, `/sua`, `/nhac`, `/tongket`, the words `hoàn tác` / `khôi phục`, and `chia N`.
+**Commands:** `/start` (welcome or link), `/link CODE`, `/help`, `/today` (today's spending), `/month` (month total, the overall budget and each category budget with its usage, fullest first), `/lang vi|en`, and `/hoi <question>` (built, T41). A command name is read like capture text: case and accents are ignored, and so is the decomposed Unicode form (`/Today`, `/tôday` and `/Lang vi` run `/today` and `/lang vi`; `/Hỏi` is `/hoi`). A question never becomes a draft: `/hoi …` and any text `classify` reads as a question (§2.11.1) goes to the agent service on Telegram and Zalo (§2.11.3); on WhatsApp, or when the agent is off, down or busy, it gets the help text, which lists `/hoi`, and nothing is stored. `/tuan`, `/thang` (the weekly and monthly report), `/chep` (copy last month's budgets) and `/dunggoiy` (use the suggested budgets) are built (T61, §2.11.6). `/dinhky` (the recurring bills the bot has found) is built (T62, §2.11.2 B3). `/visao` (why spending rose, with a budget tip) and `/ngansach <category> <amount>` (set this month's budget) are built (T58, §2.11.2 A3). `/dongy` and `/thoi` (answer a confirm card of the assistant by typing, T69, §2.11.4) are built. `/dubao` (T42, §2.11.2 A2), `/nhac` and `/tongket` (T53), `/sua` and the words `hoàn tác` / `khôi phục` (T59, A4) and `chia N` (T56, A5) are built too (§2.11.6).
 
 **Unlinked chats** get: "Please link your account: open `<app>/bot` and send `/link CODE`" (in both languages). *Planned:* the reply also carries a one-tap link to the website (§2.10.3).
 
@@ -198,8 +198,8 @@ Each step ends deployable, so there is always something to show.
 7. **Receipts (F8 photo, F9, F10):** the bot inbox, and photos read by Qwen through the agent service (§2.6). KIE's Docker + Cloudflare Tunnel set-up was the first reader and is kept in the repository, but a photo no longer calls it.
 8. **Admin (F11), i18n and theme polish (F12), sessions page.**
 9. **One-tap linking and WhatsApp (§2.10, planned):** the new link card and `wa.me`/Zalo buttons first (no new platform needed to ship it), then linking from the chat with `/link`, then the WhatsApp adapter.
-10. **Assistant and agent features (§2.11, planned):** Stage R (rules; needs the agent service but not the LLM) first, then Stage AI with the local model on vLLM (§2.11.7). Receipts are already read by Qwen (§2.6).
-11. **Email codes (§2.12, planned):** the mailer and verified sign-up first, then forgot password. Independent of §2.10 and §2.11, so it can ship before them.
+10. **Assistant and agent features (§2.11, built except T70 and T75):** Stage R (rules; needs the agent service but not the LLM) first, then Stage AI with the local model on vLLM (§2.11.7). Receipts are already read by Qwen (§2.6).
+11. **Email codes (§2.12, built):** the mailer and verified sign-up first, then forgot password. Independent of §2.10 and §2.11, so it can ship before them.
 
 ## 2.10 One-tap linking and WhatsApp (planned)
 
@@ -303,7 +303,9 @@ Link a chat app                                  code ABC123 · 9:41 left
 
 **Left to the builder:** component and file layout, i18n keys and the exact wording of the instruction lines (vi + en), how the button ids are encoded within WhatsApp's 256-character id limit, and the Graph API version pinned at build time.
 
-## 2.11 Assistant and agent features (planned)
+## 2.11 Assistant and agent features
+
+> **Status (2026-11-30).** Built: Stage R and Stage AI, that is the question rules, the agent service with its skills, the web drawer, the evening digest and the weekly and monthly reports, the early budget warning, recurring bills as drafts, the model layer behind `ASSISTANT_ENABLED` (default `false`) and the admin runtime switch, the typed query tool, the confirm cards (C3), and Qwen reading receipts through the agent service. Held: the assistant on WhatsApp (T70), the category suggestion in chat and web (T75) and retiring KIE (T76). Not built: the receipt eval runner (T73). The text below is the design the cards were built from.
 
 **Why.** Today the bots and the web only *record* money. The assistant answers questions about the user's own money ("tháng này ăn uống hết bao nhiêu?"), looks ahead (budget pace, bills due), messages first when something needs the user, and does small jobs on request (fix, undo, split a bill, set a budget). The feature ideas, alternatives and reviewer notes are in [09-agent-features.md](09-agent-features.md); its provider and backend parts (Claude, the Tool Runner, cost) are superseded by this section. The graph, skills, tools and embeddings follow the Energy Copilot of `github.com/dangnguyenducanh/environmental-text2sql-`. This section is the part to build.
 
@@ -641,7 +643,9 @@ From 2,850 only `capture` and `link` replies are sent. A command's effect still 
 
 **Left to the builder:** file layout inside `agent/` and `features/assistant/`, the full trigger and keyword table of each skill (decisive pairs as in §2.11.3), template wording and i18n keys (vi + en), the prompts' wording, the Telegram callback encodings within 64 bytes, and the A3 tip rules' exact thresholds.
 
-## 2.12 Email codes: verified sign-up and password reset (planned)
+## 2.12 Email codes: verified sign-up and password reset
+
+> **Status (2026-11-30): built** (T35 to T40): the mailer, verified sign-up (`/register` then `/verify-email`) and password reset (`/forgot-password`), with the API behind them. Codes are on whenever the server can send them: always outside production (the code goes to the server log or to a test stub), and in production only with `GMAIL_USER` and `GMAIL_APP_PASSWORD` set; otherwise register logs in at once as before (§2.12.4). The text below is the design the cards were built from.
 
 **Why.** Today the email is only a username: nobody checks that the person owns it, a mistyped address makes an account nobody can recover, and a forgotten password has no way back (an admin can lock an account but can't reset it). Real finance apps check the email: Monarch Money creates no account until a 6-digit emailed code is entered, Wallet by BudgetBakers blocks unverified users since March 2026, and Notion, Slack, Linear and GitHub all send a code at sign-up. OWASP's guidance is not to activate an account before it is verified. The design, the product comparison and the delivery-time research are in the "Email authentication brainstorm" session of 2026-11-25.
 
@@ -707,7 +711,7 @@ From 2,850 only `capture` and `link` replies are sent. A command's effect still 
 - New collection **`emailCodes`**: `purpose` (`signup` | `reset`), `email` (lower-cased), `codeHash`, `codeExpiresAt` (now + 10 min), `attempts` (0–5), `sends` (dates of the last sends, at most 5, for the 60 s and hourly limits), `signup` sub-document (`name`, `language`, `passwordHash`; only for `purpose: 'signup'`), `expiresAt` (last send + 1 hour, TTL index so MongoDB deletes it). Unique index `(purpose, email)`. Admins never see it.
 - `users` is unchanged: with option B every account made after this ships has a verified email by construction.
 - New endpoints (all public, `zod` bodies, the `mailRateLimit` from §2.12.1): `POST /api/auth/register` (now 202), `POST /api/auth/register/verify`, `POST /api/auth/register/resend`, `POST /api/auth/password/forgot`, `POST /api/auth/password/reset`. New error codes: `CODE_INVALID` (400), `CODE_EXPIRED` (400), `EMAIL_SEND_FAILED` (503).
-- New dependency: `nodemailer` 10.6.1 (server only), one module `services/mail.js` with `sendCode({ to, purpose, code, language })`. **Built (T35); nothing calls it yet**, so the app behaves as before.
+- New dependency: `nodemailer` 10.6.1 (server only), one module `services/mail.js` with `sendCode({ to, purpose, code, language })`. **Built (T35)**; sign-up and password reset call it (T38, T39).
 - New environment variables: `GMAIL_USER` (the sending address) and `GMAIL_APP_PASSWORD` (a 16-character app password: Google account → Security → 2-Step Verification on → App passwords). **Set only in the Vercel dashboard of both projects, never in `server/.env`** (decision D8): worktrees get a copy of that file, so a value there would send real mail from every agent worktree. They stay empty locally, which is the log-only mode of §2.12.4. Never committed. Changing the Google password revokes the app password, so it must be made again.
 - **Logs** never contain the code or the password in production; the email is masked (`a***@gmail.com`).
 - `docs/03` (`emailCodes`), `docs/04` (endpoints, error codes, the register status change, configuration), `docs/05` (the two screens, the Login link, i18n namespace), `docs/06` (making the app password) and `docs/07` (cases below) are updated in the PR that builds each part.
