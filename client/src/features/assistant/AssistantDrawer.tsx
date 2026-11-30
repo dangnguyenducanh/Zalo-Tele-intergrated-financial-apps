@@ -198,7 +198,8 @@ function Panel({ titleId, inputRef }: { titleId: string; inputRef: RefObject<HTM
         </Typography>
       )}
 
-      <Box ref={scroller} sx={{ flex: 1, minHeight: 0, overflowY: 'auto', px: 2, py: 2 }}>
+      {/* focusable (tabIndex): a thread of answered cards has no button left, and a keyboard user must still be able to scroll it (axe: scrollable-region-focusable) */}
+      <Box ref={scroller} tabIndex={0} sx={{ flex: 1, minHeight: 0, overflowY: 'auto', px: 2, py: 2 }}>
         {thread.isError && (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
             <Typography variant="body2" sx={{ color: 'text.secondary', flexGrow: 1 }}>

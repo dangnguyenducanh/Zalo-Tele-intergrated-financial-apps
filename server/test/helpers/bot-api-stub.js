@@ -8,6 +8,9 @@ import { join } from 'node:path';
 import { http, HttpResponse, passthrough } from 'msw';
 import { setupServer } from 'msw/node';
 import { AgentTurn } from '../../src/models/AgentTurn.js';
+import { Category } from '../../src/models/Category.js';
+import { PendingAction } from '../../src/models/PendingAction.js';
+import { Transaction } from '../../src/models/Transaction.js';
 import { AGENT_SECRET, AGENT_URL } from './agent-stub.js';
 
 // Every stubbed Bot API call as { platform, method, chatId }. Never the token: it is in the URL (Telegram, Zalo) or a header (WhatsApp).
@@ -90,6 +93,33 @@ export function cannedAnswer(text) {
   return rules({ text: ['Mình trả lời được các câu hỏi về thu chi của bạn, ví dụ:', ...AGENT_EXAMPLES.map((e) => `- ${e}`)].join('\n') });
 }
 
+// A change the model proposed (C3, docs/07 §7.9.5): the stub does what the agent's propose_action does, one pendingActions row (10 minutes) kept on the turn's row
+// as `actionId`, and the reply carries `action`; Express checks the card against the user's own words and shows it. "đặt ngân sách đi lại 600k" is a budget of the
+// user's own Đi lại category for this month (typed as "/hoi đặt ngân sách đi lại 600k": with an amount and no command it is a capture), "xoá khoản cuối cùng" deletes the user's newest transaction, which the turn's read tool "returned" (toolCalls[].ids).
+const money = (amount) => `${amount.toLocaleString('vi-VN')} ₫`;
+async function proposalFor(body) {
+  const question = String(body.text ?? '').trim().toLowerCase().replace(/^\/hoi\s+/, ''); // "/hoi …" is how a request with an amount reaches the agent (classify() reads "đặt … 600k" as a capture)
+  if (question === 'đặt ngân sách đi lại 600k') {
+    const month = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 7); // the Vietnam month
+    const category = await Category.findOne({ userId: body.userId, 'names.vi': 'Đi lại' }, '_id').lean();
+    return { kind: 'set_budget', args: { categoryId: String(category._id), month, limit: 600_000 }, summary: `Đặt ngân sách Đi lại tháng ${month.slice(5)}/${month.slice(0, 4)}: ${money(600_000)}`, toolCalls: [] };
+  }
+  if (question === 'xoá khoản cuối cùng') {
+    const row = await Transaction.findOne({ userId: body.userId, deletedAt: null }, 'amount note').sort({ occurredAt: -1, _id: -1 }).lean();
+    const id = String(row._id);
+    return { kind: 'delete_transaction', args: { id }, summary: `Xoá giao dịch: ${row.note}, ${money(row.amount)}`, toolCalls: [{ tool: 'list_transactions', ok: true, ids: [id] }] };
+  }
+  return null;
+}
+
+// The agent's confirm turn after a tap (no model): the card's summary as done. It leaves its own row, which answers the card and is never one.
+async function answerConfirm(body) {
+  const row = await PendingAction.findOne({ _id: body.actionId, userId: body.userId }).lean();
+  const text = row?.status === 'done' ? `Đã xong: ${row.summary}` : 'Thao tác này không còn hiệu lực.';
+  await AgentTurn.create({ userId: body.userId, channel: row?.channel ?? 'web', threadKey: row?.threadKey ?? 'web', requestId: body.requestId, trigger: 'confirm', command: false, question: null, answer: text, route: 'rules', facts: [], sources: [], followups: [], actionId: row?._id, clearedAt: null, createdAt: new Date() });
+  return HttpResponse.json({ route: 'rules', text, facts: [], sources: [], followups: [], steps: [], timingsMs: [] });
+}
+
 async function answerTurn({ request }) {
   const mode = agentMode();
   if (mode === 'busy') return agentError(503, 'AGENT_BUSY');
@@ -97,7 +127,12 @@ async function answerTurn({ request }) {
   if (request.headers.get('authorization') !== `Bearer ${AGENT_SECRET}`) return agentError(401, 'UNAUTHORIZED');
   const body = await request.json();
   if (await AgentTurn.exists({ userId: body.userId, requestId: body.requestId })) return agentError(409, 'DUPLICATE'); // the row is the memory, as in the agent
-  const answer = cannedAnswer(body.text);
+  if (body.trigger === 'confirm') return answerConfirm(body);
+  const proposal = await proposalFor(body);
+  const card = proposal && (await PendingAction.create({ userId: body.userId, channel: body.channel, threadKey: body.threadKey, ...proposal, status: 'pending', expiresAt: new Date(Date.now() + 10 * 60 * 1000), createdAt: new Date() }));
+  const answer = proposal
+    ? { route: 'agent', text: `Mình đề xuất: ${proposal.summary}\nChưa có gì thay đổi cho đến khi bạn xác nhận (thẻ hết hạn sau 10 phút).`, facts: [], sources: [], followups: [], card: null, action: { id: String(card._id), kind: proposal.kind, args: proposal.args, summary: proposal.summary } }
+    : cannedAnswer(body.text);
   const asksBack = answer.card?.kind === 'ask_back';
   const lapsed = body.text === 'chi tiêu hết hạn'; // an ask-back whose ten minutes are over, to meet "Câu hỏi đã hết hạn"
   await AgentTurn.create({
@@ -114,6 +149,7 @@ async function answerTurn({ request }) {
     sources: answer.sources,
     followups: answer.followups,
     ...(asksBack && { card: answer.card, askBack: { question: 'Bạn muốn hỏi ý nào?', options: ASK_BACK_OPTIONS, expiresAt: new Date(Date.now() + (lapsed ? -11 : 10) * 60 * 1000) } }),
+    ...(proposal && { actionId: card._id, toolCalls: proposal.toolCalls }),
     clearedAt: null,
     createdAt: new Date(),
   });

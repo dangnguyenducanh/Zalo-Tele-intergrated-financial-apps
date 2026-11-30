@@ -3,7 +3,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createAccount, logIn, noHorizontalScroll, type Account } from './helpers';
+import { addTransaction, createAccount, logIn, noHorizontalScroll, type Account } from './helpers';
 
 // The "Hỏi Sổ chi tiêu" drawer in a real browser against the real API (docs/07 §7.9.5 *drawer E2E*). The E2E API server answers the
 // agent service with canned texts and writes its agentTurns rows like the real agent (server/test/helpers/bot-api-stub.js): these
@@ -241,3 +241,69 @@ test('TC-F14-119 with the agent service stopped the app still works: the bubble 
   await ask(drawer(page), 'số dư các ví');
   await expect(said(drawer(page), 'Mình trả lời được các câu hỏi về thu chi của bạn, ví dụ:', false)).toBeVisible();
 });
+
+// The confirm card of a change the model proposed (C3, docs/05 §5.10.1, decision D27): the stub inserts the pendingActions row like the agent's propose_action, Express checks
+// the card against the user's own words, and a tap runs the real Budgets and Transactions services.
+const PHONE_FRAME = { width: 375, height: 812 };
+
+async function cardFits(page: Page, card: Locator) {
+  const box = (await card.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(PHONE_FRAME.width);
+  for (const button of await card.getByRole('button').all()) {
+    const at = (await button.boundingBox())!;
+    expect(at.x).toBeGreaterThanOrEqual(0);
+    expect(at.x + at.width).toBeLessThanOrEqual(PHONE_FRAME.width); // neither button is cut off at 375 px
+    expect(Math.round(at.height)).toBeGreaterThanOrEqual(30);
+  }
+  expect(await noHorizontalScroll(page)).toBe(true);
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`TC-F14-314 the confirm card at 375 px in ${scheme}: Đồng ý sets the budget, Thôi changes nothing, a deleted transaction can be brought back, no axe violation and no button cut off`, async ({ page, request }, testInfo) => {
+    const account = await createAccount(request);
+    await page.setViewportSize(PHONE_FRAME);
+    await page.emulateMedia({ colorScheme: scheme });
+    await addTransaction(request, account, 45_000, 'Ăn uống', 'phở bò');
+    await logIn(page, account.email);
+    await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).click();
+    const dialog = drawer(page);
+    const budgetsSet = async () => ((await (await request.get('/api/budgets', { headers: account.headers })).json()) as unknown[]).length;
+    expect(await budgetsSet()).toBe(0);
+
+    // A proposal waits: nothing is set until Đồng ý, and the card says what it would do.
+    await ask(dialog, '/hoi đặt ngân sách đi lại 600k'); // with an amount and no command the drawer reads it as a capture (docs/02 §2.11.1)
+    const card = dialog.getByRole('group', { name: 'Đề xuất của trợ lý' });
+    await expect(card).toContainText('Đặt ngân sách Đi lại');
+    await expect(card.getByRole('button', { name: /^Đồng ý/ })).toBeVisible();
+    await cardFits(page, card);
+    expect(await budgetsSet()).toBe(0);
+    await page.screenshot({ path: testInfo.outputPath(`confirm-card-375-${scheme}.png`), animations: 'disabled' });
+    expect(await violations(page)).toEqual([]);
+
+    // Đồng ý runs the write through the web's own service; the buttons go and the card says it is done.
+    await card.getByRole('button', { name: /^Đồng ý/ }).click();
+    await expect(dialog.getByRole('group', { name: 'Đề xuất của trợ lý' }).getByText('Đã xong.')).toBeVisible();
+    await expect(dialog.getByRole('group', { name: 'Đề xuất của trợ lý' }).getByRole('button')).toHaveCount(0);
+    expect(await budgetsSet()).toBe(1);
+
+    // Thôi on the next card: it changes nothing (a second budget for the same month would be refused anyway, so the count is what shows it).
+    await ask(dialog, '/hoi đặt ngân sách đi lại 600k');
+    const second = dialog.getByRole('group', { name: 'Đề xuất của trợ lý' }).last();
+    await expect(second.getByRole('button', { name: /^Thôi/ })).toBeVisible();
+    await second.getByRole('button', { name: /^Thôi/ }).click();
+    await expect(dialog.getByRole('group', { name: 'Đề xuất của trợ lý' }).last().getByText('Đã huỷ, không có gì thay đổi.')).toBeVisible();
+    expect(await budgetsSet()).toBe(1);
+
+    // A proposed delete: Đồng ý removes the transaction, and the same Hoàn tác as the Transactions page brings it back.
+    await ask(dialog, 'xoá khoản cuối cùng');
+    const third = dialog.getByRole('group', { name: 'Đề xuất của trợ lý' }).last();
+    await expect(third).toContainText('Xoá giao dịch: phở bò');
+    await cardFits(page, third);
+    expect(await violations(page)).toEqual([]); // axe with three cards in the thread, two of them answered: the thread scrolls and has a button to reach
+    await third.getByRole('button', { name: /^Đồng ý/ }).click();
+    await expect.poll(() => countSaved(request, account)).toBe(0);
+    await page.getByRole('button', { name: 'Hoàn tác' }).click();
+    await expect.poll(() => countSaved(request, account)).toBe(1);
+  });
+}
