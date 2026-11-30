@@ -1,6 +1,6 @@
 // Telegram adapter (docs/04 §4.6): turns Telegram updates into bot core calls and talks back through the Bot API.
 import { env } from '../config/env.js';
-import { handleBudgetButton, handleButton, handleChoice, handleMessage, messagesFor } from './core.js';
+import { handleBudgetButton, handleBudgetTip, handleButton, handleChoice, handleMessage, messagesFor } from './core.js';
 
 // Calls one Bot API method (https://core.telegram.org/bots/api) and returns its `result`.
 // The error never contains the URL, because the URL contains the bot token.
@@ -77,6 +77,11 @@ async function pressButton(query) {
   if (choice) return pressChoice(query, choice[1]);
   const offer = /^b([cs]):(\d{4}-(?:0[1-9]|1[0-2]))$/.exec(query.data ?? '');
   if (offer) return pressBudgetOffer(query, offer[1] === 'c' ? 'copy' : 'suggest', offer[2]);
+  const tip = /^b:([0-9a-f]{24}):(\d{1,14})$/.exec(query.data ?? '');
+  if (tip) return pressBudgetTip(query, { step: 'ask', categoryId: tip[1], limit: tip[2] });
+  const yes = /^ba:(\d{4}-(?:0[1-9]|1[0-2])):([0-9a-f]{24}):(\d{1,14})$/.exec(query.data ?? '');
+  if (yes) return pressBudgetTip(query, { step: 'yes', month: yes[1], categoryId: yes[2], limit: yes[3] });
+  if (query.data === 'bn') return pressBudgetTip(query, { step: 'no' });
   const [, action, transactionId, categoryId] = /^([cxk]):([0-9a-f]{24})(?::([0-9a-f]{24}))?$/.exec(query.data ?? '') ?? [];
   if (!action || (action === 'k') !== Boolean(categoryId)) return callApi('answerCallbackQuery', { callback_query_id: query.id });
 
@@ -103,4 +108,12 @@ async function pressBudgetOffer(query, kind, month) {
   await callApi('answerCallbackQuery', { callback_query_id: query.id });
   if (!query.message) return;
   await handleBudgetButton(telegram, { platformUserId: String(query.from.id), chatId: String(query.message.chat.id) }, kind, month);
+}
+
+// "b:<categoryId>:<limit>" (the tip's button: asks), "ba:<month>:<categoryId>:<limit>" (Đồng ý: writes that month) and "bn" (Thôi): the spinner stops first, the reply is a
+// new message. The buttons stay, so a second Đồng ý finds the budget there and says so.
+async function pressBudgetTip(query, tap) {
+  await callApi('answerCallbackQuery', { callback_query_id: query.id });
+  if (!query.message) return;
+  await handleBudgetTip(telegram, { platformUserId: String(query.from.id), chatId: String(query.message.chat.id) }, tap);
 }

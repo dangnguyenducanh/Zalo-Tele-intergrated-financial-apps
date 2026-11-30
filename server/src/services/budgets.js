@@ -102,6 +102,24 @@ export async function createBudget(userId, { month, categoryId, limit }) {
   return withUsage(budget, await spentInMonth(userId, month), new Date());
 }
 
+// The chat's /ngansach and the tip's Đồng ý: this month's limit for a category, created, or changed when the budget exists (the 409 of createBudget).
+// → { created, old, budget }: `old` is the limit before (null when created). The same limit again changes nothing, so a double tap says so instead of writing.
+// Two at once: the unique index lets one create, the other changes it to the same number. The loop runs twice for a budget deleted between the two steps.
+export async function setBudget(userId, { month, categoryId, limit }) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return { created: true, old: null, budget: await createBudget(userId, { month, categoryId, limit }) };
+    } catch (err) {
+      if (!(err instanceof AppError && err.code === 'BUDGET_EXISTS')) throw err;
+    }
+    const existing = await Budget.findOne({ userId, month, categoryId });
+    if (!existing) continue;
+    if (existing.limit === limit) return { created: false, old: limit, budget: withUsage(existing, await spentInMonth(userId, month), new Date()) };
+    return { created: false, old: existing.limit, budget: await updateBudget(userId, existing._id, { limit }) };
+  }
+  throw new AppError(409, 'BUDGET_EXISTS', 'This month already has a budget for this category');
+}
+
 // POST /budgets/copy: "copy last month". Budgets the target month already has are kept as they are. A copy that meets one made a moment ago (a double tap, the
 // web and a chat at once) is not an error: the unique index says the budget is there, so it is kept, and `created` counts only what this call made.
 export async function copyBudgets(userId, { from, to }) {

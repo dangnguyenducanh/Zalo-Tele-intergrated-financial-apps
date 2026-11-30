@@ -43,6 +43,7 @@
   "facts": "Figures",
   "sources": "Source: {{list}}",
   "followups": "Ask next",
+  "budgetTip": "Set a budget on the Budgets page",
   "askBack": "Pick one",
   "capture": {
     "label": "Transactions from this message",

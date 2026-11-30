@@ -484,6 +484,18 @@ One test per trigger path through the compiled graph. The fake chat model return
 - **TC-F14-197** the `/nhac toi` and `/nhac tuan` replies say that recurring bills come as drafts, in vi and en.
 - **TC-F14-198** the Settings text of Mỗi tối and Hằng tuần says the same, Tắt does not, in vi and en.
 
+**Built by T58 (`/visao` with a budget tip button, `/ngansach`, the confirm step of the tip, the link in the drawer and the NFC-normalised notes; `server/test/budgetTip.test.js`, Vitest + Supertest on a real in-memory MongoDB with MSW stubs for Telegram, Zalo and the agent, time faked at 12/11/2026, no model; and the *drawer* file of §7.9.5 for the link). Decision D24: one tap on a tip never writes.** TC-F14-200 … TC-F14-209 (TC-F14-208 is the component test).
+- **TC-F14-200** `/visao` on Telegram and Zalo: a chat turn that names `giai_thich_tang_chi` (a command), the text after the word sent with it, typed without case or accents; the tip card becomes the button `[Đặt 750.000 ₫]` (`b:<categoryId>:<limit>`) on Telegram and the `/ngansach` line on Zalo, within 1,500 characters; a card for another user's or an income category or with a limit out of range is dropped; the help text with the agent down, busy or unset; a delivery twice answers once; Zalo at 2,400 and 2,850; English; an unlinked chat.
+- **TC-F14-201** `/ngansach` creates this month's budget (every spelling of the name lands on one budget, the amount read by the parser, English, two at once); `/help` lists `/visao` and `/ngansach` in both languages.
+- **TC-F14-202** `/ngansach` on an existing budget says the old and the new limit and touches no other month; the same limit says so and writes nothing.
+- **TC-F14-203** `/ngansach` with no amount, no name, an unknown, income, deleted or another user's category or an amount over the ceiling writes nothing and says how to use it.
+- **TC-F14-204** the tip's tap asks and writes nothing: category, month, new and old limit, two buttons within 64 bytes (also at the ceiling), in both languages.
+- **TC-F14-205** Đồng ý creates or changes through `setBudget()`, Thôi writes nothing, a double Đồng ý (one after the other and at once) leaves one budget with that limit.
+- **TC-F14-206** Đồng ý after the month turned writes only the month it named; the next tip asks about the new month.
+- **TC-F14-207** forged or foreign data on both taps: another user's, income, deleted and unknown categories get the "category is gone" reply, malformed limits and months, an unlinked and a locked chat get nothing; the ceiling is a valid limit; no budget is written for any of them.
+- **TC-F14-208** the drawer shows a link to the Budgets page under a `budget_tip` answer (also in a reloaded thread, also in English), no button that writes, and the link closes the drawer.
+- **TC-F14-209** `note` and `receipt.merchant` are saved in NFC on create (web service, bot draft with a receipt, a chat message), edit and the confirm's update.
+
 ### 7.9.5 Component and E2E tests
 
 | Case | Step | Level | Pri | Steps, then **Expect** | Proves |
@@ -599,6 +611,7 @@ Each check of [02-features.md §2.11.8](02-features.md#2118-acceptance-checks) i
 | C3 safety | *C3 proposal*, *C3 confirm*, *action card* |
 | Proactive engine | *daily cron*, *schedule path*, *channel limits*, *Settings reminder* (TC-F14-150…152), *Run now* (TC-F14-153, -154); *Evening digest* (MT-09) |
 | Recurring drafts stay drafts | *recurring detection*, *recurring drafts*, *recurring chat* (TC-F14-196…198) |
+| A tip never writes by one tap (D24) | *`/visao`*, *`/ngansach`*, *tip confirm* (TC-F14-200…208) |
 | Split the bill | *split*, *split in chat* |
 | Undo | *undo in chat* |
 

@@ -13,7 +13,8 @@ import { Wallet } from '../models/Wallet.js';
 import { agentConfigured, askBackState, hasRecentAnswer, turn } from '../services/agent.js';
 import { maySend } from '../services/channelUsage.js';
 import { createClaimToken, redeemLinkCode } from '../services/chatLinks.js';
-import { budgetWarning, copyBudgets, createBudget, listBudgets, monthProgress, PACE_FROM_DAY, shiftMonth, suggestBudgets } from '../services/budgets.js';
+import { Budget } from '../models/Budget.js';
+import { budgetWarning, copyBudgets, createBudget, listBudgets, monthProgress, PACE_FROM_DAY, setBudget, shiftMonth, suggestBudgets } from '../services/budgets.js';
 import { learnKeyword, topExpenseCategories } from '../services/categories.js';
 import { draftHints } from '../services/draftHints.js';
 import { DRAFT_AT, isSure, recurringBills } from '../services/recurring.js';
@@ -25,7 +26,7 @@ import { AppError } from '../utils/AppError.js';
 import { normalize } from '../utils/normalize.js';
 import { monthKey, vnParts } from '../utils/vnTime.js';
 import { classifyWithRule } from './ask.js';
-import { loneSplit, readFixes, splitBill } from './parser.js';
+import { loneSplit, readBudget, readFixes, splitBill } from './parser.js';
 import en from './messages.en.js';
 import vi from './messages.vi.js';
 
@@ -38,6 +39,7 @@ const ANSWER_MAX = 1500; // characters in an answer: one message, never split (Z
 const TYPING_EVERY_MS = 4000; // Telegram's "typing" fades after about 5 s
 const DIGEST_SKILL = 'ban_tin_toi'; // the evening digest: the cron runs it by name, and so does /tongket (docs/02 §2.11.3)
 const REPORT_SKILLS = { tuan: 'tong_ket_tuan', thang: 'tong_ket_thang' }; // /tuan and /thang name their skill like /tongket: commands, never questions (decision D16)
+const EXPLAIN_SKILL = 'giai_thich_tang_chi'; // /visao: why spending rose, with a budget tip (A3); a command too, and what follows the word narrows it (a period, a category)
 const MONTHLY_SKILL = REPORT_SKILLS.thang; // its report carries the two budget buttons (B4)
 const RESEND_DRAFTS = ['telegram']; // where a digest sends the waiting drafts again with their buttons (Zalo: one more message of its 3,000 each; WhatsApp: T70)
 
@@ -170,6 +172,8 @@ async function routeText(adapter, link, user, message, command, arg) {
   if (command === 'tongket') return askAgent(adapter, link, user.language, message, '/tongket', { skill: DIGEST_SKILL }); // the digest now: a command (decision D16), never a question; what follows the word is ignored
   if (Object.hasOwn(REPORT_SKILLS, command)) return askAgent(adapter, link, user.language, message, `/${command}`, { skill: REPORT_SKILLS[command] }); // the week or the month so far now: a command too, what follows the word is ignored
   if (command === 'chep' || command === 'dunggoiy') return budgetOffer(adapter, message.chatId, link.userId, user.language, command === 'chep' ? 'copy' : 'suggest', monthKey(new Date()));
+  if (command === 'visao') return askAgent(adapter, link, user.language, message, `/visao ${arg}`.trim(), { skill: EXPLAIN_SKILL });
+  if (command === 'ngansach') return budgetCommand(adapter, message.chatId, link.userId, user.language, arg);
   if (command === 'nhac') return setNotify(adapter, link, user.language, message.chatId, arg);
   if (command === 'sua') return fixLast(adapter, link, user.language, message.chatId, arg);
   if (command) return reply(adapter, message.chatId, await runCommand(link, user, command, arg));
@@ -271,9 +275,79 @@ function monthlyButtons(language, to) {
 // below it, and the monthly report carries its budget buttons: it is about this month so far, so they are for next month's budgets.
 async function sendReport(adapter, link, language, { text, card }, skill) {
   if (!text.trim()) return reply(adapter, link.chatId, messagesFor(language).digestQuiet);
+  if (skill === EXPLAIN_SKILL) return sendExplanation(adapter, link, language, text, card);
   const buttons = skill === MONTHLY_SKILL && monthlyButtons(language, shiftMonth(monthKey(new Date()), 1));
   await replyWithButtons(adapter, link.chatId, asOneMessage(text), 'other', buttons);
   if (card?.kind === 'drafts' && RESEND_DRAFTS.includes(adapter.platform)) await resendDrafts(adapter, link, language, card.ids);
+}
+
+// ---- /visao and its budget tip (docs/02 §2.11.2 A3; decision D24: one tap on a tip never writes) ----
+
+// A tip's card from the agent, trusted only after checking: a budget_tip for one of this user's own expense categories with a whole limit from 1 ₫ to the
+// ceiling → { category, limit }, else null (the text then goes alone). Nothing the agent says reaches a write: the button's tap and Đồng ý check again.
+const tipLimit = (value) => (Number.isSafeInteger(value) && value > 0 && value <= MAX_MONEY ? value : null);
+const ownExpenseCategory = (userId, id) => Category.findOne({ _id: id, userId, type: 'expense', deletedAt: null }).lean();
+async function tipOf(userId, card) {
+  const limit = card?.kind === 'budget_tip' ? tipLimit(card.limit) : null;
+  const category = limit && /^[0-9a-f]{24}$/i.test(String(card.categoryId)) && (await ownExpenseCategory(userId, card.categoryId));
+  return category ? { category, limit } : null;
+}
+
+// The /visao report as one message. Telegram: with the button [Đặt 750.000 ₫] (`b:<categoryId>:<limit>`, at most 41 bytes; Telegram allows 64), which only
+// asks. Zalo has no buttons, so the text ends with the /ngansach line to type: typing it is the confirmation. The line is kept whole and the report is cut at a line end above it.
+async function sendExplanation(adapter, link, language, text, card) {
+  const m = messagesFor(language);
+  const tip = await tipOf(link.userId, card);
+  if (!tip) return reply(adapter, link.chatId, asOneMessage(text), 'other');
+  if (adapter.sendButtons) return replyWithButtons(adapter, link.chatId, asOneMessage(text), 'other', [{ text: m.buttons.setBudget(money(tip.limit, m)), data: `b:${tip.category._id}:${tip.limit}` }]);
+  const hint = m.budgetTipHint(`/ngansach ${categoryName(tip.category, m)} ${tip.limit}`);
+  const body = fitLines(text, ANSWER_MAX - Array.from(hint).length - 1);
+  return reply(adapter, link.chatId, body ? `${body}\n${hint}` : asOneMessage(text), 'other');
+}
+
+// The two writes of a budget from chat share this: `limit` for the category in `month` ('YYYY-MM') through setBudget (the service of /ngansach and the web's
+// Budgets page), and the reply says what happened: created, changed from X to Y, or already that.
+async function applyBudget(userId, month, category, limit, m) {
+  const { created, old } = await setBudget(userId, { month, categoryId: category._id, limit });
+  const said = { name: categoryName(category, m), month: monthLabel(month), limit: money(limit, m) };
+  if (created) return m.budgetCreated(said);
+  return old === limit ? m.budgetSame(said) : m.budgetChanged({ ...said, old: money(old, m) });
+}
+
+// /ngansach <category> <amount>: this month's budget for one of the user's own expense categories (the name without case or accents, in either language's
+// default name), the amount read by the parser. A typed command writes at once; the typing is the confirmation.
+async function budgetCommand(adapter, chatId, userId, language, arg) {
+  const m = messagesFor(language);
+  const read = readBudget(arg);
+  if (!read?.name) return reply(adapter, chatId, m.budgetUsage);
+  const wanted = normalize(read.name);
+  const categories = await Category.find({ userId, type: 'expense', deletedAt: null }).sort({ _id: 1 }).lean();
+  const category = categories.find((c) => [c.name, c.names?.vi, c.names?.en].some((name) => name && normalize(name) === wanted));
+  if (!category) return reply(adapter, chatId, m.budgetNoCategory(Array.from(read.name).slice(0, 40).join('')));
+  return reply(adapter, chatId, await applyBudget(userId, monthKey(new Date()), category, read.amount, m));
+}
+
+// Telegram's three budget-tip taps. `step`: 'ask' (the tip button `b:<categoryId>:<limit>`: asks, writes nothing), 'yes' (Đồng ý `ba:<month>:<categoryId>:<limit>`:
+// writes the month it names), 'no' (Thôi `bn`: writes nothing). The data is checked here as well as in the adapter, and the category's owner on both taps.
+// Unlinked and locked chats get nothing (a button has no room for the link instructions); data nobody's button carries only stops the spinner.
+export async function handleBudgetTip(adapter, message, { step, month, categoryId, limit }) {
+  const link = await ChatLink.findOne({ platform: adapter.platform, platformUserId: message.platformUserId });
+  const user = link && (await User.findById(link.userId).lean());
+  if (!user || user.status === 'locked') return;
+  const m = messagesFor(user.language);
+  if (step === 'no') return reply(adapter, message.chatId, m.budgetCancelled);
+  const amount = /^[1-9]\d{0,13}$/.test(limit) ? tipLimit(Number(limit)) : null;
+  if (!amount || !/^[0-9a-f]{24}$/.test(categoryId)) return;
+  const category = await ownExpenseCategory(link.userId, categoryId);
+  if (!category) return reply(adapter, message.chatId, m.budgetGone);
+  if (step === 'yes') return reply(adapter, message.chatId, await applyBudget(link.userId, month, category, amount, m));
+  const thisMonth = monthKey(new Date());
+  const there = await Budget.findOne({ userId: link.userId, month: thisMonth, categoryId: category._id }).lean();
+  const ask = m.budgetAsk({ name: categoryName(category, m), month: monthLabel(thisMonth), limit: money(amount, m), old: there && money(there.limit, m) });
+  return replyWithButtons(adapter, message.chatId, ask, 'other', [
+    { text: m.buttons.yes, data: `ba:${thisMonth}:${category._id}:${amount}` },
+    { text: m.buttons.no, data: 'bn' },
+  ]);
 }
 
 // The drafts a digest lists, sent again as drafts with their buttons (the ones that work: ✅ saves, ❌ discards). The ids come from the agent,

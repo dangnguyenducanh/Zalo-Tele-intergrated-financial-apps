@@ -1,6 +1,7 @@
 import { Box, Button, Chip, CircularProgress, Drawer, IconButton, Paper, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { assistantAskTaken, assistantClosed } from '@/app/uiSlice';
 import { ChevronDown, SendHorizontal, Trash2, X } from '@/components/icons';
@@ -308,6 +309,7 @@ const bare = (source: string) => source.replace(/^(Nguồn|Source)\s*:\s*/i, '')
 function Answer({ turn, active, onAsk }: { turn: ThreadTurn; active: boolean; onAsk: (text: string) => void }) {
   const { t } = useTranslation('assistant');
   const ai = turn.route === 'agent'; // the local model worded it; every other route is a template
+  const dispatch = useAppDispatch();
   const options = turn.card?.kind === 'ask_back' ? (turn.card.options ?? []) : [];
   return (
     <Paper variant="outlined" sx={bubbleSx}>
@@ -323,6 +325,12 @@ function Answer({ turn, active, onAsk }: { turn: ThreadTurn; active: boolean; on
         <Typography variant="caption" component="p" sx={{ color: 'text.secondary', mt: 1 }}>
           {t('sources', { list: turn.sources.map(bare).join('; ') })}
         </Typography>
+      )}
+      {turn.card?.kind === 'budget_tip' && (
+        // The tip never writes from the web (decision D24): the link opens the Budgets page, where the user sets the limit.
+        <Button component={Link} to="/budgets" size="small" onClick={() => dispatch(assistantClosed())} sx={{ mt: 1 }}>
+          {t('budgetTip')}
+        </Button>
       )}
       {active && options.length > 0 && <Chips label={t('askBack')} items={options.map((option) => ({ label: option.label, value: String(option.n) }))} onPick={onAsk} />}
       {active && turn.followups.length > 0 && <Chips label={t('followups')} items={turn.followups.map((text) => ({ label: text, value: text }))} onPick={onAsk} />}

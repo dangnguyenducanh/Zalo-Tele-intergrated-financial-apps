@@ -551,6 +551,33 @@ test('TC-F14-113 the ask-back buttons have English labels too and send their num
   await waitFor(() => expect(chats.map((chat) => chat.message)).toEqual(['1']));
 });
 
+// ---- the budget tip ----
+
+const tipTurn = (id: string, extra: Partial<ThreadTurn> = {}) =>
+  turn(id, 'sao tháng này tiêu nhiều vậy?', { text: 'Gợi ý: Đi lại chưa có ngân sách; gợi ý đặt 750.000 ₫/tháng', card: { kind: 'budget_tip', categoryId: 'c1', limit: 750000 }, ...extra });
+
+test('TC-F14-208 a budget tip answer has a link to the Budgets page and no button that writes; the link closes the drawer and opens /budgets', async () => {
+  reply = () => answer({ text: 'Gợi ý: Đi lại chưa có ngân sách; gợi ý đặt 750.000 ₫/tháng', facts: [], sources: [], followups: [], card: { kind: 'budget_tip', categoryId: 'c1', limit: 750000 } });
+  const { user, dialog } = await openDrawer();
+  await user.type(question(), 'sao tháng này tiêu nhiều vậy?{Enter}');
+  const link = await within(dialog).findByRole('link', { name: 'Đặt ngân sách ở trang Ngân sách' });
+  expect(link).toHaveAttribute('href', '/budgets');
+  expect(within(dialog).queryByRole('button', { name: /Đặt \d|Đồng ý/ })).not.toBeInTheDocument(); // one tap on a tip never writes (D24)
+  await user.click(link);
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Hỏi Sổ chi tiêu' })).not.toBeInTheDocument());
+  expect(await screen.findByRole('heading', { name: 'Ngân sách' })).toBeInTheDocument();
+});
+
+test('TC-F14-208 the tip link is on a reloaded thread too (every tip, not only the newest), and in English; an answer with another card has none', async () => {
+  resetFake({ ...LAN, language: 'en' }, true);
+  thread = [tipTurn('a1'), tipTurn('a2', { card: { kind: 'ask_back', options: [{ n: 1, label: 'One' }] } }), tipTurn('a3')];
+  const user = userEvent.setup();
+  renderApp('/');
+  await user.click(await screen.findByRole('button', { name: 'Ask Sổ chi tiêu' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Ask Sổ chi tiêu' });
+  expect(await within(dialog).findAllByRole('link', { name: 'Set a budget on the Budgets page' })).toHaveLength(2);
+});
+
 // ---- starters ----
 
 const skillFiles = import.meta.glob<string>('../../../../agent/skills/*.yaml', { query: '?raw', import: 'default', eager: true });

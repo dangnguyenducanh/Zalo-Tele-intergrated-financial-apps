@@ -6,6 +6,10 @@ const { ObjectId } = mongoose.Schema.Types;
 // Totals are summed as doubles, which are exact only up to 2^53 ≈ 9 × 10^15: about 900 values this large still add up exactly.
 export const MAX_MONEY = 10_000_000_000_000;
 
+// Text typed on some phones arrives as a base letter plus a combining accent. Notes and merchants are saved in NFC (one composed character), so the
+// same word is the same string for search, grouping (recurring bills) and comparison (docs/03 §3.3).
+const nfc = (value) => (typeof value === 'string' ? value.normalize('NFC') : value);
+
 // Where a bot draft came from: used to edit the bot's reply and to ignore a webhook delivered twice.
 const chatRefSchema = new mongoose.Schema(
   {
@@ -19,7 +23,7 @@ const chatRefSchema = new mongoose.Schema(
 // What the KIE service read from a receipt photo (docs/04 §4.8). Only receipt drafts have it.
 const receiptSchema = new mongoose.Schema(
   {
-    merchant: String,
+    merchant: { type: String, set: nfc },
     address: String,
     date: String, // as printed on the receipt, e.g. "20/11/2026"
     total: Number,
@@ -39,7 +43,7 @@ const transactionSchema = new mongoose.Schema(
     categoryId: { type: ObjectId, ref: 'Category', required: true },
     type: { type: String, enum: ['expense', 'income'], required: true },
     amount: { type: Number, required: true, validate: (v) => Number.isSafeInteger(v) && v > 0 && v <= MAX_MONEY },
-    note: { type: String, trim: true, maxlength: 200, default: '' },
+    note: { type: String, set: nfc, trim: true, maxlength: 200, default: '' },
     occurredAt: { type: Date, required: true },
     status: { type: String, enum: ['draft', 'confirmed'], default: 'confirmed' }, // bots create drafts
     source: { type: String, enum: ['web', 'telegram', 'zalo', 'whatsapp', 'receipt'], default: 'web' },

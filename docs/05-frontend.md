@@ -287,6 +287,7 @@ No new route. A button opens an MUI `Drawer` (e.g. `AssistantButton` and `Assist
   - the **facts** behind it, as a short "Số liệu" list of `label: display` lines (e.g. "Ăn uống 10/2026: 2.150.000 ₫"), folded by default on phones.
   - its sources line ("Nguồn: …").
   - under the newest answer only, the skill's **follow-up chips** (2–3, from `followups`). Pressing one sends its text as the next message.
+- **Budget tip link** (built, T58; decision D24), when the answer's card is `budget_tip`: a link "Đặt ngân sách ở trang Ngân sách" to `/budgets` under the answer (on every such answer, not only the newest). It closes the drawer; nothing is written from here, because one tap on a tip never writes.
 - **Action card** (C3), when the answer has `action`: its summary, **Đồng ý** and **Thôi**. Đồng ý calls the confirm endpoint; on success the card shows it is done and the money data refetches (§5.10.6). A delete also shows the existing undo snackbar. Thôi calls the cancel endpoint. A 404 (expired, or not this user's) or a 409 (already done) shows that on the card. Every outcome removes the buttons.
 - **Capture card**, when the answer has `capture` (e.g. `phở 45k` typed here): the quick-add preview chips with a save button that uses QuickAdd's save path (`POST /api/transactions`). Nothing is saved until it is pressed. A Khác/Other line in it gets the category chip of §5.10.10.
 - The input: multi-line, 1–500 characters. Enter sends, Shift+Enter adds a line.

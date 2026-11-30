@@ -131,7 +131,7 @@ Indexes:
 - `{ userId: 1, walletId: 1 }`: wallet balance
 - `{ "chatRef.platform": 1, "chatRef.chatId": 1, "chatRef.messageId": 1 }` **unique, partial** (only when `chatRef` exists). `messageId` is `"<platform message id>:<line>"` (a receipt uses line 1). If Telegram, Zalo or WhatsApp retries the same webhook, no second draft is created. `chatRef.platform` is `telegram` \| `zalo` \| `whatsapp` (without `whatsapp` every WhatsApp draft would fail validation); for WhatsApp, `chatId` is the BSUID and `messageId` is `"<wamid>:<line>"` (§3.6).
 
-*Planned (§2.11, see §3.7):* `note` and `receipt.merchant` are saved NFC-normalized.
+*Built (T58, §2.11.2 A3, see §3.7):* `note` and `receipt.merchant` are saved NFC-normalized, by a setter on each path (create, edit and the confirm's update all pass through it).
 
 *Built (T62, §2.11.2 B3):* a recurring-bill draft made by the daily cron uses `chatRef.messageId = rec:<due date>:<key>` (`rec:2026-12-01:tien-nha`: the day the bill is due, then the note's first 2 words without accents, joined with `-`), has `source` equal to the chat's platform, is made flagged `undelivered`, and is made in one chat only. The unique `chatRef` index stops a second run in that chat; the cron also looks for any row of the same user with that `messageId` (any chat, any status, soft-deleted too) before it makes one, so a changed chat, or a bill the user saved or discarded, gets no second draft.
 
@@ -535,7 +535,7 @@ The role is created in Atlas (Database Access → Custom Roles); the steps are i
 | `transactions` | `undelivered` | — | **new, built (T62)** Boolean, absent unless `true`: a cron draft the user has not been shown (§3.3). No migration: older rows simply lack it |
 | `transactions` | `receipt.kieMs` | how long KIE took | with `RECEIPT_READER=qwen`, the agent's read time (`ms`). §2.11 does not rename the field; which reader made a draft is in `receiptReads.reader` |
 
-- New fields get their defaults through the schema, so existing rows need no migration. §2.11 does not say whether existing `note` values are re-saved in NFC.
+- New fields get their defaults through the schema, so existing rows need no migration. Existing `note` values are not re-saved in NFC (T58 adds no migration): only what is saved from now on is.
 - `budgets` is unchanged: `pace()` (A2) is computed on every read, never stored.
 - **No new index on `transactions`.** Questions go through the agent's tools, which always match `userId`, `status: 'confirmed'` and `deletedAt: null` (the existing `{ userId: 1, status: 1, occurredAt: -1 }` index) and run with `maxTimeMS(5000)`. `tim_giao_dich` searches `note` and `receipt.merchant` accent-folded inside that match; §2.11 names no text index.
 

@@ -43,6 +43,7 @@
   "facts": "Số liệu",
   "sources": "Nguồn: {{list}}",
   "followups": "Hỏi tiếp",
+  "budgetTip": "Đặt ngân sách ở trang Ngân sách",
   "askBack": "Chọn một ý",
   "capture": {
     "label": "Giao dịch từ câu này",

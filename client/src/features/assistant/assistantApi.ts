@@ -6,8 +6,9 @@ import type { ParseResult } from '@/features/transactions/transactionsApi';
 
 export type Fact = { id: string; label: string; display: string };
 
-// What a turn carries besides its text. Only the ask-back is drawn here (docs/02 §2.11.3); other kinds (the action card, T69) are ignored.
-export type Card = { kind: string; options?: { n: number; label: string }[] };
+// What a turn carries besides its text. The ask-back (docs/02 §2.11.3) and the budget tip (§2.11.2 A3: a category with no budget and a limit to propose) are
+// drawn here; other kinds (the action card, T69) are ignored.
+export type Card = { kind: string; options?: { n: number; label: string }[]; categoryId?: string; limit?: number };
 
 // rules and agent come from the agent service, fallback is the template after the guard refused the wording, capped is the daily limit,
 // off means no agent service is configured (the help text), capture is Express's own answer to "phở 45k" (the quick-add preview).
