@@ -365,7 +365,7 @@ A Meta app has one callback URL, so, like the Telegram and Zalo bots, the WhatsA
 
 ## 6.13 Agent service and local model (planned, §2.11)
 
-> **Planned (§2.11), partly built.** The scaffold of the agent service is built (T44): `agent/` has `/health`, the bearer check, `python -m agent.setup`, the role definition `agent/role.json`, the Dockerfile and `agent/docker-compose.yml` with `agent` and `tunnel`. Beside it, `agent/receipts/` (§6.6) is the receipt service; it already runs this section's vLLM and model, which the agent service reuses rather than starting a second one, and it can take the receipt reader in. The receipt parts below (`RECEIPT_READER`, `/v1/receipt`, the KIE fallback, the receipt checks) are the older plan: Qwen already reads receipts behind `KIE_URL` (§6.6). There is still no question engine, no `services/agent.js`, none of these variables in `server/src/config/env.js` (since written: `services/agent.js` and `AGENT_URL`/`AGENT_SECRET` by T48; the `crons` entry in `vercel.json`, `CRON_SECRET` and the `/api/cron/daily` route by T53). Do these steps when the agent service and `services/agent.js` are merged. The design is in [01-architecture.md §1.9](01-architecture.md#19-agent-service-and-local-model-planned-211) and [§2.11.4](02-features.md#2114-local-model-layer-qwen35-2b-on-vllm). Choices marked ⚑ are recommendations.
+> **Planned (§2.11), partly built.** The scaffold of the agent service is built (T44): `agent/` has `/health`, the bearer check, `python -m agent.setup`, the role definition `agent/role.json`, the Dockerfile and `agent/docker-compose.yml` with `agent` and `tunnel`. Beside it, `agent/receipts/` (§6.6) is the receipt service; it already runs this section's vLLM and model, which the agent service reuses rather than starting a second one, and it can take the receipt reader in. The receipt parts below (`RECEIPT_READER`, `/v1/receipt`, the KIE fallback, the receipt checks) are the older plan: Qwen already reads receipts behind `KIE_URL` (§6.6). There is still no question engine, no `services/agent.js`, none of these variables in `server/src/config/env.js` (since written: `services/agent.js` and `AGENT_URL`/`AGENT_SECRET` by T48; the `crons` entry in `vercel.json`, `CRON_SECRET` and the `/api/cron/daily` route by T53). Do these steps when the agent service and `services/agent.js` are merged. The design is in [01-architecture.md §1.9](01-architecture.md#19-agent-service-and-local-model-planned-211) and [§2.11.4](02-features.md#2114-local-model-layer-qwen35-2b-on-vllm). Choices marked ⚑ are recommendations. **Built (T63): the model layer.** `agent/docker-compose.yml` has the `vllm` service, the agent reads `VLLM_BASE_URL` (loopback only) and `/health` says whether vLLM is `ok` or `down`. With the model gate open (T64 builds Express's half) the model picks among the close skills of a question and rewrites a follow-up; with the gate closed, vLLM stopped or anything failing, the rules answer exactly as in Stage R. The agent starts and answers with vLLM stopped.
 
 **What runs where.** Express on Vercel stays the only public API. On the GPU host, one `docker compose` project, `sochitieu-agent`, runs three services:
 
@@ -394,50 +394,18 @@ vllm serve Qwen/Qwen3.5-2B --served-model-name qwen3.5-2b --host 127.0.0.1 --por
 ```
 
 - Non-thinking mode only (the model card warns the 2B model loops in thinking mode). The agent sends structured requests through `response_format: {type: json_schema}` (guided JSON) for `decide`, `read_receipt` and `llm_choose`.
-- **Pinning.** At setup, record the Hugging Face commit hash of `Qwen/Qwen3.5-2B` and of `BAAI/bge-m3` in `agent/models.lock` (committed). The compose file passes the Qwen hash to vLLM as `--revision`, and the agent loads bge-m3 at its hash. The vLLM image tag and the Python packages are pinned too (versions in [01-architecture.md §1.4](01-architecture.md#14-tech-stack)). Change a pin only together with a run of the skill and receipt evals ([07-testing.md](07-testing.md)).
+- **Pinning.** At setup, record the Hugging Face commit hash of `Qwen/Qwen3.5-2B` and of `BAAI/bge-m3` in `agent/models.lock` (committed). Qwen's is recorded (`15852e8c…`, the one the receipts project runs); bge-m3's is recorded at go-live. The compose file passes the Qwen hash to vLLM as `--revision`, and the agent loads bge-m3 at its hash. The vLLM image tag and the Python packages are pinned too (versions in [01-architecture.md §1.4](01-architecture.md#14-tech-stack)). Change a pin only together with a run of the skill and receipt evals ([07-testing.md](07-testing.md)).
 
 ### The compose project (`agent/docker-compose.yml`)
 
-**Built (T44):** `agent/docker-compose.yml` runs `agent` and `tunnel` only, both on the host network (so `127.0.0.1` is the host's loopback and no port is published). `agent` is built from `agent/Dockerfile` (Python 3.12.13; `requirements.txt` and `requirements-model.txt`, so sentence-transformers and torch are installed in the image only; the code is copied to `/app/agent`, keeping the `agent.` import path), reads `agent/.env`, mounts `HF_HOME` (compose reads it from `agent/.env`), runs as a non-root user (uid 10001), read-only with no capabilities and starts `uvicorn agent.app:create_app --factory` on `127.0.0.1:8310` without an access log. It loads bge-m3 at the `agent/models.lock` hash when it starts, so it refuses to start while that file still holds a placeholder. `tunnel` is `cloudflare/cloudflared:2026.11.2` (non-root already), also read-only with no capabilities and `no-new-privileges`. The `vllm` service and the agent's `depends_on` it arrive with T63.
+**Built (T44):** `agent/docker-compose.yml` runs `agent` and `tunnel` only, both on the host network (so `127.0.0.1` is the host's loopback and no port is published). `agent` is built from `agent/Dockerfile` (Python 3.12.13; `requirements.txt` and `requirements-model.txt`, so sentence-transformers and torch are installed in the image only; the code is copied to `/app/agent`, keeping the `agent.` import path), reads `agent/.env`, mounts `HF_HOME` (compose reads it from `agent/.env`), runs as a non-root user (uid 10001), read-only with no capabilities and starts `uvicorn agent.app:create_app --factory` on `127.0.0.1:8310` without an access log. It loads bge-m3 at the `agent/models.lock` hash when it starts, so it refuses to start while that file still holds a placeholder. `tunnel` is `cloudflare/cloudflared:2026.11.2` (non-root already), also read-only with no capabilities and `no-new-privileges`. The `vllm` service and the agent's `depends_on` it were added by T63 (below).
 
-The design for all three services, with host networking (a sketch for the builder of T63; file layout is theirs):
+**Built (T63): the `vllm` service.** `agent/docker-compose.yml` now has three services, all on the host network:
+- `vllm`: the digest-pinned image of §6.6 (`vllm/vllm-openai@sha256:c1c9f6fd…`, v0.31.0) with the command of "The vLLM command" above, `--host 127.0.0.1 --port 8300` (this machine only; the tunnel points at the agent, never at vLLM), `--revision` the Qwen hash of `agent/models.lock` (a test keeps the two, and the receipts project's, equal), `--no-enable-log-requests` (no request line, so no prompt, in the log), the GPU reservation and `restart: unless-stopped`. It has the fixed container name `sochitieu-vllm`, the same as in §6.6, so a second copy (another 12 GB of GPU memory) cannot start.
+- `agent`: `depends_on: vllm` with `required: false`. It never needs vLLM to start or to answer: with the model stopped it answers by rules (§2.11.3) and `/health` says `"vllm": "down"`. It reaches the model at `VLLM_BASE_URL`.
+- `tunnel`: unchanged.
 
-```yaml
-name: sochitieu-agent
-x-gpu: &gpu
-  deploy:
-    resources:
-      reservations:
-        devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
-services:
-  vllm:
-    image: vllm/vllm-openai:v0.31.0
-    <<: *gpu
-    network_mode: host
-    ipc: host
-    entrypoint: ["vllm", "serve"]
-    command: ["Qwen/Qwen3.5-2B", "--revision", "<Qwen hash from models.lock>",
-      "--served-model-name", "qwen3.5-2b", "--host", "127.0.0.1", "--port", "8300",
-      "--max-model-len", "16384", "--gpu-memory-utilization", "0.25", "--max-num-seqs", "8",
-      "--enable-auto-tool-choice", "--tool-call-parser", "qwen3_coder",
-      "--limit-mm-per-prompt", "{\"image\": 1}"]
-    environment: { HF_HOME: "${HF_HOME}" }
-    volumes: ["${HF_HOME}:${HF_HOME}"]
-    restart: unless-stopped
-  agent:
-    build: .
-    <<: *gpu
-    network_mode: host
-    env_file: .env            # the only service that gets the secrets
-    volumes: ["${HF_HOME}:${HF_HOME}"]
-    depends_on: [vllm]
-    restart: unless-stopped
-  tunnel:
-    image: cloudflare/cloudflared:<pinned tag>
-    network_mode: host
-    command: ["tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:8310"]
-    restart: unless-stopped
-```
+**vLLM is already running from §6.6?** Then keep it and start the rest only: `docker compose -p sochitieu-agent up -d --build --no-deps agent tunnel` (a plain `up` would try to create a second `sochitieu-vllm` and stop on the name). On a host that runs neither, a plain `docker compose -p sochitieu-agent up -d --build` starts all three, and §6.6's receipt service can then use this project's vLLM. Only one project owns the container at a time.
 
 Compose reads `HF_HOME` from `agent/.env` for the volume paths. The `agent` image starts uvicorn on `127.0.0.1:8310`.
 
@@ -472,7 +440,7 @@ Git-ignored, on the GPU host only, never on Vercel. Create it empty with mode 60
 |---|---|
 | `AGENT_SECRET` | `openssl rand -hex 32`. The service refuses a secret shorter than 32 characters. The same value goes to Vercel (setup step 6) |
 | `MONGODB_URI_AGENT` | the `sochitieu_agent` URI above |
-| `VLLM_BASE_URL` | `http://127.0.0.1:8300/v1` |
+| `VLLM_BASE_URL` *(built, T63)* | `http://127.0.0.1:8300/v1`. It must be an `http(s)` address on this machine (127.0.0.1, localhost or ::1): the service refuses to start with another, because prompts never leave this machine. Unset, there is no model and the rules answer |
 | `LLM_MODEL` | `qwen3.5-2b` |
 | `EMBED_MODEL` | `BAAI/bge-m3` |
 | `HF_HOME` | the model cache directory on the host, e.g. `/srv/hf-cache`. The container runs as uid 10001, so make it writable by that user before the first start (`sudo install -d -o 10001 -g 10001 -m 700 /srv/hf-cache`) |
@@ -499,7 +467,7 @@ All optional; a missing one turns its feature off (§2.11.6):
 1. **GPU check:** `nvidia-smi` on the GPU host shows **≥ 12 GB free**.
 2. **Atlas:** the custom role and the user `sochitieu_agent` (above), then `python -m agent.setup` with the app user for the collections, indexes and the `usersForAgent` view.
 3. **`agent/.env`** (above), and the two hashes in `agent/models.lock`.
-4. **Start:** `docker compose -p sochitieu-agent up -d --build` in `agent/`. The first start downloads the models (several minutes). Then `curl -s http://127.0.0.1:8310/health` → `{"vllm":"ok","embedder":"ok",…}` (until T63 adds vLLM, `vllm` is `"down"`).
+4. **Start:** `docker compose -p sochitieu-agent up -d --build` in `agent/` (with `--no-deps agent tunnel` added when §6.6's `sochitieu-vllm` already runs: see above). The first start downloads the models (several minutes). Then `curl -s http://127.0.0.1:8310/health` → `{"vllm":"ok","embedder":"ok",…}`; `"vllm":"down"` means vLLM is stopped, still loading or does not serve `qwen3.5-2b`, and the agent answers by rules until it is up.
 5. **Tunnel URL:** `docker compose -p sochitieu-agent logs tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1`.
 6. **Save and push** on the machine with `server/.env` (values are asked hidden; paste the URL from step 5 and the `AGENT_SECRET` from `agent/.env`; type `-` to skip one):
 
@@ -526,7 +494,18 @@ tools/set-secret.sh AGENT_PUBLIC_URL AGENT_SECRET RECEIPT_READER ASSISTANT_ENABL
 
 - **A Vercel variable unset:** see the "When unset" column above. Typed capture, drafts, `ok`/`huy`, buttons and the plain commands never depend on the agent service.
 - **The agent service down, slow or busy:** questions get the help text and the plain commands (web: 503 `AGENT_UNAVAILABLE`, or `AGENT_BUSY` past 8 running + 16 queued); photos fall back to KIE when `KIE_URL` is set, else "type the amount"; categories stay Khác/Other; the cron skips that night's agent messages.
-- **vLLM down but the agent up:** `/health` shows `vllm: down`. Pipeline skills still answer (they need no LLM); agent-mode questions, receipts and ties in the categorizer fall back as above.
+- **vLLM down but the agent up:** `/health` shows `vllm: down` (it is asked at most every 5 seconds, and a call that failed marks it down for the same time). Pipeline skills still answer (they need no LLM); a question that several skills fit asks back with numbered options and a follow-up ("còn tuần trước?") is read as typed (built, T63); agent-mode questions, receipts and ties in the categorizer fall back as above.
+
+### Check that vLLM logs no prompts
+
+The prompts of the agent hold the user's questions, so vLLM runs with request logging off (`--no-enable-log-requests`; the flag is off by default, and the explicit one keeps it off if a default ever changes). After starting it, and after any change of its flags or image, send one question through the assistant and check the log, which must show no request line and no prompt:
+
+```bash
+docker compose -p sochitieu-agent logs vllm 2>&1 | grep -cE 'Received request|prompt_token_ids|prompt: '   # must print 0
+docker logs sochitieu-vllm 2>&1 | grep -cE 'Received request|prompt_token_ids|prompt: '                      # the same check when it runs from §6.6
+```
+
+`docker compose -p sochitieu-agent logs vllm` and `docker logs sochitieu-vllm` read the same container; use the first when this project started it and the second otherwise. The access lines (`POST /v1/chat/completions 200`) and the throughput lines carry no text and may stay. A count above 0 means request logging is on: stop the container, remove `--enable-log-requests` or `VLLM_LOGGING_LEVEL=DEBUG` from wherever it came from, start it again and check once more.
 
 ### The tunnel URL changes
 
