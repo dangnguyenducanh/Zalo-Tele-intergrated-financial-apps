@@ -1,10 +1,12 @@
 // Bot core (docs/04 §4.6): everything the Telegram, Zalo and WhatsApp bots do, written once. An adapter maps its
 // platform's JSON to the calls below and gives the core a way to talk back:
-//   { platform: 'telegram' | 'zalo' | 'whatsapp', sendText(chatId, text), sendDraft(chatId, { id, text }, language),
+//   { platform: 'telegram' | 'zalo' | 'whatsapp', sendText(chatId, text, kind), sendDraft(chatId, { id, text }, language),
 //     downloadPhoto(photo) → Buffer }
+import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 import { Category } from '../models/Category.js';
 import { ChatLink } from '../models/ChatLink.js';
+import { Notice } from '../models/Notice.js';
 import { MAX_MONEY, Transaction } from '../models/Transaction.js';
 import { User } from '../models/User.js';
 import { Wallet } from '../models/Wallet.js';
@@ -33,13 +35,69 @@ export const messagesFor = (language) => (language === 'en' ? en : vi);
 const ASSISTANT_PLATFORMS = ['telegram', 'zalo'];
 const ANSWER_MAX = 1500; // characters in an answer: one message, never split (Zalo allows 2000, Telegram 4096)
 const TYPING_EVERY_MS = 4000; // Telegram's "typing" fades after about 5 s
+const DIGEST_SKILL = 'ban_tin_toi'; // the evening digest: the cron runs it by name, and so does /tongket (docs/02 §2.11.3)
+const RESEND_DRAFTS = ['telegram']; // where a digest sends the waiting drafts again with their buttons (Zalo: one more message of its 3,000 each; WhatsApp: T70)
 
 // Every text reply goes out through here with its kind (docs/02 §2.11.6): 'capture' (drafts, receipts, ok/huy, corrections)
 // and 'link' (linking a chat) always go out; anything else is 'other' and stops when the platform's monthly quota is
 // nearly used up. By then the reply's effect (a saved draft, a switched language) has already happened. A draft
 // itself goes out through adapter.sendDraft: it is capture, so it is never held back.
 async function reply(adapter, chatId, text, kind = 'other') {
-  if (await maySend(adapter.platform, kind)) return adapter.sendText(chatId, text);
+  if (await maySend(adapter.platform, kind)) return adapter.sendText(chatId, text, kind);
+}
+
+// Decision D22 (docs/02 §2.11.6): a digest or report is one message of at most 1,500 characters, cut at a line end. The whole lines that fit,
+// joined by "\n"; null when not even the first line fits.
+function fitLines(text, max) {
+  const kept = [];
+  let used = 0;
+  for (const line of text.split('\n')) {
+    const size = used + (kept.length > 0 ? 1 : 0) + Array.from(line).length;
+    if (size > max) break;
+    kept.push(line);
+    used = size;
+  }
+  return kept.length > 0 ? kept.join('\n') : null;
+}
+
+// A report that goes out on its own: cut at a line end; a first line longer than the whole limit (never seen in a real digest) is cut hard.
+const asOneMessage = (text) => fitLines(text, ANSWER_MAX) ?? `${Array.from(text).slice(0, ANSWER_MAX - 1).join('')}…`;
+
+// Zalo cannot be messaged first, so the digest the cron could not send waits on its notices row (`pending`) and goes out with the user's next
+// text reply (docs/02 §2.11.6): after the reply and a blank line, cut at a line end to fit the room that is left, so the message stays within
+// 1,500 characters. Only while T49's `proactive` guard allows (under 2,000 Zalo messages a month). With no room for even its first line it
+// stays pending for a later reply. The oldest pending notice goes first, one per reply. Returns { id, body } once the row is claimed, else null.
+async function claimNotice(userId, text) {
+  try {
+    const notice = await Notice.findOne({ userId, pending: true }).sort({ _id: 1 }).lean();
+    if (!notice || !(await maySend('zalo', 'proactive'))) return null;
+    const fitted = fitLines(notice.text, ANSWER_MAX - Array.from(text).length - 2);
+    if (!fitted) return null;
+    // One atomic flip: two replies at once cannot both carry it. ponytail: what the cut dropped is not kept; T55 shows the whole text on the web.
+    const { modifiedCount } = await Notice.updateOne({ _id: notice._id, pending: true }, { pending: false });
+    return modifiedCount === 1 ? { id: notice._id, body: `${text}\n\n${fitted}` } : null;
+  } catch (err) {
+    console.error(`a pending notice could not be added to the reply: ${err.name}`); // the reply itself still goes out
+    return null;
+  }
+}
+
+// For the rest of one incoming message, the adapter's text replies on Zalo carry the user's pending notice (see claimNotice). A draft
+// (adapter.sendDraft) and the linking replies do not. If Zalo refuses the message, the notice waits again.
+function carryNotices(adapter, userId) {
+  if (adapter.platform !== 'zalo') return adapter;
+  return {
+    ...adapter,
+    async sendText(chatId, text, kind) {
+      const carried = kind === 'link' ? null : await claimNotice(userId, text);
+      try {
+        return await adapter.sendText(chatId, carried?.body ?? text, kind);
+      } catch (err) {
+        if (carried) await Notice.updateOne({ _id: carried.id }, { pending: true }).catch(() => {});
+        throw err;
+      }
+    },
+  };
 }
 
 // A chat that is not linked has no language yet, so it gets both. `lines(m)` is one language's lines.
@@ -96,8 +154,11 @@ export async function handleMessage(adapter, message) {
 
   const user = await User.findById(link.userId).lean();
   if (user.status === 'locked') return reply(adapter, message.chatId, messagesFor(user.language).locked); // admin lock covers the bots too
-  if (message.photo) return readReceipt(adapter, link, user.language, message);
+  if (message.photo) return readReceipt(adapter, link, user.language, message); // a status line like "Reading receipt…" never carries a notice
+  adapter = carryNotices(adapter, link.userId);
   if (command === 'hoi') return askAgent(adapter, link, user.language, message, arg);
+  if (command === 'tongket') return askAgent(adapter, link, user.language, message, '/tongket', { skill: DIGEST_SKILL }); // the digest now: a command (decision D16), never a question; what follows the word is ignored
+  if (command === 'nhac') return setNotify(adapter, link, user.language, message.chatId, arg);
   if (command === 'sua') return fixLast(adapter, link, user.language, message.chatId, arg);
   if (command) return reply(adapter, message.chatId, await runCommand(link, user, command, arg));
   const word = normalize(message.text);
@@ -124,17 +185,19 @@ const isFollowUp = async (adapter, link, chatId) =>
 // the agent service (docs/02 §2.11.3) and its answer is the reply. Anything else gets the help text, which lists "/hoi" and the plain
 // commands ('other' like any help, docs/02 §2.11.6): another adapter (WhatsApp), a bare "/hoi", the agent unset, down or busy, and Zalo
 // from 2,400 messages a month (T49's `assistant` guard: the agent is not called at all). Capture never waits on the agent.
-async function askAgent(adapter, link, language, message, text) {
+async function askAgent(adapter, link, language, message, text, { skill } = {}) {
   const { platform } = adapter;
   const { chatId } = message;
-  if (!text.trim() || !ASSISTANT_PLATFORMS.includes(platform) || !agentConfigured() || !(await maySend(platform, 'assistant'))) {
+  // A command that names its skill (/tongket) is not a question: its reply is an `other` one, which Zalo keeps until 2,850 messages (docs/02 §2.11.6).
+  if (!text.trim() || !ASSISTANT_PLATFORMS.includes(platform) || !agentConfigured() || !(await maySend(platform, skill ? 'other' : 'assistant'))) {
     return reply(adapter, chatId, messagesFor(language).help);
   }
   const stopTyping = keepTyping(adapter, chatId);
   let answer;
   try {
     // requestId = the chat reference: a webhook delivered twice is answered once, because the agent refuses the second as DUPLICATE.
-    answer = await turn({ userId: link.userId, channel: platform, threadKey: chatId, requestId: `${platform}:${chatId}:${message.messageId}`, text, language: language === 'en' ? 'en' : 'vi' });
+    // `skill` is how the agent knows a command: it never counts against the daily question limit (docs/02 §2.11.4).
+    answer = await turn({ userId: link.userId, channel: platform, threadKey: chatId, requestId: `${platform}:${chatId}:${message.messageId}`, text, skill, language: language === 'en' ? 'en' : 'vi' });
   } catch (err) {
     if (!(err instanceof AppError)) throw err;
     if (err.code === 'DUPLICATE') return; // answered already: nothing to send twice
@@ -142,7 +205,7 @@ async function askAgent(adapter, link, language, message, text) {
   } finally {
     stopTyping();
   }
-  return sendAnswer(adapter, chatId, answer);
+  return skill ? sendReport(adapter, link, language, answer) : sendAnswer(adapter, chatId, answer);
 }
 
 // "typing…" every 4 s while the agent works, for adapters that have it (Telegram). Returns the function that stops it, called in `finally`.
@@ -173,6 +236,49 @@ async function sendAnswer(adapter, chatId, { text, sources, card }) {
   const options = card?.kind === 'ask_back' && Array.isArray(card.options) ? card.options : [];
   if (options.length > 0 && adapter.sendChoices && (await maySend(adapter.platform, 'assistant'))) return adapter.sendChoices(chatId, body, options);
   return reply(adapter, chatId, body, 'assistant');
+}
+
+// What a command that names its skill (/tongket) answers: a report, one message of at most 1,500 characters cut at a line end (D22). On a
+// day with nothing to say the agent's text is empty and the user still gets a line. Where messages have buttons, the waiting drafts it
+// lists come again below it.
+async function sendReport(adapter, link, language, { text, card }) {
+  if (!text.trim()) return reply(adapter, link.chatId, messagesFor(language).digestQuiet);
+  await reply(adapter, link.chatId, asOneMessage(text));
+  if (card?.kind === 'drafts' && RESEND_DRAFTS.includes(adapter.platform)) await resendDrafts(adapter, link, language, card.ids);
+}
+
+// The drafts a digest lists, sent again as drafts with their buttons (the ones that work: ✅ saves, ❌ discards). The ids come from the agent,
+// so only this user's waiting drafts are sent, whatever it names. One that fails to go out is logged and the others still go.
+async function resendDrafts(adapter, link, language, ids) {
+  const wanted = [...new Set(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && /^[0-9a-f]{24}$/i.test(id)) : [])];
+  if (wanted.length === 0) return;
+  const rows = await Transaction.find({ _id: mongoose.trusted({ $in: wanted }), userId: link.userId, status: 'draft', deletedAt: null });
+  const m = messagesFor(language);
+  for (const id of wanted) {
+    const draft = rows.find((row) => row.id === id.toLowerCase());
+    if (!draft) continue;
+    await adapter.sendDraft(link.chatId, await draftMessage(adapter, draft, m), language).catch((err) => console.warn(`[digest] a draft could not be sent again: ${err.name}`));
+  }
+}
+
+// The cron's delivery to a chat where the app may message first (Telegram; docs/02 §2.11.2 B1): the digest as one message, then the drafts again.
+// The notices row is already written.
+export async function sendProactive(adapter, link, language, { text, card }) {
+  await reply(adapter, link.chatId, asOneMessage(text), 'proactive');
+  if (card?.kind === 'drafts' && RESEND_DRAFTS.includes(adapter.platform)) await resendDrafts(adapter, link, language, card.ids);
+}
+
+// /nhac toi|tuan|tat (docs/02 §2.11.2 B1): the same setting as the web's reminder choice (PATCH /users/me { notify }). The reply says what was
+// chosen and, on a chat app where it matters, where the digest arrives.
+const NOTIFY_WORDS = new Map([['toi', 'daily'], ['tuan', 'weekly'], ['tat', 'off']]);
+async function setNotify(adapter, link, language, chatId, arg) {
+  const m = messagesFor(language);
+  const notify = NOTIFY_WORDS.get(normalize(arg));
+  if (!notify) return reply(adapter, chatId, m.notifyUsage);
+  await updateMe(link.userId, { notify });
+  const chosen = { daily: m.notifyDaily, weekly: m.notifyWeekly, off: m.notifyOff }[notify];
+  const where = notify !== 'off' && { telegram: m.notifyHowTelegram, zalo: m.notifyHowZalo }[adapter.platform];
+  return reply(adapter, chatId, [chosen, where].filter(Boolean).join('\n'));
 }
 
 // A bare 1, 2 or 3 (typed, or Telegram's q:<n> button) answers the chat's last ask-back (docs/02 §2.11.3). While it is live (10 minutes) the digit

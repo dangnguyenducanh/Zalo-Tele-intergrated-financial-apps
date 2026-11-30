@@ -12,6 +12,7 @@ const profileBody = z.object({
   name: z.string().trim().min(1).max(60).optional(),
   language: z.enum(['vi', 'en']).optional(),
   theme: z.enum(['light', 'dark', 'system']).optional(),
+  notify: z.enum(['off', 'daily', 'weekly']).optional(),
   defaultWalletId: z.string().regex(/^[0-9a-f]{24}$/i, 'must be an id').nullable().optional(),
 });
 const passwordBody = z.object({ currentPassword: z.string().min(1), newPassword });

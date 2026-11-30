@@ -51,7 +51,8 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 | bot-zalo | Zalo bot, webhook `POST /api/webhooks/zalo`; same commands plus typed `ok` / `huy` / bare amount | header `X-Bot-Api-Secret-Token`; events `message.text.received`, `message.image.received` | `server/src/bot/zalo.js` |
 | bot-whatsapp | WhatsApp bot, webhooks `GET` + `POST /api/webhooks/whatsapp`; same commands | `hub.verify_token`; header `X-Hub-Signature-256`; button ids `c:<id>` / `x:<id>` / `e:<id>` | `server/src/bot/whatsapp.js` |
 | bot-capture | any text line with an amount, e.g. `phở 45k`, `+lương 15tr`; `ok` / `huy` | draft reply `messages.draft` ("📝 ..."), `buttons.save/discard/edit` | `server/src/bot/core.js` (`handleMessage`, `createDrafts`), `server/src/bot/parser.js` |
-| bot-reports | `/today`, `/month`, `/lang vi\|en`, `/help` (and any unknown `/cmd`) | reply keys `today`, `month`, `languageSet`, `help` | `server/src/bot/core.js` (`runCommand`) |
+| bot-reports | `/today`, `/month`, `/lang vi\|en`, `/nhac toi\|tuan\|tat`, `/tongket`, `/help` (and any unknown `/cmd`) | reply keys `today`, `month`, `languageSet`, `notifyDaily`, `notifyWeekly`, `notifyOff`, `notifyUsage`, `digestQuiet`, `help` | `server/src/bot/core.js` (`runCommand`, `setNotify`, `askAgent`) |
+| daily-cron | `GET /api/cron/daily` (Vercel cron `0 13 * * *`), `POST /api/admin/cron/daily` ("Chạy ngay"); the evening digest it sends | header `Authorization: Bearer <CRON_SECRET>` (cron), admin JWT (button) | `server/src/services/cron.js`, `server/src/routes/cron.js` |
 | bot-linking | `/start CODE`, `/link CODE`, claim link `<APP_URL>/link?t=<token>`; API `/api/chat-links/*` | reply keys `linked`, `invalidCode`, `alreadyLinked`, `pleaseLink`, `tapToLink` | `server/src/services/chatLinks.js`, `server/src/routes/chatLinks.js` |
 | bot-receipt-photos | photo sent in chat; web `POST /api/receipts` | reply keys `readingReceipt`, `receiptItems`, `receiptUnreadable`, `receiptUnavailable` | `server/src/services/receipts.js`, `server/src/bot/core.js` (`readReceipt`) |
 | webhooks-api | `POST /api/webhooks/telegram`, `POST /api/webhooks/zalo`, `GET\|POST /api/webhooks/whatsapp` | secret header or HMAC, see section | `server/src/routes/webhooks.js` |
@@ -1040,7 +1041,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   4. Send two lines `grab 32k` / `cafe 25k` → two drafts (TG-04); press "❌ Huỷ" → "❌ Đã huỷ: ..." (TG-05)
   5. Send `/today` → "📅 Hôm nay ... Chi: ..." (TG-07)
   6. Send `xin chào` → help text, nothing stored (TG-08); send `/start ABC234` when linked → `alreadyLinked` (TG-09)
-- **Shortcuts / Bot commands:** Telegram: `/start CODE` (link), `/link CODE`, `/today`, `/month`, `/lang vi` | `/lang en`, `/help`; `/start` with no code and any unknown command return the help text; `/today@botname` form is accepted. Typed `ok` / `huy` also work (see `bot-capture`). Photo upload (see `bot-receipt-photos`).
+- **Shortcuts / Bot commands:** Telegram: `/start CODE` (link), `/link CODE`, `/today`, `/month`, `/lang vi` | `/lang en`, `/nhac toi|tuan|tat`, `/tongket`, `/help`; `/start` with no code and any unknown command return the help text; `/today@botname` form is accepted. Typed `ok` / `huy` also work (see `bot-capture`). Photo upload (see `bot-receipt-photos`).
 - **Programmatic Selectors:**
   - Route: `POST /api/webhooks/telegram` (200 at once, work continues in background; 401 `UNAUTHENTICATED` on bad secret)
   - Auth header: `X-Telegram-Bot-Api-Secret-Token` = `TELEGRAM_WEBHOOK_SECRET`
@@ -1071,7 +1072,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   5. Send `ok` with nothing waiting → "Không có khoản nháp nào đang chờ." (ZL-06)
   6. Send two lines `an sang 30k` / `tra sua 40k` → two drafts; `ok` saves newest and names the next; second `ok` saves the older (ZL-10 to ZL-13)
   7. Send `/month` (ZL-07, ZL-14)
-- **Shortcuts / Bot commands:** Zalo: `/link CODE`, `/start CODE`, `/today`, `/month`, `/lang vi|en`, `/help`; typed `ok`, `huy`; a bare amount such as `55k` to correct the waiting draft; photo.
+- **Shortcuts / Bot commands:** Zalo: `/link CODE`, `/start CODE`, `/today`, `/month`, `/lang vi|en`, `/nhac toi|tuan|tat`, `/tongket`, `/help`; typed `ok`, `huy`; a bare amount such as `55k` to correct the waiting draft; photo.
 - **Programmatic Selectors:**
   - Route: `POST /api/webhooks/zalo` (401 on bad secret)
   - Auth header: `X-Bot-Api-Secret-Token` = `ZALO_WEBHOOK_SECRET`
@@ -1099,7 +1100,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   2. Send `phở 45k` → interactive message with buttons "✅ Lưu", "❌ Huỷ", "✏️ Sửa"
   3. Tap "✅ Lưu" → new message "✅ Đã lưu: ..."
   4. Send `/today` or `/month`
-- **Shortcuts / Bot commands:** WhatsApp: `/link CODE`, `/start CODE`, `/today`, `/month`, `/lang vi|en`, `/help`; typed `ok`, `huy`; photo. Non-text message types get the help reply.
+- **Shortcuts / Bot commands:** WhatsApp: `/link CODE`, `/start CODE`, `/today`, `/month`, `/lang vi|en`, `/nhac toi|tuan|tat` (`/tongket` answers the help text until T70), `/help`; typed `ok`, `huy`; photo. Non-text message types get the help reply.
 - **Programmatic Selectors:**
   - Route: `GET /api/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=…&hub.challenge=…`; `POST /api/webhooks/whatsapp` (200 always once signed)
   - Auth: query `hub.verify_token` = `WHATSAPP_VERIFY_TOKEN`; header `X-Hub-Signature-256` with `WHATSAPP_APP_SECRET`
@@ -1143,24 +1144,28 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 ## Bot reports and commands
 - **ID:** `bot-reports`
 - **Source Entry Points:**
-  - API / state: `server/src/services/stats.js` (`daily`, `monthSummary`), `server/src/services/budgets.js` (`listBudgets`), `server/src/services/users.js` (`updateMe`)
-  - Bot: `server/src/bot/core.js` (`runCommand`, `readCommand`)
+  - API / state: `server/src/services/stats.js` (`daily`, `monthSummary`), `server/src/services/budgets.js` (`listBudgets`), `server/src/services/users.js` (`updateMe`), `server/src/services/agent.js` (`turn`, for `/tongket`)
+  - Bot: `server/src/bot/core.js` (`runCommand`, `readCommand`, `setNotify`, `askAgent`, `sendReport`)
 - **Sub-features:**
   - `/today`: today's expense and income (Asia/Ho_Chi_Minh day) from the same statistics as the dashboard; confirmed transactions only.
   - `/month`: month expense and income, the overall budget usage, then each category budget fullest first (also when there is no overall budget).
   - `/lang vi|en`: sets the user's language, same setting as web Settings; replies `languageSet`.
+  - `/nhac toi|tuan|tat` (accents and case ignored): sets `users.notify` to `daily` / `weekly` / `off`, the same field as `PATCH /api/users/me { notify }`; replies what was chosen plus where it arrives (`notifyHowTelegram`, `notifyHowZalo`); any other word replies `notifyUsage` and changes nothing.
+  - `/tongket`: the evening digest now (agent skill `ban_tin_toi`, a chat turn that names its skill, so a command and no question); one message cut at a line end within 1,500 characters; on Telegram the waiting drafts come again with ✅ / ❌; an empty digest replies `digestQuiet`; agent unset or down replies the help text.
   - `/help`: help text; also the reply to `/start` without a code and to any unknown command, and to text with no amount.
   - Command parsing: `/cmd`, `/cmd@botname`, case-insensitive, argument after whitespace.
 - **User Navigation Path:**
   1. In a linked chat send `/today` → "📅 Hôm nay dd/mm/yyyy / Chi: … / Thu: …"
   2. Send `/month` → "📅 Tháng mm/yyyy / Chi / Thu / Ngân sách …"
   3. Send `/lang en` → "Switched to English."; `/lang vi` → "Đã chuyển sang tiếng Việt."
-- **Shortcuts / Bot commands:** Telegram, Zalo, WhatsApp (identical): `/today`, `/month`, `/lang vi`, `/lang en`, `/help`. No `/hoi` or assistant command exists in code.
+  4. Send `/nhac toi` → "🔔 Đã bật bản tin buổi tối …" plus where it arrives; `/nhac tat` → "🔕 Đã tắt nhắc …"
+  5. Send `/tongket` → the digest ("🌙 …" lines from the agent), or `digestQuiet`
+- **Shortcuts / Bot commands:** Telegram, Zalo, WhatsApp (identical): `/today`, `/month`, `/lang vi`, `/lang en`, `/nhac toi`, `/nhac tuan`, `/nhac tat`, `/tongket` (the assistant ones answer only on Telegram and Zalo), `/help`.
 - **Programmatic Selectors:**
   - Route: none (via the webhooks)
-  - Commands: `/today`, `/month`, `/lang <vi|en>`, `/help`
-  - Reply keys: `today`, `month` (`Tháng`/`Month`, `Ngân sách`/`Budget`), `languageSet`, `help`, `overallBudget`, `budgetWarning`
-  - vi help text: "Gửi mỗi khoản trên một dòng ... Lệnh: /today (hôm nay), /month (tháng này), /lang vi|en, /help"
+  - Commands: `/today`, `/month`, `/lang <vi|en>`, `/nhac <toi|tuan|tat>`, `/tongket`, `/help`
+  - Reply keys: `today`, `month` (`Tháng`/`Month`, `Ngân sách`/`Budget`), `languageSet`, `notifyDaily`, `notifyWeekly`, `notifyOff`, `notifyHowTelegram`, `notifyHowZalo`, `notifyUsage`, `digestQuiet`, `help`, `overallBudget`, `budgetWarning`
+  - vi help text: "Gửi mỗi khoản trên một dòng ... Lệnh: /today (hôm nay), /month (tháng này), /dubao (dự báo ngân sách), /hoi (câu hỏi), /sua (sửa), /tongket (tổng kết hôm nay), /nhac toi|tuan|tat (nhắc), /lang vi|en, /help"
 - **Verification / Triage Notes:** TG-07 (`/today`), ZL-07, ZL-14 (`/month`). Seed confirmed transactions first; drafts are not counted. Replies of kind `other` are skipped by `maySend` when the platform's monthly quota is nearly used up.
 
 ## Bot linking (link codes, deep links, claim links)
@@ -1210,6 +1215,26 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - Reply keys: `readingReceipt`, `receiptItems`, `receiptUnreadable`, `receiptUnavailable`, `draft`
   - Scripted: `node tools/bot-e2e/bot-e2e.mjs ... --photo <server/test/fixtures/receipts/*.jpg>`, wait up to 60 s
 - **Verification / Triage Notes:** Needs `KIE_URL` / `KIE_API_KEY`; the e2e KIE is stubbed or absent on staging (unverified). A photo needs about 20 s, up to 120 s when queued. Receipt photos are not covered by a WhatsApp scenario.
+
+## Daily cron and the evening digest
+- **ID:** `daily-cron`
+- **Source Entry Points:**
+  - API / state: `server/src/routes/cron.js` (mounted at `/api/cron`), `server/src/routes/admin.js` (`POST /cron/daily`), `server/src/services/cron.js` (`runDaily`), `server/src/models/Notice.js`, `server/src/services/agent.js` (`turn`, `trigger: schedule`), `vercel.json` (`crons`)
+  - Bot: `server/src/bot/core.js` (`sendProactive`, `carryNotices`, `fitLines`)
+- **Sub-features:**
+  - `GET /api/cron/daily`: Vercel's cron (`0 13 * * *`, 20:00 Vietnam time) with `Authorization: Bearer <CRON_SECRET>`; with `CRON_SECRET` unset every call is 401. Answers `{ users, sent, pending, stored, skipped, failed }`.
+  - `POST /api/admin/cron/daily` ("Chạy ngay"): admin only, the same loop; a second press sends nothing again.
+  - The loop: active users whose `notify` is not `off`; only `daily` users get the evening digest; a `notices` row (`kind: digest`, `key` the Vietnam date) is written before the send.
+  - Delivery: Telegram directly (then the waiting drafts again with buttons); Zalo-only: the text waits (`pending`) and rides on the user's next text reply while Zalo's count is under 2,000; WhatsApp-only and no chat: the row only.
+- **User Navigation Path:**
+  1. Opt in: send `/nhac toi` in a linked chat (or `PATCH /api/users/me { "notify": "daily" }`)
+  2. Admin runs `POST /api/admin/cron/daily` (no UI button yet) → Telegram gets the digest; on Zalo send any command such as `/today` → the reply ends with the digest
+- **Shortcuts / Bot commands:** `/nhac toi|tuan|tat`, `/tongket` (see `bot-reports`)
+- **Programmatic Selectors:**
+  - Routes: `GET /api/cron/daily`, `POST /api/admin/cron/daily`
+  - Env: `CRON_SECRET` (optional)
+  - Data: collection `notices` `{ userId, kind, key, text, pending, createdAt }`, unique on `(userId, kind, key)`; `users.notify`
+- **Verification / Triage Notes:** needs the agent service (`AGENT_URL`, `AGENT_SECRET`) and a linked chat; the end-to-end server's agent stub answers `/v1/turn` with canned text and has no `ban_tin_toi` text, so the digest is covered by the Vitest suite (`server/test/proactive.test.js`). Crons do not fire locally or on a branch deploy; staging shares the bot tokens, so remove `CRON_SECRET` there unless it should send.
 
 ## Webhook API entry points
 - **ID:** `webhooks-api`

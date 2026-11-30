@@ -23,7 +23,7 @@ trust proxy 1 → helmet → express.json({ limit: '1mb' }) → cookie-parser �
 - There is no global `requireAuth`. Each protected router applies it itself, so an unknown top-level path still answers 404 (an unknown sub-path of a protected router, such as `/api/wallets/x/y`, answers 401 without a token). `connectDb` runs before every `/api` router except `/health`, so with the database down any other `/api` path answers 500. `/admin` adds `requireRole('admin')`; `/webhooks` checks the platform's secret header instead of a JWT; `/auth` protects only `/auth/me`.
 - Only `/auth/login` and `/auth/register` are rate-limited (plus `POST /chat-links/code`, see §4.3).
 - `/webhooks/whatsapp` checks an HMAC signature of the raw body instead of a secret header (§2.10.4). The HMAC needs the exact bytes Meta sent, and re-serialising `req.body` does not give them back, so the global parser is `express.json({ limit, verify })`, where `verify` keeps the bytes as `req.rawBody` only when `req.originalUrl` starts with `/api/webhooks/whatsapp`. The order above does not change.
-- *Planned (§2.11):* two new routers. `/assistant` (`routes/assistant.js`) applies `requireAuth` itself. `/cron` checks `Authorization: Bearer ${CRON_SECRET}` with the existing `sameSecret()` instead of a JWT, like `/webhooks`. Admins also get `POST /admin/cron/daily` inside `/admin`. Where the two routers sit in the order above is left to the builder; both come after `connectDb`.
+- *Built (T53, with `/assistant` of T48):* `/cron` (`routes/cron.js`) checks `Authorization: Bearer ${CRON_SECRET}` with the existing `sameSecret()` instead of a JWT, like `/webhooks`. Admins also get `POST /admin/cron/daily` inside `/admin`. `/cron` sits before `/webhooks`, after `connectDb`.
 - *Planned (§2.12.1):* `/auth/register`, `/auth/register/resend` and `/auth/password/forgot` also get `mailRateLimit` (see §4.3).
 
 ## 4.2 Configuration
@@ -65,7 +65,7 @@ An empty value (`KIE_URL=`) counts as unset. Under `NODE_ENV=test` the required 
 | `RECEIPT_READER` *(planned)* | `kie` \| `qwen`. Not needed since card T79: Qwen already answers `KIE_URL` (§4.8) |
 | `ASSISTANT_ENABLED` *(planned)* | `true` \| `false`, default `false`; the model gate's ceiling, and the runtime switch's value while `appSettings` has no row |
 | `ASSISTANT_CHANNELS` *(planned)* | comma list, default `web,telegram,zalo,whatsapp` |
-| `CRON_SECRET` *(planned)* | sent by Vercel Cron as `Authorization: Bearer …`; checked with `sameSecret()` |
+| `CRON_SECRET` *(optional, built T53)* | sent by Vercel Cron as `Authorization: Bearer …`; checked with `sameSecret()`. Unset: `GET /api/cron/daily` answers 401 to everyone (nothing is sent on a schedule); the test default is `test-cron-secret` |
 | `GMAIL_USER` | optional e-mail address of the Gmail account that sends the codes (§2.12); a space or newline around it is dropped, and only whitespace counts as unset. Set only in the Vercel dashboard of both projects, never in `server/.env` (decision D8, docs/06 §6.14) |
 | `GMAIL_APP_PASSWORD` | optional; a 16-character Google app password (2-Step Verification must be on); every whitespace character is removed, so it can be pasted as Google shows it; changing the Google password revokes it. Same rule: dashboard only |
 | `KIE_URL` | `https://<tunnel-host>`, must be a URL |
@@ -118,12 +118,12 @@ All paths are prefixed with `/api`. Bodies are JSON unless noted. 🔒 = needs J
 | GET | `/sessions` | 🔒 | — | **200** `[{id, userAgent, ip, lastUsedAt, current}]` | 401 |
 | DELETE | `/sessions/:id` | 🔒 | — | **204** (that device's whole chain, also when it rotated after the list was loaded) | 404 |
 | DELETE | `/sessions` | 🔒 | `?others=true` (required) | **204** | 400 without it |
-| PATCH | `/users/me` | 🔒 | `{name?, language?, theme?, defaultWalletId?}` | **200** `{user}` | 400, 404 |
+| PATCH | `/users/me` | 🔒 | `{name?, language?, theme?, notify?, defaultWalletId?}` (`notify`: `off`\|`daily`\|`weekly`, built T53) | **200** `{user}` | 400, 404 |
 | PATCH | `/users/me/password` | 🔒 | `{currentPassword, newPassword}` | **204** (also revokes other sessions) | 400, 401 `INVALID_CREDENTIALS` |
 
 *Planned (§2.12.5):* the five auth routes above are public and check their bodies with zod. `register/verify` and `password/reset` share one code check: one atomic `$inc` of `attempts` on a live row, then the hash comparison, then `findOneAndDelete` on the row's `_id` and `codeHash` (only one of two equal requests wins). Here `details` is an object (`attemptsLeft`, `retryAfter`), not the `[{path, issue}]` list zod errors use. Settings → change password stays as today.
 
-*Planned (§2.11.5):* Settings gets the "Trợ lý" switch (`users.assistantOn`, default on) and the B1 reminder choice (`users.notify`). §2.11 names no endpoint for them; `PATCH /users/me` is the natural place, left to the builder.
+*Planned (§2.11.5):* Settings gets the "Trợ lý" switch (`users.assistantOn`, default on). *Built (T53):* the B1 reminder choice is `users.notify`, saved with `PATCH /users/me { notify }` (the Settings control comes with its card); `/nhac toi|tuan|tat` in chat writes the same field. `assistantOn` has no endpoint yet; `PATCH /users/me` is the natural place.
 
 ### Wallets, categories, budgets
 
@@ -212,7 +212,7 @@ All paths are prefixed with `/api`. Bodies are JSON unless noted. 🔒 = needs J
 | PATCH | `/admin/categories/:id` | same fields except `type` (fixed) | **200** | 400, 403, 404 |
 | DELETE | `/admin/categories/:id` | — | **204** | 403, 404, 409 `FALLBACK_CATEGORY` |
 | GET | `/admin/stats` | — | **200** `{users, activeUsers7d, chatLinks:{telegram, zalo, whatsapp}, transactionsBySource:{web, telegram, zalo, whatsapp, receipt}}` | 403 |
-| POST | `/admin/cron/daily` *(planned, §2.11.2)* | — | runs the same work as `GET /cron/daily` ("Chạy ngay", for the demo: crons don't fire locally). Status and body not stated | 403 |
+| POST | `/admin/cron/daily` *(built, T53)* | — | **200** `{ users, sent, pending, stored, skipped, failed }`: runs the same loop as `GET /cron/daily` ("Chạy ngay", for the demo: crons don't fire locally). A second press sends nothing again | 401, 403 |
 
 *Planned (§2.11.5):* the admin users page gets the runtime assistant switch (`appSettings.assistantEnabled`) next to "Chạy ngay". There is no per-user switch for admins. §2.11 names no endpoint for it; a settings route is left to the builder. No admin route reads `agentTurns` or `receiptReads`.
 
@@ -224,7 +224,7 @@ All paths are prefixed with `/api`. Bodies are JSON unless noted. 🔒 = needs J
 | POST | `/webhooks/zalo` | header `X-Bot-Api-Secret-Token` (timing-safe compare) | **200** | 401 bad secret |
 | GET | `/webhooks/whatsapp` | query `hub.mode=subscribe` and `hub.verify_token` equal to `WHATSAPP_VERIFY_TOKEN` (Meta's setup check) | **200** `hub.challenge` as plain text | 403; 503 `FEATURE_NOT_CONFIGURED` (a WhatsApp webhook setting unset, §4.2) |
 | POST | `/webhooks/whatsapp` | header `X-Hub-Signature-256: sha256=<hex HMAC-SHA256 of the raw body with WHATSAPP_APP_SECRET>` (constant-time compare) | **200** (also for status updates, which are ignored) | 401 bad or missing signature, nothing processed; 503 `FEATURE_NOT_CONFIGURED` (a WhatsApp webhook setting unset, §4.2) |
-| GET | `/cron/daily` *(planned, §2.11.2)* | header `Authorization: Bearer ${CRON_SECRET}`, checked with `sameSecret()` (constant time) | a 2xx after the daily run (§4.11); §2.11 names no status or body | 401 bad or missing secret (§2.11 names no status; 401 as for webhooks) |
+| GET | `/cron/daily` *(built, T53)* | header `Authorization: Bearer ${CRON_SECRET}`, checked with `sameSecret()` (constant time) | **200** `{ users, sent, pending, stored, skipped, failed }` after the daily run (§4.11): counts only | 401 `UNAUTHENTICATED`: a bad or missing secret, or `CRON_SECRET` unset |
 | GET | `/health` | — | **200** `{status:'ok', db:'up'}` | 503 |
 
 ## 4.5 Errors and status codes
@@ -240,7 +240,7 @@ Every error goes through one `errorHandler` and has the same shape (the one exce
 | 200 / 201 / 204 | OK / created / deleted or no body |
 | 400 `VALIDATION_ERROR` | zod validation failed (body, query, params, bad ObjectId) |
 | 400 *(planned, §2.12)* | `CODE_INVALID`: wrong email code (`details.attemptsLeft`); `CODE_EXPIRED`: no live code, or out of tries ("Send a new one") |
-| 401 | Not logged in, bad or expired token, wrong password, bad webhook secret or WhatsApp signature; *planned (§2.11.2):* bad `CRON_SECRET` |
+| 401 | Not logged in, bad or expired token, wrong password, bad webhook secret or WhatsApp signature; bad `CRON_SECRET` (built, T53) |
 | 403 | Logged in but not allowed (role), account locked; the WhatsApp setup check (`GET /webhooks/whatsapp`) with a wrong verify token (`FORBIDDEN`); *planned (§2.12.3):* password reset for an account locked after the code was sent |
 | 404 | Resource not found **or not yours**; `LINK_TOKEN_INVALID` (claim token unknown, used, expired, or a website code) |
 | 409 | Unique conflict (`EMAIL_TAKEN`, `NAME_TAKEN`, `BUDGET_EXISTS`, else generic `CONFLICT`), resource in use, fallback category, last admin, already confirmed; `CHAT_ALREADY_LINKED` (the claimed chat was linked meanwhile); *planned (§2.11.5):* `DUPLICATE` (the same assistant `requestId` twice), and an action card already done |
@@ -393,7 +393,7 @@ The reader is **Qwen** ([§2.6](02-features.md#26-receipt-photos-qwen-on-our-gpu
 | One Express function, 250 MB bundle | Keep server dependencies small; nothing native |
 | `express.static` is ignored | The SPA is served by Vercel's CDN from `client/dist` |
 | Instances are ephemeral | No in-memory state that matters (rate limit is best-effort); all state in MongoDB |
-| Cron jobs *(planned, §2.11.2)* | On Hobby a cron runs at most once a day, only on production, with no retry. One cron `0 13 * * *` (20:00–20:59 Vietnam time) calls `GET /api/cron/daily`; `POST /api/admin/cron/daily` runs it by hand, because crons don't fire locally |
+| Cron jobs *(built, T53)* | On Hobby a cron runs at most once a day, only on production, with no retry. One cron `0 13 * * *` (20:00–20:59 Vietnam time) calls `GET /api/cron/daily`; `POST /api/admin/cron/daily` runs it by hand, because crons don't fire locally. The loop is sequential and must end inside the function's 300 s (`maxDuration`), while one turn may take 25 s |
 
 ## 4.10 Security checklist
 
@@ -407,7 +407,7 @@ The reader is **Qwen** ([§2.6](02-features.md#26-receipt-photos-qwen-on-our-gpu
 - [ ] *Planned (§2.11.4):* the agent service checks `Authorization: Bearer ${AGENT_SECRET}` in constant time on every path except `/health`, which returns no user data. vLLM listens on `127.0.0.1` only; the tunnel exposes the agent service, never vLLM. Prompts never leave our machines.
 - [ ] *Planned (§2.11):* the agent service connects as `sochitieu_agent`, a custom role with `find` on the app's money collections and writes only on its own collections and `pendingActions` ([03-database.md §3.7](03-database.md)); every money write stays in Express.
 - [ ] *Planned (§2.11.6):* `agentTurns` holds money questions and answers and `receiptReads` what receipts said; admins never see either. Logs in Express and in the agent service carry only the turn id, node and error class, never the question, notes, figures or tool arguments; vLLM request logging stays off.
-- [ ] *Planned (§2.11.2):* `CRON_SECRET` checked with `sameSecret()` (constant time) before the daily run.
+- [x] *Built (T53):* `CRON_SECRET` checked with `sameSecret()` (constant time) before the daily run; unset it refuses everyone.
 - [ ] *Planned (§2.12):* email codes stored only as SHA-256 and compared in constant time; 5 tries per code, 60 s between sends, 5 sends per address per hour, 10 code emails per IP per 15 minutes. `password/forgot` and `register/resend` give the same answer whether or not the address has an account or a pending sign-up. The pending sign-up keeps a bcrypt hash, never the password. Production logs never contain the code or the password, and the email is masked (`a***@gmail.com`).
 - [ ] *Planned, open (not settled by §2.12):* `register/resend` and `password/forgot` promise the same answer whether or not a row exists, yet the per-address limits answer 429 only when one does (a pending sign-up, or an active account after its first send). A 429 on the second request therefore tells an attacker the address is pending or has an account. The builder either answers 202 and silently skips the send when the per-address limit is hit, or accepts the leak.
 - [ ] Every query scoped by `userId`; admin cannot read users' transactions.
@@ -448,10 +448,10 @@ categorize({ userId, note, merchant, items })     // POST /v1/categorize
 | Express caller | Agent endpoint | Agent down or unset |
 |---|---|---|
 | `handleMessage`: `/hoi <question>`, or `classify` reads a question (§4.6 step 4) | `/v1/turn`, `trigger: chat`, `requestId` = the chatRef `<platform>:<chatId>:<messageId>` | the help text plus the plain commands |
-| skill commands `/dubao`, `/visao`, `/tuan`, `/thang`, `/tongket` | `/v1/turn`, `trigger: chat`, with `skill` set | the same |
+| skill commands `/dubao`, `/visao`, `/tuan`, `/thang`, `/tongket` (built, T53) | `/v1/turn`, `trigger: chat`, with `skill` set | the same |
 | `POST /assistant/chat` | `/v1/turn`, `trigger: chat`, the drawer's `requestId` | unset: 200 with the help text; down: `AGENT_UNAVAILABLE` (503); queue full: `AGENT_BUSY` (503) |
 | an action tap (Telegram `ao:`/`an:`, WhatsApp reply buttons, Zalo `/dongy`/`/thoi`, `POST /assistant/actions/:id/confirm` and `/cancel`) | Express flips the row and runs the write first, then `/v1/turn`, `trigger: confirm`, `actionId` | the write stands; the reply is a fixed line from our templates |
-| `GET /cron/daily`, `POST /admin/cron/daily` (B1, B2, B4) | `/v1/turn`, `trigger: schedule`, with `skill` (`ban_tin_toi`, `du_bao_cuoi_thang`, `tong_ket_tuan`, `tong_ket_thang`) | that user's message is skipped this run, and no `notices` row is written. The same when the agent answers 500 because a scheduled turn could not run its skill (a tool failed, the skill is unknown). An empty `text` means send nothing (a quiet digest); `card: {kind: 'drafts', ids}` names the waiting drafts to send again with buttons (built, T52) |
+| `GET /cron/daily`, `POST /admin/cron/daily` (B1, B2, B4) | `/v1/turn`, `trigger: schedule`, with `skill` (`ban_tin_toi` built, T53; `du_bao_cuoi_thang`, `tong_ket_tuan`, `tong_ket_thang`), a new `requestId` for each run, and the channel and thread of the chat the message goes to (`web` and a thread of its own, not the drawer's, for a user with no chat) | that user's message is skipped this run, and no `notices` row is written. The same when the agent answers 500 because a scheduled turn could not run its skill (a tool failed, the skill is unknown). An empty `text` means send nothing (a quiet digest); `card: {kind: 'drafts', ids}` names the waiting drafts to send again with buttons (built, T52) |
 | a bot photo or `POST /receipts`, with `RECEIPT_READER=qwen` | `/v1/receipt` (§4.8) | KIE when `KIE_URL` is set; else the bot asks the user to type the amount, and the web answers `AGENT_UNAVAILABLE` (503) |
 | a bot draft that fell back to Khác/Other (text or receipt) | `/v1/categorize`, inside `waitUntil` after the draft is sent | no suggestion; the draft stays Khác |
 | an A7 category tap | Express moves the draft and adds the keyword first, then `/v1/turn`, `trigger: event`, so `remember` stores the fact (the event's shape is left to the builder) | the keyword still lands |
@@ -578,6 +578,12 @@ agent/
 A7: when the parser fell back to Khác/Other, the draft offers the top 3 expense categories and, within 3 s, the agent's suggestion. The tap moves the draft and adds the note's first word to that category's `keywords` with `$addToSet`. On Zalo the user types the category name.
 
 **Daily cron** (§2.11.2, B tier). `GET /api/cron/daily` checks the bearer secret, then runs one sequential loop over opted-in users (`users.notify` not `off`). For the B1 digest, B2 early warnings and the B4 reports (Sunday evening `tong_ket_tuan`; day 1 `tong_ket_thang` with next month's suggested budgets) it gets the text from `/v1/turn` with `trigger: schedule`, inserts the `notices` row, then sends. B3 recurring-bill drafts are made by Express (`detectRecurring()`). Every Zalo and WhatsApp send adds 1 to `channelUsage` (Zalo built in T49, WhatsApp with T70); proactive Zalo sends stop at 2,000 a month (`maySend('zalo', 'proactive')`). `POST /api/admin/cron/daily` runs the same loop.
+
+*Built (T53), the code in `services/cron.js`, `routes/cron.js` and `bot/core.js`:*
+- The loop skips a user who has the notice already, then asks `/v1/turn` (`trigger: schedule`, skill `ban_tin_toi`, the user's own chat as channel and thread: Telegram, else Zalo, else WhatsApp; `web` with a thread named `notices` when there is no chat). A failed turn, an agent that is unset, down or busy, or a refused send is counted as `failed` and logged as one line (the error code, never the text, a figure or a name); the loop goes on. An empty `text` writes no row and sends nothing. The text is inserted as the `notices` row (`text`, `pending` for Zalo) and then sent; `E11000` on that insert means another run was first, and nothing is sent.
+- Telegram: `sendProactive()` sends the text as one message, then the waiting drafts named by `card: {kind: 'drafts', ids}` as drafts with their buttons. Only this user's waiting drafts are looked up, so an id the agent names that belongs to someone else is never sent. Zalo and WhatsApp: no send (a Zalo notice rides on the next reply, `carryNotices()` in `bot/core.js`, under `maySend('zalo', 'proactive')`).
+- **Decision D22** (default taken 2026-11-25; the owner may change it): no digest or report message is longer than 1,500 characters, and Zalo is never split. `fitLines(text, max)` keeps the whole lines that fit; a Telegram send is cut to 1,500, a Zalo ride-along to the room left after the reply, and a ride-along with no room for its first line stays pending for a later reply. `/tongket` and the other skill commands send their answer the same way (cut at a line end, so the sources line may go), where a question's answer is cut at the end of its body and keeps its sources line (§4.6).
+- **Decision D21** (default taken 2026-11-25; the owner may change it): `daily` users get the evening digest each evening plus the later weekly and monthly reports; `weekly` users get the weekly and monthly reports but no evening digest and so no early warning; recurring-bill drafts (D25, T62) go to both.
 
 **Logs.** In Express and in the agent service, only the turn id, node and error class; never the question, notes, figures or tool arguments. vLLM request logging stays off.
 

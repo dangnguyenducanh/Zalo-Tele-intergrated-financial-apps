@@ -28,7 +28,7 @@ flowchart LR
     subgraph Vercel["Vercel project (Hobby): production or staging"]
         CDN[Static SPA<br/>client/dist]
         API["Express 5 app<br/>(single Vercel Function /api/*)"]
-        CRON["Vercel Cron, daily 0 13 * * *<br/>(planned, §2.11.2)"]
+        CRON["Vercel Cron, daily 0 13 * * *<br/>(built, T53; §2.11.2)"]
     end
 
     subgraph External
@@ -75,7 +75,7 @@ flowchart LR
 | **Agent client (planned, §2.11)** | `services/agent.js`: one client for the agent service (`AGENT_URL`, `AGENT_SECRET`, timeouts 25 s in chat, 40 s on the web, 60 s for receipts, 3 s for a category, `requestId` passthrough). Maps a 503 or a timeout to the help text, `AGENT_UNAVAILABLE` or `AGENT_BUSY` | Replaces the KIE client when `RECEIPT_READER=qwen`. Performs no model call itself |
 | **Agent service (planned, §2.11, `agent/`)** | Python 3.12, FastAPI + LangGraph on the GPU host. One compiled graph for turns (chat, confirm, schedule, event) and two small graphs for receipts and categories. Skills and tools are registries in MongoDB; the bge-m3 embedder runs in the same process. Details in §1.9 | Its MongoDB user reads app data and writes only `agent*` collections and `pendingActions` proposals. Every endpoint except `GET /health` needs `Bearer AGENT_SECRET` |
 | **vLLM (planned, §2.11)** | Serves `Qwen/Qwen3.5-2B` as `qwen3.5-2b` on `127.0.0.1:8300` (OpenAI-compatible API), non-thinking mode, guided JSON for structured answers | Only the agent service reaches it. It is never on the tunnel |
-| **Daily cron and notices (planned, §2.11.2)** | One Vercel cron calls `GET /api/cron/daily` once a day. It loops over opted-in users, asks the agent service for each message due today (`/v1/turn`, `trigger: schedule`, §1.3), and sends it. Recurring-bill drafts (B3) are built in Express. A `notices` row (unique `(userId, kind, key)`) is inserted before each send, and `channelUsage` counts Zalo and WhatsApp sends (Zalo built in T49, WhatsApp with T70) | Checked with `CRON_SECRET` through the existing `sameSecret()`. Admins can run it by hand with `POST /api/admin/cron/daily`, because crons don't fire locally |
+| **Daily cron and notices (partly built, T53; §2.11.2)** | One Vercel cron calls `GET /api/cron/daily` once a day. It loops over opted-in users, asks the agent service for each message due today (`/v1/turn`, `trigger: schedule`, §1.3), and sends it. Recurring-bill drafts (B3) are built in Express. A `notices` row (unique `(userId, kind, key)`) is inserted before each send, and `channelUsage` counts Zalo and WhatsApp sends (Zalo built in T49, WhatsApp with T70) | Checked with `CRON_SECRET` through the existing `sameSecret()`. Admins can run it by hand with `POST /api/admin/cron/daily`, because crons don't fire locally |
 | **Mailer (built, T35) and email codes (planned, §2.12)** | `services/mail.js` (built; nothing calls it yet) sends one plain-text + simple-HTML mail, `sendCode({ to, purpose, code, language })`, through Gmail SMTP with `nodemailer`. `emailCodes` holds a pending sign-up or a reset: the code's SHA-256 hash, tries, send times, and for sign-up the bcrypt hash of the password | No account exists until the code is right (§2.12.2). Without the Gmail settings, development logs the code and production registers as today (§2.12.4) |
 | **Text parser** | Rule-based Vietnamese/English parsing of `phở 45k`, `+lương 15tr`, `grab 32k hôm qua` | **No AI fallback**: if nothing parses, the bot replies with usage help |
 | **KIE client** | Sends an image to the KIE service and maps its result to a draft transaction | 120 s timeout. When it fails, the bot asks the user to type the amount. Planned: used only while `RECEIPT_READER=kie`, removed when KIE is retired (§2.11) |
@@ -341,9 +341,9 @@ sequenceDiagram
 
 The suggestion is only a suggestion: the draft stays in Khác/Other until the user taps.
 
-### Daily cron → agent service → notices (planned, §2.11.2)
+### Daily cron → agent service → notices (partly built, T53; §2.11.2)
 
-Not built yet. Today the bot only answers; nothing runs on a schedule. Planned: one entry in `vercel.json` `crons`, `0 13 * * *` (20:00–20:59 Vietnam time). On Vercel Hobby it runs once a day, on production deployments only, with no retry. That one run decides what is due for each user:
+**Built (T53):** the cron entry, `GET /api/cron/daily`, the admin `POST /api/admin/cron/daily`, the `notices` row and the evening digest `ban_tin_toi` (B1) with its delivery (Telegram directly, Zalo on the next reply); the other rows of the table below follow with their cards. One entry in `vercel.json` `crons`, `0 13 * * *` (20:00–20:59 Vietnam time). On Vercel Hobby it runs once a day, on production deployments only, with no retry. That one run decides what is due for each user:
 
 | Due when | Skill (`trigger: schedule`) | Feature |
 |---|---|---|
@@ -367,7 +367,7 @@ sequenceDiagram
         A->>G: POST /v1/turn {trigger: schedule, skill, userId, channel, language, today}
         G->>D: the skill's pipeline tools (no LLM)
         G-->>A: {text, card?}
-        A->>D: insert notices {userId, kind, key} (unique, so a second fire stops here)
+        A->>D: insert notices {userId, kind, key, text, pending} (unique, so a second fire stops here)
         A->>P: send (Telegram directly, Zalo only on the user's next reply, WhatsApp only within 24 h of their last message)
         A->>D: channelUsage {platform, month} sent += 1 (Zalo and WhatsApp)
     end

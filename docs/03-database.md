@@ -53,7 +53,7 @@ A `linkCodes` row belongs to one user (a code made on the website) or to none (a
 
 Indexes: `{ email: 1 }` unique.
 
-*Planned (§2.11, see §3.7):* two fields: `assistantOn` and `notify`. *Planned (§2.12, see §3.8):* no change.
+*Planned (§2.11, see §3.7):* two fields: `assistantOn` and `notify` (`notify` is built, T53). *Planned (§2.12, see §3.8):* no change.
 
 ### `sessions` (refresh tokens)
 
@@ -394,16 +394,19 @@ The candidate list always comes from the user's non-deleted `categories`, so a r
 - The tap flips the row in one atomic update in Express, `{ _id, userId, status: 'pending', expiresAt: { $gt: now } }` → `status: 'done'`, and only then runs the money service. So no money data is written until the user confirms, and a double tap runs it once.
 - One pending action per thread is the intent; §2.11 names no index for it.
 
-#### `notices` (planned)
+#### `notices` (built, T53: the evening digest; the other kinds follow with their cards)
 
 | Field | Type | Notes |
 |---|---|---|
 | `userId` | ObjectId → User | required |
-| `kind` | String | which proactive message (digest, early warning, weekly or monthly report…); the exact values are left to the builder |
-| `key` | String | what makes it unique within its kind, e.g. the day, the week, or the budget and week for B2 (at most one warning per budget per week) |
+| `kind` | String | which proactive message, required: `digest` (T53); the early warning, the weekly and monthly reports add their own |
+| `key` | String | required; what makes it unique within its kind: the Vietnam date `YYYY-MM-DD` for the digest; the week, or the budget and week for B2 (at most one warning per budget per week) |
+| `text` | String | what was sent, or will be: the whole text the agent wrote, before any cut to 1,500 characters (decision D22). The web shows it (T55) |
+| `pending` | Boolean | default `false`. Zalo only: the app cannot message first, so the row waits (`true`) until the user's next text reply carries it; the flip to `false` is one atomic update, so two replies at once cannot both carry it |
+| `createdAt` | Date | set on insert (no `updatedAt`) |
 
-- Indexes: `{ userId: 1, kind: 1, key: 1 }` **unique**. The cron inserts the row **before** it sends, so a second run of the same day hits E11000 and sends nothing twice.
-- §2.11 names no TTL, so rows build up (one per user per message sent); adding one is left to the builder.
+- Indexes: `{ userId: 1, kind: 1, key: 1 }` **unique**. The cron inserts the row **before** it sends, so a second run of the same day hits E11000 and sends nothing twice (the unique index is built by the app, like `channelUsage`: the agent's role has no index right and does not touch this collection).
+- §2.11 names no TTL, so rows build up (one per user per message sent); adding one is left to the builder (not added).
 
 #### `channelUsage` (built, T49: Zalo is counted; WhatsApp follows with T70)
 
@@ -520,7 +523,7 @@ The role is created in Atlas (Database Access → Custom Roles); the steps are i
 | Collection | Field | Today | Planned |
 |---|---|---|---|
 | `users` | `assistantOn` | — | **new** Boolean, default `true`; the user's "Trợ lý" switch in Settings. Off: the local model never runs for this user's questions; pipeline skills and templates still answer. It covers questions only; a receipt photo follows `RECEIPT_READER`. It replaces the opt-in and admin-grant fields of the earlier plan |
-| `users` | `notify` | — | **new** `off` \| `daily` \| `weekly`, default `off`; the B1 reminder choice (`/nhac toi\|tuan\|tat` in chat) |
+| `users` | `notify` | — | **new, built (T53)** `off` \| `daily` \| `weekly`, default `off`; the B1 reminder choice (`/nhac toi\|tuan\|tat` in chat, `PATCH /users/me` on the web). The cron loops over active users whose `notify` is not `off`; `daily` gets the evening digest, `weekly` the weekly and monthly reports only (D21) |
 | `chatLinks` | `lastConfirmedId` | — | **new** ObjectId → Transaction \| null; the last transaction this chat confirmed. `/sua` edits it within 15 minutes of the confirm (when no draft waits), and `hoàn tác` deletes it |
 | `categories` | `keywords` | edited on the Categories page | also grows from chat (A7): when a draft fell back to Khác/Other and the user taps a category, `$addToSet` adds the note's first word, stored the same way as today (lower-case, no diacritics). Skipped if another of the user's categories already has that word. Express writes it; the agent service then re-embeds that category (its `embedHash` changed) and `remember` stores the fact in `agentMemory` |
 | `transactions` | `note`, `receipt.merchant` | saved as typed | saved **NFC-normalized** |

@@ -62,6 +62,9 @@ export function parseEnv(source) {
     // AGENT_PUBLIC_URL is only an input of tools/vercel-env-push.sh and is not read here.
     AGENT_URL: optional(z.url({ protocol: /^https?$/ }), 'http://agent.test'),
     AGENT_SECRET: optional(z.string(), 'test-agent-secret'),
+    // The daily cron (docs/02 §2.11.2): Vercel sends it as "Authorization: Bearer <CRON_SECRET>". Unset, the cron route answers 401 to everyone,
+    // so deploying without it is safe and sends nothing.
+    CRON_SECRET: optional(z.string(), 'test-cron-secret'),
     SEED_ADMIN_EMAIL: z.string().optional(), // used by `npm run seed` only
     SEED_ADMIN_PASSWORD: z.string().optional(),
   });

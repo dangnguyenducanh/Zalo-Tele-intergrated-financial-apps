@@ -16,8 +16,8 @@ const ASK_BACK_GRACE_MS = 24 * 60 * 60 * 1000; // a lapsed ask-back still gets t
 export const agentConfigured = () => Boolean(env.AGENT_URL && env.AGENT_SECRET);
 
 // The Vietnam date the question is asked on, 'YYYY-MM-DD': the agent works out "hôm nay" from it, not from its own clock.
-function vietnamToday() {
-  const { year, month, day } = vnParts(new Date());
+export function vietnamToday(now = new Date()) {
+  const { year, month, day } = vnParts(now);
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
