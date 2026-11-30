@@ -1,8 +1,10 @@
-# Zalo-Tele Integrated Financial App
+# Sổ chi tiêu: Zalo-Tele Integrated Financial App
 
-A personal finance web app (topic #16, *Quản lý chi tiêu cá nhân*) with **Telegram and Zalo bots**: send `phở 45k` or a receipt photo to the bot, confirm the draft, and it becomes a transaction. The web app has wallets, categories, monthly budgets and statistics. It supports Vietnamese and English and has light and dark themes.
+Text the bot what you spent. It becomes a transaction. No app to open, no form to fill.
 
-> Status: **live** since 2026-11-21. 29 task cards built, reviewed and merged (T17–T18 are the UI redesigns, T19 the real-chat bot e2e, T20–T29 the bug fixes found by charter runs, recorded retests, code review, the deploy check and real-chat runs). 366 automated tests: 195 server and 126 client (Vitest), 41 end-to-end (Playwright), 4 tool self-tests. The last logged run (RUN-022, Vitest on the merged code) passed 320 with 1 skipped; CI runs only the Vitest suites, and the last logged Playwright run (RUN-008/009) predates round 2. Two receipt tests, TC-F10-01 (Vitest) and TC-F10-03 (Playwright), need the live KIE service and skip without it; TC-F10-01 is the one skipped in CI. 159 test cases and 22 test runs are logged. 33 bugs (2 found by automated tests, 25 by manual charter runs, 2 by real-chat bot runs, 2 by recorded retests, 1 by code review, 1 by a deploy check), all fixed and closed. Final-term web class project (BTL), done by one student.
+A personal finance web app (topic #16, *Quản lý chi tiêu cá nhân*) with **Telegram, Zalo and WhatsApp bots**, in Vietnamese and English, with light, dark and system themes. Final-term web class project (BTL), done by one student.
+
+> Status: **live** since 2026-11-21. 38 task cards merged on main (T01–T16 the first build, T17–T18 the UI redesigns, T19 the real-chat bot e2e, T20–T29 and T31, T77, T78 bug fixes, T32–T34 one-tap linking and WhatsApp, T43 the dashboard comparison, T44 the agent service scaffold, T49 the Zalo quota guard). 603 automated tests: 340 server and 216 client (Vitest), 44 end-to-end (Playwright), 3 tool self-tests, plus the agent service's pytest suite. The last logged run (RUN-025, Vitest after the merges of 2026-11-26) passed 408 of 409 with 1 skipped; CI runs the Vitest suites and the agent pytest, and the last logged Playwright run (RUN-008/009) predates round 2. Two receipt tests, TC-F10-01 (Vitest) and TC-F10-03 (Playwright), need the live KIE service and skip without it; TC-F10-01 is the one skipped in CI. 223 test cases and 25 test runs are logged. 36 bugs, all fixed and closed.
 
 | | |
 |---|---|
@@ -10,11 +12,94 @@ A personal finance web app (topic #16, *Quản lý chi tiêu cá nhân*) with **
 | Test site (staging) | https://sochitieu-btl-staging.vercel.app (live, separate database `finance_staging` with test users) |
 | Telegram bot | [@sochitieu_btl_bot](https://t.me/sochitieu_btl_bot) (webhook points at production) |
 | Zalo bot | created in the Zalo phone app; webhook points at production ([docs/06 §6.5](docs/06-deployment.md)) |
+| WhatsApp bot | built on Meta's Cloud API; the Meta-side setup steps are in [docs/06 §6.12](docs/06-deployment.md) |
 | Test & bug report | [docs/testing/test-report.xlsx](docs/testing/test-report.xlsx) |
 
-## Run it locally
+## The problem
 
-Needs Node.js 22 and npm. Tests need no database or secrets: they start an in-memory MongoDB and stub the bot APIs. Once per clone, the end-to-end tests need a browser (`npx playwright install chromium`) and the report tool needs its own package (`npm install --prefix tools/test-report`).
+You buy a bowl of phở, a Grab ride, a coffee. Each one is small, so you tell yourself you'll write it down later. You don't, and at the end of the month the money is gone and you can't say where.
+
+Most budgeting apps lose at that exact moment: unlock the phone, open the app, pick a category, pick a wallet, type the amount, save. Sổ chi tiêu meets you where you already are, in the chat app. Type `phở 45k` to the bot, or send a photo of the receipt, confirm, and it's in your books. The website is where you review, budget and see the month.
+
+## How it works
+
+1. **On the web app**, register. You get a Cash wallet and a set of default categories (Ăn uống, Đi lại, Lương, …) with bot keywords already filled in. Add your other wallets: bank, MoMo, credit card.
+2. **Link a chat app** from the link card on the Bot inbox page: one button each for Telegram, WhatsApp and Zalo, plus a QR code for your phone. You can also start in the chat: an unlinked chat gets a one-tap link that opens the website and asks you to confirm.
+3. **Message the bot.** One line per transaction, up to 10 per message:
+   - `phở 45k` → expense · 45,000 · Ăn uống · default wallet · now
+   - `grab 32k hôm qua mm` → expense · 32,000 · Đi lại · the wallet you gave the alias `mm` · yesterday
+   - `+lương 15tr` → income · 15,000,000 · Lương
+   - or a **receipt photo**: it's read for the merchant, total, date and line items
+4. **Confirm the draft.** Telegram and WhatsApp show **✅ Lưu / ❌ Huỷ** buttons; on Zalo reply `ok` or `huy` (Zalo bots have no buttons). Nothing is saved until you confirm. Drafts also wait in the web Bot inbox, where you can edit them first.
+5. **Watch the month** on the dashboard: total balance, income, spending, net, budget left, this month against last month week by week, and spending by category. When a confirmed expense leaves a budget at or above 80 % or 100 %, the bot tells you.
+
+**The web app works without the bots.** The quick-add box on the Dashboard and Transactions pages takes the same `phở 45k` syntax, shows a live preview and saves on Enter. The full form is one click away.
+
+## Data & privacy
+
+Your data leaves your device. Here's what's actually stored and where:
+
+- **Your account** (name, email, password hashed with bcrypt) and everything you record (wallets, categories, transactions, budgets) live in a MongoDB Atlas database. Every query is filtered by your user ID, so guessing another user's IDs returns 404. Whoever operates the database can read everything in it.
+- **Admins can't read your transactions in the app.** They can list users, lock or unlock them, change their role, manage the default categories and see system-wide counts (users, linked chats, transactions by source). A locked account's chats stop recording anything.
+- **Sign-in sessions:** the refresh token sits in an `HttpOnly` cookie and the server keeps only its SHA-256 hash, plus the IP address and browser (user agent) of each session. The Settings page lists your sessions and can log out the others.
+- **Chat linking** stores your chat ID so the bot knows where to reply, and your display name in that app (on WhatsApp, your profile name). On WhatsApp that's Meta's business-scoped user ID, never your phone number. Unlink any time from the Bot inbox. Telegram, Zalo and Meta themselves see your messages, as with any chat.
+- **Typed messages are read by fixed rules on our server.** No third-party AI or LLM is used, and the text isn't sent anywhere else.
+- **Receipt photos** go to the receipt service (PaddleOCR + KIE), which runs in Docker on our own machine behind a Cloudflare Tunnel and needs an API key. **The image isn't stored.** The transaction keeps the chat's file reference and what was read: merchant, address, printed date, total, line items, whether the items add up, and how long the read took.
+- **Deleting is soft.** A deleted transaction is flagged, not erased, so you can undo it. It still sits in the database.
+- There's no email verification or password-reset email on main yet (see the roadmap).
+
+## Features
+
+- **Bot capture on Telegram, Zalo and WhatsApp:** text → draft → confirm; receipt photo → draft → confirm; `/today` and `/month` (month total plus every budget, fullest first); `/lang vi|en`
+- **One-tap linking** from the website (a button per app and a QR code) or from the chat (a tap-to-link screen with Confirm / Cancel)
+- **Rule-based text parser:** `45k`, `45 nghìn`, `1tr2`, `1.5tr`, `150.000đ`; `+` or words like `lương`, `thưởng`, `salary` make it income; `hôm qua`, `dd/mm` set the date; wallet aliases pick the wallet; diacritics are ignored for matching (`phở` = `pho`); `năm 2026` or `tháng 10` is never read as the amount
+- **Receipt reading** from the chat or a web upload (JPEG/PNG, resized in the browser): merchant, total, date, line items, and whether the items add up to the total
+- **Bot inbox (web):** every pending draft from any source; edit, confirm or discard; expand a receipt's line items
+- **Wallets:** cash, bank, e-wallet and credit card (which may start below zero), with a computed current balance; archive
+- **Categories** for expenses and income, with icon, colour and the keywords the bot matches on
+- **Transactions** with filters (date range, type, wallet, category, status, text), pagination and delete with undo
+- **Monthly budgets** overall or per category, progress bars, warnings on the web and in the chat; copy last month
+- **Dashboard:** total balance, month figures, weekly columns comparing this month with the same days last month (spending or income), a ranked category list, budgets to watch, the latest transactions
+- **Admin:** users (lock, unlock, role), default categories for new users, system stats
+- **Preferences:** Vietnamese or English; light, dark or system theme; saved per user and in the browser
+- **Zalo quota guard:** every message Zalo accepts is counted per month, and the bot cuts back before the monthly quota runs out
+- Responsive down to phone width, with axe accessibility checks in the end-to-end tests
+
+## Roadmap
+
+**On staging, coming to main**
+- Questions never become drafts: `/hoi` and question detection in the bots and quick add
+- Split the bill with `chia N`, and short check hints inside each draft
+- Verified sign-up and password reset by emailed 6-digit code ([docs/02 §2.12](docs/02-features.md))
+- The assistant core in `agent/`, and a local Qwen model that reads receipts behind KIE's contract
+
+**Planned** ([docs/02 §2.11](docs/02-features.md), [docs/09](docs/09-agent-features.md))
+- An assistant that answers questions about your own money in chat and in a Dashboard drawer, rules first, then a local model on our own GPU. It may propose a change; you confirm it
+- Opt-in notices: an evening digest, early budget warnings, weekly and monthly reports, recurring bills prepared as drafts
+- Switch receipts from KIE to the local model, only once it reads at least as many true totals as KIE
+
+**Kept out on purpose**
+- Transfers between wallets, multiple currencies (VND only), tags, automatically posted recurring transactions, import/export
+- Any third-party AI, and any model reading typed amounts (the rule parser does that)
+- Storing receipt images
+- Unofficial WhatsApp libraries, messages the WhatsApp bot sends first, bots in group chats
+
+## Project layout
+
+```
+api/       Vercel Function entry: exports the Express app from server/
+client/    React + Vite single-page app (TypeScript): screens, RTK Query store, i18n, theme; e2e/ holds Playwright
+server/    Express API: auth, wallets, categories, transactions, budgets, stats, receipts (KIE client),
+           bot core + Telegram/Zalo/WhatsApp adapters + parser, Mongoose models, seed data
+agent/     Python 3.12 + FastAPI agent service (in progress): health check, bearer auth, database role
+shared/    Test fixtures shared by the suites
+docs/      Spec, design and test plan (see Documentation below)
+tools/     set-secret.sh, deploy.sh, bot-e2e, the Excel test-report builder
+```
+
+## Try it locally
+
+Needs Node.js 22 and npm.
 
 ```bash
 npm ci
@@ -23,9 +108,13 @@ npm run dev                    # API on :4100, web on :5300 (Vite proxies /api)
 npm run seed                   # default categories + the admin from SEED_ADMIN_EMAIL/PASSWORD
 ```
 
+Then open http://localhost:5300, register and type `phở 45k` in the quick-add box. The bots need a public webhook URL, so try them on staging or production ([docs/06](docs/06-deployment.md)).
+
 Secrets go in with `tools/set-secret.sh KEY…`, which asks for each value without showing it, saves it in `server/.env` and pushes it to both Vercel projects. Deploys go through `tools/deploy.sh staging|production`, staging first. See [docs/06](docs/06-deployment.md) for Atlas, Vercel, the bots and the receipt service.
 
 ## Tests
+
+Tests need no database or secrets: they start an in-memory MongoDB and stub the bot APIs. Once per clone, the end-to-end tests need a browser (`npx playwright install chromium`) and the report tool needs its own package (`npm install --prefix tools/test-report`).
 
 ```bash
 npm run typecheck && npm run lint
@@ -39,9 +128,27 @@ The agent service needs Python 3.12. Once per clone: `python3.12 -m venv agent/.
 
 The last command rebuilds the Excel report: test cases with what each one proves, the bug log with root cause and fix, and the run history. The test plan and the fix-and-retest loop are in [docs/07](docs/07-testing.md).
 
+## FAQ
+
+**Do I have to use the bots?** No. Everything can be done on the website, with the quick-add box or the full form.
+
+**Does it use AI to read my messages?** No third-party AI. Typed text goes through fixed rules. Receipts are read by self-hosted OCR and key-information models (PaddleOCR + KIE) on our own machine.
+
+**The bot guessed the wrong category.** It picks the longest keyword match among your categories, else Khác / Other (Thu khác / Other income for income). Add the word to a category's keywords and it'll match next time, or fix the draft before confirming.
+
+**I typed `phở 45` without the k.** A bare number below 1,000 is read as thousands (45,000). The draft shows the value, so you'll catch a wrong guess before saving.
+
+**Why is a receipt slow, or why did it fail?** The receipt service handles one image at a time, about 20 s each. If it's down, times out or finds no total, the bot says so and asks you to type the amount.
+
+**Why do I reply `ok` on Zalo instead of tapping a button?** Zalo's bot API has no buttons. After a message with several lines, each `ok` or `huy` acts on the newest waiting draft, and the reply names the next one.
+
+**Can I track other currencies?** No, VND only.
+
+**Can the admin see my spending?** Not in the app. Admins manage users and default categories and see only system-wide counts.
+
 ## Team (Phân công)
 
-One member did every part: requirements and design, frontend, backend, database, both bots, receipt reading, testing and deployment. The build was split into 29 task cards (T01–T29) plus one bug card (#34, BUG-002), each implemented, reviewed and merged as its own pull request; T20–T29 are bug-fix cards ([docs/08](docs/08-agent-workflow.md)).
+One member did every part: requirements and design, frontend, backend, database, the bots, receipt reading, testing and deployment. The build is split into task cards: 38 merged on main so far (T01–T29, T31–T34, T43, T44, T49, T77, T78) plus one bug card (#34, BUG-002), each implemented, reviewed and merged as its own pull request; T20–T29, T31, T77 and T78 are bug-fix cards ([docs/08](docs/08-agent-workflow.md)).
 
 ## Documentation
 
@@ -55,14 +162,15 @@ One member did every part: requirements and design, frontend, backend, database,
 | [Deployment](docs/06-deployment.md) | Vercel + MongoDB Atlas free setup, bot webhooks, hosting the KIE service, env vars |
 | [Testing](docs/07-testing.md) | Test levels, per-feature test cases, manual browser sessions with recordings and logs, fix-and-retest loop, Excel bug report |
 | [Agent workflow](docs/08-agent-workflow.md) | Coder / reviewer / merger agents on treehouse worktrees: roles, scope, procedures, task cards, merge queue |
+| [Agent features](docs/09-agent-features.md) | Design of the planned assistant, notices and local model |
 
 ## Stack at a glance
 
-- **Frontend:** React 19 + **TypeScript**, Vite, React Router, Redux Toolkit (RTK Query), MUI, react-i18next
+- **Frontend:** React 19 + **TypeScript**, Vite, React Router, Redux Toolkit (RTK Query), MUI, Recharts, Lucide icons, Be Vietnam Pro, react-i18next
 - **Backend:** Node.js 22, Express 5 (one Vercel Function), Mongoose, JWT + bcrypt
 - **Database:** MongoDB Atlas (free cluster)
 - **Agent service (in progress):** `agent/`, Python 3.12 + FastAPI, on a GPU host next to a local model. Only the scaffold is built so far: health check, bearer-token auth, the least-privilege database role and its setup command ([docs/01 §1.9](docs/01-architecture.md), [docs/06 §6.13](docs/06-deployment.md)).
-- **Bots:** Telegram Bot API and Zalo Bot Platform, both through webhooks
+- **Bots:** Telegram Bot API, Zalo Bot Platform and the WhatsApp Cloud API, all through webhooks
 - **Receipt reading:** [Document-Intelligence-KIE](https://github.com/NguyenVanVuongDev/Document-Intelligence-KIE), used with the author's permission. It runs as a separate Docker service (PaddleOCR + spatial KIE).
 - **Hosting:** Vercel (Hobby) for web and API, Atlas for data, KIE on a machine reached through a Cloudflare Tunnel
 
