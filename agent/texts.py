@@ -50,6 +50,28 @@ def expired(language):
             else 'This action has expired or is no longer valid.')
 
 
+def declined(summary, language):
+    """The reply to a card the user said no to: nothing was changed."""
+    if not summary:
+        return 'Đã huỷ, không có gì thay đổi.' if language == 'vi' else 'Cancelled, nothing was changed.'
+    return f'Đã huỷ, không có gì thay đổi: {summary}' if language == 'vi' else f'Cancelled, nothing was changed: {summary}'
+
+
+BUDGET_SOURCE = {'vi': 'Ngân sách đã đặt và chi tiêu đã xác nhận {range}', 'en': 'The budgets set and confirmed spending {range}'}  # the line under what a confirmed budget change reads back
+
+
+def proposal(summary, language):
+    """The reply to a request to change something (C3, docs/02 §2.11.4): what is proposed, in our words, and that nothing has changed yet. The card itself is Express's."""
+    return (f'Mình đề xuất: {summary}\nChưa có gì thay đổi cho đến khi bạn xác nhận (thẻ hết hạn sau 10 phút).' if language == 'vi'
+            else f'I suggest: {summary}\nNothing changes until you confirm (the card expires in 10 minutes).')
+
+
+def no_proposal(language):
+    """The reply when the model found nothing it could propose: no card, nothing written."""
+    return ('Mình chưa đề xuất được thay đổi nào. Bạn nói rõ hơn nhé, ví dụ: "đặt ngân sách ăn uống 3 triệu".' if language == 'vi'
+            else 'I could not suggest a change. Please say it more clearly, for example: "set the food budget to 3 million".')
+
+
 MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 NAMES = {  # a Period's name (period.py) in a reply: (Vietnamese, English)
     'today': ('hôm nay', 'today'), 'yesterday': ('hôm qua', 'yesterday'),

@@ -1,6 +1,8 @@
 # What the service reads from its environment (agent/.env on the GPU host, docs/06 §6.13).
+import ipaddress
 import os
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 from pymongo.uri_parser import parse_uri
 
@@ -18,6 +20,7 @@ class Settings:
     mongodb_uri_agent: str = field(repr=False)
     llm_model: str = 'qwen3.5-2b'  # vLLM's served name; /health reports it
     embed_model: str = 'BAAI/bge-m3'  # must have a revision in models.lock
+    vllm_base_url: str | None = None  # vLLM's OpenAI-compatible API on this machine; unset = no model, the rules answer (docs/02 §2.11.4)
 
     @classmethod
     def from_env(cls, env=os.environ):
@@ -30,9 +33,23 @@ class Settings:
             parse_uri(env['MONGODB_URI_AGENT'])
         except Exception:  # not chained and not echoed: the string holds the user's password
             raise ConfigError('MONGODB_URI_AGENT is not a MongoDB connection string') from None
+        vllm = env.get('VLLM_BASE_URL', '').strip() or None
+        if vllm and not on_this_machine(vllm):
+            raise ConfigError('VLLM_BASE_URL must be an http(s) address on this machine (127.0.0.1): prompts never leave it')
         return cls(
             agent_secret=env['AGENT_SECRET'],
             mongodb_uri_agent=env['MONGODB_URI_AGENT'],
             llm_model=env.get('LLM_MODEL') or cls.llm_model,
             embed_model=env.get('EMBED_MODEL') or cls.embed_model,
+            vllm_base_url=vllm,
         )
+
+
+def on_this_machine(url):
+    """An http(s) URL whose host is localhost or a loopback address. The model sees the user's questions, so no other machine may get them."""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+        return parts.scheme in ('http', 'https') and bool(host) and (host == 'localhost' or ipaddress.ip_address(host).is_loopback)
+    except ValueError:  # a host that is no address, or a port out of range
+        return False

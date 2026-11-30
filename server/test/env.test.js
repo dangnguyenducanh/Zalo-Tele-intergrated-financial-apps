@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 import { parseEnv } from '../src/config/env.js';
 
@@ -166,4 +167,37 @@ test('TC-F14-90 under NODE_ENV=test both get a dummy value on a host that is not
   expect(new URL(url).hostname).not.toMatch(/^(localhost|127\.|0\.0\.0\.0|\[?::1)/);
   expect(secret).toBeTruthy();
   expect(agent(parseEnv({ NODE_ENV: 'test', AGENT_URL: 'http://other.test' }))[0]).toBe('http://other.test');
+});
+
+// T64 (docs/04 §4.2): the model gate's two variables.
+const ALL_CHANNELS = ['web', 'telegram', 'zalo', 'whatsapp'];
+const prod = { NODE_ENV: 'production', MONGODB_URI: 'mongodb://h/db', JWT_ACCESS_SECRET: 'a'.repeat(64) };
+
+test('TC-F14-220 ASSISTANT_ENABLED is false and ASSISTANT_CHANNELS lists the four channels when unset or empty, also under NODE_ENV=test: the model is off by default', async () => {
+  for (const source of [prod, { ...prod, ASSISTANT_ENABLED: '', ASSISTANT_CHANNELS: '' }, { NODE_ENV: 'test' }]) {
+    const env = parseEnv(source);
+    expect([env.ASSISTANT_ENABLED, env.ASSISTANT_CHANNELS]).toEqual([false, ALL_CHANNELS]);
+  }
+  // .env.example names both, empty like the other optional settings, so copying it leaves the model off.
+  const example = await readFile(new URL('../../.env.example', import.meta.url), 'utf8');
+  expect(example).toMatch(/^ASSISTANT_ENABLED=$/m);
+  expect(example).toMatch(/^ASSISTANT_CHANNELS=$/m);
+});
+
+test('TC-F14-220 ASSISTANT_ENABLED takes true or false and ASSISTANT_CHANNELS a comma list read without case or spaces; a bad value names the variable but not its value', () => {
+  expect(parseEnv({ ...prod, ASSISTANT_ENABLED: 'true' }).ASSISTANT_ENABLED).toBe(true);
+  expect(parseEnv({ ...prod, ASSISTANT_ENABLED: 'false' }).ASSISTANT_ENABLED).toBe(false);
+  expect(parseEnv({ ...prod, ASSISTANT_CHANNELS: 'web' }).ASSISTANT_CHANNELS).toEqual(['web']);
+  expect(parseEnv({ ...prod, ASSISTANT_CHANNELS: ' Web , telegram,' }).ASSISTANT_CHANNELS).toEqual(['web', 'telegram']);
+
+  for (const [name, bad] of [['ASSISTANT_ENABLED', 'yes hunter2'], ['ASSISTANT_CHANNELS', 'web,sms hunter2'], ['ASSISTANT_CHANNELS', ' , ']]) {
+    let message = '';
+    try {
+      parseEnv({ ...prod, [name]: bad });
+    } catch (err) {
+      message = err.message;
+    }
+    expect(message, `${name}=${bad}`).toMatch(new RegExp(name));
+    expect(message, `${name}=${bad}`).not.toMatch(/hunter2/);
+  }
 });

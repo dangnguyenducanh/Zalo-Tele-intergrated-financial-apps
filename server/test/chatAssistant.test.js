@@ -10,13 +10,13 @@ import enText from '../src/bot/messages.en.js';
 import viText from '../src/bot/messages.vi.js';
 import { env } from '../src/config/env.js';
 import { AgentTurn } from '../src/models/AgentTurn.js';
+import { AppSetting } from '../src/models/AppSetting.js';
 import { Category } from '../src/models/Category.js';
 import { ChannelUsage } from '../src/models/ChannelUsage.js';
 import { ChatLink } from '../src/models/ChatLink.js';
 import { LinkCode } from '../src/models/LinkCode.js';
 import { Transaction } from '../src/models/Transaction.js';
 import { User } from '../src/models/User.js';
-import recorded from './fixtures/kie-analyze.json' with { type: 'json' };
 import { AGENT_SECRET, AGENT_URL, createAgentStub, turnAnswer } from './helpers/agent-stub.js';
 import { registerUser, resetLoginLimit } from './helpers/auth.js';
 import { clearTestDb, startTestDb, stopTestDb } from './helpers/db.js';
@@ -24,9 +24,6 @@ import { clearTestDb, startTestDb, stopTestDb } from './helpers/db.js';
 // Questions in Telegram and Zalo chats are answered by the agent service (docs/02 §2.11.1, §2.11.3, §2.11.6; docs/04 §4.6, §4.11).
 // Telegram, Zalo and the agent are three MSW stubs in one server: every Bot API call is recorded as { platform, method, body },
 // every /v1/turn call by the agent stub. Time is frozen (Date only) so the 10-minute, 24-hour and quota windows are exact.
-vi.hoisted(() => {
-  process.env.KIE_URL = 'http://kie.test'; // the receipt reader, a made-up host (the NODE_ENV=test default points at a port fetch refuses)
-});
 const background = vi.hoisted(() => []);
 vi.mock('@vercel/functions', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -47,8 +44,8 @@ const outbound = setupServer(
   http.post('https://api.telegram.org/:bot/:method', botApi('telegram')),
   http.post('https://bot-api.zaloplatforms.com/:bot/:method', botApi('zalo')),
   http.get(PHOTO_URL, () => new HttpResponse(PHOTO, { headers: { 'content-type': 'image/jpeg' } })),
-  http.post('http://kie.test/analyze', () => HttpResponse.json(recorded)),
   stub.route,
+  stub.receiptRoute, // the receipt reader (T72)
 );
 
 const NOW = new Date('2026-11-26T05:00:00Z'); // 12:00 in Vietnam
@@ -79,6 +76,8 @@ afterEach(async () => {
   sent.length = 0;
   env.AGENT_URL = AGENT_URL;
   env.AGENT_SECRET = AGENT_SECRET;
+  env.ASSISTANT_ENABLED = false;
+  env.ASSISTANT_CHANNELS = ['web', 'telegram', 'zalo', 'whatsapp'];
   await clearTestDb();
   await resetLoginLimit();
 });
@@ -395,11 +394,16 @@ for (const p of platforms) {
     expect(textOf((await say(p, 'huy'))[0])).toMatch(/^❌ Đã huỷ/);
     expect((await Transaction.find().sort({ _id: 1 }).lean()).map((t) => [t.amount, t.status, t.deletedAt === null])).toEqual([[45_000, 'confirmed', true], [32_000, 'draft', false]]);
 
-    // A line the parser cannot file stays in Khác, a Zalo receipt photo is read by KIE, and none of it goes near the agent.
+    // A line the parser cannot file stays in Khác; a Zalo receipt photo is read by the agent's receipt endpoint (never a turn) and, with the agent down,
+    // gets "type the amount" (T72: no other reader steps in); and no question or note goes near /v1/turn.
     await say(p, 'xyzzy 50k');
     const unfiled = await Transaction.findOne({ note: 'xyzzy' }).lean();
     expect((await Category.findById(unfiled.categoryId)).isFallback).toBe(true);
-    if (p === zalo) expect((await say(p, zalo.photo(p.chat))).map(textOf)).toEqual([viText.readingReceipt, expect.stringContaining('116.000')]);
+    if (p === zalo) {
+      expect((await say(p, zalo.photo(p.chat))).map(textOf)).toEqual([viText.readingReceipt, expect.stringContaining('116.000')]);
+      stub.receiptDown();
+      expect((await say(p, zalo.photo(p.chat))).map(textOf)).toEqual([viText.readingReceipt, viText.receiptUnavailable]);
+    }
     expect(stub.calls).toEqual([]);
   });
 }
@@ -425,6 +429,36 @@ test('TC-F14-103 Zalo: from 2,400 messages a month the assistant guard is off: n
   expect(textOf((await say(zalo, 'phở 45k'))[0])).toMatch(/^📝/);
   expect(await Transaction.countDocuments()).toBe(1); // the capture still lands
 });
+
+// The model gate on a chat's turn (docs/02 §2.11.4, T64): `allowLlm` is worked out in services/agent.js for every turn, so a question, `/hoi` and a
+// command that names its skill all carry it. The matrix of each condition is in assistantGate.test.js; this is the chat half.
+for (const p of platforms) {
+  test(`TC-F14-221 ${p.name}: a question, /hoi and /tongket carry allowLlm true with the gate open, and false when the user's "Trợ lý", the admin switch, ASSISTANT_ENABLED or this channel's place in ASSISTANT_CHANNELS closes it; the answer is the agent's either way`, async () => {
+    const user = await linkedUser(p);
+    agent();
+    const ask = async (label) => {
+      for (const text of ['tháng này tiêu bao nhiêu', '/hoi tuần này tiêu bao nhiêu', '/tongket']) {
+        const replies = await say(p, text);
+        expect([label, text, replies.length]).toEqual([label, text, 1]);
+        expect([label, text, stub.calls.at(-1).body.allowLlm]).toEqual([label, text, label === 'open']);
+      }
+    };
+
+    expect(env.ASSISTANT_ENABLED).toBe(false); // the default
+    await ask('ASSISTANT_ENABLED unset');
+    env.ASSISTANT_ENABLED = true;
+    await ask('open');
+    await AppSetting.create({ _id: 'global', assistantEnabled: false });
+    await ask('the admin switch off');
+    await AppSetting.deleteMany({});
+    await User.updateOne({ _id: user.id }, { assistantOn: false });
+    await ask("the user's switch off");
+    await User.updateOne({ _id: user.id }, { assistantOn: true });
+    env.ASSISTANT_CHANNELS = ['web'].concat(platforms.filter((other) => other !== p).map((other) => other.name));
+    await ask('channel not listed');
+    expect(stub.calls).toHaveLength(15);
+  });
+}
 
 // ---- channel limits ----
 

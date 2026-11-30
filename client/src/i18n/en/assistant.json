@@ -22,6 +22,11 @@
   "remaining_other": "{{count}} questions left today",
   "capped": "You have asked all 30 questions for today, ask again tomorrow",
   "cappedCommands": "The /today and /month commands still work in Telegram and Zalo.",
+  "modelOff": {
+    "user": "The AI assistant is off: answers follow templates only",
+    "settings": "Turn it on in Settings",
+    "everyone": "The AI assistant is off for now: answers follow templates only"
+  },
   "pending": "Answering…",
   "stop": "Stop",
   "retry": "Try again",
@@ -50,5 +55,16 @@
     "save": "Save",
     "saved": "Transactions saved: {{count}}",
     "noWallet": "No wallet or category to save to. Add a wallet and a category first."
+  },
+  "action": {
+    "label": "Assistant's suggestion",
+    "confirm": "Yes",
+    "cancel": "No",
+    "confirmLabel": "Yes, do this: {{summary}}",
+    "cancelLabel": "No, change nothing: {{summary}}",
+    "done": "Done.",
+    "cancelled": "Cancelled, nothing was changed.",
+    "expired": "This action has expired or is no longer valid.",
+    "already": "This action was already answered."
   }
 }

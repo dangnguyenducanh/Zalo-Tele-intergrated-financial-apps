@@ -682,5 +682,23 @@
     "status": "Fixed (awaiting retest)",
     "dateClosed": "",
     "evidence": "found: charter-runs/2026-11-27/charter-T41-web/ (run.log parse lines, results.json) ; fix: PR pending"
+  },
+  {
+    "id": "BUG-045",
+    "dateFound": "2026-11-27",
+    "foundBy": "verify-staging-290e11b (full end-to-end run while other agents loaded the machine)",
+    "feature": "Non-functional",
+    "severity": "S3 Minor",
+    "title": "End-to-end tests (TC-NF-03 first) hit the 30 s Playwright test timeout when the machine is busy",
+    "stepsToReproduce": "1. Start 48 busy-loop processes: for i in $(seq 48); do (while :; do :; done) & done.\n2. Run npx playwright test.\n3. Stop them: kill $(jobs -p).",
+    "expected": "The suite passes however busy the machine is.",
+    "actual": "9 and 14 tests failed in the two loaded runs, every one with 'Test timeout of 30000ms exceeded' (TC-NF-03 light and dark, TC-NF-02, TC-F13-03, TC-F1-66, TC-F7-15, TC-F7-23, TC-F1-10 among them); alone, each passed.",
+    "rootCause": "playwright.config.ts left Playwright's default test timeout (30 s) and expect timeout (5 s). The long journeys (axe on 13 pages, every page at 5 sizes, a sign-up with its code mail) already need 17 to 23 s on an idle machine, so a loaded one pushed them past 30 s. One shared setting, not the TC-NF-03 test.",
+    "fix": "playwright.config.ts sets one timeout: 120_000 and one expect: { timeout: 15_000 }, with a comment naming BUG-045. No spec sets its own timeout or sleep; the app and the specs are unchanged. Documented in docs/07 §7.1.",
+    "filesOrCommit": "playwright.config.ts, docs/07-testing.md; T82 (#143)",
+    "regressionTest": "TC-NF-28",
+    "status": "Fixed (awaiting retest)",
+    "dateClosed": "",
+    "evidence": "before: 14 then 9 failed under 48 busy loops; after: 3 loaded full runs in a row with 0 failed (54 passed, 1 skipped each); logs in charter-runs/2026-11-27/evidence/T82-code-1/ (local)"
   }
 ]

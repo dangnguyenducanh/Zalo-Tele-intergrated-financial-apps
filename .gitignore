@@ -31,3 +31,6 @@ docs/testing/recordings/*.mp4
 venv/
 __pycache__/
 .pytest_cache/
+
+# the evals of the agent service (python -m agent.eval): their reports, one folder per Vietnam date. Only aggregate numbers go into a PR.
+agent/eval/out/

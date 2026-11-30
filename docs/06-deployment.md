@@ -1,6 +1,6 @@
 # 6. Deployment (Vercel + MongoDB Atlas free)
 
-Target: **0 VND/month**. Web and API on Vercel Hobby, data on an Atlas free cluster, receipt reading in Docker on our own GPU host behind a Cloudflare Tunnel: a local Qwen3.5-2B model and a small service that answers KIE's contract (§6.6; KIE is kept as the rollback). The planned agent service (§2.11) also runs on that host behind a tunnel of its own, so it adds no bill either (§6.13).
+Target: **0 VND/month**. Web and API on Vercel Hobby, data on an Atlas free cluster, receipt reading in Docker on our own GPU host behind a Cloudflare Tunnel: a local Qwen3.5-2B model reached through the agent service (§6.13; since card T72 it reads every receipt). The small service that answers KIE's contract (§6.6) and KIE itself are kept, but Express does not call them. The planned agent service (§2.11) also runs on that host behind a tunnel of its own, so it adds no bill either (§6.13).
 
 ## 6.1 Free tier facts (checked 2026-11-20)
 
@@ -89,7 +89,7 @@ Static files from `client/dist` are served first. `/api/*` goes to the Express f
 | `ZALO_BOT_TOKEN`, `ZALO_WEBHOOK_SECRET`, `ZALO_BOT_URL` | §6.5 |
 | `WHATSAPP_NUMBER` | the WhatsApp bot's number, international format, digits only, no leading 0 (e.g. `849…`); optional: without it the link card has no WhatsApp button (§6.12) |
 | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN` | §6.12; all four are needed, or the WhatsApp webhook answers 503 and the link card hides WhatsApp |
-| `AGENT_URL`, `AGENT_SECRET` *(built, T48)*, `CRON_SECRET` *(built, T53)*, `RECEIPT_READER`, `ASSISTANT_ENABLED`, `ASSISTANT_CHANNELS` *(planned, §2.11)* | §6.13 (`AGENT_URL` is pushed from `AGENT_PUBLIC_URL`, like `KIE_URL`, to production; **staging gets it only by the explicit** `tools/vercel-env-push.sh staging AGENT_URL`, decision D19) |
+| `AGENT_URL`, `AGENT_SECRET` *(built, T48)*, `CRON_SECRET` *(built, T53)*, `ASSISTANT_ENABLED` and `ASSISTANT_CHANNELS` *(built, T64)* | §6.13 (`AGENT_URL` is pushed from `AGENT_PUBLIC_URL`, like `KIE_URL`, to production; **staging gets it only by the explicit** `tools/vercel-env-push.sh staging AGENT_URL`, decision D19) |
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD` | set **only in the Vercel dashboard** of both projects, never in `server/.env`, so they are not meant to be in that file (§6.14: a line that is there is still copied by the no-key push). Optional; both are needed for mail |
 | `KIE_URL` | the value of `KIE_PUBLIC_URL` (§6.6); if that is empty, a non-local `KIE_URL` is pushed as is |
 | `KIE_API_KEY` | §6.6 (the Qwen service and KIE check the same key) |
@@ -147,7 +147,9 @@ node --env-file=server/.env server/src/scripts/setWebhooks.js https://<project>.
 
 ## 6.6 Receipt service (Qwen; KIE kept as the rollback)
 
-Receipts are read by **Qwen3.5-2B** on our GPU host (card T79). `agent/receipts/` is a small FastAPI service that answers KIE's contract (`POST /analyze` with `X-KIE-Key`, `GET /health`; [04-backend.md §4.8](04-backend.md#48-receipt-reader-client-servicesreceiptsjs-and-the-qwen-service)). So the app does not change: it still calls `KIE_URL` with `KIE_API_KEY`. **Only one reader listens on `127.0.0.1:8290`**, behind the same tunnel. Switching or rolling back changes which container owns that port; the tunnel URL, the Vercel variables and the deployment stay as they are.
+> **Not called since card T72 (2026-11-30).** Express now reads every receipt through the agent service (§6.13: `POST /v1/receipt`), with no switch and no fallback, so `KIE_URL` and the service below are not used by a photo. This section stays as the record of the standalone reader (and of KIE, which it can still replace on the same port) and for its own checks; nothing here is needed for receipts to work.
+
+Receipts were read by **Qwen3.5-2B** on our GPU host (card T79). `agent/receipts/` is a small FastAPI service that answers KIE's contract (`POST /analyze` with `X-KIE-Key`, `GET /health`; [04-backend.md §4.8](04-backend.md#48-receipt-reader-client-servicesreceiptsjs-and-the-qwen-service)). So the app does not change: it still calls `KIE_URL` with `KIE_API_KEY`. **Only one reader listens on `127.0.0.1:8290`**, behind the same tunnel. Switching or rolling back changes which container owns that port; the tunnel URL, the Vercel variables and the deployment stay as they are.
 
 `agent/receipts/compose.yaml` (project `sochitieu-receipts`) has two services, both reachable on the host's loopback only:
 
@@ -255,7 +257,7 @@ MONGODB_DB=finance_staging npm run seed:test -w server      # staging
 - [ ] Register → default wallet and categories appear; log in as the seeded admin → Admin menu visible
 - [ ] Telegram: `getWebhookInfo` clean; link via deep link; `phở 45k` → ✅ → shows on the dashboard
 - [ ] Zalo: `/link CODE`; `grab 32k` → `ok` → saved
-- [ ] Receipts (§6.6): `curl -s http://127.0.0.1:8290/health` → 200 on the GPU host; the tunnel is running and `<KIE_PUBLIC_URL>/health` → 200 (else push the new URL with `tools/set-secret.sh KIE_PUBLIC_URL`, then redeploy); a receipt photo becomes a draft in about 10 s (about 20–40 s while rolled back to KIE)
+- [ ] Receipts (§6.13): `curl -s http://127.0.0.1:8310/health` → `vllm: ok` on the GPU host; the agent's tunnel is running and `<AGENT_PUBLIC_URL>/health` → 200 (else push the new URL with `tools/set-secret.sh AGENT_PUBLIC_URL`, then redeploy); a receipt photo becomes a draft in about 10 s (60 s at most). With the agent stopped, a photo gets "type the amount" and the web upload answers 503: there is no other reader
 - [ ] Light/dark and vi/en switch on login and in the app bar
 - [ ] `.env` not in git (`git ls-files | grep -E '(^|/)\.env'` shows only `.env.example`)
 - [ ] Real chats after a deploy: `node tools/bot-e2e/bot-e2e.mjs` steps pass (`--target prod` by default; see [docs/testing/bot-e2e.md](testing/bot-e2e.md))
@@ -265,11 +267,11 @@ MONGODB_DB=finance_staging npm run seed:test -w server      # staging
 - [ ] The link card shows only the apps whose settings were pushed
 - [ ] The `/link` confirm screen shows the warning ("Only confirm if you just messaged the bot yourself…"); after Confirm the Bot inbox shows "New chat linked from a chat link: … Not you? [Unlink]", and dismissing it keeps it gone after a reload
 - [ ] *(Planned, §2.11)* Agent service: the `tunnel` container is up and `AGENT_PUBLIC_URL` is current (the KIE lesson: a dead tunnel silently broke receipts); `https://<agent tunnel>/health` → `vllm: ok`; `nvidia-smi` shows GPU memory headroom; one receipt is read in under 10 s (§6.13)
-- [ ] *(Planned, §2.11)* With the admin runtime switch **off**, ask "tháng này ăn uống hết bao nhiêu?" in the drawer and on Telegram → the help text and the plain commands; switch it **on** (no redeploy) → an exact answer with its sources line; "tháng 10 thu bao nhiêu" in QuickAdd → nothing saved, the question chip shows
+- [ ] *(Built, T64)* With the admin runtime switch **off**, the drawer shows "Trợ lý AI đang tạm tắt, chỉ trả lời theo mẫu" and "tháng này ăn uống hết bao nhiêu?" in the drawer and on Telegram still gets its exact answer with its sources line (badge "Theo mẫu"); switch it **on** (no redeploy, and `ASSISTANT_ENABLED=true`) → the line is gone and a question that only the model can choose is answered by it (badge "AI"); "tháng 10 thu bao nhiêu" in QuickAdd → nothing saved, the question chip shows
 - [ ] *(Planned, §2.11)* A note no keyword matches (e.g. `quà sinh nhật 200k`) lands in Khác/Other → a category suggestion follows the draft within 3 s
 - [ ] *(Planned, §2.11)* **Chạy ngay** on the admin page sends the digest to an opted-in Telegram test user; pressing it again sends nothing new
 - [ ] *(Planned, §2.11)* Vercel → the production project → **Cron Jobs** lists `/api/cron/daily`
-- [ ] *(Planned, §2.11)* Stop the agent service (`docker compose -p sochitieu-agent stop agent`) → a question gets the help text, a photo still becomes a draft through KIE (or the bot asks for the amount); start it again
+- [ ] *(Planned, §2.11)* Stop the agent service (`docker compose -p sochitieu-agent stop agent`) → a question gets the help text, a photo is not read: the bot asks for the amount and the web upload answers 503 `AGENT_UNAVAILABLE` (no other reader steps in); start it again
 - [ ] *(Planned, §2.12)* Register a new address → the code arrives within about 15 s (check spam) → entering it lands on the Dashboard; **Forgot password?** → code → new password → the old one fails
 - [ ] *(After the Meta setup, §6.12)* WhatsApp: the linked chat shows the profile name, and the test phone's number appears nowhere in the app (Bot inbox, Transactions, Admin) or in the API responses in DevTools
 
@@ -365,7 +367,7 @@ A Meta app has one callback URL, so, like the Telegram and Zalo bots, the WhatsA
 
 ## 6.13 Agent service and local model (planned, §2.11)
 
-> **Planned (§2.11), partly built.** The scaffold of the agent service is built (T44): `agent/` has `/health`, the bearer check, `python -m agent.setup`, the role definition `agent/role.json`, the Dockerfile and `agent/docker-compose.yml` with `agent` and `tunnel`. Beside it, `agent/receipts/` (§6.6) is the receipt service; it already runs this section's vLLM and model, which the agent service reuses rather than starting a second one, and it can take the receipt reader in. The receipt parts below (`RECEIPT_READER`, `/v1/receipt`, the KIE fallback, the receipt checks) are the older plan: Qwen already reads receipts behind `KIE_URL` (§6.6). There is still no question engine, no `services/agent.js`, none of these variables in `server/src/config/env.js` (since written: `services/agent.js` and `AGENT_URL`/`AGENT_SECRET` by T48; the `crons` entry in `vercel.json`, `CRON_SECRET` and the `/api/cron/daily` route by T53). Do these steps when the agent service and `services/agent.js` are merged. The design is in [01-architecture.md §1.9](01-architecture.md#19-agent-service-and-local-model-planned-211) and [§2.11.4](02-features.md#2114-local-model-layer-qwen35-2b-on-vllm). Choices marked ⚑ are recommendations.
+> **Planned (§2.11), partly built.** The scaffold of the agent service is built (T44): `agent/` has `/health`, the bearer check, `python -m agent.setup`, the role definition `agent/role.json`, the Dockerfile and `agent/docker-compose.yml` with `agent` and `tunnel`. Beside it, `agent/receipts/` (§6.6) is the standalone receipt service; it already runs this section's vLLM and model, which the agent service reuses rather than starting a second one. Receipts: since card T72 Qwen reads them through the agent service's `/v1/receipt`, whatever the model gate says, and nothing else reads them (the owner's choice of 2026-11-30: no `RECEIPT_READER`, no KIE fallback); the standalone service of §6.6 is kept and unused. There is still no question engine, no `services/agent.js`, none of these variables in `server/src/config/env.js` (since written: `services/agent.js` and `AGENT_URL`/`AGENT_SECRET` by T48; the `crons` entry in `vercel.json`, `CRON_SECRET` and the `/api/cron/daily` route by T53). Do these steps when the agent service and `services/agent.js` are merged. The design is in [01-architecture.md §1.9](01-architecture.md#19-agent-service-and-local-model-planned-211) and [§2.11.4](02-features.md#2114-local-model-layer-qwen35-2b-on-vllm). Choices marked ⚑ are recommendations. **Built (T63): the model layer.** `agent/docker-compose.yml` has the `vllm` service, the agent reads `VLLM_BASE_URL` (loopback only) and `/health` says whether vLLM is `ok` or `down`. With the model gate open (T64 builds Express's half) the model picks among the close skills of a question and rewrites a follow-up; with the gate closed, vLLM stopped or anything failing, the rules answer exactly as in Stage R. The agent starts and answers with vLLM stopped.
 
 **What runs where.** Express on Vercel stays the only public API. On the GPU host, one `docker compose` project, `sochitieu-agent`, runs three services:
 
@@ -394,50 +396,18 @@ vllm serve Qwen/Qwen3.5-2B --served-model-name qwen3.5-2b --host 127.0.0.1 --por
 ```
 
 - Non-thinking mode only (the model card warns the 2B model loops in thinking mode). The agent sends structured requests through `response_format: {type: json_schema}` (guided JSON) for `decide`, `read_receipt` and `llm_choose`.
-- **Pinning.** At setup, record the Hugging Face commit hash of `Qwen/Qwen3.5-2B` and of `BAAI/bge-m3` in `agent/models.lock` (committed). The compose file passes the Qwen hash to vLLM as `--revision`, and the agent loads bge-m3 at its hash. The vLLM image tag and the Python packages are pinned too (versions in [01-architecture.md §1.4](01-architecture.md#14-tech-stack)). Change a pin only together with a run of the skill and receipt evals ([07-testing.md](07-testing.md)).
+- **Pinning.** At setup, record the Hugging Face commit hash of `Qwen/Qwen3.5-2B` and of `BAAI/bge-m3` in `agent/models.lock` (committed). Qwen's is recorded (`15852e8c…`, the one the receipts project runs); bge-m3's is recorded at go-live. The compose file passes the Qwen hash to vLLM as `--revision`, and the agent loads bge-m3 at its hash. The vLLM image tag and the Python packages are pinned too (versions in [01-architecture.md §1.4](01-architecture.md#14-tech-stack)). Change a pin only together with a run of the skill and receipt evals ([07-testing.md](07-testing.md)).
 
 ### The compose project (`agent/docker-compose.yml`)
 
-**Built (T44):** `agent/docker-compose.yml` runs `agent` and `tunnel` only, both on the host network (so `127.0.0.1` is the host's loopback and no port is published). `agent` is built from `agent/Dockerfile` (Python 3.12.13; `requirements.txt` and `requirements-model.txt`, so sentence-transformers and torch are installed in the image only; the code is copied to `/app/agent`, keeping the `agent.` import path), reads `agent/.env`, mounts `HF_HOME` (compose reads it from `agent/.env`), runs as a non-root user (uid 10001), read-only with no capabilities and starts `uvicorn agent.app:create_app --factory` on `127.0.0.1:8310` without an access log. It loads bge-m3 at the `agent/models.lock` hash when it starts, so it refuses to start while that file still holds a placeholder. `tunnel` is `cloudflare/cloudflared:2026.11.2` (non-root already), also read-only with no capabilities and `no-new-privileges`. The `vllm` service and the agent's `depends_on` it arrive with T63.
+**Built (T44):** `agent/docker-compose.yml` runs `agent` and `tunnel` only, both on the host network (so `127.0.0.1` is the host's loopback and no port is published). `agent` is built from `agent/Dockerfile` (Python 3.12.13; `requirements.txt` and `requirements-model.txt`, so sentence-transformers and torch are installed in the image only; the code is copied to `/app/agent`, keeping the `agent.` import path), reads `agent/.env`, mounts `HF_HOME` (compose reads it from `agent/.env`), runs as a non-root user (uid 10001), read-only with no capabilities and starts `uvicorn agent.app:create_app --factory` on `127.0.0.1:8310` without an access log. It loads bge-m3 at the `agent/models.lock` hash when it starts, so it refuses to start while that file still holds a placeholder. `tunnel` is `cloudflare/cloudflared:2026.11.2` (non-root already), also read-only with no capabilities and `no-new-privileges`. The `vllm` service and the agent's `depends_on` it were added by T63 (below).
 
-The design for all three services, with host networking (a sketch for the builder of T63; file layout is theirs):
+**Built (T63): the `vllm` service.** `agent/docker-compose.yml` now has three services, all on the host network:
+- `vllm`: the digest-pinned image of §6.6 (`vllm/vllm-openai@sha256:c1c9f6fd…`, v0.31.0) with the command of "The vLLM command" above, `--host 127.0.0.1 --port 8300` (this machine only; the tunnel points at the agent, never at vLLM), `--revision` the Qwen hash of `agent/models.lock` (a test keeps the two, and the receipts project's, equal), `--no-enable-log-requests` (no request line, so no prompt, in the log), the GPU reservation and `restart: unless-stopped`. It has the fixed container name `sochitieu-vllm`, the same as in §6.6, so a second copy (another 12 GB of GPU memory) cannot start.
+- `agent`: `depends_on: vllm` with `required: false`. It never needs vLLM to start or to answer: with the model stopped it answers by rules (§2.11.3) and `/health` says `"vllm": "down"`. It reaches the model at `VLLM_BASE_URL`.
+- `tunnel`: unchanged.
 
-```yaml
-name: sochitieu-agent
-x-gpu: &gpu
-  deploy:
-    resources:
-      reservations:
-        devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
-services:
-  vllm:
-    image: vllm/vllm-openai:v0.31.0
-    <<: *gpu
-    network_mode: host
-    ipc: host
-    entrypoint: ["vllm", "serve"]
-    command: ["Qwen/Qwen3.5-2B", "--revision", "<Qwen hash from models.lock>",
-      "--served-model-name", "qwen3.5-2b", "--host", "127.0.0.1", "--port", "8300",
-      "--max-model-len", "16384", "--gpu-memory-utilization", "0.25", "--max-num-seqs", "8",
-      "--enable-auto-tool-choice", "--tool-call-parser", "qwen3_coder",
-      "--limit-mm-per-prompt", "{\"image\": 1}"]
-    environment: { HF_HOME: "${HF_HOME}" }
-    volumes: ["${HF_HOME}:${HF_HOME}"]
-    restart: unless-stopped
-  agent:
-    build: .
-    <<: *gpu
-    network_mode: host
-    env_file: .env            # the only service that gets the secrets
-    volumes: ["${HF_HOME}:${HF_HOME}"]
-    depends_on: [vllm]
-    restart: unless-stopped
-  tunnel:
-    image: cloudflare/cloudflared:<pinned tag>
-    network_mode: host
-    command: ["tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:8310"]
-    restart: unless-stopped
-```
+**vLLM is already running from §6.6?** Then keep it and start the rest only: `docker compose -p sochitieu-agent up -d --build --no-deps agent tunnel` (a plain `up` would try to create a second `sochitieu-vllm` and stop on the name). On a host that runs neither, a plain `docker compose -p sochitieu-agent up -d --build` starts all three, and §6.6's receipt service can then use this project's vLLM. Only one project owns the container at a time.
 
 Compose reads `HF_HOME` from `agent/.env` for the volume paths. The `agent` image starts uvicorn on `127.0.0.1:8310`.
 
@@ -472,7 +442,7 @@ Git-ignored, on the GPU host only, never on Vercel. Create it empty with mode 60
 |---|---|
 | `AGENT_SECRET` | `openssl rand -hex 32`. The service refuses a secret shorter than 32 characters. The same value goes to Vercel (setup step 6) |
 | `MONGODB_URI_AGENT` | the `sochitieu_agent` URI above |
-| `VLLM_BASE_URL` | `http://127.0.0.1:8300/v1` |
+| `VLLM_BASE_URL` *(built, T63)* | `http://127.0.0.1:8300/v1`. It must be an `http(s)` address on this machine (127.0.0.1, localhost or ::1): the service refuses to start with another, because prompts never leave this machine. Unset, there is no model and the rules answer |
 | `LLM_MODEL` | `qwen3.5-2b` |
 | `EMBED_MODEL` | `BAAI/bge-m3` |
 | `HF_HOME` | the model cache directory on the host, e.g. `/srv/hf-cache`. The container runs as uid 10001, so make it writable by that user before the first start (`sudo install -d -o 10001 -g 10001 -m 700 /srv/hf-cache`) |
@@ -487,9 +457,8 @@ All optional; a missing one turns its feature off (§2.11.6):
 |---|---|---|---|
 | `AGENT_URL` *(built, T48)* | The agent service's base URL | Vercel: pushed from `AGENT_PUBLIC_URL` (the tunnel URL) to production; on staging only by the explicit push (D19, Staging below). `server/.env`: the local address, e.g. `http://127.0.0.1:8310`, when you develop on the GPU host | No call to the agent service: a question gets the help text and the plain commands, a photo goes to KIE (or the bot asks for the amount), a fallback draft stays Khác/Other with the A7 buttons, and the cron sends only B3 drafts |
 | `AGENT_SECRET` *(built, T48)* | `Authorization: Bearer …` on every call to the agent service | the same value as in `agent/.env` | The agent client is off, as with `AGENT_URL` unset |
-| `RECEIPT_READER` | Which reader gets photos: `kie` or `qwen` | `kie` until the receipt eval passes, then `qwen` | `kie` |
-| `ASSISTANT_ENABLED` | Hard on/off for questions to the agent service. The admin runtime switch works only below it; changing this one needs a redeploy | `true` or `false` | `false`: a question gets the help text and the plain commands |
-| `ASSISTANT_CHANNELS` | Where agent answers may go | `web,telegram,zalo,whatsapp` | all four; the per-channel daily caps (30 web, 20 Telegram, 10 Zalo, 5 WhatsApp) still apply |
+| `ASSISTANT_ENABLED` *(built, T64)* | Hard on/off for the **local model**: the model gate's ceiling. The admin runtime switch (Admin · Users) works only below it; changing this one needs a redeploy. It does not stop questions: pipeline skills and templates answer either way (decision D26), it does not cover Qwen receipt reading: a photo is read whatever it says (the owner's choice of 2026-11-30, which replaced decision D29). To switch the assistant off completely, unset `AGENT_URL` and redeploy | `true` or `false` | `false`: the model is off and a question gets its template answer (or, for one only the model could answer, the numbered ask-back or the help text) |
+| `ASSISTANT_CHANNELS` *(built, T64)* | Where the **model** may be used; templates answer on every assistant channel | `web,telegram,zalo,whatsapp` (any of the four, comma-separated) | all four; the per-channel daily caps (30 web, 20 Telegram, 10 Zalo, 5 WhatsApp) still apply |
 | `CRON_SECRET` *(built, T53)* | Vercel sends it as `Authorization: Bearer …` on every cron call; the route checks it with `sameSecret()` | `openssl rand -hex 32`, set with `tools/set-secret.sh CRON_SECRET` (it pushes to both projects: see Daily cron below) | `sameSecret()` refuses an unset secret, so the scheduled call gets 401 and no proactive message goes out on a schedule: deploying without it is safe |
 
 `AGENT_PUBLIC_URL` stays local (like `KIE_PUBLIC_URL`) and is pushed as `AGENT_URL`. Built (T48): `tools/vercel-env-push.sh` keeps `AGENT_URL` and `AGENT_PUBLIC_URL` in its local-only list and maps `AGENT_PUBLIC_URL` to Vercel's `AGENT_URL` on **production**: on a full push, or when the key list names `AGENT_PUBLIC_URL` or `AGENT_URL`. On **staging** a full push and `AGENT_PUBLIC_URL` skip it and say so; only `tools/vercel-env-push.sh staging AGENT_URL` sets it (decision D19, Staging below). The names, without values, are in `.env.example`.
@@ -499,15 +468,15 @@ All optional; a missing one turns its feature off (§2.11.6):
 1. **GPU check:** `nvidia-smi` on the GPU host shows **≥ 12 GB free**.
 2. **Atlas:** the custom role and the user `sochitieu_agent` (above), then `python -m agent.setup` with the app user for the collections, indexes and the `usersForAgent` view.
 3. **`agent/.env`** (above), and the two hashes in `agent/models.lock`.
-4. **Start:** `docker compose -p sochitieu-agent up -d --build` in `agent/`. The first start downloads the models (several minutes). Then `curl -s http://127.0.0.1:8310/health` → `{"vllm":"ok","embedder":"ok",…}` (until T63 adds vLLM, `vllm` is `"down"`).
+4. **Start:** `docker compose -p sochitieu-agent up -d --build` in `agent/` (with `--no-deps agent tunnel` added when §6.6's `sochitieu-vllm` already runs: see above). The first start downloads the models (several minutes). Then `curl -s http://127.0.0.1:8310/health` → `{"vllm":"ok","embedder":"ok",…}`; `"vllm":"down"` means vLLM is stopped, still loading or does not serve `qwen3.5-2b`, and the agent answers by rules until it is up.
 5. **Tunnel URL:** `docker compose -p sochitieu-agent logs tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1`.
 6. **Save and push** on the machine with `server/.env` (values are asked hidden; paste the URL from step 5 and the `AGENT_SECRET` from `agent/.env`; type `-` to skip one):
 
 ```bash
-tools/set-secret.sh AGENT_PUBLIC_URL AGENT_SECRET RECEIPT_READER ASSISTANT_ENABLED CRON_SECRET
+tools/set-secret.sh AGENT_PUBLIC_URL AGENT_SECRET ASSISTANT_ENABLED CRON_SECRET
 ```
 
-   This saves them in `server/.env` and pushes them to **both** Vercel projects, except that `AGENT_PUBLIC_URL` goes to **production only**, as `AGENT_URL`: on staging the tool skips it and says so (decision D19, Staging below). Leave `RECEIPT_READER` at `kie` (or skip it) until the receipt eval passes, and set `ASSISTANT_ENABLED=true` only when Stage AI is ready. If a push fails, repeat it with `tools/vercel-env-push.sh production AGENT_URL …` (for staging, see Staging below).
+   This saves them in `server/.env` and pushes them to **both** Vercel projects, except that `AGENT_PUBLIC_URL` goes to **production only**, as `AGENT_URL`: on staging the tool skips it and says so (decision D19, Staging below). Set `ASSISTANT_ENABLED=true` only when Stage AI is ready (receipts do not wait for it). If a push fails, repeat it with `tools/vercel-env-push.sh production AGENT_URL …` (for staging, see Staging below).
 7. **Redeploy** both projects (`tools/deploy.sh staging`, then `production`; in the agent flow production waits for the merger's `deploy-production`, [08 §8.4](08-agent-workflow.md) R5).
 8. **Smoke test:**
    - `curl -s https://<agent tunnel>/health` from any machine → `vllm: ok`.
@@ -520,13 +489,31 @@ tools/set-secret.sh AGENT_PUBLIC_URL AGENT_SECRET RECEIPT_READER ASSISTANT_ENABL
       -d '{"trigger":"chat","userId":"<a test user id>","channel":"web","threadKey":"smoke","requestId":"smoke-1","text":"hôm nay tiêu bao nhiêu?","language":"vi","today":"2026-11-25"}' )
 ```
 
-   - One receipt: `POST /v1/receipt` the same way with one photo from `server/test/fixtures/receipts/` (base64 in `image`) → a `total` in under 10 s.
+   - One receipt: `POST /v1/receipt` the same way with one photo from `server/test/fixtures/receipts/` (base64 in `image`) → a `total` in under 10 s. The body needs every field, `allowLlm` too (`true`: the agent refuses `false` with 503, and Express always sends `true`):
+
+```bash
+( . <(grep '^AGENT_SECRET=' agent/.env)
+  { printf '{"userId":"<a test user id>","mime":"image/jpeg","platform":"web","fileRef":"smoke-1","allowLlm":true,"image":"'
+    base64 -w0 server/test/fixtures/receipts/mcocr_public_145014khrvg.jpg; printf '"}'; } |
+    curl -s http://127.0.0.1:8310/v1/receipt -H @<(printf 'Authorization: Bearer %s\n' "$AGENT_SECRET") -H 'Content-Type: application/json' --data-binary @- )
+```
 
 ### When something is missing or down
 
 - **A Vercel variable unset:** see the "When unset" column above. Typed capture, drafts, `ok`/`huy`, buttons and the plain commands never depend on the agent service.
 - **The agent service down, slow or busy:** questions get the help text and the plain commands (web: 503 `AGENT_UNAVAILABLE`, or `AGENT_BUSY` past 8 running + 16 queued); photos fall back to KIE when `KIE_URL` is set, else "type the amount"; categories stay Khác/Other; the cron skips that night's agent messages.
-- **vLLM down but the agent up:** `/health` shows `vllm: down`. Pipeline skills still answer (they need no LLM); agent-mode questions, receipts and ties in the categorizer fall back as above.
+- **vLLM down but the agent up:** `/health` shows `vllm: down` (it is asked at most every 5 seconds, and a call that failed marks it down for the same time). Pipeline skills still answer (they need no LLM); a question that several skills fit asks back with numbered options and a follow-up ("còn tuần trước?") is read as typed (built, T63); agent-mode questions, receipts and ties in the categorizer fall back as above.
+
+### Check that vLLM logs no prompts
+
+The prompts of the agent hold the user's questions, so vLLM runs with request logging off (`--no-enable-log-requests`; the flag is off by default, and the explicit one keeps it off if a default ever changes). After starting it, and after any change of its flags or image, send one question through the assistant and check the log, which must show no request line and no prompt:
+
+```bash
+docker compose -p sochitieu-agent logs vllm 2>&1 | grep -cE 'Received request|prompt_token_ids|prompt: '   # must print 0
+docker logs sochitieu-vllm 2>&1 | grep -cE 'Received request|prompt_token_ids|prompt: '                      # the same check when it runs from §6.6
+```
+
+`docker compose -p sochitieu-agent logs vllm` and `docker logs sochitieu-vllm` read the same container; use the first when this project started it and the second otherwise. The access lines (`POST /v1/chat/completions 200`) and the throughput lines carry no text and may stay. A count above 0 means request logging is on: stop the container, remove `--enable-log-requests` or `VLLM_LOGGING_LEVEL=DEBUG` from wherever it came from, start it again and check once more.
 
 ### The tunnel URL changes
 

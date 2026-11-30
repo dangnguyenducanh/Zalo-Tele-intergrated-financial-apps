@@ -14,16 +14,11 @@ import { ChatLink } from '../src/models/ChatLink.js';
 import { LinkCode } from '../src/models/LinkCode.js';
 import { Transaction } from '../src/models/Transaction.js';
 import { User } from '../src/models/User.js';
-import recorded from './fixtures/kie-analyze.json' with { type: 'json' };
 import fixtures from './fixtures/whatsapp-webhooks.json' with { type: 'json' };
+import { createAgentStub } from './helpers/agent-stub.js';
 import { refresh, registerUser, resetLoginLimit } from './helpers/auth.js';
 import { clearTestDb, startTestDb, stopTestDb } from './helpers/db.js';
 import { A2_DUBAO_VI, novemberDay, plain, seedPaceMonth } from './helpers/pace.js';
-
-// KIE is mocked at a made-up host. (The NODE_ENV=test default KIE_URL uses port 9, which fetch refuses outright.)
-vi.hoisted(() => {
-  process.env.KIE_URL = 'http://kie.test';
-});
 
 // The webhook answers 200 first and hands the real work to waitUntil(). Collect that work so a test can wait for it.
 const background = vi.hoisted(() => []);
@@ -44,10 +39,10 @@ const PHONE_NUMBER_ID = '1234567890';
 const APP_SECRET = 'test-whatsapp-secret';
 const VERIFY_TOKEN = 'test-whatsapp-verify-token';
 
-// Every Graph API call the server makes, answered the way Meta answers, and every KIE call. A call without the
+// Every Graph API call the server makes, answered the way Meta answers, and every receipt read (the agent's /v1/receipt, T72). A call without the
 // bearer token gets Meta's "invalid token" error, so a missing Authorization header fails the test that made it.
 const graph = [];
-const kieCalls = [];
+const stub = createAgentStub();
 const unauthorized = () => HttpResponse.json({ error: { message: 'Invalid OAuth access token.', type: 'OAuthException', code: 190 } }, { status: 401 });
 const authorized = (request) => request.headers.get('authorization') === `Bearer ${ACCESS_TOKEN}`;
 const outbound = setupServer(
@@ -67,10 +62,7 @@ const outbound = setupServer(
     if (!authorized(request)) return unauthorized();
     return new HttpResponse(PHOTO, { headers: { 'content-type': 'image/jpeg' } });
   }),
-  http.post('http://kie.test/analyze', () => {
-    kieCalls.push('analyze');
-    return HttpResponse.json(recorded);
-  }),
+  stub.receiptRoute,
 );
 
 beforeAll(async () => {
@@ -96,14 +88,13 @@ afterEach(async () => {
   vi.restoreAllMocks();
   outbound.resetHandlers();
   graph.length = 0;
-  kieCalls.length = 0;
+  stub.reset();
   await clearTestDb();
   await resetLoginLimit();
 });
 afterAll(async () => {
   outbound.close();
   await stopTestDb();
-  delete process.env.KIE_URL;
 });
 
 // Two WhatsApp users. The phone number is what must never be stored or returned; B adopted a username, so Meta
@@ -501,7 +492,7 @@ test('TC-F14-27 every existing command is read without case or accents in either
   expect(await Transaction.countDocuments()).toBe(0); // a command is never a capture
 });
 
-test('TC-F8-34 a receipt photo is fetched from the Graph API with the token, read by KIE and becomes a draft with buttons; a redelivery repeats nothing', async () => {
+test('TC-F8-34 a receipt photo is fetched from the Graph API with the token, read by the agent and becomes a draft with buttons; a redelivery repeats nothing', async () => {
   const { user } = await linkedUser();
   graph.length = 0;
 
@@ -514,7 +505,8 @@ test('TC-F8-34 a receipt photo is fetched from the Graph API with the token, rea
   expect(calls[3].body).toMatchObject({ recipient: USER_A.bsuid, type: 'interactive', interactive: { type: 'button' } });
   expect(textOf(calls[3])).toContain('116.000');
   expect(textOf(calls[3])).toContain(viText.receiptItems({ count: 6, reconciled: true }));
-  expect(kieCalls).toHaveLength(1);
+  expect(stub.receiptCalls).toHaveLength(1);
+  expect(stub.receiptCalls[0].body).toMatchObject({ platform: 'whatsapp', fileRef: MEDIA_ID, mime: 'image/jpeg', allowLlm: true });
 
   const draft = await Transaction.findOne().lean();
   expect(draft).toMatchObject({
@@ -526,22 +518,22 @@ test('TC-F8-34 a receipt photo is fetched from the Graph API with the token, rea
     receipt: { fileRef: MEDIA_ID },
   });
 
-  // The same photo delivered again: no Graph call, no KIE call, no second draft.
+  // The same photo delivered again: no Graph call, no read, no second draft.
   graph.length = 0;
   await deliver(photo);
   await Promise.all([deliver(photo), deliver(photo)]);
   expect(graph).toEqual([]);
-  expect(kieCalls).toHaveLength(1);
+  expect(stub.receiptCalls).toHaveLength(1);
   expect(await Transaction.countDocuments()).toBe(1);
 
   expect(textOf((await press(`c:${draft._id}`))[0])).toMatch(/Đã lưu.*116\.000/);
 });
 
-test('TC-F8-34 a receipt KIE cannot read, or a media id Meta no longer has, tells the user to type the amount', async () => {
+test('TC-F8-34 a receipt the agent cannot read, or a media id Meta no longer has, tells the user to type the amount', async () => {
   await linkedUser();
   graph.length = 0;
 
-  outbound.use(http.post('http://kie.test/analyze', () => HttpResponse.json({ ...recorded, fields: { ...recorded.fields, total: '' } }))); // KIE finds no total
+  stub.receiptHandler = () => ({ error: 'NO_TOTAL' }); // the reader finds no total
   const unreadable = await send(incoming('image'));
   expect(textsOf(unreadable)).toEqual([viText.readingReceipt, viText.receiptUnreadable]);
 

@@ -1,0 +1,1 @@
+Transcribe all the printed text in this photo, line by line, top to bottom, exactly as printed. Do not translate, summarize, complete cut-off words or add numbers. Stop where the paper ends. Answer with exactly one JSON object that fits the schema, and nothing else.

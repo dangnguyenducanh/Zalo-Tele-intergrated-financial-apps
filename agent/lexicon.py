@@ -49,6 +49,15 @@ def link(text, categories, wallets, language):
     return entities, ties
 
 
+def only_names(text, categories, wallets, language):
+    """Whether the words of `text` (the question without its period words) are nothing but names of this user's own categories and wallets, linked or tied: "ăn uống" is,
+    "ngày nào ăn uống nhiều nhất" is not. A question that is only a name and a period asks for what that name came to."""
+    owners, spent = lexicon(categories, wallets, language), fold(text)
+    for phrase in sorted(owners, key=lambda phrase: (-len(phrase.split()), -len(phrase), phrase)):
+        spent = spent.replace(f' {phrase} ', ' ')
+    return not spent.strip()
+
+
 def search_text(question, triggers):
     """What a search question asks to find, as typed: the question without its period and count words ("tháng này", "5 khoản"), without the skill's own trigger
     phrases ("tìm", "đã mua gì": the longest first, whole words only) and without the little joining words at either end ("ở"); cut at 50 characters.

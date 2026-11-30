@@ -1,0 +1,37 @@
+# A request to change something (docs/02 §2.11.3 "Skills", §2.11.4 "C3, the model proposes, you tap"): set a budget, copy budgets, delete a transaction. The model may only PROPOSE: it reads
+# the transactions it needs (a delete points at a row it was shown this turn) and picks propose_action, which inserts one pendingActions row for Express to show as a card; nothing is
+# changed until the user taps, and then Express does it through the same service as the web. Agent mode, so it needs the model gate open; no free question finds it (`searchable: false`):
+# find_skills sends a question here when the user's own words hold a change verb (routing.asks_for_change). The reply is our own text (templates.answer below is not used for a proposal;
+# the card's summary is rendered by propose_action), so the model words nothing and the guard has nothing to refuse.
+code: de_xuat_thao_tac
+labelVi: Đề xuất thay đổi
+labelEn: Propose a change
+description: Người dùng nhờ đặt ngân sách, chép ngân sách sang tháng khác hoặc xoá một giao dịch. Mô hình chỉ đề xuất một thẻ để người dùng xác nhận, không tự đổi gì. A request to set a budget, copy budgets or delete a transaction; the model only proposes a card for the user to confirm.
+examples:
+  - đặt ngân sách ăn uống 3 triệu
+  - xoá khoản phở hôm qua
+  - set my transport budget to 600k
+triggers: [đặt, sửa, xoá, xóa, chép, set, delete, copy]
+mode: agent
+searchable: false
+tools:
+  - {name: list_transactions, ord: 1, preset: {}}
+  - {name: get_budgets, ord: 2, preset: {}}
+  - {name: propose_action, ord: 3, preset: {}}
+followups:
+  - {vi: "Ngân sách còn lại", en: "Budget left"}
+  - {vi: "Tháng này tiêu bao nhiêu?", en: "How much did I spend this month?"}
+maxSteps: 4
+enabled: true
+version: 1
+templates:
+  vi:
+    answer: |-
+      Mình đề xuất thay đổi sau, bạn xác nhận thì mới thực hiện:
+      {facts}
+    sources: Giao dịch, ví và ngân sách đã xác nhận {range}
+  en:
+    answer: |-
+      I suggest this change; it is done only when you confirm:
+      {facts}
+    sources: Confirmed transactions, wallets and budgets {range}

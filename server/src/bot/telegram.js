@@ -1,6 +1,6 @@
 // Telegram adapter (docs/04 §4.6): turns Telegram updates into bot core calls and talks back through the Bot API.
 import { env } from '../config/env.js';
-import { handleBudgetButton, handleBudgetTip, handleButton, handleChoice, handleMessage, messagesFor } from './core.js';
+import { handleActionTap, handleBudgetButton, handleBudgetTip, handleButton, handleChoice, handleMessage, messagesFor } from './core.js';
 
 // Calls one Bot API method (https://core.telegram.org/bots/api) and returns its `result`.
 // The error never contains the URL, because the URL contains the bot token.
@@ -75,6 +75,8 @@ export async function handleTelegramUpdate(update) {
 async function pressButton(query) {
   const choice = /^q:([1-3])$/.exec(query.data ?? '');
   if (choice) return pressChoice(query, choice[1]);
+  const card = /^a([on]):([0-9a-f]{24})$/.exec(query.data ?? '');
+  if (card) return pressCard(query, card[1] === 'o', card[2]);
   const offer = /^b([cs]):(\d{4}-(?:0[1-9]|1[0-2]))$/.exec(query.data ?? '');
   if (offer) return pressBudgetOffer(query, offer[1] === 'c' ? 'copy' : 'suggest', offer[2]);
   const tip = /^b:([0-9a-f]{24}):(\d{1,14})$/.exec(query.data ?? '');
@@ -116,4 +118,13 @@ async function pressBudgetTip(query, tap) {
   await callApi('answerCallbackQuery', { callback_query_id: query.id });
   if (!query.message) return;
   await handleBudgetTip(telegram, { platformUserId: String(query.from.id), chatId: String(query.message.chat.id) }, tap);
+}
+
+// "ao:<id>" (✅ Đồng ý) and "an:<id>" (✖️ Thôi) under a confirm card (C3): the spinner stops first, the buttons leave the card so a second tap has nothing to press,
+// and the result is a new message. A tap that comes anyway (an old card) finds it answered and says so.
+async function pressCard(query, yes, id) {
+  await callApi('answerCallbackQuery', { callback_query_id: query.id });
+  if (!query.message) return;
+  await callApi('editMessageReplyMarkup', { chat_id: query.message.chat.id, message_id: query.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {}); // only tidying
+  await handleActionTap(telegram, { platformUserId: String(query.from.id), chatId: String(query.message.chat.id) }, yes, id);
 }

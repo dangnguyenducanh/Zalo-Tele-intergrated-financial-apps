@@ -2,4 +2,4 @@
 # one only together with a run of the skill and receipt evals. The agent refuses to load a model whose line is still
 # a placeholder; the Qwen hash is also passed to vLLM as --revision (T63).
 BAAI/bge-m3=PIN_AT_SETUP
-Qwen/Qwen3.5-2B=PIN_AT_SETUP
+Qwen/Qwen3.5-2B=15852e8c16360a2fea060d615a32b45270f8a8fc

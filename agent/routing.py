@@ -9,9 +9,10 @@
 #   none    no word matches and the best cosine is under MIN_COSINE
 #   choose  anything else: the top 3, and the model (T63) or an ask-back picks
 import re
+import unicodedata
 from dataclasses import dataclass
 
-from .tools.period import normalize
+from .tools.period import find_period, normalize, words_of
 
 RRF_K = 60
 BEST = 2 / (RRF_K + 1)
@@ -22,6 +23,28 @@ MIN_COSINE = 0.5  # ponytail: a first guess for bge-m3; the skill eval on the GP
 def fold(text):
     """The words of a text without accents or punctuation, with a space at both ends so a phrase matches whole words only."""
     return ' ' + re.sub(r'[^a-z0-9/]+', ' ', normalize(text)).strip() + ' '
+
+
+# The words that ask for a change (docs/02 §2.11.4 C3): read as typed, so "sữa" (milk) is not "sửa" (fix), and without accents only where no other word is meant ("xoa", "chep").
+# This only ROUTES a question to the proposal skill; whether a card is shown is Express's check of the user's own message (decision D27).
+CHANGE_VERBS = {'đặt', 'sửa', 'xoá', 'xóa', 'chép', 'set', 'delete', 'copy'}
+PLAIN_CHANGE_VERBS = {'xoa', 'chep'}  # ponytail: "dat" and "sua" are left out: typed without accents they are as likely "đạt" and "sữa"; the rules answer such a question
+
+
+def asks_for_change(text):
+    """True when the user's own words hold a change verb as a whole word (punctuation around it is ignored)."""
+    words = {word.strip('.,;:!?"\'()[]') for word in unicodedata.normalize('NFC', str(text or '')).lower().split()}
+    return bool(words & (CHANGE_VERBS | PLAIN_CHANGE_VERBS))
+
+
+LATEST = ('cuoi cung', 'gan nhat', 'moi nhat', 'latest', 'most recent', 'newest', 'last one', 'last expense', 'last transaction')  # "xoá khoản chi cuối cùng": the newest row
+
+
+def asks_for_latest(text):
+    """True when the words say the newest one ("cuối cùng", "gần nhất", "mới nhất", "latest", "my last expense"), without regard to accents and apart from the period words ("cuối tuần" is a
+    period): the proposal skill then offers the model only the newest row of the list it read, which comes newest first (the model reads "cuối cùng" as the foot of the list)."""
+    folded = fold(find_period(words_of(text)).rest)
+    return any(f' {phrase} ' in folded for phrase in LATEST)
 
 
 def cosine(a, b):

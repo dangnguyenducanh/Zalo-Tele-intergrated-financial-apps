@@ -7,8 +7,14 @@ import type { ParseResult } from '@/features/transactions/transactionsApi';
 export type Fact = { id: string; label: string; display: string };
 
 // What a turn carries besides its text. The ask-back (docs/02 §2.11.3) and the budget tip (§2.11.2 A3: a category with no budget and a limit to propose) are
-// drawn here; other kinds (the action card, T69) are ignored.
+// drawn here; other kinds are ignored.
 export type Card = { kind: string; options?: { n: number; label: string }[]; categoryId?: string; limit?: number };
+
+// A change the model proposed, waiting for Đồng ý or Thôi (C3, docs/02 §2.11.4; the server checked it against the user's own words before sending it). `summary`
+// is the card text in the user's language. `state` comes with a reloaded thread and after an answer: `pending` is the only one with buttons.
+export type ActionKind = 'set_budget' | 'copy_budgets' | 'delete_transaction';
+export type Action = { id: string; kind: ActionKind; args: Record<string, string | number | null>; summary: string; state: 'pending' | 'done' | 'cancelled' | 'expired' };
+export type ActionResult = { id: string; kind: ActionKind; status: 'done' | 'cancelled'; text: string };
 
 // rules and agent come from the agent service, fallback is the template after the guard refused the wording, capped is the daily limit,
 // off means no agent service is configured (the help text), capture is Express's own answer to "phở 45k" (the quick-add preview).
@@ -22,6 +28,7 @@ export type ChatAnswer = {
   sources?: string[];
   followups?: string[];
   card?: Card;
+  action?: Action;
   capture?: ParseResult;
   remainingToday: number;
 };
@@ -36,10 +43,12 @@ export type ThreadTurn = {
   sources: string[];
   followups: string[];
   card?: Card;
+  action?: Action;
   capture?: ParseResult; // only a turn answered in this visit: a capture leaves no row for the thread to return
   createdAt: string;
 };
-export type Thread = { turns: ThreadTurn[]; ai: { remainingToday: number } };
+// `on` (T64): false when a question asked now would not reach the local model (the user's or the global gate is closed, or vLLM is down); an older server sends none.
+export type Thread = { turns: ThreadTurn[]; ai: { on?: boolean; remainingToday: number } };
 
 const turnOf = (input: ChatInput, data: ChatAnswer): ThreadTurn => ({
   id: input.requestId, // the server's id is not known yet; the next load of the thread replaces it
@@ -50,6 +59,7 @@ const turnOf = (input: ChatInput, data: ChatAnswer): ThreadTurn => ({
   sources: data.sources ?? [],
   followups: data.followups ?? [],
   card: data.card,
+  action: data.action,
   capture: data.capture,
   createdAt: new Date().toISOString(),
 });
@@ -80,6 +90,18 @@ export const assistantApi = api.injectEndpoints({
         }
       },
     }),
+    // Đồng ý and Thôi on a confirm card (docs/05 §5.10.6). A confirmed card changes budgets, statistics, transactions, drafts and wallets (a deleted transaction
+    // changes a balance) and the thread, which then holds the card's new state and the agent's reply; a Thôi changes only the thread. Only on success: a 404 (not
+    // this user's, or over), a 409 (answered already) or a failure changes nothing, so the card shows it and nothing is refetched (a callback, because a plain list of
+    // tags is also invalidated by an error answer).
+    confirmAction: builder.mutation<ActionResult, string>({
+      query: (id) => ({ url: `/assistant/actions/${id}/confirm`, method: 'POST' }),
+      invalidatesTags: (result) => (result ? ['Budget', 'Stats', 'Transaction', 'Draft', 'Wallet', 'AssistantThread'] : []),
+    }),
+    cancelAction: builder.mutation<ActionResult, string>({
+      query: (id) => ({ url: `/assistant/actions/${id}/cancel`, method: 'POST' }),
+      invalidatesTags: (result) => (result ? ['AssistantThread'] : []),
+    }),
     // "Xoá" hides the thread. It gives no question back: the server counts every question of the day (docs/02 §2.11.6).
     clearThread: builder.mutation<void, void>({
       query: () => ({ url: '/assistant/thread', method: 'DELETE' }),
@@ -99,4 +121,4 @@ export const assistantApi = api.injectEndpoints({
   }),
 });
 
-export const { useGetThreadQuery, useChatMutation, useClearThreadMutation } = assistantApi;
+export const { useGetThreadQuery, useChatMutation, useClearThreadMutation, useConfirmActionMutation, useCancelActionMutation } = assistantApi;

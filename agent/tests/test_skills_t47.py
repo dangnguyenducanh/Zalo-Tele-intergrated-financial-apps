@@ -99,17 +99,17 @@ def test_each_of_the_eight_skills_answers_from_the_fixture_by_rules_with_its_too
 
 
 def test_the_eight_skills_are_the_files_of_the_folder_and_all_enabled_pipeline_skills():
-    """TC-F14-76 The skill folder holds exactly the 8 v1 skills of docs/02 §2.11.3, the evening digest (T52) and the 3 skills of T57, each a pipeline skill with the tools of the table (tong_ket_tuan also has compare_periods: decision D18)"""
-    assert sorted(SKILLS) == sorted([*EIGHT, 'ban_tin_toi', 'du_bao_cuoi_thang', 'giai_thich_tang_chi', 'tim_giao_dich'])
-    assert all(skill.mode == 'pipeline' and skill.enabled for skill in SKILLS.values())
-    assert {code: [tool.name for tool in skill.tools] for code, skill in SKILLS.items()} == {
+    """TC-F14-76 The skill folder holds exactly the 8 v1 skills of docs/02 §2.11.3, the evening digest (T52), the 3 skills of T57, the free question of agent mode (T66), the proposals of C3 (T68) and the memory skill that an A7 tap event runs (T74: a pipeline skill with the tool remember), each of the first twelve a pipeline skill with the tools of the table (tong_ket_tuan also has compare_periods: decision D18) and the last two the agent skills"""
+    assert sorted(SKILLS) == sorted([*EIGHT, 'ban_tin_toi', 'du_bao_cuoi_thang', 'giai_thich_tang_chi', 'tim_giao_dich', 'hoi_tu_do', 'de_xuat_thao_tac', 'ghi_nho'])
+    assert all(skill.mode == ('agent' if code in ('hoi_tu_do', 'de_xuat_thao_tac') else 'pipeline') and skill.enabled for code, skill in SKILLS.items())
+    assert {code: [tool.name for tool in skill.tools] for code, skill in SKILLS.items() if code not in ('hoi_tu_do', 'de_xuat_thao_tac')} == {
         'thu_chi_ky': ['get_period_summary'],
         'tong_ket_tuan': ['get_period_summary', 'get_category_totals', 'compare_periods', 'get_budget_pace'],
         'tong_ket_thang': ['get_period_summary', 'get_category_totals', 'get_budgets', 'suggest_budgets'],
         'chi_theo_danh_muc': ['get_category_totals'], 'so_sanh_ky': ['compare_periods'], 'top_khoan_chi': ['list_transactions'],
         'so_du_vi': ['get_wallet_balances'], 'ngan_sach_con_lai': ['get_budgets', 'get_budget_pace'],
         'ban_tin_toi': ['get_period_summary', 'list_drafts', 'get_budget_pace', 'get_streak'],
-        'du_bao_cuoi_thang': ['get_budget_pace'], 'giai_thich_tang_chi': ['compare_periods', 'find_unusual', 'pick_tip'], 'tim_giao_dich': ['search_transactions']}
+        'du_bao_cuoi_thang': ['get_budget_pace'], 'giai_thich_tang_chi': ['compare_periods', 'find_unusual', 'pick_tip'], 'tim_giao_dich': ['search_transactions'], 'ghi_nho': ['remember']}
 
 
 def test_the_figures_are_the_independent_sums_of_the_raw_rows_of_the_fixture(desk):

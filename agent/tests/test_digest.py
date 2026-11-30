@@ -162,7 +162,7 @@ def test_the_digest_skill_runs_its_four_tools_in_order_and_is_run_by_name_never_
     skill = SKILLS['ban_tin_toi']
     assert (skill.mode, skill.enabled, skill.default_period, skill.searchable) == ('pipeline', True, 'day', False)
     assert [tool.name for tool in skill.tools] == ['get_period_summary', 'list_drafts', 'get_budget_pace', 'get_streak'] and 2 <= len(skill.followups) <= 3
-    assert all(SKILLS[code].searchable for code in SKILLS if code != 'ban_tin_toi')
+    assert all(SKILLS[code].searchable for code in SKILLS if code not in ('ban_tin_toi', 'hoi_tu_do', 'de_xuat_thao_tac', 'ghi_nho'))  # the free question (agent mode, T66) is reached by `none`, the proposal skill (T68) by a change verb, the memory skill (T74) by an event: never found by a question
     registry = default_registry()
     for name in ('list_drafts', 'get_streak'):
         tool = registry.tools[name]

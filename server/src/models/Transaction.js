@@ -20,7 +20,7 @@ const chatRefSchema = new mongoose.Schema(
   { _id: false },
 );
 
-// What the KIE service read from a receipt photo (docs/04 §4.8). Only receipt drafts have it.
+// What the reader (the agent's Qwen, docs/04 §4.8) read from a receipt photo. Only receipt drafts have it.
 const receiptSchema = new mongoose.Schema(
   {
     merchant: { type: String, set: nfc },
@@ -29,7 +29,7 @@ const receiptSchema = new mongoose.Schema(
     total: Number,
     items: [{ _id: false, name: String, quantity: Number, unitPrice: Number, amount: Number }],
     reconciled: Boolean, // the line items add up to the total
-    kieMs: Number, // how long KIE took
+    kieMs: Number, // how long the reader took, in ms (the agent's `ms`; the name is from when KIE read receipts)
     fileRef: String, // the chat platform's file reference; the image itself is not stored
   },
   { _id: false },

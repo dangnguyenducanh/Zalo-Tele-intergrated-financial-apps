@@ -22,6 +22,11 @@
   "remaining_other": "Còn {{count}} câu hỏi hôm nay",
   "capped": "Hôm nay bạn đã hỏi đủ 30 câu, mai hỏi tiếp nhé",
   "cappedCommands": "Lệnh /today và /month trong Telegram và Zalo vẫn dùng được.",
+  "modelOff": {
+    "user": "Trợ lý AI đang tắt, chỉ trả lời theo mẫu",
+    "settings": "Bật lại trong Cài đặt",
+    "everyone": "Trợ lý AI đang tạm tắt, chỉ trả lời theo mẫu"
+  },
   "pending": "Đang trả lời…",
   "stop": "Dừng",
   "retry": "Thử lại",
@@ -50,5 +55,16 @@
     "save": "Lưu",
     "saved": "Đã lưu giao dịch: {{count}}",
     "noWallet": "Chưa có ví hoặc danh mục để lưu. Hãy thêm ví và danh mục trước."
+  },
+  "action": {
+    "label": "Đề xuất của trợ lý",
+    "confirm": "Đồng ý",
+    "cancel": "Thôi",
+    "confirmLabel": "Đồng ý: {{summary}}",
+    "cancelLabel": "Thôi, không thay đổi: {{summary}}",
+    "done": "Đã xong.",
+    "cancelled": "Đã huỷ, không có gì thay đổi.",
+    "expired": "Thao tác này đã hết hạn hoặc không còn hiệu lực.",
+    "already": "Thao tác này đã được xử lý rồi."
   }
 }

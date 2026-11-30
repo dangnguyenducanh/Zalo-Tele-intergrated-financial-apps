@@ -14,6 +14,13 @@
       "done_one": "Đã chạy xong cho {{count}} người dùng: gửi {{sent}}, chờ Zalo {{pending}}, chỉ lưu {{stored}}, bỏ qua {{skipped}}, lỗi {{failed}}.",
       "done_other": "Đã chạy xong cho {{count}} người dùng: gửi {{sent}}, chờ Zalo {{pending}}, chỉ lưu {{stored}}, bỏ qua {{skipped}}, lỗi {{failed}}."
     },
+    "assistant": {
+      "label": "Mô hình AI của trợ lý",
+      "help": "Bật hoặc tắt mô hình AI cho mọi người, không cần triển khai lại. Khi tắt, trợ lý vẫn trả lời theo mẫu.",
+      "envOff": "Máy chủ đang đặt ASSISTANT_ENABLED là false nên mô hình AI vẫn tắt dù công tắc này bật.",
+      "on": "Đã bật mô hình AI cho mọi người.",
+      "off": "Đã tắt mô hình AI cho mọi người."
+    },
     "apply": "Tìm",
     "caption": "Số người dùng tìm thấy: {{count}}",
     "user": "Người dùng",

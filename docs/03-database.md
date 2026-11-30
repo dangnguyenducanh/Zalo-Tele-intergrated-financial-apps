@@ -49,11 +49,13 @@ A `linkCodes` row belongs to one user (a code made on the website) or to none (a
 | `language` | String | `vi` \| `en`, default `vi` |
 | `theme` | String | `light` \| `dark` \| `system`, default `system` |
 | `defaultWalletId` | ObjectId → Wallet \| null | used by the bot parser and for receipt drafts; cleared when that wallet is archived or deleted. `PATCH /users/me` accepts any of the user's own non-deleted wallets, archived ones included. |
+| `notify` | String | `off` \| `daily` \| `weekly`, default `off`; the B1 reminder choice (built, T53, §3.7) |
+| `assistantOn` | Boolean | default `true`; the "Trợ lý" switch in Settings (built, T64). Off: the local model never runs for this user's questions; pipeline skills and templates still answer. A row saved before the field existed has none and counts as on. It covers questions only (§3.7) |
 | `sessionsRevokedAt` | Date \| null | set by "revoke every session" (theft, admin lock) and by "log out other devices" / a password change (BUG-010) **before** they revoke sessions; a refresh that was already rotating re-reads it after opening its new session and revokes that session too if the stamp is not older than the chain's login (`sessions.chainStartedAt`) (BUG-006). Never sent to the client. |
 
 Indexes: `{ email: 1 }` unique.
 
-*Planned (§2.11, see §3.7):* two fields: `assistantOn` and `notify` (`notify` is built, T53). *Planned (§2.12, see §3.8):* no change.
+*Built (§2.11, see §3.7):* `notify` (T53) and `assistantOn` (T64). *Planned (§2.12, see §3.8):* no change.
 
 ### `sessions` (refresh tokens)
 
@@ -266,7 +268,7 @@ Two rules shape every row below:
 |---|---|---|---|---|
 | `agentSkills` | skill; system skills have `userId: null` | agent service: synced from `agent/skills/*.yaml` on start | `{ code: 1, userId: 1 }` **unique** | never (the sync updates rows; what happens to a skill removed from the YAML is left to the builder) |
 | `agentTools` | tool in `agent/tools/` | agent service: synced from the tool registry on start | `{ name: 1 }` **unique** | never |
-| `agentTurns` (replaces `askTurns`) | question, scheduled message, confirm reply or category suggestion | agent service (Express sets only `clearedAt`) | `{ userId: 1, requestId: 1 }` **unique**; `{ userId: 1, createdAt: -1 }` | **TTL** 30 days on `createdAt` |
+| `agentTurns` (replaces `askTurns`) | question, scheduled message, confirm reply, A7 tap event or category suggestion | agent service (Express sets only `clearedAt`) | `{ userId: 1, requestId: 1 }` **unique**; `{ userId: 1, createdAt: -1 }` | **TTL** 30 days on `createdAt` |
 | `agentMemory` | short fact the user confirmed | agent service (`remember`) | `{ userId: 1, text: 1 }` **unique** | at most 200 per user; the oldest unused (`lastUsedAt`) is dropped first |
 | `agentCategoryVectors` | user category | agent service (`categorize_graph`) | `{ userId: 1, categoryId: 1 }` **unique** | never; a stale row is re-embedded, a deleted category's row is skipped |
 | `receiptReads` | receipt photo read, by either reader | agent service (`receipt_graph`, and the receipt eval for KIE rows) | `{ userId: 1, createdAt: -1 }` | **TTL** 90 days on `createdAt` |
@@ -290,13 +292,14 @@ One row per turn of the graph. It replaces the `askTurns` collection of the earl
 | `userId` | ObjectId → User | required; every read filters by it |
 | `channel` | String | `telegram` \| `zalo` \| `whatsapp` \| `web` |
 | `threadKey` | String | the conversation: the chat's `chatId`, or `"web"` for the drawer |
-| `requestId` | String | **unique per user**. In chat, Express sends the chatRef `<platform>:<chatId>:<messageId>`; on the web, the drawer's `requestId`. What the cron and a category suggestion send is left to the builder. `ingress` inserts the row before anything else runs, and `save_turn` completes it, so a redelivered message answers once and runs the model at most once |
-| `trigger` | String | `chat` \| `confirm` \| `schedule` \| `event` |
+| `requestId` | String | **unique per user**. In chat, Express sends the chatRef `<platform>:<chatId>:<messageId>`; on the web, the drawer's `requestId`. What the cron sends is `cron:<run>…`; an A7 tap event sends its own (T74: Express's choice, unique per user); a category suggestion (T74) has no request of its own, so the agent writes `categorize:<random id>`. `ingress` inserts the row before anything else runs, and `save_turn` completes it, so a redelivered message answers once and runs the model at most once |
+| `trigger` | String | `chat` \| `confirm` \| `schedule` \| `event` (built, T74: an A7 tap, `skill: ghi_nho`, `question: null`, and every category suggestion, which is written in the thread `categorize` of channel `web`: neither is `chat`, so neither counts against the question cap or shows in the drawer) |
 | `question` | String \| null | NFC-normalized, at most 500 characters; `null` for a scheduled message |
 | `standalone` | String \| null | the question after `rewrite_question` (a follow-up turned into a full question) |
 | `skill` | String \| null | the code of the skill that ran |
 | `retrieval` | String | `direct` \| `choose` \| `none` (`find_skills`) |
-| `toolCalls` | `[{ tool, args, ok, ms, error? }]` | `args` after presets and validation; never a `userId` |
+| `toolCalls` | `[{ tool, args, ok, ms, ids?, error? }]` | `args` after presets and validation; never a `userId`. `ids` (built, T68) are the transaction ids a read tool returned in this call (`list_transactions`, `search_transactions`): a `delete_transaction` proposal may name only one of them, and Express checks a delete card against them (built, T69: Express reads `toolCalls` and `actionId`, and `question` for the card's words, in `server/src/models/AgentTurn.js`; it never writes them) |
+| `actionId` | ObjectId → pendingActions \| null | the card this turn made (a proposal, T68) or answers (a `confirm` turn); `null` otherwise |
 | `facts` | [Object] | the figures the tools returned, each with the id that the answer's `[[factId]]` placeholders point to |
 | `answer` | String | the reply that was sent |
 | `route` | String | `rules` (pipeline skill, no model) \| `agent` (the model chose or worded) |
@@ -351,8 +354,9 @@ One row per turn of the graph. It replaces the `askTurns` collection of the earl
 | `text` | String | a short fact, e.g. "cafe → Ăn uống", "ví chính là MoMo"; **unique per user**, so a repeated fact updates the row |
 | `kind` | String | `alias` \| `category_hint` \| `preference` |
 | `source` | String | `a7_tap` \| `settings`: written only after the user confirmed it |
-| `embedding`, `embedHash` | [Number] (1024), String | |
-| `createdAt`, `lastUsedAt` | Date | `lastUsedAt` is set when `recall_memory` or `suggest_category` uses the row |
+| `categoryId` | ObjectId → Category \| absent | built, T74: the category a `category_hint` points at (its text is "word → the category's name when it was written", so a renamed category keeps its hint). A hint whose category is gone, is the fallback or is an income one is never used |
+| `embedding`, `embedHash` | [Number] (1024), String | the text's vector and its SHA-256 |
+| `createdAt`, `lastUsedAt` | Date | `lastUsedAt` is set when `recall_memory` or `suggest_category` uses the row, and when `remember` writes it (so the row just written is the last to go when a user has more than 200: the rows never used go first, oldest first, then the one used longest ago) |
 
 #### `agentCategoryVectors` (planned)
 
@@ -360,11 +364,11 @@ One row per turn of the graph. It replaces the `askTurns` collection of the earl
 |---|---|---|
 | `userId` | ObjectId → User | required |
 | `categoryId` | ObjectId → Category | **unique with `userId`** |
-| `embedding`, `embedHash` | [Number] (1024), String | from the category's name and `keywords` |
+| `embedding`, `embedHash` | [Number] (1024), String | from the category's text: its name as the user sees it, the same without accents and its keywords, `Ăn uống (an uong): pho, cafe` (built, T74: `agent/tools/suggest_category.py`, `category_text`). The row is made on the first suggestion for the user and embedded again, in the same call as the note, when the hash of the text no longer matches |
 
-The candidate list always comes from the user's non-deleted `categories`, so a row of a deleted category is never suggested.
+The candidate list always comes from the user's live `categories` of type expense that are not the fallback (built, T74), so a row of a deleted, income or fallback category is never suggested.
 
-#### `receiptReads` (planned)
+#### `receiptReads` (built, T71: the agent's `receipt_graph` writes it)
 
 | Field | Type | Notes |
 |---|---|---|
@@ -372,30 +376,33 @@ The candidate list always comes from the user's non-deleted `categories`, so a r
 | `platform` | String | `web` \| `telegram` \| `zalo` \| `whatsapp` |
 | `fileRef` | String | the same reference as `transactions.receipt.fileRef`; **never the image** |
 | `reader` | String | `qwen` \| `kie` |
-| `total`, `merchant`, `date`, `itemsCount` | Number, String, String, Number | what was read |
-| `reconciliation`, `confidence` | Object, Number | whether the items add up to the total; the model's confidence |
+| `total`, `merchant`, `date`, `itemsCount` | Number, String, String, Number | what was read: `total` an integer in VND (null when there is none), `merchant` as printed (cut to 100 characters), `date` as `dd/mm/yyyy` or `""`, `itemsCount` the items left after the foot lines are dropped |
+| `reconciliation`, `confidence` | Object, Number | `{isConsistent: Boolean}`: whether the items add up to the total within 1.000 ₫ (false when there is no total); the model's confidence from 0 to 1 (null when the reply was not readable) |
 | `ms` | Number (int) | read time |
 | `error` | String \| null | `NO_TOTAL` \| `UNREADABLE` |
 | `createdAt` | Date | |
 
 - Kept for the receipt eval (Qwen against KIE) and for debugging. In production only `reader: 'qwen'` rows appear (with `RECEIPT_READER=kie`, Express calls KIE directly); the eval runner writes both.
-- The receipt cap counts today's rows per user: 30 a day.
+- The receipt cap counts today's rows per user: 30 a day (Vietnam days, `createdAt`). Built (T71): one row is written when a read ends, never before. A read that is refused (429, or 503 with the global gate closed or the model not answering) leaves no row and does not count; a read with `NO_TOTAL` or `UNREADABLE` does. An `UNREADABLE` row has `total`, `merchant`, `date` and `confidence` null and `itemsCount` 0. The row holds no image, no item names and no prompt, and neither does any log line.
 
-#### `pendingActions` (planned)
+#### `pendingActions` (built, T68: the agent inserts a proposal and reads a card on a confirm; built, T69: Express checks, shows and answers it, `server/src/models/PendingAction.js`)
 
 | Field | Type | Notes |
 |---|---|---|
 | `userId` | ObjectId → User | required; the confirm and cancel queries filter by it |
 | `channel`, `threadKey` | String | where the card was shown |
 | `kind` | String | `set_budget` \| `copy_budgets` \| `delete_transaction` |
-| `args` | Object | checked twice. The agent's `propose_action` checks them before it inserts the row: a budget limit is the one amount the `findAmount()` rule finds in the user's own message, never a model value; a transaction id must be one `list_transactions` returned in this turn. Express checks them again before the write (the amount against the turn's `question`, ids by the usual `userId` query) |
-| `summary` | String | the card text, rendered by our code |
-| `status` | String | `pending` → `done`. What `/cancel` writes is not stated in §2.11 |
+| `args` | Object | by kind: `set_budget {categoryId \| null, month, limit}` (`null`: the overall budget), `copy_budgets {from, to}` (adjacent months), `delete_transaction {id}`; ids as text. **The agent checks the ids and the months, Express checks the words and the amount (decision D27, default taken 2026-11-25; the owner may change it).** The agent's `propose_action` checks before it inserts the row: a category is a live expense category of this user, a transaction is a confirmed row of this user that a tool of this turn returned (`agentTurns.toolCalls[].ids`), the months are this month or the next (a copy is from the month before its target), the limit is a whole number of dong from 1 to 10^13. It checks **no change verb and no amount** and keeps no second money parser, so `limit` may be a number the model chose. Express alone checks the change verb in the user's own message and that a budget limit is the one amount its parser (`findAmount()`) finds in that message, when it shows the card and again before the write, and refuses a mismatch; it also checks the ids again by the usual `userId` query |
+| `summary` | String | the card text, rendered by our code in the language of the request, never by the model |
+| `status` | String | `pending` → `done` (the user confirmed; Express flips it) or `cancelled` (built, T69: the user said no, or Express would not show the card, which then also has `refused: true`). T68's word `declined` for "the user said no" is not written by Express: Thôi is `cancelled`, its reply is a fixed line from our templates, and the agent's confirm turn is not asked, so the agent's `declined` branch is never reached (it reads anything but `done` as expired; a card Express would not show is never answered by a confirm turn). Express reads an old `declined` as `cancelled` |
+| `refused` | Boolean | built, T69; Express writes it, absent otherwise. `true`: the proposal did not match the user's own words (docs/02 §2.11.4), so no card was shown and the row can never be confirmed (404). Closed with `status: cancelled` in the same write |
 | `expiresAt` | Date | now + 10 minutes |
+| `createdAt` | Date | when the card was proposed |
 
 - **TTL** `{ expiresAt: 1 }` with `expireAfterSeconds: 600` ("TTL 10 minutes after expiry", §2.11.6).
-- The tap flips the row in one atomic update in Express, `{ _id, userId, status: 'pending', expiresAt: { $gt: now } }` → `status: 'done'`, and only then runs the money service. So no money data is written until the user confirms, and a double tap runs it once.
-- One pending action per thread is the intent; §2.11 names no index for it.
+- The tap flips the row in one atomic update in Express, `{ _id, userId, status: 'pending', expiresAt: { $gt: now } }` → `status: 'done'` (or `'cancelled'` for Thôi), and only then runs the money service (built, T69, `confirmAction()` and `cancelAction()` in `services/pendingActions.js`; a write that cannot be made closes the card as `cancelled`, a failure of the server puts it back to `pending`). So no money data is written until the user confirms, and a double tap runs it once.
+- One pending action per thread is the intent; §2.11 names no index for it, and the agent does not enforce it: each proposal inserts its own row, and a tap acts on the one it names.
+- **The agent reads a card only on a `confirm` turn**, by `_id` **and** `userId` (`load_context`), so another user's id or an unknown one finds nothing and gets the expired line. It never changes a card's status after it inserts it.
 
 #### `notices` (built, T53: the evening digest; the other kinds follow with their cards; `seenAt` built, T55)
 
@@ -424,9 +431,9 @@ The candidate list always comes from the user's non-deleted `categories`, so a r
 - Thresholds read from it (§2.11.2, §2.11.6), Zalo: `proactive` messages stop at 2,000, **every assistant answer** (template or model, not only the model) at 2,400, and from 2,850 only capture and linking replies are sent (decision D20: linking replies stay on so a user can finish linking). WhatsApp (T70): assistant answers off at 800, and at 950 every reply stops (captures still land in the Bot inbox).
 - `maySend(platform, kind)` reads the row. When it cannot be read the message is sent and the failure is logged; a counting failure is logged and never fails a send.
 
-#### `appSettings` (planned)
+#### `appSettings` (built, T64)
 
-One document, `{ _id: 'global', assistantEnabled: Boolean }`: the admin's runtime switch for the local model. Express reads it on every question, so turning the model off needs no redeploy. A missing document means the value of `ASSISTANT_ENABLED` ([04-backend.md §4.2](04-backend.md)). The agent service never reads it: Express sends the result of the gate with each turn.
+One document, `{ _id: 'global', assistantEnabled: Boolean }`: the admin's runtime switch for the local model (`models/AppSetting.js`; `PATCH /api/admin/assistant` creates it on the first change). Express reads it on every turn that could use the model (only when `ASSISTANT_ENABLED` is true: with it false the collection is not read), so turning the model off needs no redeploy. A missing document means the value of `ASSISTANT_ENABLED` ([04-backend.md §4.2](04-backend.md)); the switch can only close the gate below `ASSISTANT_ENABLED`, never open it. The agent service never reads it: Express sends the result of the gate with each turn.
 
 ### Embedding space (planned)
 
@@ -436,7 +443,7 @@ One model, `BAAI/bge-m3`, loaded in the agent service on the GPU: **1024 dimensi
 |---|---|---|---|
 | Skills | `labelVi`, `labelEn`, `description`, `examples`, `triggers` | `agentSkills.embedding` | `find_skills` |
 | Tool descriptions | name + description | `agentTools.embedding` | `decide` (agent mode: the 6 closest tools are offered) |
-| User categories | name + `keywords` (vi, accent-folded) | `agentCategoryVectors.embedding` | `suggest_category`, `categorize_graph` |
+| User categories | the name, the name without accents and the `keywords` (built, T74) | `agentCategoryVectors.embedding` | `suggest_category`, `categorize_graph` |
 | Long-term memory | the facts the user confirmed | `agentMemory.embedding` | `recall_memory` (cosine ≥ 0.6), `suggest_category` |
 
 - **`embedHash`** is the SHA-256 of the embedded text. A row whose text changed (a renamed category, new keywords, an edited skill) is re-embedded on the next start or the next read; nothing else is. The hash covers the text only, so changing the embedding model means clearing every `embedding`.
@@ -466,6 +473,7 @@ Every turn passes the same graph, so every skill also reads `users` (through the
 | `hoi_tu_do` | R | R | R | R | |
 | `de_xuat_thao_tac` | R | R | R | R | P |
 | `ban_tin_toi` | R | | | R | |
+| `ghi_nho` (built, T74) | | R | | | |
 
 **By tool:**
 
@@ -485,12 +493,12 @@ Every turn passes the same graph, so every skill also reads `users` (through the
 | `pick_tip` | read | R | | | R | | | |
 | `list_drafts` | read | R (drafts) | | | | | | |
 | `get_streak` | read | R | | | | | | |
-| `propose_action` | proposal | | | | | P | | |
-| `read_receipt` | read | | | | | | | |
-| `suggest_category` | read | | R | | | | R | R |
-| `remember` | write (agent) | | | | | | | W |
+| `propose_action` | proposal | R (a delete's row) | R (a budget's category) | | | P | | |
+| `read_receipt` (built, T71) | read | | | | | | | |
+| `suggest_category` (built, T74) | read | | R | | | | R (W: re-embeds a stale vector) | R (W: `lastUsedAt` of the hint that set a top score) |
+| `remember` (built, T74) | write (agent) | | R (the category the tap names) | | | | | W |
 
-`read_receipt` reaches no collection: it sends the image to vLLM. Every read of `transactions` keeps `status: 'confirmed'` and `deletedAt: null`, except `list_drafts`, which reads the user's drafts.
+`propose_action` reads only to check what it proposes (the user's own category, the transaction a delete names) and writes nothing but its `pendingActions` row. `read_receipt` reaches no collection: it sends the image to vLLM. Every read of `transactions` keeps `status: 'confirmed'` and `deletedAt: null`, except `list_drafts`, which reads the user's drafts.
 
 **By agent component:**
 
@@ -507,7 +515,7 @@ Every turn passes the same graph, so every skill also reads `users` (through the
 | `generate_answer`, `guard_output`, `suggest_followups` | — (the turn's state) | — |
 | `save_turn` | — | `agentTurns` (completes the row) |
 | `receipt_graph` | `receiptReads` (cap count) | `receiptReads` |
-| `categorize_graph` | `categories`, `agentCategoryVectors`, `agentMemory` | `agentCategoryVectors` (re-embeds), `agentTurns` |
+| `categorize_graph` (built, T74) | `usersForAgent` (the user's switch, only when the model may be asked), `categories`, `agentCategoryVectors`, `agentMemory` | `agentCategoryVectors` (re-embeds), `agentMemory.lastUsedAt`, `agentTurns` (one `trigger: event` row, written last) |
 | Express (app user) | everything | everything except the agent collections; the one exception is `agentTurns.clearedAt` ("Xoá"). It also reads `agentTurns` for the drawer's thread and the "còn N câu hỏi" count |
 
 **By collection, and the MongoDB user `sochitieu_agent`.** The agent service connects as its own database user (`MONGODB_URI_AGENT`) with one custom role. Express keeps its user with `readWrite` on the database (§4.10 of docs/04).
@@ -526,7 +534,7 @@ The role is created in Atlas (Database Access → Custom Roles); the steps are i
 
 | Collection | Field | Today | Planned |
 |---|---|---|---|
-| `users` | `assistantOn` | — | **new** Boolean, default `true`; the user's "Trợ lý" switch in Settings. Off: the local model never runs for this user's questions; pipeline skills and templates still answer. It covers questions only; a receipt photo follows `RECEIPT_READER`. It replaces the opt-in and admin-grant fields of the earlier plan |
+| `users` | `assistantOn` | — | **new, built (T64)** Boolean, default `true`; the user's "Trợ lý" switch in Settings (`PATCH /users/me { assistantOn }`). Off: the local model never runs for this user's questions; pipeline skills and templates still answer. It covers questions only; a receipt photo follows `RECEIPT_READER`. It replaces the opt-in and admin-grant fields of the earlier plan |
 | `users` | `notify` | — | **new, built (T53)** `off` \| `daily` \| `weekly`, default `off`; the B1 reminder choice (`/nhac toi\|tuan\|tat` in chat, `PATCH /users/me` on the web). The cron loops over active users whose `notify` is `daily` or `weekly` (a user saved before the field existed has none in the database and counts as `off`: the query names the two values instead of excluding `off`); `daily` gets the evening digest, `weekly` the weekly and monthly reports only (D21) |
 | `chatLinks` | `lastConfirmedId` | — | **new** ObjectId → Transaction \| null; the last transaction this chat confirmed. `/sua` edits it within 15 minutes of the confirm (when no draft waits), and `hoàn tác` deletes it |
 | `categories` | `keywords` | edited on the Categories page | also grows from chat (A7): when a draft fell back to Khác/Other and the user taps a category, `$addToSet` adds the note's first word, stored the same way as today (lower-case, no diacritics). Skipped if another of the user's categories already has that word. Express writes it; the agent service then re-embeds that category (its `embedHash` changed) and `remember` stores the fact in `agentMemory` |

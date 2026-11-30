@@ -19,7 +19,7 @@ export default {
     'Câu hỏi (ví dụ: /hoi tháng này ăn uống hết bao nhiêu) không được ghi thành khoản chi.',
     'Chia hoá đơn: "cơm 1tr2 chia 4", hoặc gửi "chia 3" khi có khoản nháp đang chờ.',
     'Sửa nhanh: "/sua 50k", "/sua mm hôm qua", "/sua ăn uống" (số tiền, ví, ngày, danh mục). Gõ "hoàn tác" để xoá khoản vừa lưu, "khôi phục" nếu xoá nhầm.',
-    'Lệnh: /today (hôm nay), /month (tháng này), /dubao (dự báo ngân sách), /visao (vì sao chi nhiều hơn), /ngansach <danh mục> <số tiền> (đặt ngân sách tháng này), /hoi (câu hỏi), /sua (sửa), /tongket (tổng kết hôm nay), /tuan (tổng kết tuần), /thang (tổng kết tháng), /chep (chép ngân sách tháng trước), /dunggoiy (dùng ngân sách gợi ý), /nhac toi|tuan|tat (nhắc), /dinhky (khoản định kỳ), /lang vi|en, /help',
+    'Lệnh: /today (hôm nay), /month (tháng này), /dubao (dự báo ngân sách), /visao (vì sao chi nhiều hơn), /ngansach <danh mục> <số tiền> (đặt ngân sách tháng này), /hoi (câu hỏi), /dongy (đồng ý thao tác trợ lý đề xuất), /thoi (huỷ thao tác đó), /sua (sửa), /tongket (tổng kết hôm nay), /tuan (tổng kết tuần), /thang (tổng kết tháng), /chep (chép ngân sách tháng trước), /dunggoiy (dùng ngân sách gợi ý), /nhac toi|tuan|tat (nhắc), /dinhky (khoản định kỳ), /lang vi|en, /help',
   ].join('\n'),
   expense: 'Chi',
   income: 'Thu',
@@ -33,6 +33,7 @@ export default {
   receiptUnavailable: 'Chưa đọc được hoá đơn vì dịch vụ đọc hoá đơn không phản hồi. Hãy gõ số tiền, ví dụ: siêu thị 125k',
   noAmountLines: ({ lines, max }) => `⚠️ Chưa ghi dòng ${lines}: không đọc được số tiền (tối đa ${max}), ví dụ: phở 45k`,
   receiptUnreadable: 'Không tìm thấy tổng tiền trên ảnh này. Hãy gõ số tiền, ví dụ: siêu thị 125k',
+  receiptCapReached: 'Hôm nay bạn đã hết lượt đọc hoá đơn. Hãy gõ số tiền, ví dụ: siêu thị 125k, hoặc gửi lại ảnh vào ngày mai',
   saved: (summary) => `✅ Đã lưu: ${summary}`,
   discarded: (summary) => `❌ Đã huỷ: ${summary}`,
   notFound: 'Không tìm thấy khoản nháp này.',
@@ -118,4 +119,13 @@ export default {
   recurringOff: 'Nhắc nhở đang tắt nên mình chưa soạn nháp. Gõ /nhac toi hoặc /nhac tuan để bật: mình soạn sẵn nháp vào tối hôm trước ngày đến hạn, bạn xem rồi mới lưu.',
   // The reply to a bare 1-3 (or an old button) once the assistant's "which one?" ran out (docs/02 §2.11.3): never a draft.
   askBackExpired: 'Câu hỏi đã hết hạn, hãy hỏi lại',
+  // C3 (docs/02 §2.11.4): a change the assistant proposed, as a card with ✅ Đồng ý / ✖️ Thôi (Zalo: the typed /dongy and /thoi). `summary` is the agent's card text.
+  actionHint: 'Gõ /dongy để đồng ý hoặc /thoi để huỷ.',
+  proposalRefused: 'Mình chưa đề xuất được thay đổi nào vì chưa khớp với điều bạn viết. Bạn nói rõ việc cần làm và số tiền nhé, ví dụ: "? đặt ngân sách ăn uống 3tr".',
+  actionDone: (summary) => `Đã xong: ${summary}`, // the fixed line when the agent cannot word the reply: the change has been made
+  actionCancelled: (summary) => `Đã huỷ, không có gì thay đổi: ${summary}`,
+  actionGone: 'Thao tác này đã hết hạn hoặc không còn hiệu lực.',
+  actionAlready: 'Thao tác này đã được xử lý rồi.',
+  actionFailed: 'Chưa thực hiện được: danh mục hoặc giao dịch trong thao tác này không còn nữa.',
+  nothingToConfirm: 'Không có thao tác nào đang chờ bạn xác nhận.',
 };

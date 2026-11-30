@@ -34,6 +34,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 | category-dialog | `/categories` (dialog) | dialog titled `Thêm danh mục chi` / `Add expense category` (categories:dialog.addTitle.expense); textbox `Tên danh mục` / `Category name` | `client/src/features/categories/CategoryDialog.tsx` |
 | budgets-page | `/budgets` | heading level 1 `Ngân sách` / `Budgets` (budgets:title); button `Thêm ngân sách` / `Add budget` (budgets:add) | `client/src/features/budgets/BudgetsPage.tsx` |
 | budget-dialog | `/budgets` (dialog) | dialog titled `Thêm ngân sách` / `Add budget` or `Sửa ngân sách` / `Edit budget` (budgets:dialog.*); textbox `Hạn mức (₫)` / `Limit (₫)` | `client/src/features/budgets/BudgetDialog.tsx` |
+| assistant-drawer | any signed-in page (Dashboard button) | button `Hỏi Sổ chi tiêu` / `Ask Sổ chi tiêu` (assistant:open) opens the dialog of the same name | `client/src/features/assistant/AssistantDrawer.tsx` |
 | bot-inbox | `/bot` | heading level 1 `Hộp thư bot` / `Bot inbox` (bot:title) | `client/src/features/bot/BotInboxPage.tsx` |
 | bot-receipt-upload | `/bot` | button `Chọn ảnh hoá đơn` / `Choose receipt photo` (bot:upload.button) | `client/src/features/bot/ReceiptUpload.tsx` |
 | bot-drafts | `/bot` | region `Bản nháp chờ duyệt` / `Drafts to review` (bot:drafts.title); per card button `Xác nhận` / `Confirm` | `client/src/features/bot/DraftList.tsx`, `DraftCard.tsx` |
@@ -42,6 +43,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 | settings-page | `/settings` | heading level 1 `Cài đặt` / `Settings` (settings:title) | `client/src/features/settings/SettingsPage.tsx` |
 | settings-profile | `/settings` | form `Hồ sơ` / `Profile`; textbox `Họ tên` / `Name` | `client/src/features/settings/ProfileForm.tsx` |
 | settings-preferences | `/settings` | form `Tuỳ chọn` / `Preferences`; radiogroup `Ngôn ngữ` / `Language` | `client/src/features/settings/PreferencesForm.tsx` |
+| settings-assistant | `/settings` | region `Trợ lý` / `Assistant`; switch `Trợ lý` / `Assistant` (settings:assistant.label) | `client/src/features/settings/AssistantForm.tsx` |
 | settings-reminder | `/settings` | region `Nhắc nhở` / `Reminders`; radiogroup `Nhắc nhở` / `Reminders` | `client/src/features/settings/ReminderForm.tsx` |
 | settings-password | `/settings` | form `Đổi mật khẩu` / `Change password`; `getByLabelText(/Mật khẩu hiện tại/)` | `client/src/features/settings/PasswordForm.tsx` |
 | settings-sessions | `/settings` | region `Thiết bị đang đăng nhập` / `Logged-in devices` | `client/src/features/settings/SessionsList.tsx` |
@@ -52,10 +54,10 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 | bot-zalo | Zalo bot, webhook `POST /api/webhooks/zalo`; same commands plus typed `ok` / `huy` / bare amount | header `X-Bot-Api-Secret-Token`; events `message.text.received`, `message.image.received` | `server/src/bot/zalo.js` |
 | bot-whatsapp | WhatsApp bot, webhooks `GET` + `POST /api/webhooks/whatsapp`; same commands | `hub.verify_token`; header `X-Hub-Signature-256`; button ids `c:<id>` / `x:<id>` / `e:<id>` | `server/src/bot/whatsapp.js` |
 | bot-capture | any text line with an amount, e.g. `phở 45k`, `+lương 15tr`; `ok` / `huy` | draft reply `messages.draft` ("📝 ..."), `buttons.save/discard/edit` | `server/src/bot/core.js` (`handleMessage`, `createDrafts`), `server/src/bot/parser.js` |
-| bot-reports | `/today`, `/month`, `/lang vi\|en`, `/nhac toi\|tuan\|tat`, `/tongket`, `/tuan`, `/thang`, `/visao`, `/ngansach <danh mục> <số tiền>`, `/chep`, `/dunggoiy`, `/dinhky`, `/help` (and any unknown `/cmd`); Telegram buttons `bc:<YYYY-MM>`, `bs:<YYYY-MM>`, `b:<categoryId>:<limit>`, `ba:<YYYY-MM>:<categoryId>:<limit>`, `bn` | reply keys `today`, `month`, `languageSet`, `notifyDaily`, `notifyWeekly`, `notifyOff`, `notifyUsage`, `digestQuiet`, `copyDone`, `suggestDone`, `recurringHeader`, `recurringItem`, `help` | `server/src/bot/core.js` (`runCommand`, `setNotify`, `askAgent`, `budgetOffer`, `recurringList`, `sendExplanation`, `budgetCommand`, `handleBudgetTip`) |
+| bot-reports | `/today`, `/month`, `/lang vi\|en`, `/nhac toi\|tuan\|tat`, `/tongket`, `/tuan`, `/thang`, `/visao`, `/ngansach <danh mục> <số tiền>`, `/chep`, `/dunggoiy`, `/dinhky`, `/dongy`, `/thoi`, `/help` (and any unknown `/cmd`); Telegram buttons `bc:<YYYY-MM>`, `bs:<YYYY-MM>`, `b:<categoryId>:<limit>`, `ba:<YYYY-MM>:<categoryId>:<limit>`, `bn`, `ao:<actionId>`, `an:<actionId>` | reply keys `today`, `month`, `languageSet`, `notifyDaily`, `notifyWeekly`, `notifyOff`, `notifyUsage`, `digestQuiet`, `copyDone`, `suggestDone`, `recurringHeader`, `recurringItem`, `help` | `server/src/bot/core.js` (`runCommand`, `setNotify`, `askAgent`, `budgetOffer`, `recurringList`, `sendExplanation`, `budgetCommand`, `handleBudgetTip`, `sendCard`, `answerCard`, `handleActionTap`), `server/src/services/pendingActions.js` |
 | daily-cron | `GET /api/cron/daily` (Vercel cron `0 13 * * *`), `POST /api/admin/cron/daily` ("Chạy ngay"); the evening digest it sends | header `Authorization: Bearer <CRON_SECRET>` (cron), admin JWT (button) | `server/src/services/cron.js`, `server/src/routes/cron.js` |
 | bot-linking | `/start CODE`, `/link CODE`, claim link `<APP_URL>/link?t=<token>`; API `/api/chat-links/*` | reply keys `linked`, `invalidCode`, `alreadyLinked`, `pleaseLink`, `tapToLink` | `server/src/services/chatLinks.js`, `server/src/routes/chatLinks.js` |
-| bot-receipt-photos | photo sent in chat; web `POST /api/receipts` | reply keys `readingReceipt`, `receiptItems`, `receiptUnreadable`, `receiptUnavailable` | `server/src/services/receipts.js`, `server/src/bot/core.js` (`readReceipt`) |
+| bot-receipt-photos | photo sent in chat; web `POST /api/receipts` | reply keys `readingReceipt`, `receiptItems`, `receiptUnreadable`, `receiptUnavailable`, `receiptCapReached` | `server/src/services/receipts.js`, `server/src/services/receiptQwen.js`, `server/src/services/agent.js` (`readReceipt`), `server/src/bot/core.js` (`readReceipt`) |
 | webhooks-api | `POST /api/webhooks/telegram`, `POST /api/webhooks/zalo`, `GET\|POST /api/webhooks/whatsapp` | secret header or HMAC, see section | `server/src/routes/webhooks.js` |
 
 ## App shell (router, layout, navigation, theme, language, logout)
@@ -687,6 +689,28 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - State indicators: helper `Ví dụ: 2tr, 500k hoặc 2.000.000` / `For example: 2tr, 500k or 2,000,000` (budgets:fields.limitHelp); errors `Nhập số tiền lớn hơn 0, ví dụ 2tr hoặc 2.000.000` / `Enter an amount above 0, for example 2tr or 2,000,000` (validation.limit), `Tối đa {{max}}` / `At most {{max}}` (validation.limitMax), `Mọi danh mục chi đã có ngân sách trong tháng này.` / `Every expense category already has a budget this month.` (validation.category); server alert `Danh mục này đã có ngân sách cho tháng đã chọn.` / `This category already has a budget for the selected month.` (errors:BUDGET_EXISTS); snackbar `Đã lưu ngân sách` / `Budget saved` (budgets:saved)
 - **Verification / Triage Notes:** The category field is a native select (`slotProps.select.native`), so use `selectOption` by label or value and not a click on a listbox. The dialog is created against the month in `uiSlice.month`. Switch the month before opening it. Unverified against a live app.
 
+## Assistant drawer
+- **ID:** `assistant-drawer`
+- **Source Entry Points:**
+  - UI: `client/src/features/assistant/AssistantButton.tsx` (Dashboard header), `client/src/features/assistant/AssistantDrawer.tsx` (mounted once in `AppLayout`), `client/src/features/assistant/CaptureCard.tsx`, `client/src/features/assistant/ActionCard.tsx` (the confirm card and the delete undo)
+  - API / state: `client/src/features/assistant/assistantApi.ts` (`getThread`, `chat`, `clearThread`, `confirmAction`, `cancelAction`), `server/src/routes/assistant.js` (`POST /api/assistant/chat`, `GET` and `DELETE /api/assistant/thread`, `POST /api/assistant/actions/:id/confirm` and `/cancel`), `server/src/services/agent.js` (`turn`, `allowLlm`, `modelOn`), `server/src/services/pendingActions.js` (`chatTurn`, `confirmAction`, `cancelAction`)
+  - Bot (if any): the same questions in Telegram and Zalo (`/hoi`), see the bot sections
+- **Sub-features:**
+  - `Thread`: the last 6 answered turns; each answer has a badge `Theo mẫu` / `Template` or `AI`, its facts behind a `Số liệu` / `Figures` button, a sources line and follow-up chips under the newest one. `Xoá` hides the thread and gives no question back.
+  - `Model-off line (T64)`: when `GET /api/assistant/thread` answers `ai.on: false`, a quiet line under the title. The user's own "Trợ lý" off: `Trợ lý AI đang tắt, chỉ trả lời theo mẫu` / `The AI assistant is off: answers follow templates only` with a link `Bật lại trong Cài đặt` / `Turn it on in Settings` (assistant:modelOff.settings) to `/settings`, which closes the drawer. Otherwise (the admin switch, `ASSISTANT_ENABLED`, vLLM down): `Trợ lý AI đang tạm tắt, chỉ trả lời theo mẫu` / `The AI assistant is off for now: answers follow templates only`, no link. Questions are still sent.
+  - `Confirm card (T69)`: when the model proposed a change that passed the server's check (the user's own message has a change verb such as `đặt`, `xoá`, `chép`, and a budget limit equals the one amount typed in it), the answer carries a group `Đề xuất của trợ lý` / `Assistant's suggestion` (assistant:action.label) with the summary and two buttons, `Đồng ý` / `Yes` and `Thôi` / `No` (assistant:action.confirm, assistant:action.cancel), whose accessible names are `Đồng ý: <summary>` / `Yes, do this: <summary>` and `Thôi, không thay đổi: <summary>` / `No, change nothing: <summary>`. Đồng ý shows `Đã xong.` / `Done.`, Thôi `Đã huỷ, không có gì thay đổi.` / `Cancelled, nothing was changed.`; an expired card (404) shows `Thao tác này đã hết hạn hoặc không còn hiệu lực.`, an answered one (409) `Thao tác này đã được xử lý rồi.`; every outcome removes the buttons, and a reloaded thread shows each card in its state. After a confirmed delete a snackbar `Đã xoá giao dịch` / `Transaction deleted` has the button `Hoàn tác` / `Undo` (8 seconds). A free change request needs a leading `?` or `/hoi` (`? đặt ngân sách đi lại 600k`), otherwise it is a capture.
+- **User Navigation Path:**
+  1. Open `/login`, sign in as userA → wait for the app shell
+  2. On `/`, click the button `Hỏi Sổ chi tiêu` / `Ask Sổ chi tiêu` (assistant:open; icon only on phones, the name stays) or the QuickAdd question chip
+  3. Wait for the dialog `Hỏi Sổ chi tiêu` / `Ask Sổ chi tiêu`
+- **Shortcuts:** Enter sends, Shift+Enter adds a line, Esc closes. **Bot commands:** none here.
+- **Programmatic Selectors:**
+  - Route: none (a right-hand drawer over the current page)
+  - Container: role `dialog` named `Hỏi Sổ chi tiêu` / `Ask Sổ chi tiêu`; thread role `log` named `Cuộc trò chuyện` / `Conversation` (assistant:thread)
+  - Inputs: role `textbox` named `Câu hỏi của bạn` / `Your question` (assistant:input.label); send button `Gửi` / `Send`; starter chips in a group `Câu hỏi gợi ý` / `Suggested questions`; the confirm card's buttons by their full names above (inside the group `Đề xuất của trợ lý` / `Assistant's suggestion`)
+  - State indicators: `Còn {N} câu hỏi hôm nay` / `{N} questions left today`; the model-off line above; the error bubbles `Trợ lý đang bận bảo trì, thử lại sau` and `Trợ lý đang trả lời nhiều người, thử lại sau vài giây` with `Thử lại`
+- **Verification / Triage Notes:** Needs a logged-in user and an agent stub (the end-to-end server stubs it). With `ASSISTANT_ENABLED` unset (the default) `ai.on` is false, so the "for now" line shows for every user and the badge is always `Theo mẫu`.
+
 ## Bot inbox page
 - **ID:** `bot-inbox`
 - **Source Entry Points:**
@@ -720,7 +744,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 - **Sub-features:**
   - `Choose receipt photo`: opens a hidden `input[type=file]` (`accept="image/*"`). The browser shrinks the photo to 1600 px or less as JPEG, then uploads it.
   - `Reading status`: a polite status line says reading (about 20–40 s) and then done. The new draft appears in `bot-drafts`.
-  - `Error`: failure codes go through `errorMessage`: `UNSUPPORTED_MEDIA_TYPE` (file the browser can't open as an image), `RECEIPT_UNREADABLE`, `KIE_TIMEOUT`, `KIE_UNAVAILABLE`, `PAYLOAD_TOO_LARGE`, `FEATURE_NOT_CONFIGURED`, etc.
+  - `Error`: failure codes go through `errorMessage`: `UNSUPPORTED_MEDIA_TYPE` (file the browser can't open as an image), `RECEIPT_UNREADABLE`, `AGENT_UNAVAILABLE`, `AGENT_BUSY`, `RATE_LIMITED`, `PAYLOAD_TOO_LARGE`, `FEATURE_NOT_CONFIGURED`, etc.
 - **User Navigation Path:**
   1. Open `/bot` (see `bot-inbox`)
   2. In the region `Tải ảnh hoá đơn` / `Upload a receipt`, click button `Chọn ảnh hoá đơn` / `Choose receipt photo`, or set files directly on the hidden input
@@ -732,7 +756,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - Primary action: role `button`, name `Chọn ảnh hoá đơn` / `Choose receipt photo` (bot:upload.button); shows a loading state while busy
   - Inputs: `input[type="file"][accept="image/*"]` with aria-label `Chọn ảnh hoá đơn` / `Choose receipt photo`. It has the `hidden` attribute, so it is not in the accessibility tree: use `setInputFiles` on the `input[type=file]` locator rather than `getByRole`.
   - State indicators: role `status` text `Đang đọc hoá đơn… (khoảng 20–40 giây)` / `Reading the receipt… (about 20–40 seconds)` (bot:upload.reading), then bot:upload.done; error is an `Alert` (role `alert`) with the `errors` text
-- **Verification / Triage Notes:** The real `POST /api/receipts` calls KIE and takes 20–40 s. The e2e server needs a KIE stub or a flag; otherwise the call returns `KIE_UNAVAILABLE` or `FEATURE_NOT_CONFIGURED`. Server errors come back as codes, not text. Only the error text follows a language switch. The upload accepts any image, but the server only supports JPEG or PNG (the client always re-encodes to JPEG). The button and the hidden input share a name, so use the role `button` query for the click.
+- **Verification / Triage Notes:** The real `POST /api/receipts` is read by Qwen through the agent service (`POST ${AGENT_URL}/v1/receipt`, a few seconds, 60 s budget). The e2e server needs the agent service or a stub of `/v1/receipt`; otherwise the call returns `AGENT_UNAVAILABLE` or `FEATURE_NOT_CONFIGURED`. Server errors come back as codes, not text. Only the error text follows a language switch. The upload accepts any image, but the server only supports JPEG or PNG (the client always re-encodes to JPEG). The button and the hidden input share a name, so use the role `button` query for the click.
 
 ## Drafts to review (bot inbox)
 - **ID:** `bot-drafts`
@@ -831,8 +855,8 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - API / state: `client/src/features/settings/settingsApi.ts`, `client/src/features/settings/useSaveProfile.ts`, `client/src/auth/usersApi.ts` (`PATCH /users/me`), `server/src/routes/users.js`, `server/src/routes/sessions.js`, `server/src/services/users.js`, `server/src/services/sessions.js`
   - Bot (if any): none
 - **Sub-features:**
-  - `Profile`, `Preferences`, `Reminders`, `Password`, `Sessions`: see the five sections below. Each saves on its own.
-  - Layout: two columns from the `md` breakpoint (profile, preferences and reminders on the left, password and sessions on the right).
+  - `Profile`, `Preferences`, `Assistant`, `Reminders`, `Password`, `Sessions`: see the six sections below. Each saves on its own.
+  - Layout: two columns from the `md` breakpoint (profile, preferences, assistant and reminders on the left, password and sessions on the right).
 - **User Navigation Path:**
   1. Open `/login`, sign in as userA → wait for the app shell
   2. Click the account menu button `Tài khoản` / `Account` (common:account.menu), then menu item `Cài đặt` / `Settings` (common:account.settings); or the navigation link `Cài đặt` / `Settings` (common:nav.settings; on a phone it is in the `Thêm` / `More` sheet); or open `/settings`
@@ -841,7 +865,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 - **Programmatic Selectors:**
   - Route: `/settings`
   - Container: heading level 1 `Cài đặt` / `Settings` (settings:title); document title `Cài đặt · Sổ chi tiêu`
-  - Primary action: see the five sections below
+  - Primary action: see the six sections below
   - State indicators: snackbar messages per form; errors as Alerts inside each form
 - **Verification / Triage Notes:** Needs a logged-in user. Page parts load `GET /wallets` and `GET /sessions`. Not admin-only.
 
@@ -890,6 +914,26 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - Inputs: role `radiogroup` (`[name="language"]`) in a `group` (fieldset) with legend `Ngôn ngữ` / `Language` (settings:preferences.language), radios named `Tiếng Việt` and `English` (the same in both UI languages, each in its own `lang`); role `radiogroup` (`[name="theme"]`) in a group with legend `Giao diện` / `Theme` (settings:preferences.theme), radios `Sáng`/`Light`, `Tối`/`Dark`, `Theo hệ thống`/`Same as system`
   - State indicators: snackbar `Đã lưu tuỳ chọn` / `Preferences saved` (shown in the newly chosen language); if the profile save fails, a warning snackbar `common:preferenceNotSaved` (the choice still applies on this device until reload)
 - **Verification / Triage Notes:** The language and theme apply on this device at Save, before the server answers. The app bar has separate language and theme buttons (app shell scanner); a change made there shows up in these radios too.
+
+## Settings: assistant
+- **ID:** `settings-assistant`
+- **Source Entry Points:**
+  - UI: `client/src/features/settings/AssistantForm.tsx`, `client/src/features/settings/useSaveProfile.ts`
+  - API / state: `client/src/auth/usersApi.ts` (`PATCH /users/me { assistantOn }`), `server/src/routes/users.js` (`assistantOn: boolean`), `server/src/services/agent.js` (`allowLlm`)
+  - Bot (if any): none
+- **Sub-features:**
+  - `Assistant switch`: one switch `Trợ lý` / `Assistant`, on by default (a user saved before the field existed, or a server that sends none, shows on). Off closes the AI model for this user's questions only: the drawer and the bots still answer from templates. It saves at once; there is no Save button.
+  - `Privacy line`: `Câu hỏi được trả lời trên máy chủ của Sổ chi tiêu, không gửi cho bên thứ ba.` / `Questions are answered on Sổ chi tiêu's own server and never sent to a third party.` (settings:assistant.privacy), tied to the switch with `aria-describedby`.
+- **User Navigation Path:**
+  1. Open `/settings` (see `settings-page`)
+  2. In the region `Trợ lý` / `Assistant`, click the switch → wait for snackbar `Đã lưu cài đặt Trợ lý` / `Assistant setting saved`
+- **Shortcuts:** none. **Bot commands:** none.
+- **Programmatic Selectors:**
+  - Route: `/settings`
+  - Container: region (`section`) named `Trợ lý` / `Assistant` (settings:assistant.title, h2), between Preferences and Reminders
+  - Inputs: role `switch` named `Trợ lý` / `Assistant` (settings:assistant.label), accessible description = the privacy line
+  - State indicators: snackbar `Đã lưu cài đặt Trợ lý` / `Assistant setting saved` (settings:assistant.saved); on a failed save an error snackbar and the switch goes back to the saved value; the switch is disabled while a save runs
+- **Verification / Triage Notes:** Starts from the signed-in user's `assistantOn` (default `true`). The switch sends `{ assistantOn }` only. With the model off globally (the default: `ASSISTANT_ENABLED` unset) the switch still saves, and the drawer shows its own line either way.
 
 ## Settings: reminders
 - **ID:** `settings-reminder`
@@ -963,8 +1007,8 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 ## Admin: users
 - **ID:** `admin-users`
 - **Source Entry Points:**
-  - UI: `client/src/features/admin/AdminUsersPage.tsx`, `client/src/features/admin/tableSx.ts`, `client/src/components/ConfirmDialog.tsx`; guard `client/src/auth/AdminRoute.tsx` (route in `client/src/features/admin/routes.tsx`)
-  - API / state: `client/src/features/admin/adminApi.ts` (`getAdminUsers`, `updateAdminUser`, `getAdminStats`, `runDailyCron`), `server/src/routes/admin.js` (`GET /api/admin/users`, `PATCH /api/admin/users/:id`, `GET /api/admin/stats`, `POST /api/admin/cron/daily`; `requireAuth` plus `requireRole('admin')`), `server/src/services/admin.js`
+  - UI: `client/src/features/admin/AdminUsersPage.tsx`, `client/src/features/admin/ModelSwitch.tsx`, `client/src/features/admin/tableSx.ts`, `client/src/components/ConfirmDialog.tsx`; guard `client/src/auth/AdminRoute.tsx` (route in `client/src/features/admin/routes.tsx`)
+  - API / state: `client/src/features/admin/adminApi.ts` (`getAdminUsers`, `updateAdminUser`, `getAdminStats`, `runDailyCron`, `getAssistantSwitch`, `setAssistantSwitch`), `server/src/routes/admin.js` (`GET /api/admin/users`, `PATCH /api/admin/users/:id`, `GET /api/admin/stats`, `POST /api/admin/cron/daily`, `GET` and `PATCH /api/admin/assistant`; `requireAuth` plus `requireRole('admin')`), `server/src/services/admin.js`
   - Bot (if any): none
 - **Sub-features:**
   - `System stats`: four cards in a `dl`: users, active in 7 days, linked chats (with a Telegram/WhatsApp/Zalo breakdown), transactions (with a source breakdown).
@@ -975,6 +1019,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - `Pagination`: shown only when there is more than one page.
   - Only the actions that change something are offered per row (no `Khoá` on a locked account).
   - `Run now`: button `Chạy ngay` / `Run now` beside the heading (admin:users.cron.run) runs the daily cron once (`POST /api/admin/cron/daily`). The button waits while it runs; a snackbar shows the counts (`admin:users.cron.done`: users, sent, waiting for Zalo, stored only, skipped, failed; a warning when `failed` is above 0). A second press the same day sends nothing again.
+  - `Assistant AI model switch`: switch `Mô hình AI của trợ lý` / `Assistant AI model` (admin:users.assistant.label) under `Chạy ngay`, the runtime switch for the local model (`GET` and `PATCH /api/admin/assistant`). It saves at once; a snackbar says `Đã bật mô hình AI cho mọi người.` / `AI model turned on for everyone.` or the `tắt` / off one (admin:users.assistant.on, off). Its description (`aria-describedby`) says the assistant still answers from templates while it is off, and, when the server has `ASSISTANT_ENABLED` false, that the model stays off whatever the switch says. It is not shown when its read fails.
 - **User Navigation Path:**
   1. Open `/login`, sign in as an admin → wait for the app shell
   2. Click navigation link `Quản trị người dùng` / `Manage users` (common:nav.adminUsers; shown only for admins), or open `/admin/users`
@@ -984,12 +1029,12 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 - **Programmatic Selectors:**
   - Route: `/admin/users`. A non-admin sees the forbidden page: heading `Không có quyền truy cập` / `Access denied` text from `common:forbidden.title` (en wording not read; use the key), body `common:forbidden.body`.
   - Container: heading level 1 `Quản trị người dùng` / `Manage users` (admin:users.title); search landmark role `search`; table region (role `region`, focusable) named by its caption `Số người dùng tìm thấy: {N}` / `Users found: {N}` (admin:users.caption)
-  - Primary action: button `Chạy ngay` / `Run now`, described by the line under it; row buttons, aria-label `<action> <user name>`: `Khoá {name}` / `Lock {name}`, `Mở khoá {name}` / `Unlock {name}`, `Cấp quyền quản trị {name}` / `Make admin {name}`, `Bỏ quyền quản trị {name}` / `Remove admin {name}` (admin:users.lock, unlock, makeAdmin, removeAdmin)
+  - Primary action: button `Chạy ngay` / `Run now`, described by the line under it; switch `Mô hình AI của trợ lý` / `Assistant AI model`, described by its help line; row buttons, aria-label `<action> <user name>`: `Khoá {name}` / `Lock {name}`, `Mở khoá {name}` / `Unlock {name}`, `Cấp quyền quản trị {name}` / `Make admin {name}`, `Bỏ quyền quản trị {name}` / `Remove admin {name}` (admin:users.lock, unlock, makeAdmin, removeAdmin)
   - Inputs: `[name="q"]` role `searchbox`, `Tìm theo tên hoặc email` / `Search by name or email` (max 100); `[name="role"]` role `combobox` (native select), `Vai trò` / `Role`, options `Tất cả` / `All`, `Người dùng` / `User`, `Quản trị viên` / `Administrator`; `[name="status"]` role `combobox`, `Trạng thái` / `Status`, options `Tất cả` / `All`, `Đang hoạt động` / `Active`, `Đã khoá` / `Locked`; submit button `Tìm` / `Search` (admin:users.apply)
   - Dialog: role `dialog` with the title from `admin:users.confirm.<action>.title` (for example `Khoá tài khoản này?` / `Lock this account?`) and message with name and email; buttons `Huỷ` / `Cancel` (focused first) and a confirm button named like the action (`Khoá` / `Lock`, `Mở khoá` / `Unlock`, `Cấp quyền quản trị` / `Make admin`, `Bỏ quyền quản trị` / `Remove admin`); lock and remove-admin are styled destructive
   - Pagination: role `navigation` (MUI Pagination), buttons aria-label `Trang {n}` / `Page {n}`, `Trang đầu` / `First page`, `Trang cuối` / `Last page`, `Trang sau` / `Next page`, `Trang trước` / `Previous page` (admin:users.pagination.*)
   - State indicators: caption shows `Đang tải…` / `Loading…` until loaded; empty row `Không có người dùng nào khớp với bộ lọc.` / `No users match these filters.`; error Alert (`errors:GENERIC` text) with button `Thử lại` / `Retry` (admin:retry); snackbars `admin:users.done.<action>` (for example `Đã khoá {name} và đăng xuất trên mọi thiết bị.` / `{name} is locked and logged out everywhere.`); error snackbar from the API code, e.g. `LAST_ADMIN`
-- **Verification / Triage Notes:** Needs a seeded admin user and at least one other user (two for pagination: more than 20 users). Locking or demoting the last admin fails with `LAST_ADMIN`. A row for your own account also offers lock and remove-admin. Role changes take effect in the target user's session within 15 minutes (token lifetime), so a test of the promoted user's access should log in again. Pressing Search with the same filters again refetches. There are no runtime feature switches or flags in the admin area; it contains users, stats and default categories only.
+- **Verification / Triage Notes:** Needs a seeded admin user and at least one other user (two for pagination: more than 20 users). Locking or demoting the last admin fails with `LAST_ADMIN`. A row for your own account also offers lock and remove-admin. Role changes take effect in the target user's session within 15 minutes (token lifetime), so a test of the promoted user's access should log in again. Pressing Search with the same filters again refetches. The one runtime switch in the admin area is the assistant AI model switch, which writes `appSettings` (no redeploy) and only closes the model gate: with `ASSISTANT_ENABLED` unset or false on the server the model stays off whatever it says.
 
 ## Admin: default categories
 - **ID:** `admin-categories`
@@ -1064,7 +1109,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   4. Send two lines `grab 32k` / `cafe 25k` → two drafts (TG-04); press "❌ Huỷ" → "❌ Đã huỷ: ..." (TG-05)
   5. Send `/today` → "📅 Hôm nay ... Chi: ..." (TG-07)
   6. Send `xin chào` → help text, nothing stored (TG-08); send `/start ABC234` when linked → `alreadyLinked` (TG-09)
-- **Shortcuts / Bot commands:** Telegram: `/start CODE` (link), `/link CODE`, `/today`, `/month`, `/lang vi` | `/lang en`, `/nhac toi|tuan|tat`, `/tongket`, `/tuan`, `/thang`, `/visao`, `/ngansach`, `/chep`, `/dunggoiy`, `/dinhky`, `/help`; `/start` with no code and any unknown command return the help text; `/today@botname` form is accepted. Typed `ok` / `huy` also work (see `bot-capture`). Photo upload (see `bot-receipt-photos`).
+- **Shortcuts / Bot commands:** Telegram: `/start CODE` (link), `/link CODE`, `/today`, `/month`, `/lang vi` | `/lang en`, `/nhac toi|tuan|tat`, `/tongket`, `/tuan`, `/thang`, `/visao`, `/ngansach`, `/chep`, `/dunggoiy`, `/dinhky`, `/dongy`, `/thoi`, `/help`; `/start` with no code and any unknown command return the help text; `/today@botname` form is accepted. Under a confirm card of the assistant the buttons `✅ Đồng ý` (`ao:<actionId>`) and `✖️ Thôi` (`an:<actionId>`); typed `ok` / `huy` also work (see `bot-capture`). Photo upload (see `bot-receipt-photos`).
 - **Programmatic Selectors:**
   - Route: `POST /api/webhooks/telegram` (200 at once, work continues in background; 401 `UNAUTHENTICATED` on bad secret)
   - Auth header: `X-Telegram-Bot-Api-Secret-Token` = `TELEGRAM_WEBHOOK_SECRET`
@@ -1096,7 +1141,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   5. Send `ok` with nothing waiting → "Không có khoản nháp nào đang chờ." (ZL-06)
   6. Send two lines `an sang 30k` / `tra sua 40k` → two drafts; `ok` saves newest and names the next; second `ok` saves the older (ZL-10 to ZL-13)
   7. Send `/month` (ZL-07, ZL-14)
-- **Shortcuts / Bot commands:** Zalo: `/link CODE`, `/start CODE`, `/today`, `/month`, `/lang vi|en`, `/nhac toi|tuan|tat`, `/tongket`, `/tuan`, `/thang`, `/visao`, `/ngansach`, `/chep`, `/dunggoiy`, `/dinhky`, `/help`; typed `ok`, `huy`; a bare amount such as `55k` to correct the waiting draft; photo.
+- **Shortcuts / Bot commands:** Zalo: `/link CODE`, `/start CODE`, `/today`, `/month`, `/lang vi|en`, `/nhac toi|tuan|tat`, `/tongket`, `/tuan`, `/thang`, `/visao`, `/ngansach`, `/chep`, `/dunggoiy`, `/dinhky`, `/dongy`, `/thoi`, `/help`; typed `ok`, `huy` (for drafts), `/dongy` and `/thoi` (for the assistant's confirm card); a bare amount such as `55k` to correct the waiting draft; photo.
 - **Programmatic Selectors:**
   - Route: `POST /api/webhooks/zalo` (401 on bad secret)
   - Auth header: `X-Bot-Api-Secret-Token` = `ZALO_WEBHOOK_SECRET`
@@ -1183,6 +1228,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   - `/chep`, `/dunggoiy` (Express only, no agent): for this month, `/chep` copies last month's budgets (`copyBudgets`), `/dunggoiy` creates the suggested ones (`suggestBudgets` + `createBudget`, a budget that exists is kept); the reply says what was created (`copyDone` / `copyNothing`, `suggestDone` / `suggestAllThere` / `suggestNothing`). The Telegram buttons under the monthly report do the same for the month in their data (`bc:2026-12`, `bs:2026-12`).
   - `/dinhky` (Express only, no agent; Vietnamese only): lists the recurring bills found in the last 180 days, one line each (`recurringItem`: name, amount, days between, next date, confidence, times), at most 8, only those sure enough for a draft (0.7); with reminders off the last line (`recurringOff`) says drafts come only after `/nhac toi` or `/nhac tuan`, with them on `recurringOn`; nothing found replies `recurringNone`.
   - The cron's messages (not a command): the evening digest starts with the early over-budget warning (B2) for `daily` users; the weekly report on Sunday evening and the monthly report on day 1 go to `daily` and `weekly` users; the evening before a recurring bill is due `daily` and `weekly` users get it as a draft (B3, `recurringLead` above the draft; Telegram with ✅ / ❌, Zalo after the reply to the next message; WhatsApp none until T70), see the daily cron in `docs/02` §2.11.2.
+  - `/dongy`, `/thoi` (T69, Telegram and Zalo; WhatsApp has no cards until T70): confirm or cancel the newest confirm card this chat waits on (under 10 minutes old); replies the agent's confirm answer or `actionDone` ("Đã xong: <summary>"), `actionCancelled`, `actionAlready`, `actionGone`, `actionFailed`, or `nothingToConfirm` when nothing waits. The card comes from a question such as `/hoi đặt ngân sách đi lại 600k`: the agent's text plus, on Telegram, `✅ Đồng ý` / `✖️ Thôi` (`ao:<actionId>` / `an:<actionId>`; the press takes the buttons off the card and replies in a new message), on Zalo the line `actionHint` that says to type `/dongy` or `/thoi`. A proposal that does not match the user's own words gets `proposalRefused` and no card.
   - `/help`: help text; also the reply to `/start` without a code and to any unknown command, and to text with no amount.
   - Command parsing: `/cmd`, `/cmd@botname`, case-insensitive, argument after whitespace.
 - **User Navigation Path:**
@@ -1195,10 +1241,11 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   7. Send `/chep` or `/dunggoiy` (the Zalo way) → "Đã tạo N ngân sách cho 12/2026 (ngân sách đã có giữ nguyên)." or the line that there is nothing to do
   8. Send `/visao` → the report with the tip; on Telegram tap `💰 Đặt …` → the question "Đặt ngân sách …?" with `✅ Đồng ý` / `✖️ Thôi`; tap `✅ Đồng ý` → "✅ Đã đặt ngân sách …". Send `/ngansach ăn uống 3tr` → "✅ Đã đặt ngân sách …" (or "đổi … từ … thành …")
   9. Send `/dinhky` → "🔁 Khoản định kỳ trong 180 ngày qua:" and a line such as "• Tiền nhà ~3.500.000 ₫ · ~31 ngày/lần · lần tới ~01/12 · tin cậy 0,79 (5 lần)", then the line about drafts
-- **Shortcuts / Bot commands:** Telegram, Zalo, WhatsApp (identical): `/today`, `/month`, `/lang vi`, `/lang en`, `/nhac toi`, `/nhac tuan`, `/nhac tat`, `/tongket`, `/tuan`, `/thang`, `/visao` (the assistant ones answer only on Telegram and Zalo), `/ngansach`, `/chep`, `/dunggoiy`, `/dinhky`, `/help`; Telegram buttons `bc:<YYYY-MM>` and `bs:<YYYY-MM>` under the monthly report, `b:<categoryId>:<limit>` under the `/visao` tip and `ba:…` / `bn` under its question.
+  10. Send `/hoi đặt ngân sách đi lại 600k` (the model gate open) → "Mình đề xuất: …" with `✅ Đồng ý` / `✖️ Thôi` (Telegram) or the line about `/dongy` (Zalo); tap `✅ Đồng ý` or send `/dongy` → "Đã xong: …"; `/thoi` → "Đã huỷ, không có gì thay đổi: …"
+- **Shortcuts / Bot commands:** Telegram, Zalo, WhatsApp (identical): `/today`, `/month`, `/lang vi`, `/lang en`, `/nhac toi`, `/nhac tuan`, `/nhac tat`, `/tongket`, `/tuan`, `/thang`, `/visao` (the assistant ones answer only on Telegram and Zalo), `/ngansach`, `/chep`, `/dunggoiy`, `/dinhky`, `/dongy`, `/thoi` (the assistant ones, T69, answer only on Telegram and Zalo), `/help`; Telegram buttons `bc:<YYYY-MM>` and `bs:<YYYY-MM>` under the monthly report, `ao:<actionId>` and `an:<actionId>` under a confirm card, `b:<categoryId>:<limit>` under the `/visao` tip and `ba:…` / `bn` under its question.
 - **Programmatic Selectors:**
   - Route: none (via the webhooks)
-  - Commands: `/today`, `/month`, `/lang <vi|en>`, `/nhac <toi|tuan|tat>`, `/tongket`, `/tuan`, `/thang`, `/visao`, `/ngansach <category> <amount>`, `/chep`, `/dunggoiy`, `/dinhky`, `/help`; Telegram callback data `bc:<YYYY-MM>`, `bs:<YYYY-MM>`, `b:<categoryId>:<limit>`, `ba:<YYYY-MM>:<categoryId>:<limit>`, `bn`
+  - Commands: `/today`, `/month`, `/lang <vi|en>`, `/nhac <toi|tuan|tat>`, `/tongket`, `/tuan`, `/thang`, `/visao`, `/ngansach <category> <amount>`, `/chep`, `/dunggoiy`, `/dinhky`, `/dongy`, `/thoi`, `/help`; Telegram callback data `bc:<YYYY-MM>`, `bs:<YYYY-MM>`, `b:<categoryId>:<limit>`, `ba:<YYYY-MM>:<categoryId>:<limit>`, `bn`, `ao:<actionId>`, `an:<actionId>`
   - Reply keys: `today`, `month` (`Tháng`/`Month`, `Ngân sách`/`Budget`), `languageSet`, `notifyDaily`, `notifyWeekly`, `notifyOff`, `notifyHowTelegram`, `notifyHowZalo`, `notifyUsage`, `digestQuiet`, `copyDone`, `copyNothing`, `suggestDone`, `suggestAllThere`, `suggestNothing`, `earlyWarning`, `recurringLead`, `recurringHeader`, `recurringItem`, `recurringNone`, `recurringOn`, `recurringOff`, `buttons.copyBudgets/useSuggested/setBudget/yes/no`, `budgetUsage`, `budgetNoCategory`, `budgetGone`, `budgetCreated`, `budgetChanged`, `budgetSame`, `budgetAsk`, `budgetCancelled`, `budgetTipHint`, `help`, `overallBudget`, `budgetWarning`
   - vi help text: "Gửi mỗi khoản trên một dòng ... Lệnh: /today (hôm nay), /month (tháng này), /dubao (dự báo ngân sách), /visao (vì sao chi nhiều hơn), /ngansach <danh mục> <số tiền> (đặt ngân sách tháng này), /hoi (câu hỏi), /sua (sửa), /tongket (tổng kết hôm nay), /tuan (tổng kết tuần), /thang (tổng kết tháng), /chep (chép ngân sách tháng trước), /dunggoiy (dùng ngân sách gợi ý), /nhac toi|tuan|tat (nhắc), /dinhky (khoản định kỳ), /lang vi|en, /help"
 - **Verification / Triage Notes:** TG-07 (`/today`), ZL-07, ZL-14 (`/month`). Seed confirmed transactions first; drafts are not counted. Replies of kind `other` are skipped by `maySend` when the platform's monthly quota is nearly used up.
@@ -1231,25 +1278,25 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 ## Receipt photos
 - **ID:** `bot-receipt-photos`
 - **Source Entry Points:**
-  - API / state: `server/src/routes/receipts.js` (`POST /api/receipts`), `server/src/services/receipts.js` (`createReceiptDraft`, `analyzeReceipt`, `imageType`)
+  - API / state: `server/src/routes/receipts.js` (`POST /api/receipts`), `server/src/services/receipts.js` (`createReceiptDraft`, `imageType`), `server/src/services/receiptQwen.js` (`qwenToDraft`), `server/src/services/agent.js` (`readReceipt`). `analyzeReceipt` and `receiptToDraft` (the KIE client) stay in `receipts.js`, unused
   - Bot: `server/src/bot/core.js` (`readReceipt`); downloads in each adapter's `downloadPhoto`
 - **Sub-features:**
   - `Chat photo`: a photo in a linked chat gets "🧾 Đang đọc hoá đơn…", then a draft (merchant, total, category) with the platform's buttons; a second line `🧾 N dòng hàng · …` says whether line items add up to the total.
-  - `Web upload`: `POST /api/receipts`, multipart field `image`, max 4.5 MB → 201 `{ transaction }` (draft, source "receipt"); 400 missing field, 413 too big.
-  - `KIE service`: `POST ${KIE_URL}/analyze` with `X-KIE-Key`, 120 s timeout; errors 502 `KIE_UNAVAILABLE`, 504 `KIE_TIMEOUT`, 422 `RECEIPT_UNREADABLE`, 503 `FEATURE_NOT_CONFIGURED`.
-  - `Fallback`: no AI fallback; unreadable (422 or 415, not JPEG/PNG) gives `receiptUnreadable`, other failures `receiptUnavailable`; both ask the user to type the amount.
+  - `Web upload`: `POST /api/receipts`, multipart field `image`, max 4.5 MB → 201 `{ transaction }` (draft, source "receipt"); 400 missing field, 413 too big, 415 not JPEG or PNG, 422 `RECEIPT_UNREADABLE`, 429 `RATE_LIMITED` (30 reads a day), 503 `AGENT_UNAVAILABLE` / `AGENT_BUSY` / `FEATURE_NOT_CONFIGURED`.
+  - `Reader`: Qwen through the agent service, `POST ${AGENT_URL}/v1/receipt` with `Authorization: Bearer ${AGENT_SECRET}`, `allowLlm: true` always (no switch, no model gate), 60 s budget. There is no other reader: KIE's client code is kept in `receipts.js` but not called.
+  - `Fallback`: none. Unreadable (422 or 415, not JPEG/PNG) gives `receiptUnreadable`, the day's 30 reads used (429) gives `receiptCapReached`, other failures (agent down, busy, over 60 s, not configured) give `receiptUnavailable`; each asks the user to type the amount.
   - `Dedup`: a redelivered photo (same `chatRef`) is not read twice.
 - **User Navigation Path:**
   1. Linked chat (Telegram or Zalo), send a receipt photo (JPEG/PNG)
   2. Bot replies "🧾 Đang đọc hoá đơn…"
-  3. After about 20 s a draft arrives with "✅ Lưu" / "❌ Huỷ" (Telegram), or with the "ok / huy" hint (Zalo)
+  3. After a few seconds (60 s at most) a draft arrives with "✅ Lưu" / "❌ Huỷ" (Telegram), or with the "ok / huy" hint (Zalo)
   4. Confirm or discard (TG-10, TG-11, ZL-08, ZL-09)
 - **Shortcuts / Bot commands:** Send a photo (Telegram `message.photo`, Zalo `message.image.received`, WhatsApp `message.type=image`). No command.
 - **Programmatic Selectors:**
   - Route: `POST /api/receipts` (JWT, multipart `image`); chat photos arrive via the webhooks
-  - Reply keys: `readingReceipt`, `receiptItems`, `receiptUnreadable`, `receiptUnavailable`, `draft`
+  - Reply keys: `readingReceipt`, `receiptItems`, `receiptUnreadable`, `receiptUnavailable`, `receiptCapReached`, `draft`
   - Scripted: `node tools/bot-e2e/bot-e2e.mjs ... --photo <server/test/fixtures/receipts/*.jpg>`, wait up to 60 s
-- **Verification / Triage Notes:** Needs `KIE_URL` / `KIE_API_KEY`; the e2e KIE is stubbed or absent on staging (unverified). A photo needs about 20 s, up to 120 s when queued. Receipt photos are not covered by a WhatsApp scenario.
+- **Verification / Triage Notes:** Needs `AGENT_URL` / `AGENT_SECRET` and the agent service with its model; staging has no agent (decision D19), so a photo there gets `receiptUnavailable` (unverified). A photo needs a few seconds, up to 60 s when queued. Receipt photos are not covered by a WhatsApp scenario.
 
 ## Daily cron and the evening digest
 - **ID:** `daily-cron`

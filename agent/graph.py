@@ -5,16 +5,23 @@
 #                           ├─ schedule / event ───────────────────────────→ decide ←──┘ (a skill given: find_skills skipped)
 #                           ├─ confirm ─→ act
 #                           └─ blocked / declined / expired ─→ generate_answer
-#      decide → act → generate_answer → guard_output → suggest_followups → save_turn
+#      decide → act → generate_answer → guard_output → suggest_followups → save_turn      (agent mode: decide ⇄ act up to maxSteps rounds)
 #
-# No model yet (T63): guard_output passes template text (nothing the model wrote reaches it), and `decide` runs pipeline
-# skills; when several skills fit (`choose`) it asks back with numbered options instead (askback.py). A bare 1-3 that
-# answers an ask-back skips the search and goes straight to `decide` with what the option carries (routing.py ranks, lexicon.py
-# links, sync.py embeds the skills at start). Every node: the state in, a partial state out, one log line with the turn id,
-# node and time and nothing else.
+# The model (T63, T66) is used in four places, and only when the gate is open (model_nodes.model_open): `rewrite_question` turns a follow-up into a
+# question that stands alone, `decide` picks among the top 3 skills of a `choose`, and, when no skill fits (`none`), AGENT MODE runs the skill `hoi_tu_do`: `decide` and
+# `act` go round at most `maxSteps` (4) times, the model picking one of the 6 closest read tools each round and our code building the arguments (agent_args), then
+# `generate_answer` asks it to word the facts with [[factId]] placeholders and `guard_output` (guard.py) sends that wording only if it is clean; any failure, or a wording
+# the guard refuses, sends the template answer built from the same facts (route `fallback`, guard `fail`). Anything else is rules and templates, and a `choose` that the
+# model does not settle asks back with numbered options (askback.py). A bare 1-3 that answers an ask-back skips the search and goes straight to
+# `decide` with what the option carries (routing.py ranks, lexicon.py links, sync.py embeds the skills at start). Every node: the state in, a
+# partial state out, one log line with the turn id, node and time and nothing else.
+# C3 (T68): a question with a change verb (routing.asks_for_change) goes, with the gate open, to the skill de_xuat_thao_tac: the same decide ⇄ act rounds, the model reading
+# transactions and then picking propose_action, which only inserts a pendingActions row; the reply is our own text and the response carries `action`. A confirm turn (Express ran the
+# write after the user's tap) reads the new budgets back with no model and answers from a template, and a declined or expired card goes straight to its template.
+# Events (T74): `trigger: event` carries an `event` ({kind: category_tap, word, categoryId}, schemas.CategoryTap): it names no question, so it goes load_context → decide, where the one skill that
+# handles it, `ghi_nho`, plans its tool (`remember`) from the event instead of from a question; the reply has no text, it is never capped and never counts against the question cap.
 import logging
 import time
-import unicodedata
 from dataclasses import dataclass, field
 from datetime import timezone
 from itertools import zip_longest
@@ -24,11 +31,11 @@ from bson import ObjectId
 from langgraph.graph import END, START, StateGraph
 from pymongo.errors import DuplicateKeyError
 
-from . import askback, digest, lexicon, routing, texts
+from . import askback, digest, followup, guard, lexicon, model_input, model_nodes, routing, texts
 from .routing import cosine
-from .tools.period import VN, count_in, day_period, default_period, find_period, period_in, unit_of, week_period, words_of
+from .tools.period import VN, count_in, day_period, default_period, find_period, meaning, period_in, unit_of, week_period, words_of
 from .tools.registry import MAX_LIMIT, ToolContext
-from .tools.scope import MAX_TIME_MS
+from .tools.scope import MAX_TIME_MS, add_months
 
 log = logging.getLogger('uvicorn.error')  # the container log (see app.py): ids, node names, times and error classes only
 CAPS = {'web': 30, 'telegram': 20, 'zalo': 10, 'whatsapp': 5}  # chat questions per user per Vietnam day (docs/02 §2.11.4)
@@ -37,6 +44,12 @@ HISTORY = 6  # the turns of this thread that load_context carries (short-term me
 MEMORY_COSINE = 0.6  # a memory row this close to the question is recalled (docs/02 §2.11.3 `recall_memory`)
 MEMORY_LIMIT = 5
 ACCEPTS = {'category': 'categoryIds', 'wallet': 'walletIds'}  # the tool argument that carries each kind of linked entity
+AGENT_SKILL = 'hoi_tu_do'  # the skill of agent mode: where a question no skill fits goes while the model gate is open
+PROPOSE_SKILL = 'de_xuat_thao_tac'  # C3: where a question with a change verb goes while the gate is open; it can only propose
+EVENT_SKILL = 'ghi_nho'  # T74: the skill of an A7 tap event; it runs only from an event and no question finds it
+BARE_SKILL = 'chi_theo_danh_muc'  # the skill a category and a period alone ("ăn uống tháng này") ask: that category's total over the period
+ASKS = 2  # the model's asks to rewrite one follow-up (the second only when the first answer is no use)
+TYPED = ('get_category_totals', 'list_transactions')  # the tools whose `type` the model's choice of flow sets (the others keep their own default: both flows)
 
 
 class Duplicate(Exception):
@@ -62,6 +75,7 @@ class TurnState(TypedDict, total=False):
     today: Any  # the Vietnam date
     month: str | None
     allowLlm: bool
+    event: dict | None  # a `trigger: event` turn's event: {kind, word, categoryId}
     deadline: float  # time.monotonic() value
     command: bool  # a chat turn with a skill given: it does not count against the daily limit
     blocked: str | None  # capped | too_long | empty
@@ -94,7 +108,16 @@ class TurnState(TypedDict, total=False):
     action: dict | None
     card: dict | None
     followups: list
-    route: str  # rules | capped
+    route: str  # rules | agent (the model chose the skill or rewrote the question) | capped
+    model: str | None  # the served name, when a model call answered
+    promptTokens: int
+    completionTokens: int
+    rewritten: bool  # the question the rules read is the model's rewrite of a follow-up, not the user's own words
+    agent: bool  # agent mode (T66): retrieval said none, the gate was open and the skill hoi_tu_do is on
+    round: int  # the decide-act rounds of agent mode done so far
+    maxRounds: int  # the skill's max_steps
+    done: bool  # the model said the facts are enough (a repeat of a tool already run counts): only then is it asked to word them
+    wording: str | None  # the model's wording of the facts, with [[factId]] placeholders, until guard_output has checked it
     guard: str
     steps: list
     timingsMs: list
@@ -102,7 +125,7 @@ class TurnState(TypedDict, total=False):
 
 @dataclass
 class Deps:
-    """What the nodes use: the database, the skills and tools, the clock and (from T46 and T63) the embedder and model."""
+    """What the nodes use: the database, the skills and tools, the clock and (from T46 and T63) the embedder and the chat model (None: no model, the rules answer)."""
     db: Any
     skills: dict
     registry: Any
@@ -110,6 +133,7 @@ class Deps:
     embedder: Any = None
     chat_model: Any = None
     vectors: dict = field(default_factory=dict)  # {skill code: embedding}, filled by sync.py when the service starts
+    tool_vectors: dict = field(default_factory=dict)  # {tool name: embedding}, the same: agent mode offers the tools closest to the question
 
 
 def new_state(request, turn_id, deps, started=None):
@@ -117,21 +141,19 @@ def new_state(request, turn_id, deps, started=None):
     started = started if started is not None else time.monotonic()
     return TurnState(
         turnId=turn_id, userId=ObjectId(request.userId), channel=request.channel, threadKey=request.threadKey, requestId=request.requestId,
-        trigger=request.trigger, text=request.text, actionId=ObjectId(request.actionId) if request.actionId else None, skill=request.skill,
-        language=request.language, today=request.today, month=request.month, allowLlm=request.allowLlm,
+        trigger=request.trigger, text=request.text, actionId=ObjectId(request.actionId) if request.actionId else None, skill=request.skill or (EVENT_SKILL if request.event else None),
+        language=request.language, today=request.today, month=request.month, allowLlm=request.allowLlm, event=request.event.model_dump() if request.event else None,
         deadline=started + BUDGET_SECONDS.get(request.channel, 25), command=False, blocked=None, user=None, categories=[], wallets=[],
         history=[], pendingAction=None, standalone=None, period=None, periodNamed=False, count=None, entities=[], ties=[], reply=None, queryVector=None,
         memories=[], candidates=[], retrieval='none', skillCode=None, askBack=None, filters=[], skipped=[], plan=[], toolCalls=[], facts=[], results={}, answer='', sources=[], action=None, card=None, followups=[], route='rules',
-        guard='pass', steps=[], timingsMs=[])
+        model=None, promptTokens=0, completionTokens=0, rewritten=False, agent=False, round=0, maxRounds=0, done=False, wording=None, guard='pass', steps=[], timingsMs=[])
 
 
 # ---- helpers ----
 
 def clean_text(text):
     """NFC, control characters out (a tab or newline becomes a space), runs of spaces folded; None when nothing is left."""
-    text = unicodedata.normalize('NFC', text or '')
-    text = ''.join(' ' if ch in '\t\n\r' else ch for ch in text if ch in '\t\n\r' or unicodedata.category(ch) != 'Cc')
-    return ' '.join(text.split()) or None
+    return model_input.clean(text) or None
 
 
 def day_start(now):
@@ -141,9 +163,22 @@ def day_start(now):
 
 
 def pipeline_skills(deps, asked=False):
-    """The skills this turn may run: enabled, and pipeline ones (agent mode needs the model, which arrives with T63). `asked`: only those a free question may
+    """The skills this turn may run: enabled, and pipeline ones (the agent-mode skill is reached by `none` alone: agent_skill). `asked`: only those a free question may
     find; the evening digest is run by name (the cron, /tongket) and no question lands on it."""
     return {code: skill for code, skill in deps.skills.items() if skill.enabled and skill.mode == 'pipeline' and (skill.searchable or not asked)}
+
+
+def agent_skill(deps, code=AGENT_SKILL):
+    """The skill of agent mode (`code`: hoi_tu_do, or the proposal skill) when it is there and on, else None (then a question no skill fits gets the help text, as in Stage R)."""
+    skill = deps.skills.get(code)
+    return skill if skill and skill.enabled and skill.mode == 'agent' else None
+
+
+def followable(deps):
+    """The skills a follow-up may carry: those a free question finds whose tools take no text of the user's. A search keeps the user's own words, which a
+    rewrite could change."""
+    return {code: skill for code, skill in pipeline_skills(deps, asked=True).items()
+            if not any('text' in deps.registry.tools[tool.name].args.model_fields for tool in skill.tools)}
 
 
 # ---- nodes ----
@@ -186,27 +221,53 @@ def load_context(state, deps):
     wallets = list(db['wallets'].find({'userId': uid, 'deletedAt': None}, {'name': 1, 'type': 1, 'aliases': 1}, max_time_ms=MAX_TIME_MS))
     thread = {'userId': uid, 'channel': state['channel'], 'threadKey': state['threadKey'], 'clearedAt': None,
               'requestId': {'$ne': state['requestId']}, 'answer': {'$ne': None}}
-    recent = db['agentTurns'].find(thread, {'question': 1, 'answer': 1, 'skill': 1}, max_time_ms=MAX_TIME_MS).sort('createdAt', -1).limit(HISTORY)
+    recent = db['agentTurns'].find(thread, {'question': 1, 'standalone': 1, 'answer': 1, 'skill': 1, 'trigger': 1, 'toolCalls': 1, 'createdAt': 1},
+                                  max_time_ms=MAX_TIME_MS).sort('createdAt', -1).limit(HISTORY)
     pending = None
     if state['trigger'] == 'confirm' and state['actionId']:
-        pending = db['pendingActions'].find_one({'_id': state['actionId'], 'userId': uid}, {'status': 1, 'summary': 1}, max_time_ms=MAX_TIME_MS)
+        pending = db['pendingActions'].find_one({'_id': state['actionId'], 'userId': uid}, {'status': 1, 'summary': 1, 'kind': 1, 'args': 1}, max_time_ms=MAX_TIME_MS)
     return {'user': {'language': user.get('language', state['language']), 'assistantOn': user.get('assistantOn', True)},
             'categories': categories, 'wallets': wallets, 'history': list(recent)[::-1], 'pendingAction': pending}
+
+
+def read_words(text, state, deps):
+    """What the rules read in a question: the period its words name (`named`, or None) and the period it is about (`period`: the named one, else this month or the month the
+    request names), the user's categories and wallets its words name and the words that name more than one row."""
+    named = period_in(text, state['today'])
+    entities, ties = lexicon.link(lexicon.without_anchors(find_period(words_of(text)).rest, pipeline_skills(deps, asked=True)), state['categories'], state['wallets'], state['language'])
+    return {'named': named, 'period': named or default_period(state['today'], state['month']), 'entities': entities, 'ties': ties}
 
 
 def rewrite_question(state, deps):
     """The question as the rules read it: the period its words name (else this month, or the month the request names) and
     the user's own categories and wallets its words name. A bare 1-3 that answers this thread's ask-back is read as that
-    option instead, unless the turn is a command (it names its skill, so its text is never a reply). Turning a follow-up
-    into a full question comes with T50."""
+    option instead, unless the turn is a command (it names its skill, so its text is never a reply). A follow-up ("còn tuần trước?")
+    is the one thing the model is asked here, and only when the text starts like one, the thread's last answer can be followed
+    (followup.carried: the same user, thread and skill, categories and wallets that still exist, within 10 minutes) and the gate is open; the model
+    writes a question that stands alone and the rules then read that question exactly as they read any other."""
     reply = None if state['skill'] else askback.read_reply(state, deps)
     if reply and reply['kind'] == 'run':
         return {'standalone': reply['question'], 'period': reply['period'], 'periodNamed': reply['named'], 'entities': reply['entities'],
                 'skillCode': reply['skill'], 'retrieval': 'direct', 'reply': reply, 'count': count_in(reply['question'])}
-    named = period_in(state['text'], state['today'])
-    entities, ties = lexicon.link(lexicon.without_anchors(find_period(words_of(state['text'])).rest, pipeline_skills(deps, asked=True)), state['categories'], state['wallets'], state['language'])
-    return {'standalone': state['text'], 'period': named or default_period(state['today'], state['month']), 'periodNamed': named is not None,
-            'count': count_in(state['text']), 'entities': entities, 'ties': ties, 'reply': reply}
+    text, used = state['text'], {}
+    carried = followup.carried(state, deps, followable(deps)) if not state['skill'] and followup.is_follow_up(text) else None
+    if carried and model_nodes.model_open(state, deps):
+        typed = read_words(text, state, deps)
+        tokens = None
+        for attempt in range(ASKS):  # the second ask is sampled (a little hotter): the first one gave the same question, or one that lost what the user named
+            question, spent = model_nodes.rewrite(state, deps, carried, sampled=bool(attempt))
+            if spent is None:  # the model failed: it is not asked again
+                break
+            tokens = [a + b for a, b in zip(tokens or (0, 0), spent)]
+            if question and question != text and followup.kept(typed, read_words(question, state, deps), carried['period']):
+                used |= {'rewritten': True, 'route': 'agent'}
+                text = question
+                break
+        if tokens:  # the model ran: its tokens are counted whether or not its words are used
+            used |= {'model': deps.chat_model.model, 'promptTokens': state['promptTokens'] + tokens[0], 'completionTokens': state['completionTokens'] + tokens[1]}
+    read = read_words(text, state, deps)
+    return {'standalone': text, 'period': read['period'], 'periodNamed': read['named'] is not None, 'count': count_in(text), 'entities': read['entities'], 'ties': read['ties'],
+            'reply': reply} | used
 
 
 def recall_memory(state, deps):
@@ -228,16 +289,25 @@ def recall_memory(state, deps):
     return {'queryVector': vector, 'memories': [{'text': row['text'], 'score': round(score, 3)} for score, row in close]}
 
 
+def bare_category(state):
+    """True when the question is nothing but one or more of the user's own categories and a period they named ("ăn uống tháng này"): no verb, no other word."""
+    rest = find_period(words_of(state['standalone'] or '')).rest
+    return state['periodNamed'] and any(entity['kind'] == 'category' for entity in state['entities']) and lexicon.only_names(rest, state['categories'], state['wallets'], state['language'])
+
+
 def find_skills(state, deps):
-    """The hybrid search of routing.py over the enabled pipeline skills: the top 3 with scores, and `direct`, `choose` or `none`."""
-    retrieval, candidates = routing.rank(state['standalone'] or '', state['entities'], pipeline_skills(deps, asked=True), deps.vectors, state['queryVector'])
-    return {'candidates': candidates, 'retrieval': retrieval, 'skillCode': candidates[0]['code'] if retrieval == 'direct' else None}
-
-
-def add_months(month, shift):
-    """'2026-11' + 1 → '2026-12', '2026-12' + 1 → '2027-01'."""
-    year, number = divmod(int(month[:4]) * 12 + int(month[5:]) - 1 + shift, 12)
-    return f'{year:04d}-{number + 1:02d}'
+    """The hybrid search of routing.py over the enabled pipeline skills: the top 3 with scores, and `direct`, `choose` or `none`. A `none` goes to agent mode (the skill
+    hoi_tu_do) when the model gate is open (model_open: the health check comes last, so a closed gate never touches vLLM), else to the help text. The row keeps `none`.
+    A question whose own words hold a change verb ("đặt ngân sách đi lại 600k") goes to the proposal skill instead, whatever the search found, and only when the gate is open: with it
+    shut the rules answer as they always did. The row keeps what the search said. The verb only routes: whether a card is shown is Express's check (decision D27)."""
+    skills = pipeline_skills(deps, asked=True)
+    retrieval, candidates = routing.rank(state['standalone'] or '', state['entities'], skills, deps.vectors, state['queryVector'])
+    if retrieval == 'none' and BARE_SKILL in skills and bare_category(state):  # no skill matched, and the words are only a category and a period: its total, with no model
+        retrieval, candidates = 'direct', [{'code': BARE_SKILL, 'score': 1.0}]
+    proposing = agent_skill(deps, PROPOSE_SKILL) is not None and routing.asks_for_change(state['text']) and model_nodes.model_open(state, deps)
+    agent = proposing or (retrieval == 'none' and agent_skill(deps) is not None and model_nodes.model_open(state, deps))
+    code = PROPOSE_SKILL if proposing else candidates[0]['code'] if retrieval == 'direct' else AGENT_SKILL if agent else None
+    return {'candidates': candidates, 'retrieval': retrieval, 'skillCode': code, 'agent': agent, 'maxRounds': deps.skills[code].max_steps if agent else 0}
 
 
 def plan_skill(skill, state, deps):
@@ -249,7 +319,7 @@ def plan_skill(skill, state, deps):
     uses = lambda argument: any(argument in fields for fields in takes)
     language, period, today = state['language'], state['period'], state['today']
     searching = uses('text')  # a search skill: the words of the question are the text to find, so a word that names a category or a wallet is part of it, not a condition
-    search = lexicon.search_text(state['standalone'] or state['text'], skill.triggers) if searching else None
+    search = lexicon.search_text(state['standalone'] or state['text'], skill.triggers) if searching and not state['rewritten'] else None  # the model's words are never a search
     used = [entity for entity in state['entities'] if uses(ACCEPTS[entity['kind']])]
     skipped = [] if searching else [texts.entity_label(entity, language) for entity in state['entities'] if entity not in used]
     skipped += [] if searching else [texts.tie_label(tie['entities'], language) for tie in state['ties']]
@@ -264,27 +334,52 @@ def plan_skill(skill, state, deps):
               'month': f'{period.start:%Y-%m}' if period.unit == 'month' else f'{today:%Y-%m}'}  # a week or a day: the pace and the budgets are of today's month
     plan = []
     for tool, fields in zip(skill.tools, takes):
-        args = {key: value for key, value in values.items() if key in fields and value is not None}
+        args = tool_args(fields, values, used)
         if 'month' in args and tool.month_shift:
             args['month'] = add_months(args['month'], tool.month_shift)
-        for kind, argument in ACCEPTS.items():
-            ids = [entity['id'] for entity in used if entity['kind'] == kind]
-            if argument in fields and ids:
-                args[argument] = ids
         plan.append({'tool': tool.name, 'args': args, 'preset': tool.preset})
     return plan, used, skipped, period
+
+
+def event_plan(state, deps):
+    """The plan of an event turn: the tools of the event's skill, each given the event's own fields (a category tap: the word and the category), nothing from a question.
+    The skill must be the event skill and enabled; anything else runs nothing. The ids in the event are Express's, and `remember` checks them again like any tool does."""
+    skill = pipeline_skills(deps).get(state['skill'])
+    if skill is None or skill.code != EVENT_SKILL:
+        return {'skillCode': None, 'retrieval': 'none', 'plan': []}
+    args = {'word': state['event']['word'], 'categoryId': state['event']['categoryId']}
+    return {'skillCode': skill.code, 'retrieval': 'direct', 'plan': [{'tool': tool.name, 'args': args, 'preset': tool.preset} for tool in skill.tools]}
+
+
+def tool_args(fields, values, entities):
+    """The arguments of one tool: the `values` it takes (its field names, a value that is None left out) and the ids of the linked `entities` it accepts."""
+    args = {key: value for key, value in values.items() if key in fields and value is not None}
+    for kind, argument in ACCEPTS.items():
+        ids = [entity['id'] for entity in entities if entity['kind'] == kind]
+        if argument in fields and ids:
+            args[argument] = ids
+    return args
 
 
 def decide(state, deps):
     """A pipeline skill runs its tools in order with no model. The skill is the one find_skills chose, the one an ask-back
     reply picked, or the one the request names (a command, a scheduled message); one that is unknown, disabled or not a
-    pipeline skill runs nothing. When several skills fit (`choose`) and no model may pick, the turn asks back (T63: the model picks).
-    A question that names no period gets the skill's own: this week for the weekly report, else the month the request asks for or this one."""
-    code = state['skillCode'] or state['skill']
+    pipeline skill runs nothing. When several skills fit (`choose`), the model picks among the top 3 if the gate is open (model_nodes.choose: its ids and
+    period only fill what the words left open); with the gate closed, or when the model fails or answers outside its enums, the turn asks back instead.
+    A question that names no period gets the skill's own: this week for the weekly report, else the month the request asks for or this one. In agent mode
+    (find_skills found `none` with the gate open) it is one round of decide_agent."""
+    if state['agent']:
+        return decide_agent(state, deps)
+    if state['trigger'] == 'event':
+        return event_plan(state, deps)
+    code, picked = state['skillCode'] or state['skill'], None
     if state['retrieval'] == 'choose' and not code:
-        card, ask = askback.build(state, deps)
-        return {'card': card, 'askBack': ask, 'plan': []}
-    skill = pipeline_skills(deps).get(code)
+        picked = model_nodes.choose(state, deps, pipeline_skills(deps, asked=True)) if model_nodes.model_open(state, deps) else None
+        if picked is None:
+            card, ask = askback.build(state, deps)
+            return {'card': card, 'askBack': ask, 'plan': []}
+        code, state = picked['skill'], {**state, **picked['state']}
+    skill = pipeline_skills(deps).get(code) if code != EVENT_SKILL else None  # the event skill runs from an event only
     if skill is None:
         return {'skillCode': None, 'retrieval': 'none', 'plan': []}
     if state['periodNamed']:
@@ -296,19 +391,98 @@ def decide(state, deps):
     else:
         period = state['period'] or default_period(state['today'], state['month'])
     plan, used, skipped, period = plan_skill(skill, {**state, 'period': period}, deps)
-    return {'skillCode': skill.code, 'retrieval': 'direct', 'period': period, 'plan': plan, 'filters': used, 'skipped': skipped}
+    ran = {'skillCode': skill.code, 'retrieval': 'direct', 'period': period, 'plan': plan, 'filters': used, 'skipped': skipped}
+    if picked:  # the row keeps what retrieval said (`choose`) and that the model settled it
+        ran |= {'retrieval': 'choose', 'route': 'agent', 'model': deps.chat_model.model, 'promptTokens': state['promptTokens'] + picked['tokens'][0],
+                'completionTokens': state['completionTokens'] + picked['tokens'][1]}
+    return ran
+
+
+def agent_args(pick, state, deps):
+    """The arguments of the tool the model picked, worked out by code and never taken from it: the period the question names (else the model's choice, else the default month),
+    the categories and wallets the words linked plus the model's own ids, the count of a "top N", the flow for the tools that have one and, for the typed query, its measure and
+    grouping; a period still running ends today there, because the typed query refuses a day to come. Everything is validated again by the registry's pydantic model."""
+    today = state['today']
+    period = state['period'] if state['periodNamed'] or pick.period == 'unspecified' else meaning(*model_nodes.PERIOD_PHRASES[pick.period], today)
+    entities = model_nodes.add_picked(state, pick)['entities']
+    if pick.tool == 'propose_action':
+        return proposal_args(pick, today, entities)
+    if pick.tool == 'query_transactions':
+        filters = tool_args({'categoryIds', 'walletIds'}, {}, entities)
+        return {'kind': 'aggregate', 'measure': pick.measure, 'type': pick.type, 'period': {'from': period.start.isoformat(), 'to': min(period.end, today).isoformat()},
+                'filters': filters, 'groupBy': pick.groupBy, **({'limit': state['count']} if state['count'] else {})}
+    count = state['count'] or (MAX_LIMIT if state['skillCode'] == PROPOSE_SKILL else None)  # a proposal to delete is shown every row of the day it may mean, not the newest 5
+    values = {'start': period.start.isoformat(), 'end': period.end.isoformat(), 'unit': unit_of(period), 'limit': count, 'top': state['count'],
+              'month': f'{period.start:%Y-%m}' if period.unit == 'month' else f'{today:%Y-%m}', 'type': pick.type if pick.tool in TYPED and pick.type != 'both' else None}
+    return tool_args(set(deps.registry.tools[pick.tool].args.model_fields), values, entities)
+
+
+def proposal_args(pick, today, entities):
+    """The arguments of propose_action from the model's enums and the rows the words linked, or None when they do not make one proposal (kind none, a budget with no amount or with
+    two categories, a delete that names no single transaction): the turn then ends with no card. The category is the one the words linked or the model named (none: the overall
+    budget); the months are today's or the next; the transaction is one of the ids the turn's tools returned (the schema's enum), which propose_action checks again."""
+    month = f'{today:%Y-%m}' if pick.month == 'this_month' else add_months(f'{today:%Y-%m}', 1)
+    categories = [entity['id'] for entity in entities if entity['kind'] == 'category']
+    if pick.kind == 'set_budget' and pick.limit and len(categories) <= 1:
+        return {'kind': 'set_budget', 'args': {'categoryId': categories[0] if categories else None, 'month': month, 'limit': pick.limit}}
+    if pick.kind == 'copy_budgets':
+        return {'kind': 'copy_budgets', 'args': {'from': add_months(month, -1), 'to': month}}
+    if pick.kind == 'delete_transaction' and len(pick.transactionIds) == 1:
+        return {'kind': 'delete_transaction', 'args': {'id': pick.transactionIds[0]}}
+    return None
+
+
+def decide_agent(state, deps):
+    """One round of agent mode. The model is offered the 6 tools closest to the question and picks one (or `answer`: the facts are enough); our code builds the tool's arguments.
+    The round plans nothing, and `done` says whether the model asked to stop: when it said so, or asked for a tool that already ran with these arguments, `done` is true and
+    generate_answer asks it to word the facts; when it failed or answered outside its enums, `done` stays false and the template answers from the facts so far."""
+    skill = deps.skills[state['skillCode']]
+    tools = model_nodes.closest_tools(skill, deps, state['queryVector'])
+    if skill.code == PROPOSE_SKILL:  # a proposal reads once and then proposes: a tool that already ran is not offered again (the model read the list twice and proposed nothing)
+        tools = [name for name in tools if not any(call['tool'] == name for call in state['toolCalls'])]
+    picked = model_nodes.pick_tool(state, deps, tools, skill.code == PROPOSE_SKILL)
+    if picked is None:
+        return {'plan': [], 'done': False}
+    pick, tokens = picked['pick'], picked['tokens']
+    ran = {'model': deps.chat_model.model, 'promptTokens': state['promptTokens'] + tokens[0], 'completionTokens': state['completionTokens'] + tokens[1], 'plan': [], 'done': True}
+    if pick.tool == model_nodes.ANSWER:
+        return ran
+    args = agent_args(pick, state, deps)
+    if args is None or any(call['tool'] == pick.tool and all(call['args'].get(key) == value for key, value in args.items()) for call in state['toolCalls']):
+        return ran
+    return ran | {'plan': [{'tool': pick.tool, 'args': args, 'preset': next(tool.preset for tool in skill.tools if tool.name == pick.tool)}], 'done': False}
+
+
+def confirm_plan(pending):
+    """What a confirm turn reads back after Express did the write (docs/04 §4.11 "Confirm a proposed action"): the budgets of the month a budget change touched, so the reply shows
+    the new state. Nothing for a card that is not `done`, and nothing for a deleted transaction (it is gone). The row's args come from our own propose_action."""
+    args = (pending or {}).get('args') or {}
+    if (pending or {}).get('status') != 'done':
+        return []
+    if pending.get('kind') == 'set_budget' and args.get('month'):
+        return [{'tool': 'get_budgets', 'args': {'month': args['month'], 'categoryIds': [str(args['categoryId'])] if args.get('categoryId') else []}, 'preset': {}}]
+    if pending.get('kind') == 'copy_budgets' and args.get('to'):
+        return [{'tool': 'get_budgets', 'args': {'month': args['to']}, 'preset': {}}]
+    return []
 
 
 def act(state, deps):
-    """Run the planned tools through the registry. A failed tool is a step with ok: false, never a crash. (A confirm has
-    no tool to run: Express did the write before it called us.)"""
-    context = ToolContext(user_id=state['userId'], today=state['today'], language=state['language'], deadline=state['deadline'], db=deps.db)
-    calls, facts, results = [], [], {}
-    for step in state['plan']:
+    """Run the planned tools through the registry. A failed tool is a step with ok: false, never a crash. A confirm turn has no plan of its own: Express did the write before it
+    called us, so it only reads the new budgets back (confirm_plan). A read that returned transactions keeps their ids in its call (`ids`): the proposal skill may delete only a row a
+    tool of this turn returned, and Express checks the card against them. propose_action's result is the turn's `action`."""
+    seen = frozenset(one for call in state['toolCalls'] for one in call.get('ids', []))
+    context = ToolContext(user_id=state['userId'], today=state['today'], language=state['language'], deadline=state['deadline'], db=deps.db,
+                          channel=state['channel'], thread_key=state['threadKey'], now=deps.now(), seen=seen, embedder=deps.embedder)
+    calls, facts, results, action = [], [], {}, None
+    for step in confirm_plan(state['pendingAction']) if state['trigger'] == 'confirm' else state['plan']:
         result = deps.registry.call(step['tool'], step['args'], step['preset'], context)
         call = {'tool': step['tool'], 'args': result.args, 'ok': result.ok, 'ms': result.ms}
         if result.error:
             call['error'] = result.error
+        if result.ok and (ids := [row['id'] for row in result.data.get('transactions') or [] if row.get('id')]):
+            call['ids'] = ids
+        if result.ok and step['tool'] == 'propose_action':
+            action = result.data['action']
         calls.append(call)
         facts += result.facts
         results[step['tool']] = result.data
@@ -316,16 +490,78 @@ def act(state, deps):
         log.info('request=%s node=act ms=%d tool=%s%s', state['turnId'], result.ms, step['tool'], extra)
         if result.dropped:
             log.info('request=%s node=act tool=%s guard=dropped_args', state['turnId'], step['tool'])
+    if state['agent']:  # the rounds add up; a tool that failed adds no facts and the others' stand; facts get the short ids a [[placeholder]] names
+        keep = state['skillCode'] == PROPOSE_SKILL  # ...except for a proposal: it words nothing, and the model points at a transaction by its fact's own id
+        new = [fact if keep else {**fact, 'id': f'f{len(state["facts"]) + n}'} for n, fact in enumerate(facts, 1)]
+        return {'toolCalls': [*state['toolCalls'], *calls], 'facts': [*state['facts'], *new], 'results': {**state['results'], **results}, 'round': state['round'] + 1,
+                'action': action or state['action']}
     return {'toolCalls': calls, 'facts': facts if all(c['ok'] for c in calls) else [], 'results': results}
+
+
+def help_answer(deps, language):
+    """The help text: three example questions, one from each of the first enabled pipeline skills, and the plain commands."""
+    examples = [example for row in zip_longest(*(one.examples for one in pipeline_skills(deps, asked=True).values())) for example in row if example]
+    return {'answer': texts.help_text(examples, language), 'facts': [], 'sources': []}
+
+
+def proposal_answer(state):
+    """The reply of the proposal skill: the card's summary in our own words and that nothing changes until the user confirms, and the pending row's `action` for Express to show;
+    with no action (the model proposed nothing, or a check refused it) one line saying so, or that a read failed. The model words nothing here, so the guard has nothing to refuse."""
+    language, action = state['language'], state['action']
+    if action:
+        return {'answer': texts.proposal(action['summary'], language), 'facts': [], 'sources': [], 'wording': None}
+    failed = any(not call['ok'] for call in state['toolCalls'] if call['tool'] != 'propose_action')
+    return {'answer': texts.failed(language) if failed else texts.no_proposal(language), 'facts': [], 'sources': [], 'wording': None}
+
+
+def confirm_answer(state):
+    """A confirm turn's reply, no model: for a card Express made `done`, its summary and the budgets read back after the write (when the read worked); for one the user declined, that
+    nothing changed; for one that is gone, expired, pending, another user's or unknown, the line saying it is no longer valid."""
+    language, pending = state['language'], state['pendingAction'] or {}
+    if pending.get('status') == 'declined':
+        return {'answer': texts.declined(pending.get('summary'), language), 'facts': [], 'sources': []}
+    if pending.get('status') != 'done':
+        return {'answer': texts.expired(language), 'facts': [], 'sources': []}
+    done = texts.done(pending.get('summary'), language)
+    if not state['facts']:
+        return {'answer': done, 'facts': [], 'sources': []}
+    month = state['toolCalls'][0]['args']['month']
+    sources = [texts.BUDGET_SOURCE[language].format(range=f'{month[5:]}/{month[:4]}')]
+    lines = '\n'.join(f"- {fact['label']}: {fact['display']}" for fact in state['facts'])
+    return {'answer': '\n'.join([done, lines, f'{texts.SOURCE[language]}: {sources[0]}']), 'sources': sources}
+
+
+def agent_answer(state, deps):
+    """The answer of agent mode. Always the template built from this turn's facts (the skill's, with its sources line: the days each tool read), or the fixed lines when there
+    are none (a tool failed, or nothing was found); and, when the model said it was done and there are facts, its wording of them in `wording`. guard_output sends the wording
+    if it is clean and this template otherwise."""
+    if state['skillCode'] == PROPOSE_SKILL:
+        return proposal_answer(state)
+    language, skill, facts = state['language'], deps.skills[state['skillCode']], state['facts']
+    if not facts:
+        return {'answer': texts.failed(language), 'facts': [], 'sources': [], 'wording': None} if any(not call['ok'] for call in state['toolCalls']) else help_answer(deps, language) | {'wording': None}
+    template = skill.templates[language]
+    periods = [followup.period_of([call]) for call in state['toolCalls'] if call['ok']]
+    spans = list(dict.fromkeys(texts.span(period) for period in periods if period))  # the days each tool read, once each
+    sources = [template['sources'].format(range=', '.join(spans)).strip()]
+    lines = '\n'.join(f"- {fact['label']}: {fact['display']}" for fact in facts)
+    answer = '\n'.join([template['answer'].format(period='', facts=lines, filter=''), f'{texts.SOURCE[language]}: {"; ".join(sources)}'])
+    wording, tokens = model_nodes.word(state, deps) if state['done'] else (None, None)
+    used = {'promptTokens': state['promptTokens'] + tokens[0], 'completionTokens': state['completionTokens'] + tokens[1]} if tokens else {}
+    return {'answer': answer, 'sources': sources, 'wording': wording} | used
 
 
 def generate_answer(state, deps):
     """The reply, from a template: the skill's for a skill that ran, the numbered question of an ask-back, a fixed line for
-    everything else."""
+    everything else. In agent mode also the model's wording of the facts, for guard_output to check (agent_answer)."""
     language, blocked, pending, reply = state['language'], state['blocked'], state['pendingAction'], state['reply']
     skill = deps.skills.get(state['skillCode'])
     if state['trigger'] == 'schedule' and (skill is None or any(not call['ok'] for call in state['toolCalls'])):
         raise ScheduledTurnFailed
+    if state['trigger'] == 'event':  # nobody asked anything: the turn answers with no text, and the row's toolCalls say whether the fact was stored
+        return {'answer': '', 'facts': [], 'sources': []}
+    if state['agent']:
+        return agent_answer(state, deps)
     if blocked == 'capped':
         return {'answer': texts.cap_line(CAPS[state['channel']], language), 'route': 'capped', 'facts': [], 'sources': []}
     if blocked == 'too_long':
@@ -334,8 +570,7 @@ def generate_answer(state, deps):
         line = texts.ask_back_expired(language) if reply['kind'] == 'expired' else texts.ask_back_gone(language)
         return {'answer': line, 'facts': [], 'sources': []}
     if state['trigger'] == 'confirm':
-        done = (pending or {}).get('status') == 'done'
-        return {'answer': texts.done(pending.get('summary'), language) if done else texts.expired(language), 'facts': [], 'sources': []}
+        return confirm_answer(state)
     if state['card']:
         return {'answer': texts.ask_back(state['askBack']['question'], state['askBack']['options'], language), 'facts': [], 'sources': []}
     if skill and any(not call['ok'] for call in state['toolCalls']):
@@ -356,15 +591,27 @@ def generate_answer(state, deps):
         return {'answer': '\n'.join([answer, *skipped, f'{texts.SOURCE[language]}: {"; ".join(sources)}']), 'sources': sources, 'card': card}
     if skill and skill.templates[language].get('empty') and not state['plan']:  # the skill had nothing to run (a search with no text): its own line, not the help text
         return {'answer': skill.templates[language]['empty'], 'facts': [], 'sources': []}
-    examples = [example for row in zip_longest(*(one.examples for one in pipeline_skills(deps, asked=True).values())) for example in row if example]
-    return {'answer': texts.help_text(examples, language), 'facts': [], 'sources': []}
+    return help_answer(deps, language)
 
 
 def guard_output(state, deps):
-    """Nothing the model wrote reaches the answer yet (templates only), so the guard has nothing to refuse. The model's
-    text and its digit, verdict and id checks arrive with T63."""
+    """The guard of docs/02 §2.11.4. In every turn but agent mode nothing the model wrote reaches the answer (it picks a skill or rewrites a question that the rules read, and a
+    search never uses its words), so there is nothing to refuse. In agent mode the model's wording is checked by guard.check against this turn's facts: clean, its [[ids]] become
+    "label: display" and it is sent with the sources line, route `agent`; anything else, and no wording at all (the model failed, never said it was done, or there are no facts),
+    leaves the template answer that generate_answer built, route `fallback` and guard `fail`. The log has the reason as one word, never the text."""
+    if not state['agent']:
+        log.info('request=%s node=guard_output guard=pass', state['turnId'])
+        return {'guard': 'pass'}
+    if state['skillCode'] == PROPOSE_SKILL:  # a proposal's text is ours and the model wrote none: `agent` when it made a card, `fallback` when it made none
+        log.info('request=%s node=guard_output guard=pass', state['turnId'])
+        return {'guard': 'pass', 'route': 'agent' if state['action'] else 'fallback'}
+    wording = state['wording']
+    reason = guard.check(wording, state['facts']) if wording is not None else 'no_wording'
+    if reason is not None:
+        log.info('request=%s node=guard_output guard=fail reason=%s', state['turnId'], reason)
+        return {'guard': 'fail', 'route': 'fallback'}
     log.info('request=%s node=guard_output guard=pass', state['turnId'])
-    return {'guard': 'pass'}
+    return {'guard': 'pass', 'route': 'agent', 'answer': f'{guard.fill(wording, state["facts"])}\n{texts.SOURCE[state["language"]]}: {"; ".join(state["sources"])}'}
 
 
 def suggest_followups(state, deps):
@@ -375,9 +622,12 @@ def suggest_followups(state, deps):
 
 def save_turn(state, deps):
     """Complete the row that ingress inserted: the answer and everything that led to it."""
-    done = {'standalone': state['standalone'], 'skill': state['skillCode'], 'retrieval': state['retrieval'], 'toolCalls': state['toolCalls'],
+    done = {'standalone': state['standalone'], 'skill': state['skillCode'], 'retrieval': state['retrieval'], 'candidates': state['candidates'], 'toolCalls': state['toolCalls'],
             'facts': state['facts'], 'sources': state['sources'], 'followups': state['followups'], 'card': state['card'],
-            'askBack': state['askBack'], 'answer': state['answer'] or None, 'route': state['route'], 'guard': state['guard'], 'steps': state['steps'], 'timingsMs': state['timingsMs']}
+            'askBack': state['askBack'], 'answer': state['answer'] or None, 'route': state['route'], 'guard': state['guard'], 'model': state['model'], 'promptTokens': state['promptTokens'],
+            'completionTokens': state['completionTokens'], 'steps': state['steps'], 'timingsMs': state['timingsMs']}
+    if state['action']:  # the row keeps the id of the card this turn made (docs/03 §3.7)
+        done['actionId'] = ObjectId(state['action']['id'])
     deps.db['agentTurns'].update_one({'userId': state['userId'], 'requestId': state['requestId']}, {'$set': done})
     return {}
 
@@ -402,20 +652,27 @@ def route_after_recall(state):
 
 
 def route_after_search(state):
-    return 'generate_answer' if state['retrieval'] == 'none' else 'decide'  # T63: none goes to hoi_tu_do when the model is on
+    return 'generate_answer' if state['retrieval'] == 'none' and not state.get('agent') else 'decide'  # `none` goes to agent mode (hoi_tu_do) when find_skills found the model on
 
 
 def route_after_decide(state):
     return 'act' if state['plan'] else 'generate_answer'
 
 
+def route_after_act(state):
+    if state.get('action'):
+        return 'generate_answer'  # a proposal was made: the turn is done, whatever rounds are left
+    return 'decide' if state.get('agent') and state['round'] < state['maxRounds'] else 'generate_answer'  # agent mode: another round while fewer than max_steps are done
+
+
 NODES = [ingress, load_context, rewrite_question, recall_memory, find_skills, decide, act, generate_answer, guard_output, suggest_followups, save_turn]
 
 
-def traced(fn, deps):
+def traced(fn, deps, name=None):
     """Wrap a node: record it in `steps`, time it, log one line (turn id, node, time). The node sees its own step, so
-    save_turn stores the whole list; its own time cannot be known before the write, so the stored row shows 0 for it."""
-    name = fn.__name__
+    save_turn stores the whole list; its own time cannot be known before the write, so the stored row shows 0 for it.
+    `name` is the node's name when its function has another one (the receipt graph's check_total node: check_total is also the rule)."""
+    name = name or fn.__name__
 
     def run(state):
         started = time.perf_counter()
@@ -440,7 +697,7 @@ def build_graph(deps):
     graph.add_conditional_edges('recall_memory', route_after_recall, ['find_skills', 'decide', 'generate_answer'])
     graph.add_conditional_edges('find_skills', route_after_search, ['decide', 'generate_answer'])
     graph.add_conditional_edges('decide', route_after_decide, ['act', 'generate_answer'])
-    graph.add_edge('act', 'generate_answer')
+    graph.add_conditional_edges('act', route_after_act, ['decide', 'generate_answer'])
     graph.add_edge('generate_answer', 'guard_output')
     graph.add_edge('guard_output', 'suggest_followups')
     graph.add_edge('suggest_followups', 'save_turn')

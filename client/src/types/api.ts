@@ -14,6 +14,7 @@ export type User = {
   theme: ThemeMode;
   defaultWalletId: string | null;
   notify: Reminder; // the evening reminder choice (docs/05 §5.10.4)
+  assistantOn: boolean; // the "Trợ lý" switch, on by default (docs/05 §5.10.4)
 };
 
 // A proactive message the Dashboard banner shows (GET /notices/latest, docs/04 §4.4 Notices): the text is written by the server in the user's language.
@@ -35,7 +36,7 @@ export type ResendAnswer = { resendAfter: number };
 // POST /auth/password/forgot { email } answers 202 with a ResendAnswer; POST /auth/password/reset answers 204 (no session).
 export type ResetPasswordInput = { email: string; code: string; newPassword: string };
 
-export type UpdateMeInput = Partial<Pick<User, 'name' | 'language' | 'theme' | 'defaultWalletId' | 'notify'>>;
+export type UpdateMeInput = Partial<Pick<User, 'name' | 'language' | 'theme' | 'defaultWalletId' | 'notify' | 'assistantOn'>>;
 
 // POST /chat-links/claim/preview: the chat a claim token ("tap to link" in a chat) would link.
 export type ClaimPreview = { platform: 'telegram' | 'zalo' | 'whatsapp'; displayName: string };

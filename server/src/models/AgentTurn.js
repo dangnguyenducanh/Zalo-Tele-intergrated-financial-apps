@@ -22,6 +22,8 @@ const agentTurnSchema = new mongoose.Schema(
     followups: [String],
     card: Mixed, // what the agent sent, passed to the web unchanged
     askBack: Mixed, // { question, options, expiresAt } of a "which one?" turn (docs/02 §2.11.3)
+    toolCalls: [Mixed], // [{ tool, args, ok, ms, ids?, error? }]: `ids` are the transaction ids a read tool returned, the only ones a delete card may name (docs/02 §2.11.4)
+    actionId: ObjectId, // the pendingActions card this turn made (a proposal) or answers (a confirm turn), T68
     clearedAt: Date,
     createdAt: Date,
   },

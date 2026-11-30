@@ -1,7 +1,7 @@
 # What the service does when it starts (docs/02 §2.11.4 "Embedding space", docs/03 §3.7 `agentSkills`, `agentTools`):
 # copy the skill files and the tool registry into MongoDB and embed what is new. A row's text is hashed (SHA-256) and the
 # row is embedded again only when its hash is not the stored one, so a second start embeds nothing. The skills' vectors
-# are then kept in memory (a few dozen rows: docs/01 §1.9), which is where find_skills searches them.
+# are then kept in memory (a few dozen rows: docs/01 §1.9), which is where find_skills searches them, and so are the tools' (agent mode, T66).
 import hashlib
 import logging
 import time
@@ -53,6 +53,6 @@ def sync(deps):
     skills = {code: (skill_fields(skill), skill_text(skill)) for code, skill in deps.skills.items()}
     tools = {name: (tool_fields(tool), f'{name}: {tool.description}') for name, tool in deps.registry.tools.items()}
     deps.vectors, skills_embedded = store(deps.db, 'agentSkills', 'code', skills, deps.embedder, {'userId': None})
-    _, tools_embedded = store(deps.db, 'agentTools', 'name', tools, deps.embedder)
+    deps.tool_vectors, tools_embedded = store(deps.db, 'agentTools', 'name', tools, deps.embedder)  # agent mode offers the 6 tools closest to the question
     log.info('request=start node=sync ms=%d', (time.perf_counter() - started) * 1000)
     return {'skills': skills_embedded, 'tools': tools_embedded}

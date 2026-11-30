@@ -34,5 +34,7 @@
   "AGENT_UNAVAILABLE": "The assistant is under maintenance. Please try again later.",
   "AGENT_BUSY": "The assistant is answering a lot of people. Please try again in a few seconds.",
   "FEATURE_NOT_CONFIGURED": "This feature is not set up on the server yet.",
-  "INTERNAL": "The server ran into a problem. Please try again later."
+  "INTERNAL": "The server ran into a problem. Please try again later.",
+  "ACTION_DONE": "This action was already answered.",
+  "ACTION_FAILED": "It could not be done: the category or the transaction in this action is gone."
 }

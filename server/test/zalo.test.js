@@ -17,16 +17,11 @@ import { Transaction } from '../src/models/Transaction.js';
 import { User } from '../src/models/User.js';
 import { Wallet } from '../src/models/Wallet.js';
 import { monthKey } from '../src/utils/vnTime.js';
-import recorded from './fixtures/kie-analyze.json' with { type: 'json' };
 import fixtures from './fixtures/zalo-events.json' with { type: 'json' };
+import { AGENT_URL, createAgentStub } from './helpers/agent-stub.js';
 import { registerUser, resetLoginLimit } from './helpers/auth.js';
 import { clearTestDb, startTestDb, stopTestDb } from './helpers/db.js';
 import { A2_DUBAO_VI, novemberDay, plain, seedPaceMonth } from './helpers/pace.js';
-
-// KIE is mocked at a made-up host. (The NODE_ENV=test default KIE_URL uses port 9, which fetch refuses outright.)
-vi.hoisted(() => {
-  process.env.KIE_URL = 'http://kie.test';
-});
 
 // The webhook answers 200 first and hands the real work to waitUntil(). Collect that work so a test can wait for it.
 const background = vi.hoisted(() => []);
@@ -41,7 +36,8 @@ const PHOTO = await readFile(new URL('./fixtures/receipts/mcocr_public_145014khr
 const PHOTO_URL = fixtures.image.message.photo_url;
 
 // Every Zalo Bot API call the server makes, as { bot, method, body }, answered the way Zalo answers.
-// The photo URL serves the receipt photo, and KIE answers with its recorded reading of that photo.
+// The photo URL serves the receipt photo, and the agent's /v1/receipt answers with its reading of that photo (T72: the one receipt reader).
+const stub = createAgentStub();
 const calls = [];
 const outbound = setupServer(
   http.post('https://bot-api.zaloplatforms.com/:bot/:method', async ({ params, request }) => {
@@ -49,7 +45,7 @@ const outbound = setupServer(
     return HttpResponse.json({ ok: true, result: { message_id: `sent${calls.length}`, date: Date.now() } });
   }),
   http.get(PHOTO_URL, () => new HttpResponse(PHOTO, { headers: { 'content-type': 'image/jpeg' } })),
-  http.post('http://kie.test/analyze', () => HttpResponse.json(recorded)),
+  stub.receiptRoute,
 );
 
 beforeAll(async () => {
@@ -69,11 +65,15 @@ beforeEach(() => {
   errorLog = vi.spyOn(console, 'error');
   delete env.AGENT_URL; // the assistant is off in this file: a question gets the help text (the agent has its own stub in chatAssistant.test.js)
 });
+const receiptsOn = () => {
+  env.AGENT_URL = AGENT_URL; // a photo is read by the agent, so the tests that send one turn the URL back on (a question is never sent in them)
+};
 afterEach(async () => {
   vi.useRealTimers(); // the pace test pins the clock
   expect(errorLog).not.toHaveBeenCalled();
   errorLog.mockRestore();
   outbound.resetHandlers();
+  stub.reset();
   calls.length = 0;
   await clearTestDb();
   await resetLoginLimit();
@@ -81,7 +81,6 @@ afterEach(async () => {
 afterAll(async () => {
   outbound.close();
   await stopTestDb();
-  delete process.env.KIE_URL;
 });
 
 const SECRET = 'test-zalo-secret'; // ZALO_WEBHOOK_SECRET under NODE_ENV=test (config/env.js)
@@ -239,7 +238,8 @@ test('TC-F8-07 Zalo payload shapes: wrapped { ok, result } body, ignored events 
   expect(await Transaction.countDocuments({ status: 'confirmed' })).toBe(0);
 });
 
-test('TC-F8-08 a Zalo photo_url is downloaded and read by KIE into a draft that "ok" saves', async () => {
+test('TC-F8-08 a Zalo photo_url is downloaded and read into a draft that "ok" saves', async () => {
+  receiptsOn();
   const owner = await linkedUser();
   const photo = event('image');
   const sent = await send(photo);
@@ -400,9 +400,9 @@ test('TC-F14-27 every existing command is read without case or accents in either
 const thisMonth = () => monthKey(new Date());
 const zaloSent = async (month = thisMonth()) => (await ChannelUsage.findOne({ platform: 'zalo', month }))?.sent ?? 0;
 const setZaloSent = (sent, month = thisMonth()) => ChannelUsage.updateOne({ platform: 'zalo', month }, { sent }, { upsert: true });
-const kieDown = () => outbound.use(http.post('http://kie.test/analyze', () => new HttpResponse(null, { status: 503 })));
 
 test('TC-F14-20 every Zalo message the platform accepts adds 1 to channelUsage, once; a refused one adds nothing', async () => {
+  receiptsOn();
   await linkedUser(); // the "linked" reply is the first message
   expect(await zaloSent()).toBe(calls.length);
 
@@ -459,6 +459,7 @@ test('TC-F14-20 a message Zalo refuses is not counted; a counter that fails lose
 });
 
 test('TC-F14-21 from 2,850 Zalo messages only capture and linking replies are sent; a command still does its work', async () => {
+  receiptsOn();
   const owner = await linkedUser();
   await say('grab 32k'); // a draft is waiting
 
@@ -492,7 +493,7 @@ test('TC-F14-21 from 2,850 Zalo messages only capture and linking replies are se
   // A receipt: "Reading receipt…" and the draft, and when the reader is down its failure message.
   const receipt = await send(event('image'));
   expect(receipt.map(textOf)).toEqual([viText.readingReceipt, expect.stringContaining('116.000')]);
-  kieDown();
+  stub.receiptDown();
   const failed = await send(event('image'));
   expect(failed.map(textOf)).toEqual([viText.readingReceipt, viText.receiptUnavailable]);
   expect(await zaloSent()).toBe(expected + receipt.length + failed.length);

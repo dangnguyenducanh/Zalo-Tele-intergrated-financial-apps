@@ -1,6 +1,7 @@
 // The Dashboard drawer's endpoints (docs/02 §2.11.5, docs/04 §4.4 Assistant). A question goes to the agent service through
 // services/agent.js; a capture ("phở 45k") never does, it gets the quick-add preview. Express never writes an agentTurns row
-// (the agent does): it reads the thread and the daily count, and "Xoá" only sets `clearedAt`.
+// (the agent does): it reads the thread and the daily count, and "Xoá" only sets `clearedAt`. A change the model proposes comes back as a confirm
+// card only after services/pendingActions.js has checked it against the user's own words (T69); Đồng ý and Thôi are the two action routes below.
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
@@ -9,7 +10,8 @@ import { messagesFor } from '../bot/core.js';
 import { requireAuth } from '../middleware/auth.js';
 import { AgentTurn } from '../models/AgentTurn.js';
 import { User } from '../models/User.js';
-import { agentConfigured, turn } from '../services/agent.js';
+import { agentConfigured, modelOn } from '../services/agent.js';
+import { cancelAction, cardOf, cardsFor, chatTurn, confirmAction, isKnownCard } from '../services/pendingActions.js';
 import { previewTransactions } from '../services/transactions.js';
 import { dayRange } from '../utils/vnTime.js';
 import { month } from './budgets.js';
@@ -55,17 +57,26 @@ async function askBackLapsed(userId) {
   return Boolean(row) && row.askBack.expiresAt.getTime() <= now;
 }
 
-const toTurn = (row) => ({
-  id: String(row._id),
-  question: row.question ?? null,
-  text: row.answer,
-  route: row.route,
-  facts: row.facts ?? [],
-  sources: row.sources ?? [],
-  followups: row.followups ?? [],
-  ...(row.card && { card: row.card }), // passed through unchanged
-  createdAt: row.createdAt,
-});
+const idParam = z.object({ id: z.string().regex(/^[0-9a-f]{24}$/i, 'must be an id') });
+
+// `cards`: the pendingActions rows of the thread's proposals (id → row). A turn that made a card carries it with its state; one Express refused (its row is
+// `refused`) says so in place of the agent's "I suggest …", and one whose row the 10-minute TTL has removed is its text alone. The confirm turn's own row
+// (trigger `confirm`) answers a card and is never one.
+const toTurn = (row, cards, m) => {
+  const card = row.trigger === 'chat' && row.actionId ? cards.get(String(row.actionId)) : null;
+  return {
+    id: String(row._id),
+    question: row.question ?? null,
+    text: card?.refused ? m.proposalRefused : row.answer,
+    route: row.route,
+    facts: row.facts ?? [],
+    sources: row.sources ?? [],
+    followups: row.followups ?? [],
+    ...(row.card && { card: row.card }), // passed through unchanged
+    ...(card && !card.refused && isKnownCard(card) && { action: cardOf(card) }),
+    createdAt: row.createdAt,
+  };
+};
 
 router.post('/chat', async (req, res) => {
   const { message, month: period, requestId } = chatBody.parse(req.body);
@@ -84,7 +95,7 @@ router.post('/chat', async (req, res) => {
   }
   if (!agentConfigured()) return reply({ route: 'off', text: messagesFor(language).help, facts: [], sources: [], followups: [] });
 
-  const answer = await turn({ userId, ...WEB, requestId, text: message, language, month: period });
+  const answer = await chatTurn({ userId, ...WEB, requestId, text: message, language, month: period });
   return reply({
     route: answer.route,
     text: answer.text,
@@ -92,6 +103,7 @@ router.post('/chat', async (req, res) => {
     sources: answer.sources ?? [],
     followups: answer.followups ?? [],
     ...(answer.card && { card: answer.card }),
+    ...(answer.action && { action: answer.action }), // a confirm card, already checked against the user's own words
   });
 });
 
@@ -100,13 +112,30 @@ router.get('/thread', async (req, res) => {
     .sort({ createdAt: -1, _id: -1 })
     .limit(THREAD_TURNS)
     .lean();
-  res.json({ turns: rows.reverse().map(toTurn), ai: { remainingToday: await remainingToday(req.user.id) } });
+  // ai.on: false when a question asked now would not reach the model (docs/05 §5.10.1); the drawer then says answers come from templates.
+  const [on, remaining, user, cards] = await Promise.all([
+    modelOn(req.user.id),
+    remainingToday(req.user.id),
+    User.findById(req.user.id).select('language').lean(),
+    cardsFor(req.user.id, rows.filter((row) => row.actionId).map((row) => row.actionId)),
+  ]);
+  const m = messagesFor(user?.language);
+  res.json({ turns: rows.reverse().map((row) => toTurn(row, cards, m)), ai: { on, remainingToday: remaining } });
 });
 
 // "Xoá": hides the thread, the one write Express makes to an agent collection. Rows are never deleted, so the daily count stays.
 router.delete('/thread', async (req, res) => {
   await AgentTurn.updateMany({ userId: req.user.id, ...WEB, clearedAt: null }, { clearedAt: new Date() });
   res.sendStatus(204);
+});
+
+// Đồng ý and Thôi on a confirm card (docs/04 §4.4 Assistant). The card is the user's own, waiting and under 10 minutes old, or 404; answered already, 409.
+router.post('/actions/:id/confirm', async (req, res) => {
+  res.json(await confirmAction(req.user.id, idParam.parse(req.params).id));
+});
+
+router.post('/actions/:id/cancel', async (req, res) => {
+  res.json(await cancelAction(req.user.id, idParam.parse(req.params).id));
 });
 
 export default router;

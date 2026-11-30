@@ -14,6 +14,7 @@ export const LAN: User = {
   theme: 'system',
   defaultWalletId: null,
   notify: 'off',
+  assistantOn: true,
 };
 export const PASSWORD = 'secret123';
 export const NEW_PASSWORD = 'brand-new-pass';
@@ -38,6 +39,8 @@ export const fake = {
   resetBodies: [] as unknown[], // bodies sent to POST /auth/password/reset
   notice: null as Notice | null, // what GET /notices/latest answers (the unseen proactive message), null when none
   seen: [] as string[], // ids sent to POST /notices/:id/seen
+  assistant: { assistantEnabled: true, envEnabled: true }, // what GET /admin/assistant answers: the runtime switch, and ASSISTANT_ENABLED beside it
+  assistantPatches: [] as unknown[], // bodies sent to PATCH /admin/assistant
 };
 
 export const CODE = '123456'; // the code the fake "mails"
@@ -56,6 +59,8 @@ export function resetFake(account: User | null = LAN, loggedIn = false) {
   fake.resetBodies = [];
   fake.notice = null;
   fake.seen = [];
+  fake.assistant = { assistantEnabled: true, envEnabled: true };
+  fake.assistantPatches = [];
 }
 
 const fail = (status: number, code: string, details?: unknown) => HttpResponse.json({ error: { code, message: code, details } }, { status });
@@ -131,6 +136,13 @@ export const server = setupServer(
     fake.seen.push(String(params.id));
     fake.notice = null; // the server marks it and every older one seen
     return new HttpResponse(null, { status: 204 });
+  }),
+  http.get('*/api/admin/assistant', () => HttpResponse.json(fake.assistant)),
+  http.patch('*/api/admin/assistant', async ({ request }) => {
+    const body = (await request.json()) as { assistantEnabled: boolean };
+    fake.assistantPatches.push(body);
+    fake.assistant = { ...fake.assistant, assistantEnabled: body.assistantEnabled };
+    return HttpResponse.json(fake.assistant);
   }),
   http.patch('*/api/users/me', async ({ request }) => {
     if (request.headers.get('Authorization') !== 'Bearer access-1' || !fake.account) return fail(401, 'UNAUTHENTICATED');

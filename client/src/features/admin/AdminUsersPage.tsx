@@ -8,6 +8,7 @@ import ConfirmDialog from '@/components/ConfirmDialog';
 import { errorMessage } from '@/i18n/errors';
 import type { User } from '@/types/api';
 import { errorCodeOf, useGetAdminStatsQuery, useGetAdminUsersQuery, useRunDailyCronMutation, useUpdateAdminUserMutation, type UserFilters } from './adminApi';
+import ModelSwitch from './ModelSwitch';
 import { tableWrapperSx } from './tableSx';
 
 const PAGE_SIZE = 20;
@@ -72,7 +73,10 @@ export default function AdminUsersPage() {
         <Typography variant="h4" component="h1">
           {t('users.title')}
         </Typography>
-        <RunDailyCron />
+        <Stack spacing={2} sx={{ maxWidth: { sm: 360 } }}>
+          <RunDailyCron />
+          <ModelSwitch />
+        </Stack>
       </Stack>
       <StatsCards />
 
@@ -212,7 +216,7 @@ function RunDailyCron() {
   }
 
   return (
-    <Box sx={{ maxWidth: { sm: 360 } }}>
+    <Box>
       <Button variant="outlined" loading={isLoading} aria-describedby={helpId} onClick={() => void runNow()}>
         {t('users.cron.run')}
       </Button>
