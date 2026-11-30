@@ -18,14 +18,15 @@ export default {
     'A question (e.g. /hoi how much did I spend on food this month) is never recorded as an expense.',
     'Split a bill: "dinner 1tr2 chia 4", or send "chia 3" while a draft is waiting.',
     'Quick fix: "/sua 50k", "/sua mm yesterday", "/sua food" (amount, wallet, date, category). Send "hoàn tác" (or "undo") to delete the last saved item, "khôi phục" if that was a mistake.',
-    'Commands: /today, /month, /dubao (budget forecast), /hoi (a question), /sua (fix), /tongket (today\'s summary), /nhac toi|tuan|tat (reminders), /lang vi|en, /help',
+    'Commands: /today, /month, /dubao (budget forecast), /hoi (a question), /sua (fix), /tongket (today\'s summary), /tuan (weekly summary), /thang (monthly summary), /chep (copy last month\'s budgets), /dunggoiy (use suggested budgets), /nhac toi|tuan|tat (reminders), /lang vi|en, /help',
   ].join('\n'),
   expense: 'Expense',
   income: 'Income',
   draft: (summary) => `📝 ${summary}`,
   replyHint: 'Reply "ok" to save, "huy" to discard, or just the right amount (e.g. 55k) to correct it.',
   nextPending: (summary) => `⏭️ Next draft waiting: ${summary}`,
-  buttons: { save: '✅ Save', discard: '❌ Discard', edit: '✏️ Edit' },
+  // `copyBudgets` and `useSuggested` are the two buttons under the monthly report (B4); `month` is the number of the month whose budgets are copied (11 → "Nov").
+  buttons: { save: '✅ Save', discard: '❌ Discard', edit: '✏️ Edit', copyBudgets: (month) => `📋 Copy ${MONTHS[month - 1]}`, useSuggested: '✨ Use suggestions' },
   readingReceipt: '🧾 Reading receipt…',
   receiptItems: ({ count, reconciled }) => `🧾 ${count} line items · ${reconciled ? 'they add up to the total' : 'they do not add up to the total, please check'}`,
   receiptUnavailable: "Couldn't read the receipt because the receipt reader is not answering. Please type the amount, e.g. groceries 125k",
@@ -63,6 +64,17 @@ export default {
   paceDate: (day, month) => `${MONTHS[month - 1]} ${day}`,
   paceTooEarly: ({ day, from }) => `The forecast starts on day ${from} of the month (today is day ${day}): a few days of spending is too little to go on.`,
   paceNoBudget: 'There is no budget for this month, so there is nothing to forecast. Set one on the Budgets page of the web app.',
+  // B2, the early warning that starts the evening digest (docs/02 §2.11.2). `overDate` is null when the straight-line month never goes over its limit.
+  earlyWarning: ({ name, percent, day, projectedEnd, limit, overDate, perDay, daysLeft }) =>
+    `⚠️ The "${name}" budget is only ${percent}% used after ${day} days, but at this pace the month ends at about ${projectedEnd} / ${limit}${overDate ? ` (over around ${overDate})` : ''}.\n` +
+    `To stay within it: ${paceDaily(perDay)} for the ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left.`,
+  // /chep and /dunggoiy (B4): `month` is 'MM/YYYY'. They say what was created and what was left as it was.
+  copyDone: ({ month, count }) => `Created ${count} ${count === 1 ? 'budget' : 'budgets'} for ${month} (budgets already there are kept).`,
+  copyNothing: ({ from, to }) => `Nothing to copy: ${from} has no budgets, or ${to} has them all already.`,
+  suggestDone: ({ month, count, kept }) =>
+    `Created ${count} suggested ${count === 1 ? 'budget' : 'budgets'} for ${month} (from the median of the 3 months before)${kept > 0 ? `; ${kept} already there ${kept === 1 ? 'was' : 'were'} kept` : ''}.`,
+  suggestAllThere: ({ month }) => `${month} already has all the suggested budgets, nothing changed.`,
+  suggestNothing: ({ month }) => `There is no spending in the 3 months before ${month} to suggest budgets from.`,
   languageSet: 'Switched to English.',
   // /nhac (docs/02 §2.11.2 B1): the reply says what was chosen, then (notifyHow*) where it arrives on this chat app. Off needs no "where".
   notifyDaily: '🔔 Evening digest is on: around 8 pm I send the day\'s summary (today\'s spending, drafts still waiting, your daily limit, your logging streak), plus the weekly and monthly reports. Turn it off with /nhac tat.',

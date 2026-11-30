@@ -3,7 +3,7 @@ import { Budget } from '../models/Budget.js';
 import { Category } from '../models/Category.js';
 import { AppError } from '../utils/AppError.js';
 import { monthKey, monthRange, vnParts } from '../utils/vnTime.js';
-import { totalsByCategory } from './stats.js';
+import { monthlyTotalsByCategory, totalsByCategory } from './stats.js';
 
 const budgetNotFound = () => new AppError(404, 'NOT_FOUND', 'Budget not found');
 const OVERALL = 'overall'; // key of the month's total spending in spentInMonth()
@@ -102,15 +102,21 @@ export async function createBudget(userId, { month, categoryId, limit }) {
   return withUsage(budget, await spentInMonth(userId, month), new Date());
 }
 
-// POST /budgets/copy: "copy last month". Budgets the target month already has are kept as they are.
+// POST /budgets/copy: "copy last month". Budgets the target month already has are kept as they are. A copy that meets one made a moment ago (a double tap, the
+// web and a chat at once) is not an error: the unique index says the budget is there, so it is kept, and `created` counts only what this call made.
 export async function copyBudgets(userId, { from, to }) {
   const [source, existing] = await Promise.all([liveBudgets(userId, from), Budget.find({ userId, month: to })]);
   const taken = new Set(existing.map((budget) => String(budget.categoryId))); // 'null' for the overall budget
   const copies = source
     .filter((budget) => !taken.has(String(budget.categoryId)))
     .map(({ categoryId, limit }) => ({ userId, month: to, categoryId, limit }));
-  await Budget.insertMany(copies);
-  return { created: copies.length };
+  try {
+    await Budget.insertMany(copies, { ordered: false }); // unordered: one that exists must not stop the ones after it
+    return { created: copies.length };
+  } catch (err) {
+    if (!(err.code === 11000 && err.writeErrors?.every((e) => e.code === 11000))) throw err;
+    return { created: err.insertedCount ?? 0 };
+  }
 }
 
 // PATCH /budgets/:id: only the limit changes; month and category are what the budget is.
@@ -139,4 +145,59 @@ export async function budgetWarning(userId, categoryId, month, now = new Date())
     .sort((a, b) => b.spent / b.limit - a.spent / a.limit)[0];
   if (!fullest || fullest.spent * 100 < fullest.limit * 80) return null; // exact, not the rounded percent
   return { ...fullest, threshold: fullest.spent >= fullest.limit ? 100 : 80 };
+}
+
+// ---- Early over-budget warning (docs/02 §2.11.2, B2) -------------------------------------------------------------
+// Warns while there is still time to adjust, before the 80 % warning of the confirm reply takes over: a budget of this month that is still under 80 %
+// used but, at this pace, ends the month at 110 % or more of its limit. Only from day 5 (pace() is null before it). Compared exactly, not on the rounded percent.
+export const EARLY_WARNING_PROJECTION = 110; // percent of the limit the month is heading for
+export const EARLY_WARNING_BELOW = 80; // percent used: from there on the confirm warning speaks
+
+// The month's budgets (as listBudgets gives them, with `spent`, `percent` and `pace`) that the early warning is about, the one heading furthest over first.
+export async function earlyWarnings(userId, now = new Date()) {
+  const budgets = await listBudgets(userId, monthKey(now), now);
+  return budgets
+    .filter(({ pace: p, spent, limit }) => p && spent * 100 < limit * EARLY_WARNING_BELOW && p.projectedEnd * 100 >= limit * EARLY_WARNING_PROJECTION)
+    .sort((a, b) => b.pace.projectedEnd / b.limit - a.pace.projectedEnd / a.limit);
+}
+
+// ---- Suggested budgets (docs/02 §2.11.2, B4) ------------------------------------------------------------------------
+// One rule for "Dùng gợi ý", the monthly report and the agent's suggest_budgets tool (agent/tools/suggest_budgets.py): both are tested on
+// shared/fixtures/suggest-budgets.json, so they cannot drift apart.
+const SUGGEST_STEP = 50_000; // whole dong: a budget is a round number
+const SUGGEST_MONTHS = 3; // the months before the month that are looked at
+
+// 'YYYY-MM' moved by whole months: ('2026-12', 1) → '2027-01'.
+export function shiftMonth(month, delta) {
+  const index = Number(month.slice(0, 4)) * 12 + Number(month.slice(5)) - 1 + delta;
+  return `${String(Math.floor(index / 12)).padStart(4, '0')}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+// The median of the monthly totals, rounded UP to the next 50.000. Exact: the median is held doubled (a median of two is the sum of the middle pair), and the
+// rounding takes the remainder, so no float division can land a step too low.
+export function suggestedLimit(totals) {
+  const ordered = [...totals].sort((a, b) => a - b);
+  const middle = Math.floor(ordered.length / 2);
+  const twice = ordered.length % 2 ? 2 * ordered[middle] : ordered[middle - 1] + ordered[middle];
+  const unit = 2 * SUGGEST_STEP;
+  const rest = twice % unit;
+  return ((twice - rest) / unit + (rest > 0 ? 1 : 0)) * SUGGEST_STEP;
+}
+
+// A limit for each live expense category that had spending in the 3 months before `month`: the median of its monthly totals (only months with spending count),
+// rounded up. → [{ categoryId, suggested, months }], the biggest first, a tie by the category made first. Nothing is written.
+export async function suggestBudgets(userId, month) {
+  const [rows, categories] = await Promise.all([
+    monthlyTotalsByCategory(userId, shiftMonth(month, -SUGGEST_MONTHS), month),
+    Category.find({ userId, type: 'expense', deletedAt: null }, { _id: 1 }).lean(),
+  ]);
+  const live = new Set(categories.map((category) => String(category._id)));
+  const totals = new Map(); // categoryId → the totals of the months it had spending in
+  for (const { _id, total } of rows) {
+    const categoryId = String(_id.categoryId);
+    if (total > 0 && live.has(categoryId)) totals.set(categoryId, [...(totals.get(categoryId) ?? []), total]);
+  }
+  return [...totals]
+    .map(([categoryId, months]) => ({ categoryId, suggested: suggestedLimit(months), months: months.length }))
+    .sort((a, b) => b.suggested - a.suggested || (a.categoryId < b.categoryId ? -1 : 1));
 }

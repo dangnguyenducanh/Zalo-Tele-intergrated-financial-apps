@@ -1,6 +1,6 @@
 // Telegram adapter (docs/04 §4.6): turns Telegram updates into bot core calls and talks back through the Bot API.
 import { env } from '../config/env.js';
-import { handleButton, handleChoice, handleMessage, messagesFor } from './core.js';
+import { handleBudgetButton, handleButton, handleChoice, handleMessage, messagesFor } from './core.js';
 
 // Calls one Bot API method (https://core.telegram.org/bots/api) and returns its `result`.
 // The error never contains the URL, because the URL contains the bot token.
@@ -42,6 +42,9 @@ export const telegram = {
   // An ask-back: the agent's numbered text with one button per option, "q:<n>" (3 bytes; Telegram allows 64).
   sendChoices: (chatId, text, options) =>
     callApi('sendMessage', { chat_id: chatId, text, reply_markup: { inline_keyboard: options.map(({ n, label }) => [{ text: `${n}. ${label}`, callback_data: `q:${n}` }]) } }),
+  // A report with buttons under it, in one row (the monthly report's [Chép T11] [Dùng gợi ý]): `buttons` are { text, data }, `data` under 64 bytes.
+  sendButtons: (chatId, text, buttons) =>
+    callApi('sendMessage', { chat_id: chatId, text, reply_markup: { inline_keyboard: [buttons.map(({ text: label, data }) => ({ text: label, callback_data: data }))] } }),
   // A photo's file_id → getFile → its bytes (bots may download files up to 20 MB).
   async downloadPhoto(fileId) {
     const { file_path: path } = await callApi('getFile', { file_id: fileId });
@@ -72,6 +75,8 @@ export async function handleTelegramUpdate(update) {
 async function pressButton(query) {
   const choice = /^q:([1-3])$/.exec(query.data ?? '');
   if (choice) return pressChoice(query, choice[1]);
+  const offer = /^b([cs]):(\d{4}-(?:0[1-9]|1[0-2]))$/.exec(query.data ?? '');
+  if (offer) return pressBudgetOffer(query, offer[1] === 'c' ? 'copy' : 'suggest', offer[2]);
   const [, action, transactionId, categoryId] = /^([cxk]):([0-9a-f]{24})(?::([0-9a-f]{24}))?$/.exec(query.data ?? '') ?? [];
   if (!action || (action === 'k') !== Boolean(categoryId)) return callApi('answerCallbackQuery', { callback_query_id: query.id });
 
@@ -90,4 +95,12 @@ async function pressChoice(query, digit) {
   await callApi('answerCallbackQuery', { callback_query_id: query.id });
   if (!query.message) return;
   await handleChoice(telegram, { platformUserId: String(query.from.id), chatId: String(query.message.chat.id), messageId: `cb${query.id}`, displayName: '', text: digit });
+}
+
+// "bc:<month>" / "bs:<month>" under the monthly report: the same as /chep or /dunggoiy for that month. The spinner stops first; the result is a new message
+// and the buttons stay (a second tap finds everything there and says so).
+async function pressBudgetOffer(query, kind, month) {
+  await callApi('answerCallbackQuery', { callback_query_id: query.id });
+  if (!query.message) return;
+  await handleBudgetButton(telegram, { platformUserId: String(query.from.id), chatId: String(query.message.chat.id) }, kind, month);
 }

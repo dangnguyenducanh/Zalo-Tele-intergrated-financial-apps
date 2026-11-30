@@ -13,7 +13,7 @@ import { Wallet } from '../models/Wallet.js';
 import { agentConfigured, askBackState, hasRecentAnswer, turn } from '../services/agent.js';
 import { maySend } from '../services/channelUsage.js';
 import { createClaimToken, redeemLinkCode } from '../services/chatLinks.js';
-import { budgetWarning, listBudgets, monthProgress, PACE_FROM_DAY } from '../services/budgets.js';
+import { budgetWarning, copyBudgets, createBudget, listBudgets, monthProgress, PACE_FROM_DAY, shiftMonth, suggestBudgets } from '../services/budgets.js';
 import { learnKeyword, topExpenseCategories } from '../services/categories.js';
 import { draftHints } from '../services/draftHints.js';
 import { createReceiptDraft } from '../services/receipts.js';
@@ -36,6 +36,8 @@ const ASSISTANT_PLATFORMS = ['telegram', 'zalo'];
 const ANSWER_MAX = 1500; // characters in an answer: one message, never split (Zalo allows 2000, Telegram 4096)
 const TYPING_EVERY_MS = 4000; // Telegram's "typing" fades after about 5 s
 const DIGEST_SKILL = 'ban_tin_toi'; // the evening digest: the cron runs it by name, and so does /tongket (docs/02 §2.11.3)
+const REPORT_SKILLS = { tuan: 'tong_ket_tuan', thang: 'tong_ket_thang' }; // /tuan and /thang name their skill like /tongket: commands, never questions (decision D16)
+const MONTHLY_SKILL = REPORT_SKILLS.thang; // its report carries the two budget buttons (B4)
 const RESEND_DRAFTS = ['telegram']; // where a digest sends the waiting drafts again with their buttons (Zalo: one more message of its 3,000 each; WhatsApp: T70)
 
 // Every text reply goes out through here with its kind (docs/02 §2.11.6): 'capture' (drafts, receipts, ok/huy, corrections)
@@ -158,6 +160,8 @@ export async function handleMessage(adapter, message) {
   adapter = carryNotices(adapter, link.userId);
   if (command === 'hoi') return askAgent(adapter, link, user.language, message, arg);
   if (command === 'tongket') return askAgent(adapter, link, user.language, message, '/tongket', { skill: DIGEST_SKILL }); // the digest now: a command (decision D16), never a question; what follows the word is ignored
+  if (Object.hasOwn(REPORT_SKILLS, command)) return askAgent(adapter, link, user.language, message, `/${command}`, { skill: REPORT_SKILLS[command] }); // the week or the month so far now: a command too, what follows the word is ignored
+  if (command === 'chep' || command === 'dunggoiy') return budgetOffer(adapter, message.chatId, link.userId, user.language, command === 'chep' ? 'copy' : 'suggest', monthKey(new Date()));
   if (command === 'nhac') return setNotify(adapter, link, user.language, message.chatId, arg);
   if (command === 'sua') return fixLast(adapter, link, user.language, message.chatId, arg);
   if (command) return reply(adapter, message.chatId, await runCommand(link, user, command, arg));
@@ -205,7 +209,7 @@ async function askAgent(adapter, link, language, message, text, { skill } = {}) 
   } finally {
     stopTyping();
   }
-  return skill ? sendReport(adapter, link, language, answer) : sendAnswer(adapter, chatId, answer);
+  return skill ? sendReport(adapter, link, language, answer, skill) : sendAnswer(adapter, chatId, answer);
 }
 
 // "typing…" every 4 s while the agent works, for adapters that have it (Telegram). Returns the function that stops it, called in `finally`.
@@ -238,12 +242,29 @@ async function sendAnswer(adapter, chatId, { text, sources, card }) {
   return reply(adapter, chatId, body, 'assistant');
 }
 
-// What a command that names its skill (/tongket) answers: a report, one message of at most 1,500 characters cut at a line end (D22). On a
-// day with nothing to say the agent's text is empty and the user still gets a line. Where messages have buttons, the waiting drafts it
-// lists come again below it.
-async function sendReport(adapter, link, language, { text, card }) {
+// A message with buttons under it where the adapter has them (Telegram); the text alone elsewhere, where the user types the command a button stands for.
+async function replyWithButtons(adapter, chatId, text, kind, buttons) {
+  if (!buttons || !adapter.sendButtons) return reply(adapter, chatId, text, kind);
+  if (await maySend(adapter.platform, kind)) return adapter.sendButtons(chatId, text, buttons);
+}
+
+// The two buttons under a monthly report (B4, docs/02 §2.11.2) for budgets of `to` ('YYYY-MM'): copy the month before it, or use the suggestions for it.
+// The month is in the callback data (`bc:2026-12`, `bs:2026-12`, 10 bytes; Telegram allows 64), so a tap acts on the month of the report it is under.
+function monthlyButtons(language, to) {
+  const { buttons } = messagesFor(language);
+  return [
+    { text: buttons.copyBudgets(Number(shiftMonth(to, -1).slice(5))), data: `bc:${to}` },
+    { text: buttons.useSuggested, data: `bs:${to}` },
+  ];
+}
+
+// What a command that names its skill (/tongket, /tuan, /thang) answers: a report, one message of at most 1,500 characters cut at a line end (D22). On a
+// day with nothing to say the agent's text is empty and the user still gets a line. Where messages have buttons, the waiting drafts it lists come again
+// below it, and the monthly report carries its budget buttons: it is about this month so far, so they are for next month's budgets.
+async function sendReport(adapter, link, language, { text, card }, skill) {
   if (!text.trim()) return reply(adapter, link.chatId, messagesFor(language).digestQuiet);
-  await reply(adapter, link.chatId, asOneMessage(text));
+  const buttons = skill === MONTHLY_SKILL && monthlyButtons(language, shiftMonth(monthKey(new Date()), 1));
+  await replyWithButtons(adapter, link.chatId, asOneMessage(text), 'other', buttons);
   if (card?.kind === 'drafts' && RESEND_DRAFTS.includes(adapter.platform)) await resendDrafts(adapter, link, language, card.ids);
 }
 
@@ -261,11 +282,71 @@ async function resendDrafts(adapter, link, language, ids) {
   }
 }
 
-// The cron's delivery to a chat where the app may message first (Telegram; docs/02 §2.11.2 B1): the digest as one message, then the drafts again.
-// The notices row is already written.
-export async function sendProactive(adapter, link, language, { text, card }) {
-  await reply(adapter, link.chatId, asOneMessage(text), 'proactive');
+// The cron's delivery to a chat where the app may message first (Telegram; docs/02 §2.11.2 B1): the digest or report as one message, then the drafts again.
+// The notices row is already written. `budgetsFor` ('YYYY-MM'): the report is the monthly one, with the budget buttons for that month under it.
+export async function sendProactive(adapter, link, language, { text, card }, { budgetsFor } = {}) {
+  await replyWithButtons(adapter, link.chatId, asOneMessage(text), 'proactive', budgetsFor && monthlyButtons(language, budgetsFor));
   if (card?.kind === 'drafts' && RESEND_DRAFTS.includes(adapter.platform)) await resendDrafts(adapter, link, language, card.ids);
+}
+
+// B2 (docs/02 §2.11.2): the early warnings the evening digest starts with, two lines for each budget `earlyWarnings()` found, in the user's language.
+export async function earlyWarningText(language, budgets, now = new Date()) {
+  const m = messagesFor(language);
+  const { day, month } = vnParts(now);
+  const lines = await Promise.all(
+    budgets.map(async ({ categoryId, percent, limit, pace }) => {
+      const category = categoryId && (await Category.findById(categoryId).lean());
+      return m.earlyWarning({
+        name: category ? categoryName(category, m) : m.overallBudget,
+        percent,
+        day,
+        projectedEnd: money(pace.projectedEnd, m),
+        limit: money(limit, m),
+        overDate: pace.overDay === null ? null : m.paceDate(pace.overDay, month),
+        perDay: money(pace.perDay, m),
+        daysLeft: pace.daysLeft,
+      });
+    }),
+  );
+  return lines.join('\n');
+}
+
+// /chep and /dunggoiy, and the monthly report's two buttons (B4): budgets for `to` ('YYYY-MM'), through the services the web uses. The reply says what
+// was created and what was left as it was (a budget that exists is never changed).
+const monthLabel = (month) => `${month.slice(5)}/${month.slice(0, 4)}`;
+
+async function copyLastMonth(userId, to, m) {
+  const from = shiftMonth(to, -1);
+  const { created } = await copyBudgets(userId, { from, to });
+  return created > 0 ? m.copyDone({ month: monthLabel(to), count: created }) : m.copyNothing({ from: monthLabel(from), to: monthLabel(to) });
+}
+
+async function useSuggestions(userId, to, m) {
+  const suggestions = await suggestBudgets(userId, to);
+  if (suggestions.length === 0) return m.suggestNothing({ month: monthLabel(to) });
+  let created = 0;
+  for (const { categoryId, suggested } of suggestions) {
+    try {
+      await createBudget(userId, { month: to, categoryId, limit: Math.min(suggested, MAX_MONEY) }); // a budget limit is at most MAX_MONEY, on every entry point
+      created += 1;
+    } catch (err) {
+      if (!(err instanceof AppError && err.code === 'BUDGET_EXISTS')) throw err; // 409: this month has a budget for the category already, so it stays
+    }
+  }
+  const month = monthLabel(to);
+  return created > 0 ? m.suggestDone({ month, count: created, kept: suggestions.length - created }) : m.suggestAllThere({ month });
+}
+
+const budgetOffer = async (adapter, chatId, userId, language, kind, to) =>
+  reply(adapter, chatId, await (kind === 'copy' ? copyLastMonth : useSuggestions)(userId, to, messagesFor(language)));
+
+// Telegram's `bc:<month>` / `bs:<month>` buttons: the same as typing /chep or /dunggoiy, for the month in the data. Unlinked and locked chats get nothing
+// (a button has no room for the link instructions).
+export async function handleBudgetButton(adapter, message, kind, month) {
+  const link = await ChatLink.findOne({ platform: adapter.platform, platformUserId: message.platformUserId });
+  const user = link && (await User.findById(link.userId).lean());
+  if (!user || user.status === 'locked') return;
+  return budgetOffer(adapter, message.chatId, link.userId, user.language, kind, month);
 }
 
 // /nhac toi|tuan|tat (docs/02 §2.11.2 B1): the same setting as the web's reminder choice (PATCH /users/me { notify }). The reply says what was

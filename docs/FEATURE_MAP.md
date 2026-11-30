@@ -52,7 +52,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 | bot-zalo | Zalo bot, webhook `POST /api/webhooks/zalo`; same commands plus typed `ok` / `huy` / bare amount | header `X-Bot-Api-Secret-Token`; events `message.text.received`, `message.image.received` | `server/src/bot/zalo.js` |
 | bot-whatsapp | WhatsApp bot, webhooks `GET` + `POST /api/webhooks/whatsapp`; same commands | `hub.verify_token`; header `X-Hub-Signature-256`; button ids `c:<id>` / `x:<id>` / `e:<id>` | `server/src/bot/whatsapp.js` |
 | bot-capture | any text line with an amount, e.g. `phở 45k`, `+lương 15tr`; `ok` / `huy` | draft reply `messages.draft` ("📝 ..."), `buttons.save/discard/edit` | `server/src/bot/core.js` (`handleMessage`, `createDrafts`), `server/src/bot/parser.js` |
-| bot-reports | `/today`, `/month`, `/lang vi\|en`, `/nhac toi\|tuan\|tat`, `/tongket`, `/help` (and any unknown `/cmd`) | reply keys `today`, `month`, `languageSet`, `notifyDaily`, `notifyWeekly`, `notifyOff`, `notifyUsage`, `digestQuiet`, `help` | `server/src/bot/core.js` (`runCommand`, `setNotify`, `askAgent`) |
+| bot-reports | `/today`, `/month`, `/lang vi\|en`, `/nhac toi\|tuan\|tat`, `/tongket`, `/tuan`, `/thang`, `/chep`, `/dunggoiy`, `/help` (and any unknown `/cmd`); Telegram buttons `bc:<YYYY-MM>`, `bs:<YYYY-MM>` | reply keys `today`, `month`, `languageSet`, `notifyDaily`, `notifyWeekly`, `notifyOff`, `notifyUsage`, `digestQuiet`, `copyDone`, `suggestDone`, `help` | `server/src/bot/core.js` (`runCommand`, `setNotify`, `askAgent`, `budgetOffer`) |
 | daily-cron | `GET /api/cron/daily` (Vercel cron `0 13 * * *`), `POST /api/admin/cron/daily` ("Chạy ngay"); the evening digest it sends | header `Authorization: Bearer <CRON_SECRET>` (cron), admin JWT (button) | `server/src/services/cron.js`, `server/src/routes/cron.js` |
 | bot-linking | `/start CODE`, `/link CODE`, claim link `<APP_URL>/link?t=<token>`; API `/api/chat-links/*` | reply keys `linked`, `invalidCode`, `alreadyLinked`, `pleaseLink`, `tapToLink` | `server/src/services/chatLinks.js`, `server/src/routes/chatLinks.js` |
 | bot-receipt-photos | photo sent in chat; web `POST /api/receipts` | reply keys `readingReceipt`, `receiptItems`, `receiptUnreadable`, `receiptUnavailable` | `server/src/services/receipts.js`, `server/src/bot/core.js` (`readReceipt`) |
@@ -1064,7 +1064,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   4. Send two lines `grab 32k` / `cafe 25k` → two drafts (TG-04); press "❌ Huỷ" → "❌ Đã huỷ: ..." (TG-05)
   5. Send `/today` → "📅 Hôm nay ... Chi: ..." (TG-07)
   6. Send `xin chào` → help text, nothing stored (TG-08); send `/start ABC234` when linked → `alreadyLinked` (TG-09)
-- **Shortcuts / Bot commands:** Telegram: `/start CODE` (link), `/link CODE`, `/today`, `/month`, `/lang vi` | `/lang en`, `/nhac toi|tuan|tat`, `/tongket`, `/help`; `/start` with no code and any unknown command return the help text; `/today@botname` form is accepted. Typed `ok` / `huy` also work (see `bot-capture`). Photo upload (see `bot-receipt-photos`).
+- **Shortcuts / Bot commands:** Telegram: `/start CODE` (link), `/link CODE`, `/today`, `/month`, `/lang vi` | `/lang en`, `/nhac toi|tuan|tat`, `/tongket`, `/tuan`, `/thang`, `/chep`, `/dunggoiy`, `/help`; `/start` with no code and any unknown command return the help text; `/today@botname` form is accepted. Typed `ok` / `huy` also work (see `bot-capture`). Photo upload (see `bot-receipt-photos`).
 - **Programmatic Selectors:**
   - Route: `POST /api/webhooks/telegram` (200 at once, work continues in background; 401 `UNAUTHENTICATED` on bad secret)
   - Auth header: `X-Telegram-Bot-Api-Secret-Token` = `TELEGRAM_WEBHOOK_SECRET`
@@ -1095,7 +1095,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   5. Send `ok` with nothing waiting → "Không có khoản nháp nào đang chờ." (ZL-06)
   6. Send two lines `an sang 30k` / `tra sua 40k` → two drafts; `ok` saves newest and names the next; second `ok` saves the older (ZL-10 to ZL-13)
   7. Send `/month` (ZL-07, ZL-14)
-- **Shortcuts / Bot commands:** Zalo: `/link CODE`, `/start CODE`, `/today`, `/month`, `/lang vi|en`, `/nhac toi|tuan|tat`, `/tongket`, `/help`; typed `ok`, `huy`; a bare amount such as `55k` to correct the waiting draft; photo.
+- **Shortcuts / Bot commands:** Zalo: `/link CODE`, `/start CODE`, `/today`, `/month`, `/lang vi|en`, `/nhac toi|tuan|tat`, `/tongket`, `/tuan`, `/thang`, `/chep`, `/dunggoiy`, `/help`; typed `ok`, `huy`; a bare amount such as `55k` to correct the waiting draft; photo.
 - **Programmatic Selectors:**
   - Route: `POST /api/webhooks/zalo` (401 on bad secret)
   - Auth header: `X-Bot-Api-Secret-Token` = `ZALO_WEBHOOK_SECRET`
@@ -1123,7 +1123,7 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   2. Send `phở 45k` → interactive message with buttons "✅ Lưu", "❌ Huỷ", "✏️ Sửa"
   3. Tap "✅ Lưu" → new message "✅ Đã lưu: ..."
   4. Send `/today` or `/month`
-- **Shortcuts / Bot commands:** WhatsApp: `/link CODE`, `/start CODE`, `/today`, `/month`, `/lang vi|en`, `/nhac toi|tuan|tat` (`/tongket` answers the help text until T70), `/help`; typed `ok`, `huy`; photo. Non-text message types get the help reply.
+- **Shortcuts / Bot commands:** WhatsApp: `/link CODE`, `/start CODE`, `/today`, `/month`, `/lang vi|en`, `/nhac toi|tuan|tat`, `/chep`, `/dunggoiy` (`/tongket`, `/tuan` and `/thang` answer the help text until T70), `/help`; typed `ok`, `huy`; photo. Non-text message types get the help reply.
 - **Programmatic Selectors:**
   - Route: `GET /api/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=…&hub.challenge=…`; `POST /api/webhooks/whatsapp` (200 always once signed)
   - Auth: query `hub.verify_token` = `WHATSAPP_VERIFY_TOKEN`; header `X-Hub-Signature-256` with `WHATSAPP_APP_SECRET`
@@ -1167,14 +1167,17 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
 ## Bot reports and commands
 - **ID:** `bot-reports`
 - **Source Entry Points:**
-  - API / state: `server/src/services/stats.js` (`daily`, `monthSummary`), `server/src/services/budgets.js` (`listBudgets`), `server/src/services/users.js` (`updateMe`), `server/src/services/agent.js` (`turn`, for `/tongket`)
-  - Bot: `server/src/bot/core.js` (`runCommand`, `readCommand`, `setNotify`, `askAgent`, `sendReport`)
+  - API / state: `server/src/services/stats.js` (`daily`, `monthSummary`), `server/src/services/budgets.js` (`listBudgets`, `copyBudgets`, `createBudget`, `suggestBudgets`, `earlyWarnings`), `server/src/services/users.js` (`updateMe`), `server/src/services/agent.js` (`turn`, for `/tongket`, `/tuan`, `/thang`), `server/src/services/cron.js` (the evening digest, the Sunday and day-1 reports)
+  - Bot: `server/src/bot/core.js` (`runCommand`, `readCommand`, `setNotify`, `askAgent`, `sendReport`, `budgetOffer`, `handleBudgetButton`, `earlyWarningText`), `server/src/bot/telegram.js` (`sendButtons`, the `bc:` / `bs:` presses)
 - **Sub-features:**
   - `/today`: today's expense and income (Asia/Ho_Chi_Minh day) from the same statistics as the dashboard; confirmed transactions only.
   - `/month`: month expense and income, the overall budget usage, then each category budget fullest first (also when there is no overall budget).
   - `/lang vi|en`: sets the user's language, same setting as web Settings; replies `languageSet`.
   - `/nhac toi|tuan|tat` (accents and case ignored): sets `users.notify` to `daily` / `weekly` / `off`, the same field as `PATCH /api/users/me { notify }`; replies what was chosen plus where it arrives (`notifyHowTelegram`, `notifyHowZalo`); any other word replies `notifyUsage` and changes nothing.
   - `/tongket`: the evening digest now (agent skill `ban_tin_toi`, a chat turn that names its skill, so a command and no question); one message cut at a line end within 1,500 characters; on Telegram the waiting drafts come again with ✅ / ❌; an empty digest replies `digestQuiet`; agent unset or down replies the help text.
+  - `/tuan`, `/thang`: the weekly or monthly report now (agent skills `tong_ket_tuan`, `tong_ket_thang`; a chat turn that names its skill with the text `/tuan` or `/thang`, so a command and no question); this week or this month so far; one message cut at a line end within 1,500 characters; on Telegram `/thang` has `📋 Chép T11` and `✨ Dùng gợi ý` under it (for next month's budgets); agent unset, down or busy replies the help text.
+  - `/chep`, `/dunggoiy` (Express only, no agent): for this month, `/chep` copies last month's budgets (`copyBudgets`), `/dunggoiy` creates the suggested ones (`suggestBudgets` + `createBudget`, a budget that exists is kept); the reply says what was created (`copyDone` / `copyNothing`, `suggestDone` / `suggestAllThere` / `suggestNothing`). The Telegram buttons under the monthly report do the same for the month in their data (`bc:2026-12`, `bs:2026-12`).
+  - The cron's messages (not a command): the evening digest starts with the early over-budget warning (B2) for `daily` users; the weekly report on Sunday evening and the monthly report on day 1 go to `daily` and `weekly` users (see the daily cron in `docs/02` §2.11.2).
   - `/help`: help text; also the reply to `/start` without a code and to any unknown command, and to text with no amount.
   - Command parsing: `/cmd`, `/cmd@botname`, case-insensitive, argument after whitespace.
 - **User Navigation Path:**
@@ -1183,12 +1186,14 @@ Generated from `main` at `718e838` by reading the code and i18n files (not yet c
   3. Send `/lang en` → "Switched to English."; `/lang vi` → "Đã chuyển sang tiếng Việt."
   4. Send `/nhac toi` → "🔔 Đã bật bản tin buổi tối …" plus where it arrives; `/nhac tat` → "🔕 Đã tắt nhắc …"
   5. Send `/tongket` → the digest ("🌙 …" lines from the agent), or `digestQuiet`
-- **Shortcuts / Bot commands:** Telegram, Zalo, WhatsApp (identical): `/today`, `/month`, `/lang vi`, `/lang en`, `/nhac toi`, `/nhac tuan`, `/nhac tat`, `/tongket` (the assistant ones answer only on Telegram and Zalo), `/help`.
+  6. Send `/tuan` or `/thang` → the report from the agent; on Telegram `/thang` ends with the buttons `📋 Chép T11` / `✨ Dùng gợi ý` (tap one → "Đã tạo N ngân sách cho 12/2026 …")
+  7. Send `/chep` or `/dunggoiy` (the Zalo way) → "Đã tạo N ngân sách cho 12/2026 (ngân sách đã có giữ nguyên)." or the line that there is nothing to do
+- **Shortcuts / Bot commands:** Telegram, Zalo, WhatsApp (identical): `/today`, `/month`, `/lang vi`, `/lang en`, `/nhac toi`, `/nhac tuan`, `/nhac tat`, `/tongket`, `/tuan`, `/thang` (the assistant ones answer only on Telegram and Zalo), `/chep`, `/dunggoiy`, `/help`; Telegram buttons `bc:<YYYY-MM>` and `bs:<YYYY-MM>` under the monthly report.
 - **Programmatic Selectors:**
   - Route: none (via the webhooks)
-  - Commands: `/today`, `/month`, `/lang <vi|en>`, `/nhac <toi|tuan|tat>`, `/tongket`, `/help`
-  - Reply keys: `today`, `month` (`Tháng`/`Month`, `Ngân sách`/`Budget`), `languageSet`, `notifyDaily`, `notifyWeekly`, `notifyOff`, `notifyHowTelegram`, `notifyHowZalo`, `notifyUsage`, `digestQuiet`, `help`, `overallBudget`, `budgetWarning`
-  - vi help text: "Gửi mỗi khoản trên một dòng ... Lệnh: /today (hôm nay), /month (tháng này), /dubao (dự báo ngân sách), /hoi (câu hỏi), /sua (sửa), /tongket (tổng kết hôm nay), /nhac toi|tuan|tat (nhắc), /lang vi|en, /help"
+  - Commands: `/today`, `/month`, `/lang <vi|en>`, `/nhac <toi|tuan|tat>`, `/tongket`, `/tuan`, `/thang`, `/chep`, `/dunggoiy`, `/help`; Telegram callback data `bc:<YYYY-MM>`, `bs:<YYYY-MM>`
+  - Reply keys: `today`, `month` (`Tháng`/`Month`, `Ngân sách`/`Budget`), `languageSet`, `notifyDaily`, `notifyWeekly`, `notifyOff`, `notifyHowTelegram`, `notifyHowZalo`, `notifyUsage`, `digestQuiet`, `copyDone`, `copyNothing`, `suggestDone`, `suggestAllThere`, `suggestNothing`, `earlyWarning`, `buttons.copyBudgets/useSuggested`, `help`, `overallBudget`, `budgetWarning`
+  - vi help text: "Gửi mỗi khoản trên một dòng ... Lệnh: /today (hôm nay), /month (tháng này), /dubao (dự báo ngân sách), /hoi (câu hỏi), /sua (sửa), /tongket (tổng kết hôm nay), /tuan (tổng kết tuần), /thang (tổng kết tháng), /chep (chép ngân sách tháng trước), /dunggoiy (dùng ngân sách gợi ý), /nhac toi|tuan|tat (nhắc), /lang vi|en, /help"
 - **Verification / Triage Notes:** TG-07 (`/today`), ZL-07, ZL-14 (`/month`). Seed confirmed transactions first; drafts are not counted. Replies of kind `other` are skipped by `maySend` when the platform's monthly quota is nearly used up.
 
 ## Bot linking (link codes, deep links, claim links)

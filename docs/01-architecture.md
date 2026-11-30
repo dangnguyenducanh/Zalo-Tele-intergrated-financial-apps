@@ -341,16 +341,16 @@ sequenceDiagram
 
 The suggestion is only a suggestion: the draft stays in Khác/Other until the user taps.
 
-### Daily cron → agent service → notices (partly built, T53; §2.11.2)
+### Daily cron → agent service → notices (partly built, T53 and T61; §2.11.2)
 
-**Built (T53):** the cron entry, `GET /api/cron/daily`, the admin `POST /api/admin/cron/daily`, the `notices` row and the evening digest `ban_tin_toi` (B1) with its delivery (Telegram directly, Zalo on the next reply); the other rows of the table below follow with their cards. One entry in `vercel.json` `crons`, `0 13 * * *` (20:00–20:59 Vietnam time). On Vercel Hobby it runs once a day, on production deployments only, with no retry. That one run decides what is due for each user:
+**Built (T53, T61):** the cron entry, `GET /api/cron/daily`, the admin `POST /api/admin/cron/daily`, the `notices` row and the evening digest `ban_tin_toi` (B1) with its delivery (Telegram directly, Zalo on the next reply); the early over-budget warning (B2, inside the digest, by Express), the weekly report and the monthly report with its two budget buttons (B4, T61); the last row of the table below follows with its card. One entry in `vercel.json` `crons`, `0 13 * * *` (20:00–20:59 Vietnam time). On Vercel Hobby it runs once a day, on production deployments only, with no retry. That one run decides what is due for each user:
 
 | Due when | Skill (`trigger: schedule`) | Feature |
 |---|---|---|
-| Every day | `ban_tin_toi` | B1 evening digest (opt-in, `/nhac toi`) |
-| Every day from day 5, when the B2 rule fires | `du_bao_cuoi_thang` | B2 early over-budget warning, inside the digest |
-| Sunday | `tong_ket_tuan` | B4 weekly report |
-| Day 1 of the month | `tong_ket_thang` | B4 monthly report with next month's suggested budgets ([Chép T11] [Dùng gợi ý]) |
+| Every day, `daily` users | `ban_tin_toi` | B1 evening digest (opt-in, `/nhac toi`) |
+| Every day from day 5, when the B2 rule fires (`daily` users) | none: Express's `pace()` (the agent's role cannot read `notices`, which holds "warned this week") | B2 early over-budget warning, added to the top of the digest; it counts as digest content on an otherwise quiet day |
+| Sunday, `daily` and `weekly` users | `tong_ket_tuan` | B4 weekly report |
+| Day 1 of the month, `daily` and `weekly` users | `tong_ket_thang` with `month` = the month that just ended | B4 monthly report with the new month's suggested budgets, and on Telegram [Chép T11] [Dùng gợi ý] under it |
 | The day before a recurring bill is due | none: Express rules (`detectRecurring()`) | B3 recurring draft |
 
 ```mermaid
@@ -373,7 +373,7 @@ sequenceDiagram
     end
 ```
 
-A recurring bill becomes a **draft** the user confirms, never a confirmed transaction. A user linked on several apps gets proactive messages on Telegram only. If the agent service does not answer, that user's message is skipped for the night and no `notices` row is written. The admin "Chạy ngay" button (`POST /api/admin/cron/daily`) runs the same loop for the demo.
+A day 1 that is a Sunday is all of them, each its own turn (its own request id), notice and message. The two buttons under the monthly report are `bc:<month>` and `bs:<month>` (10 bytes), for the month that began: "Chép" copies the month before it with `copyBudgets()`, "Dùng gợi ý" creates the suggestions for it with `createBudget()` and skips a 409; the same as the commands `/chep` and `/dunggoiy`, which Zalo users type. A recurring bill becomes a **draft** the user confirms, never a confirmed transaction. A user linked on several apps gets proactive messages on Telegram only. If the agent service does not answer, that user's message is skipped for the night and no `notices` row is written. The admin "Chạy ngay" button (`POST /api/admin/cron/daily`) runs the same loop for the demo.
 
 ### Confirm a proposed action (planned, §2.11.4, C3)
 
@@ -701,7 +701,7 @@ Skill registry: the `agentSkills` collection, seeded from `agent/skills/*.yaml` 
 | `top_khoan_chi` | pipeline | chat | `list_transactions` | "5 khoản chi lớn nhất tuần trước" |
 | `so_du_vi` | pipeline | chat | `get_wallet_balances` | "momo còn bao nhiêu?" |
 | `ngan_sach_con_lai` | pipeline | chat | `get_budgets`, `get_budget_pace` | "ngân sách ăn uống còn bao nhiêu" |
-| `du_bao_cuoi_thang` | pipeline | chat (free text and the web drawer), schedule | `get_budget_pace` | "cuối tháng tiêu hết bao nhiêu nếu cứ thế này"; the chat command `/dubao` stays Express's own reply (D13), and both are tested on `shared/fixtures/pace.json` |
+| `du_bao_cuoi_thang` | pipeline | chat (free text and the web drawer) | `get_budget_pace` | "cuối tháng tiêu hết bao nhiêu nếu cứ thế này"; the chat command `/dubao` stays Express's own reply (D13), and both are tested on `shared/fixtures/pace.json` |
 | `giai_thich_tang_chi` | pipeline | chat | `compare_periods`, `find_unusual`, `pick_tip` | "sao tháng này tiêu nhiều vậy?", `/visao` |
 | `tim_giao_dich` | pipeline | chat | `search_transactions` | "tìm phở", "đã mua gì ở Circle K tháng này" |
 | `hoi_tu_do` | agent | chat | any read tool + `query_transactions`, ≤ 4 steps | a question no pipeline skill fits |

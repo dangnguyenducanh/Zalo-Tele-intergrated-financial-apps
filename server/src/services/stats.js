@@ -29,6 +29,20 @@ export function totalsByCategory(userId, month, type) {
   ]);
 }
 
+// Σ expense per category and per Vietnam month for the whole months from `first` up to (not including) `until` ('YYYY-MM') →
+// [{ _id: { categoryId, month: 'YYYY-MM' }, total }]. Suggested budgets (services/budgets.js) take the median of these.
+export function monthlyTotalsByCategory(userId, first, until) {
+  return Transaction.aggregate([
+    { $match: { ...confirmedInRange(userId, monthRange(first).start, monthRange(until).start), type: 'expense' } },
+    {
+      $group: {
+        _id: { categoryId: '$categoryId', month: { $dateToString: { format: '%Y-%m', date: '$occurredAt', timezone: 'Asia/Ho_Chi_Minh' } } },
+        total: { $sum: '$amount' },
+      },
+    },
+  ]);
+}
+
 // GET /stats/summary: income, expense and net of the month, plus the overall budget (null when none is set).
 export async function monthSummary(userId, month) {
   const [rows, budget] = await Promise.all([
