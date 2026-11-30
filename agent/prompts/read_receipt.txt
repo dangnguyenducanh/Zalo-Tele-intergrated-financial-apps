@@ -1,12 +1,1 @@
-Đây là ảnh hoá đơn hoặc phiếu thanh toán của Việt Nam (có thể bị xoay ngang, mờ hoặc rách). You read the photo and answer with exactly one JSON object that fits the schema, and nothing else. Copy only what is printed on the paper: never calculate, convert, complete or invent anything.
-
-Fields:
-- merchant: the shop's name as printed, or null.
-- date: the date as printed, or null.
-- currency: VND, unless the paper clearly prints another currency (USD, EUR...). Every amount is a whole number in that currency: no dots, commas or symbols.
-- total: số tiền cuối cùng khách phải trả. The LAST amount to pay at the bottom of the totals, after any VAT, discount, voucher or loyalty points taken off the goods subtotal; if points or a discount are taken off, it is the smaller figure after them. Never an invoice or voucher number, a date or a year, a phone number, a tax code, the cash handed over or the change. If the amount to pay is not visible (the paper is torn or cut off), null.
-- lines: every printed line that has a money amount, top to bottom, with its label exactly as printed (keep the Vietnamese words and accents) and its amount. Do not add or compute a line that is not printed.
-- items: what was bought, in the order printed: name as printed (short), quantity, unitPrice and the amount of the line; null for a quantity or a unit price that is not printed.
-- confidence: from 0 to 1, how sure you are that total is the amount to pay (0 when total is null).
-
-Keep it short: a long receipt may leave out its last items, never its totals.
+Đây là ảnh hoá đơn/phiếu của Việt Nam (có thể bị xoay ngang hoặc rách). Read the receipt photo: the shop name, its address, the date as printed and the line items. total_payable = số tiền cuối cùng khách phải trả: the LAST amount to pay at the bottom of the totals, after any VAT, discount, voucher or loyalty points taken off the goods subtotal. If points or a discount are taken off, it is the smaller figure after them. Never use invoice or voucher numbers, dates, years, phone numbers, tax codes, cash handed over or change. If the total is not visible (torn or cut off), set total_payable to null. items = the line items you can read, with quantity, unit price and line amount. All amounts are VND integers. currency = VND unless the paper clearly prints another currency (USD, EUR...). confidence = from 0 to 1, how sure you are that total_payable is the amount to pay (0 when it is null).

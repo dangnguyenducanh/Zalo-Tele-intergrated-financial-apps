@@ -3,8 +3,9 @@
 #   ingress → read_receipt → check_total → reconcile → save_turn
 #
 # `ingress` counts today's reads (30 a user a Vietnam day); `read_receipt` runs the tool of that name, the only place the photo is shown to the model, and gets
-# the guided JSON of tools/read_receipt.py; `check_total` is CODE: the amount to pay is shown only when §2.6's rules say so (the picker of the Qwen receipt
-# service, which this reuses as it is), never because the model said so; `reconcile` cleans the items and says whether they add up to the total; `save_turn`
+# its four reads (tools/read_receipt.py: the direct read, a copy of the printed money lines, a transcript and the printed numbers); `check_total` is CODE: the
+# amount to pay is shown only when §2.6's rules say so (the picker of the Qwen receipt service, which this reuses as it is, and its check that the paper prints
+# the amount), never because the model said so; `reconcile` cleans the items and says whether they add up to the total; `save_turn`
 # writes the one receiptReads row (never the image) and builds the reply: the receipt, or {error: NO_TOTAL | UNREADABLE}. A model that gives no answer at all
 # (down, too slow, an error status, no time left) is not a read: ReaderUnavailable, a 503, no row. Decision D29: the gate of a receipt is Express's global
 # one (`allowLlm`) and a model to ask; the user's own "Trợ lý" switch, the channel and the question caps do not apply.
@@ -17,7 +18,7 @@ from bson import ObjectId
 from langgraph.graph import END, START, StateGraph
 
 from .graph import day_start, traced
-from .receipts.picker import choose_total, fold, is_foot_line, is_money, receipt_date
+from .receipts.picker import choose_total, fold, goods_subtotal_only, is_foot_line, is_money, printed_amounts, receipt_date
 from .tools.period import VN
 from .tools.registry import ToolContext
 from .tools.scope import MAX_TIME_MS
@@ -45,7 +46,10 @@ class ReceiptState(TypedDict, total=False):
     image: str  # the photo as a data URL: held in memory for the model call, never written or logged
     started: float
     deadline: float
-    reading: Any  # tools.read_receipt.Reading; None when the model's reply was not the asked JSON
+    reading: Any  # tools.read_receipt.Reading (the direct read); None when the model's reply was not the asked JSON
+    lines: list  # the copy of the printed money lines: [{label, amount}]
+    transcript: list  # the verbatim re-read, one text per printed line
+    numbers: list  # the second re-read: the printed numbers as text
     error: str | None  # NO_TOTAL | UNREADABLE
     total: int | None
     items: list
@@ -55,19 +59,23 @@ class ReceiptState(TypedDict, total=False):
     timingsMs: list
 
 
-def check_total(reading):
-    """The amount to pay that a reading shows, or None (§2.6's "payable total only": a blank costs the owner a few taps, a wrong amount becomes a draft).
-    The rules are the picker's (receipts/picker.py): the model's total must be the amount of a printed line whose label names a total or an amount to pay, with
+def check_total(reading, lines, transcript=(), numbers=()):
+    """The amount to pay that a read shows, or None (§2.6's "payable total only": a blank costs the owner a few taps, a wrong amount becomes a draft).
+    The rules are the picker's (receipts/picker.py): the model's total must be the amount of a copied line whose label names a total or an amount to pay, with
     nothing disputing it and nothing printed below it changing it; a year, a date, a phone number, a tax code or an invoice number is no such line, and neither
-    are change, cash, savings, a goods subtotal, VAT, points or the amount in words. When the model read no total, the printed lines can still show one: the
-    single amount that passes the same rules. Another currency is never VND."""
+    are change, cash, savings, a goods subtotal, VAT, points or the amount in words. The verbatim transcript can take a total away (an amount it prints only as cash
+    or change) and can only show the amount as the goods subtotal, never as the total (the total below it is torn off). When the model read no total, the copied
+    lines can still show one: the single amount that passes the same rules. The amount must then be printed: in the transcript, or else in the list of numbers
+    (a total that no re-read shows is most likely made up, such as the sum of the items of a torn receipt). Another currency is never VND."""
     if fold(reading.currency).strip(' .') not in DONG:
         return None
-    lines = [line.model_dump() for line in reading.lines]
-    if reading.total is not None:
-        return choose_total(reading.total, lines)
-    shown = {amount for amount in {line['amount'] for line in lines} if choose_total(amount, lines)}
-    return shown.pop() if len(shown) == 1 else None
+    total = choose_total(reading.total_payable, lines, transcript)
+    if total is None and reading.total_payable is None:
+        shown = {amount for amount in {line['amount'] for line in lines} if choose_total(amount, lines, transcript)}
+        total = shown.pop() if len(shown) == 1 else None
+    if total is None or goods_subtotal_only(total, transcript):
+        return None
+    return total if total in printed_amounts(transcript) or total in printed_amounts(numbers) else None
 
 
 def clean_items(items):
@@ -88,7 +96,7 @@ def new_receipt_state(request, turn_id, started=None):
     started = started if started is not None else time.monotonic()
     return ReceiptState(turnId=turn_id, userId=ObjectId(request.userId), platform=request.platform, fileRef=request.fileRef,
                         image=f'data:{request.mime};base64,{request.image}', started=started, deadline=started + RECEIPT_SECONDS, reading=None, error=None,
-                        total=None, items=[], consistent=False, reply=None, steps=[], timingsMs=[])
+                        lines=[], transcript=[], numbers=[], total=None, items=[], consistent=False, reply=None, steps=[], timingsMs=[])
 
 
 # ---- nodes ----
@@ -114,14 +122,14 @@ def read_receipt(state, deps):
         if reason != 'not_json':
             raise ReaderUnavailable
         return {'error': 'UNREADABLE'}
-    return {'reading': result.data['reading']}
+    return {key: result.data[key] for key in ('reading', 'lines', 'transcript', 'numbers')}
 
 
 def pick_total(state, deps):
     """check_total (the node is named for the rule): the amount to pay, or NO_TOTAL."""
     if state['error']:
         return {}
-    total = check_total(state['reading'])
+    total = check_total(state['reading'], state['lines'], state['transcript'], state['numbers'])
     return {'total': total} if total else {'error': 'NO_TOTAL'}
 
 
