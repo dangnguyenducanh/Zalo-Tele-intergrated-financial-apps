@@ -3,6 +3,7 @@
   "copy": "Copy",
   "copied": "Copied",
   "copyFailed": "Could not copy",
+  "refresh": "Refresh",
   "traces": {
     "title": "Traces",
     "intro": "Every time the assistant is asked a question, reads a receipt photo or suggests a category, it leaves a trace. Only admins can see them, with the full question and answer.",
@@ -223,6 +224,84 @@
         "confirm": "(the answer to a confirm card)"
       },
       "node": "this turn"
+    }
+  },
+  "errors": {
+    "title": "Errors",
+    "intro": "Requests to the assistant that failed, grouped by cause, and the steps that failed while the request was still answered (for example the model was too slow and the rules answered instead). The data comes from the traces.",
+    "range": {
+      "label": "Time range",
+      "24h": "Last 24 hours",
+      "7d": "Last 7 days",
+      "30d": "Last 30 days"
+    },
+    "cards": {
+      "errors": "Errors",
+      "rate": "Error rate",
+      "top": "Most frequent group",
+      "topNone": "No group yet",
+      "topCount_one": "{{count}} time",
+      "topCount_other": "{{count}} times"
+    },
+    "none": "No errors in this time range.",
+    "failed": {
+      "title": "Failed requests",
+      "intro": "The status and reason the request ended with.",
+      "caption_one": "Failed requests: {{count}} group",
+      "caption_other": "Failed requests: {{count}} groups",
+      "empty": "No request failed."
+    },
+    "degraded": {
+      "title": "Steps that failed while the request still answered",
+      "intro": "A step of the assistant failed (the model was too slow, a tool reported an error) and the rules answered instead.",
+      "caption_one": "Failed steps with an answer: {{count}} group",
+      "caption_other": "Failed steps with an answer: {{count}} groups",
+      "empty": "No step failed."
+    },
+    "columns": {
+      "cause": "Cause",
+      "count": "Count",
+      "firstSeen": "First seen",
+      "lastSeen": "Last seen",
+      "channels": "Channels",
+      "traces": "Traces"
+    },
+    "seeTraces": "See traces"
+  },
+  "health": {
+    "title": "Health",
+    "intro": "Express, MongoDB, the assistant (through the public address users go through), vLLM and the embedder, checked every minute from the GPU host, plus one live check each time this page opens.",
+    "now": "Now",
+    "history": "Last 24 hours",
+    "states": {
+      "ok": "OK",
+      "down": "Down",
+      "unknown": "Unknown"
+    },
+    "parts": {
+      "express": "Express",
+      "mongo": "MongoDB",
+      "agent": "Assistant (through its public URL)",
+      "agentLocal": "Assistant on the GPU host",
+      "vllm": "vLLM (model)",
+      "embedder": "Embedder (bge-m3)"
+    },
+    "lastGood": "Last good check: {{time}}",
+    "neverGood": "Never seen working",
+    "onGpuHost": "On the GPU host: {{state}}",
+    "checkedAt": "checked {{time}}",
+    "boxes": {
+      "ok": "OK",
+      "partial": "Partial",
+      "down": "Down",
+      "none": "No data"
+    },
+    "uptime": "24 h {{h24}} · 7 days {{d7}}",
+    "summary": "{{part}}, last 24 hours: {{ok}} ok, {{partial}} partial, {{down}} down, {{none}} no data",
+    "banner": {
+      "no_data": "No data from the GPU host since {{time}}",
+      "noDataEver": "No data has arrived from the GPU host yet",
+      "agent_down": "The assistant has not been answering since {{time}}. Check the tunnel and the GPU host."
     }
   }
 }

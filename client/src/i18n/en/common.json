@@ -19,6 +19,8 @@
     "adminUsers": "Manage users",
     "adminCategories": "Default categories",
     "adminTraces": "Traces",
+    "adminErrors": "Errors",
+    "adminHealth": "Health",
     "more": "More",
     "moreTitle": "More pages"
   },

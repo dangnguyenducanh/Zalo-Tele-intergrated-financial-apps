@@ -139,6 +139,29 @@ export type TraceAction = {
 export type Trace = TraceHeader & { request: unknown; response: unknown; spans: Span[]; bytes: number; action?: TraceAction | null };
 export type SessionTurn = { id: string; createdAt: string; question: string | null; status: string; ms: number; trigger: string | null };
 
+// ---- errors and health (docs/04 §4.4 "Admin monitoring", docs/02 §2.13.3) ----
+
+// One group of /admin/errors: a failed one has `status` + `reason`, a degraded one `node` + `reason` (a request that answered while a part failed).
+export type ErrorGroup = { status?: string; node?: string; reason: string | null; count: number; firstSeen: string; lastSeen: string; channels: string[] };
+export type ErrorsResult = {
+  from: string;
+  to: string;
+  summary: { errors: number; errorRate: number; top: { status: string; reason: string | null; count: number } | null };
+  failed: ErrorGroup[];
+  degraded: ErrorGroup[];
+};
+
+export type HealthState = 'ok' | 'down' | 'unknown';
+export type HealthPartKey = 'express' | 'mongo' | 'agent' | 'agentLocal' | 'vllm' | 'embedder';
+// A box of the 24-hour strip: some checks failed = partial, all failed = down, no check = none.
+export type BoxState = 'ok' | 'partial' | 'down' | 'none';
+export type HealthResult = {
+  now: Record<HealthPartKey, { state: HealthState; lastGoodAt: string | null }> & { agentLocal: { state: HealthState; lastGoodAt: string | null; checkedAt: string | null } };
+  history: Record<HealthPartKey, { at: string; state: BoxState }[]>;
+  uptime: Record<HealthPartKey, { h24: number | null; d7: number | null }>;
+  banner: { kind: 'agent_down' | 'no_data'; since: string | null } | null;
+};
+
 export const adminApi = api.injectEndpoints({
   endpoints: (builder) => ({
     getAdminUsers: builder.query<AdminUserList, UserFilters & { page: number; limit: number }>({
@@ -195,6 +218,15 @@ export const adminApi = api.injectEndpoints({
       query: (id) => `/admin/traces/${id}`,
       providesTags: (_result, _error, id) => [{ type: 'Trace', id }],
     }),
+    // Errors and health are read from traces and checks that only the agent and `monitor` write: nothing here invalidates them. Opening the health page runs the live check (refetch on mount).
+    getErrors: builder.query<ErrorsResult, { from?: string; to?: string }>({
+      query: (params) => ({ url: '/admin/errors', params }),
+      providesTags: ['AdminError'],
+    }),
+    getHealth: builder.query<HealthResult, void>({
+      query: () => '/admin/health',
+      providesTags: ['AdminHealth'],
+    }),
     getTraceSession: builder.query<{ items: SessionTurn[] }, string>({
       query: (id) => `/admin/traces/${id}/session`,
       providesTags: (_result, _error, id) => [{ type: 'Trace', id: `SESSION-${id}` }],
@@ -216,6 +248,8 @@ export const {
   useGetTracesQuery,
   useGetTraceQuery,
   useGetTraceSessionQuery,
+  useGetErrorsQuery,
+  useGetHealthQuery,
 } = adminApi;
 
 // The API error code of a failed mutation (shown with errorMessage), e.g. "LAST_ADMIN".

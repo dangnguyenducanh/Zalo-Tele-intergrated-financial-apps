@@ -110,19 +110,22 @@ test('TC-F16-34 the Session tab lists only that user\'s turns in the thread with
 });
 
 test('TC-F16-21 the Trace page at phone and desktop widths in light and dark: no sideways scroll, no axe violation, the detail replaces the list on a phone with a way back', async ({ page, request }) => {
-  await seed(request);
-  await openAdminTraces(page);
+  // The list is every user's newest first, 20 a page, and the specs of the other files write traces into the same server at the same time (a run with several workers had 115 of them): the
+  // row this test seeded is on page 1 only by luck. So the list is filtered by this test's own account, as TC-F16-34 and TC-F16-15 do: its two traces are all there is, whatever the others do.
+  const { lan } = await seed(request);
+  const mine = `?email=${encodeURIComponent(lan.email)}`;
+  await openAdminTraces(page, mine);
   const found: string[] = [];
   for (const [width, height, scheme] of [[1280, 800, 'light'], [1280, 800, 'dark'], [375, 812, 'light'], [375, 812, 'dark']] as const) {
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme: scheme });
-    await page.goto('/admin/traces');
-    const table = page.getByRole('region', { name: /Số trace tìm thấy/ });
+    await page.goto(`/admin/traces${mine}`);
+    const table = page.getByRole('region', { name: 'Số trace tìm thấy: 2' });
     await expect(table).toBeVisible();
     expect(await noHorizontalScroll(page), `${width} ${scheme} list`).toBe(true);
     found.push(...(await violations(page)).map((v) => `${width} ${scheme} list ${v}`));
 
-    await table.getByRole('button', { name: OWN }).first().click();
+    await table.getByRole('button', { name: OWN }).click();
     const detail = page.getByRole('region', { name: 'Chi tiết trace' });
     await expect(detail).toBeVisible();
     await detail.getByRole('button', { name: /^find_skills/, expanded: false }).click();
@@ -133,7 +136,7 @@ test('TC-F16-21 the Trace page at phone and desktop widths in light and dark: no
     if (width < 900) {
       await expect(table).toHaveCount(0); // below md the detail replaces the list…
       await page.getByRole('button', { name: 'Về danh sách' }).click(); // …and Back brings it back
-      await expect(page.getByRole('region', { name: /Số trace tìm thấy/ })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Số trace tìm thấy: 2' })).toBeVisible();
     }
   }
   expect(found).toEqual([]); // every page is checked before failing, so one run lists every problem
@@ -145,9 +148,15 @@ test('TC-F16-16 a normal user is refused by the API on every trace route and see
   expect((await request.get('/api/admin/traces/65f0c0ffee0c0ffee0c0ffee', { headers: lan.headers })).status()).toBe(403);
   expect((await request.get('/api/admin/traces/65f0c0ffee0c0ffee0c0ffee/session', { headers: lan.headers })).status()).toBe(403);
   expect((await request.get('/api/admin/traces')).status()).toBe(401);
+  for (const path of ['/api/admin/errors', '/api/admin/health']) {
+    expect((await request.get(path, { headers: lan.headers })).status(), path).toBe(403);
+    expect((await request.get(path)).status(), path).toBe(401);
+  }
   await logIn(page, lan.email);
-  await page.goto('/admin/traces');
-  await expect(page.getByRole('heading', { level: 1, name: 'Không có quyền truy cập' })).toBeVisible();
+  for (const path of ['/admin/traces', '/admin/errors', '/admin/health']) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1, name: 'Không có quyền truy cập' }), path).toBeVisible();
+  }
   await expect(page.getByRole('search')).toHaveCount(0);
 });
 
@@ -165,4 +174,68 @@ test('TC-F16-15 a question asked while the agent cannot be reached leaves a stub
   await expect(detail.getByText('Trace này không có bước nào', { exact: false })).toBeVisible();
   await page.getByRole('region', { name: 'Câu hỏi và câu trả lời' }).getByRole('tab', { name: 'Request' }).click();
   await expect(page.getByText('Không có câu trả lời của trợ lý: AGENT_UNAVAILABLE (TypeError)')).toBeVisible();
+});
+
+// ---- errors and health (T85) ----
+
+test('TC-F16-43 a question the agent never answers shows on /admin/errors as its group, and "Xem trace" opens exactly that trace', async ({ page, request }, testInfo) => {
+  const lan = await createAccount(request, 'Lan');
+  const res = await request.post('/api/assistant/chat', { headers: lan.headers, data: { message: UNREACHABLE, requestId: randomUUID() } });
+  expect(res.status()).toBe(503);
+  await logIn(page, E2E_ADMIN.email);
+  await page.goto('/admin/errors');
+  await expect(page.getByRole('heading', { level: 1, name: 'Lỗi' })).toBeVisible();
+  const failed = page.getByRole('region', { name: /^Yêu cầu thất bại/ });
+  const group = failed.getByRole('row').filter({ hasText: 'AGENT_UNAVAILABLE · TypeError' }); // other specs add to this group at the same time: the row is there, the count is not asserted
+  await expect(group).toHaveCount(1);
+  await expect(group).toContainText('Web');
+  await page.screenshot({ path: testInfo.outputPath('errors.png'), fullPage: true });
+
+  await group.getByRole('link', { name: /^Xem trace/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Trace' })).toBeVisible();
+  const url = new URL(page.url());
+  expect([url.searchParams.get('status'), url.searchParams.get('reason')]).toEqual(['AGENT_UNAVAILABLE', 'TypeError']);
+  expect(url.searchParams.get('from')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  const search = page.getByRole('search', { name: 'Bộ lọc trace' });
+  await expect(search.getByLabel('Trạng thái')).toHaveValue('AGENT_UNAVAILABLE'); // the group's filter is in the form
+  await search.getByLabel('Email người dùng').fill(lan.email); // every spec writes traces into the same server: this one's own account tells it from the others
+  await search.getByRole('button', { name: 'Lọc', exact: true }).click();
+  const table = page.getByRole('region', { name: 'Số trace tìm thấy: 1' });
+  await expect(table.getByRole('button', { name: UNREACHABLE })).toBeVisible();
+});
+
+test('TC-F16-43 /admin/health shows every part with its word, the live check and the 24-hour strips, and no banner while checks arrive', async ({ page }, testInfo) => {
+  await logIn(page, E2E_ADMIN.email);
+  await page.goto('/admin/health');
+  await expect(page.getByRole('heading', { level: 1, name: 'Tình trạng' })).toBeVisible();
+  const now = page.getByRole('region', { name: 'Bây giờ' });
+  for (const part of ['Express', 'MongoDB', 'Trợ lý (qua địa chỉ công khai)']) await expect(now.locator('div', { has: page.getByRole('heading', { name: part }) }).filter({ hasText: 'Ổn' }).first()).toBeVisible();
+  await expect(now.getByText('Trên máy GPU: Ổn')).toBeVisible(); // the GPU host's own line, from the newest row
+  await expect(now.getByText('Không rõ')).toHaveCount(0);
+  const history = page.getByRole('region', { name: 'Lịch sử 24 giờ' });
+  await expect(history.getByText(/^Express, 24 giờ qua: \d+ ổn, 0 một phần, 0 lỗi, \d+ không có dữ liệu$/)).toBeVisible();
+  // The tunnel died for 20 minutes an hour ago (the rows e2e-server.js writes): the public address has red boxes, the agent on the GPU host none.
+  await expect(history.getByText(/^Trợ lý \(qua địa chỉ công khai\), 24 giờ qua: \d+ ổn, \d+ một phần, [1-9]\d* lỗi/)).toBeVisible();
+  await expect(history.getByText(/^Trợ lý trên máy GPU, 24 giờ qua: \d+ ổn, 0 một phần, 0 lỗi/)).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0); // checks arrive every 20 s: no "no data" banner
+  await page.screenshot({ path: testInfo.outputPath('health.png'), fullPage: true });
+});
+
+test('TC-F16-21 the Errors and Health pages at phone and desktop widths in light and dark: no sideways scroll and no axe violation', async ({ page, request }) => {
+  const lan = await createAccount(request, 'Lan');
+  await request.post('/api/assistant/chat', { headers: lan.headers, data: { message: UNREACHABLE, requestId: randomUUID() } });
+  await logIn(page, E2E_ADMIN.email);
+  const found: string[] = [];
+  for (const [width, height, scheme] of [[1280, 800, 'light'], [1280, 800, 'dark'], [375, 812, 'light'], [375, 812, 'dark']] as const) {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const [path, heading, ready] of [['/admin/errors', 'Lỗi', /^Yêu cầu thất bại/], ['/admin/health', 'Tình trạng', 'Lịch sử 24 giờ']] as const) {
+      await page.goto(path);
+      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+      await expect(page.getByRole('region', { name: ready })).toBeVisible();
+      expect(await noHorizontalScroll(page), `${width} ${scheme} ${path}`).toBe(true);
+      found.push(...(await violations(page)).map((v) => `${width} ${scheme} ${path} ${v}`));
+    }
+  }
+  expect(found).toEqual([]);
 });

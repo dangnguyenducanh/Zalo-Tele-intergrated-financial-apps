@@ -5,4 +5,6 @@ export const adminRoutes: RouteObject[] = [
   { path: '/admin/users', lazy: async () => ({ Component: (await import('./AdminUsersPage')).default }) },
   { path: '/admin/categories', lazy: async () => ({ Component: (await import('./AdminCategoriesPage')).default }) },
   { path: '/admin/traces', lazy: async () => ({ Component: (await import('./TracesPage')).default }) },
+  { path: '/admin/errors', lazy: async () => ({ Component: (await import('./ErrorsPage')).default }) },
+  { path: '/admin/health', lazy: async () => ({ Component: (await import('./HealthPage')).default }) },
 ];

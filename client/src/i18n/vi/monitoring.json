@@ -3,6 +3,7 @@
   "copy": "Sao chép",
   "copied": "Đã sao chép",
   "copyFailed": "Không sao chép được",
+  "refresh": "Làm mới",
   "traces": {
     "title": "Trace",
     "intro": "Mỗi lần trợ lý được gọi để trả lời một câu hỏi, đọc một ảnh hoá đơn hay gợi ý một danh mục đều để lại một trace. Chỉ quản trị viên xem được, kèm nội dung câu hỏi và câu trả lời.",
@@ -223,6 +224,84 @@
         "confirm": "(trả lời một thẻ xác nhận)"
       },
       "node": "lượt này"
+    }
+  },
+  "errors": {
+    "title": "Lỗi",
+    "intro": "Các yêu cầu gửi tới trợ lý đã thất bại, gom theo nguyên nhân, và các bước bị lỗi trong khi yêu cầu vẫn được trả lời (ví dụ mô hình quá chậm nên quy tắc trả lời thay). Dữ liệu lấy từ các trace.",
+    "range": {
+      "label": "Khoảng thời gian",
+      "24h": "24 giờ qua",
+      "7d": "7 ngày qua",
+      "30d": "30 ngày qua"
+    },
+    "cards": {
+      "errors": "Số lỗi",
+      "rate": "Tỉ lệ lỗi",
+      "top": "Nhóm lỗi nhiều nhất",
+      "topNone": "Chưa có nhóm nào",
+      "topCount_one": "{{count}} lần",
+      "topCount_other": "{{count}} lần"
+    },
+    "none": "Không có lỗi trong khoảng thời gian này.",
+    "failed": {
+      "title": "Yêu cầu thất bại",
+      "intro": "Trạng thái và lý do mà yêu cầu kết thúc.",
+      "caption_one": "Yêu cầu thất bại: {{count}} nhóm",
+      "caption_other": "Yêu cầu thất bại: {{count}} nhóm",
+      "empty": "Không có yêu cầu nào thất bại."
+    },
+    "degraded": {
+      "title": "Bước bị lỗi nhưng yêu cầu vẫn được trả lời",
+      "intro": "Một bước của trợ lý lỗi (mô hình quá chậm, một công cụ báo lỗi) và các quy tắc trả lời thay.",
+      "caption_one": "Bước lỗi nhưng yêu cầu vẫn trả lời: {{count}} nhóm",
+      "caption_other": "Bước lỗi nhưng yêu cầu vẫn trả lời: {{count}} nhóm",
+      "empty": "Không có bước nào lỗi."
+    },
+    "columns": {
+      "cause": "Nguyên nhân",
+      "count": "Số lần",
+      "firstSeen": "Thấy lần đầu",
+      "lastSeen": "Thấy lần cuối",
+      "channels": "Kênh",
+      "traces": "Trace"
+    },
+    "seeTraces": "Xem trace"
+  },
+  "health": {
+    "title": "Tình trạng",
+    "intro": "Express, MongoDB, trợ lý (qua địa chỉ công khai mà người dùng đi qua), vLLM và embedder, kiểm tra mỗi phút từ máy GPU, cộng một lần kiểm tra trực tiếp mỗi khi mở trang này.",
+    "now": "Bây giờ",
+    "history": "Lịch sử 24 giờ",
+    "states": {
+      "ok": "Ổn",
+      "down": "Lỗi",
+      "unknown": "Không rõ"
+    },
+    "parts": {
+      "express": "Express",
+      "mongo": "MongoDB",
+      "agent": "Trợ lý (qua địa chỉ công khai)",
+      "agentLocal": "Trợ lý trên máy GPU",
+      "vllm": "vLLM (mô hình)",
+      "embedder": "Embedder (bge-m3)"
+    },
+    "lastGood": "Lần ổn gần nhất: {{time}}",
+    "neverGood": "Chưa có lần nào ổn",
+    "onGpuHost": "Trên máy GPU: {{state}}",
+    "checkedAt": "kiểm tra lúc {{time}}",
+    "boxes": {
+      "ok": "Ổn",
+      "partial": "Một phần",
+      "down": "Lỗi",
+      "none": "Không có dữ liệu"
+    },
+    "uptime": "24 giờ {{h24}} · 7 ngày {{d7}}",
+    "summary": "{{part}}, 24 giờ qua: {{ok}} ổn, {{partial}} một phần, {{down}} lỗi, {{none}} không có dữ liệu",
+    "banner": {
+      "no_data": "Không có dữ liệu từ máy GPU từ {{time}}",
+      "noDataEver": "Chưa nhận được dữ liệu nào từ máy GPU",
+      "agent_down": "Trợ lý không trả lời từ {{time}}. Hãy kiểm tra đường hầm và máy GPU."
     }
   }
 }

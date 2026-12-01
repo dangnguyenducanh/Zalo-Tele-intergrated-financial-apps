@@ -19,6 +19,8 @@
     "adminUsers": "Quản trị người dùng",
     "adminCategories": "Danh mục mặc định",
     "adminTraces": "Trace",
+    "adminErrors": "Lỗi",
+    "adminHealth": "Tình trạng",
     "more": "Thêm",
     "moreTitle": "Các mục khác"
   },
