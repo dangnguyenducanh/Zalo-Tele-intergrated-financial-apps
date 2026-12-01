@@ -50,7 +50,7 @@ const SKILL_BODY = {
   triggers: ['thu chi'],
   pairs: [],
   followups: [{ vi: 'Còn tháng trước?', en: 'And last month?' }, { vi: 'Theo danh mục?', en: 'By category?' }],
-  templates: { vi: { answer: 'Tháng này: {{x}}', sources: 'Nguồn: giao dịch' }, en: { answer: 'This month: {{x}}', sources: 'Source: transactions' } },
+  templates: { vi: { answer: 'Thu chi {period}:\n{facts}', sources: 'Giao dịch đã xác nhận {range}' }, en: { answer: 'Income and spending {period}:\n{facts}', sources: 'Confirmed transactions {range}' } },
   maxSteps: 4,
 };
 const zero = (kind, key, body) => ({ kind, key, version: 0, body, active: false, note: null, authorId: null, createdAt: new Date() });

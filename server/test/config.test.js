@@ -47,7 +47,7 @@ const versions = () => mongoose.connection.collection('agentConfigVersions');
 const at = (minute) => new Date(Date.UTC(2026, 11, 1, 3, minute));
 const zero = (kind, key, body) => ({ kind, key, version: 0, body, active: false, note: null, authorId: null, createdAt: at(0) });
 const saved = (kind, key, version, body, extra = {}) => ({ kind, key, version, body, active: false, note: `ghi chú ${version}`, authorId: null, createdAt: at(version * 10), ...extra });
-const SKILL = { enabled: true, description: 'Số dư ví', examples: ['momo còn bao nhiêu'], triggers: ['số dư'], pairs: [], followups: [{ vi: 'a', en: 'a' }, { vi: 'b', en: 'b' }], templates: { vi: { answer: 'x', sources: 'y' }, en: { answer: 'x', sources: 'y' } }, maxSteps: 4 };
+const SKILL = { enabled: true, description: 'Số dư ví', examples: ['momo còn bao nhiêu'], triggers: ['số dư'], pairs: [], followups: [{ vi: 'a', en: 'a' }, { vi: 'b', en: 'b' }], templates: { vi: { answer: 'Số dư {period}:\n{facts}', sources: 'Giao dịch đã xác nhận {range}' }, en: { answer: 'Balance {period}:\n{facts}', sources: 'Confirmed transactions {range}' } }, maxSteps: 4 };
 
 // What the agent writes on start (version 0) and what it keeps in agentSkills and agentTools, so the pages can show them with Express reading Mongo only.
 async function seed() {
@@ -144,7 +144,7 @@ describe('TC-F16-60 the lists and the versions are read from Mongo', () => {
     expect((await admin.get('/admin/config/prompt/generate_answer.vi/versions')).body).toMatchObject({ activeVersion: 1 });
     const skill = (await admin.get('/admin/config/skill/so_du_vi/versions')).body;
     expect(skill.items).toHaveLength(1);
-    expect(skill.items[0].body.templates.vi).toEqual({ answer: 'x', sources: 'y' }); // a skill's templates are read from version 0: agentSkills does not hold them
+    expect(skill.items[0].body.templates.vi).toEqual({ answer: 'Số dư {period}:\n{facts}', sources: 'Giao dịch đã xác nhận {range}' }); // a skill's templates are read from version 0: agentSkills does not hold them
   });
 
   test('TC-F16-60 an unknown key is 404 NOT_FOUND; a bad kind or key is 400 VALIDATION_ERROR', async () => {

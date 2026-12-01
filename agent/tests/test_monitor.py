@@ -56,9 +56,9 @@ def state(tmp_path):
     return tmp_path
 
 
-def make(state, fake=None, rows=None, **settings):
+def make(state, fake=None, rows=None, at=AT, **settings):
     clock = iter(x / 10 for x in range(0, 1000, 1))  # perf_counter: each reading is 0.1 s later
-    return Monitor(MonitorSettings(mongodb_uri_agent='unused', prod_url=PROD, state_dir=str(state), **settings), rows if rows is not None else Rows(), http=fake or Fake(), now=lambda: AT, clock=lambda: next(clock))
+    return Monitor(MonitorSettings(mongodb_uri_agent='unused', prod_url=PROD, state_dir=str(state), **settings), rows if rows is not None else Rows(), http=fake or Fake(), now=lambda: at, clock=lambda: next(clock))
 
 
 # ---- TC-F16-40: one row per cycle ----
@@ -91,18 +91,32 @@ def test_agent_public_is_unknown_when_the_route_answers_not_configured(state):
     assert row['parts']['agentPublic'] == 'unknown' and row['parts']['agentLocal'] == 'ok'
 
 
-def test_healed_is_the_newest_heal_time_that_no_earlier_row_recorded(state):
-    """TC-F16-40 a row's healed is the newest time in the heal state file (a read-only mount) that no earlier row recorded, and the next row has none"""
+def test_healed_is_the_newest_heal_time_since_the_start_that_no_earlier_row_recorded(state):
+    """TC-F16-40 a row's healed is the newest time in the heal state file (a read-only mount) that is later than monitor's start and that no earlier row recorded, and the next row has none"""
     monitor = make(state)
     assert 'healed' not in monitor.cycle()  # no file yet: the heal script has never healed
-    (state / 'healed').write_text('2026-12-01T01:00:00Z\n2026-12-01T02:30:00Z\n')
+    (state / 'healed').write_text('2026-12-01T03:05:00Z\n2026-12-01T03:30:00Z\n')
     first = monitor.cycle()
-    assert first['healed'] == datetime(2026, 12, 1, 2, 30, tzinfo=timezone.utc)
+    assert first['healed'] == datetime(2026, 12, 1, 3, 30, tzinfo=timezone.utc)
     assert 'healed' not in monitor.cycle()  # recorded once
     with (state / 'healed').open('a') as file:
-        file.write('2026-12-01T02:45:00Z\nnot a time\n')
-    assert monitor.cycle()['healed'] == datetime(2026, 12, 1, 2, 45, tzinfo=timezone.utc)
+        file.write('2026-12-01T03:45:00Z\nnot a time\n')
+    assert monitor.cycle()['healed'] == datetime(2026, 12, 1, 3, 45, tzinfo=timezone.utc)
     assert 'healed' not in monitor.cycle()
+
+
+def test_a_restart_does_not_bring_an_old_heal_back(state):
+    """TC-F16-40 The heal file keeps every heal: a monitor that starts with heals of days ago in it copies none of them into its rows, and still records the first heal that happens after it started"""
+    (state / 'healed').write_text('2026-11-27T10:00:00Z\n2026-11-30T23:59:00Z\n2026-12-01T02:59:59Z\n')  # all before this start (03:00 on 1 December)
+    rows = Rows()
+    monitor = make(state, rows=rows)
+    assert all('healed' not in monitor.cycle() for _ in range(3))
+    with (state / 'healed').open('a') as file:
+        file.write('2026-12-01T03:20:00Z\n')  # a heal while monitor runs
+    assert monitor.cycle()['healed'] == datetime(2026, 12, 1, 3, 20, tzinfo=timezone.utc)
+    assert 'healed' not in monitor.cycle() and ['healed' in row for row in rows.inserted] == [False, False, False, True, False]
+    again = make(state, rows=Rows(), at=AT + timedelta(minutes=30))  # monitor restarts at 03:30: the file still holds the heal of 03:20, which is before this start
+    assert all('healed' not in again.cycle() for _ in range(2))
 
 
 def test_a_missing_or_unreadable_state_dir_is_no_news_and_stops_nothing(tmp_path):
@@ -196,21 +210,24 @@ def test_the_log_holds_states_and_error_classes_and_never_a_url(state, caplog):
 # ---- the command line and the settings ----
 
 def test_monitor_answers_help_and_refuses_bad_settings_naming_the_variable(capsys):
-    """TC-F16-69 python -m agent.monitor --help prints the usage; a missing or wrong setting stops it with a message that names the variable and never its value"""
+    """TC-F16-69 python -m agent.monitor --help prints the usage; a missing or wrong setting is said once, naming the variable and never its value, and then it waits instead of exiting (restart: unless-stopped would restart an exit for ever)"""
+    waits = []
     with pytest.raises(SystemExit) as out:
-        main(['--help'], {})
+        main(['--help'], {}, wait=lambda: waits.append(1))
     assert out.value.code == 0 and 'usage: python -m agent.monitor' in capsys.readouterr().out
     with pytest.raises(SystemExit) as bad:
-        main(['--nope'], {})
+        main(['--nope'], {}, wait=lambda: waits.append(1))
     assert bad.value.code == 2 and 'usage:' in capsys.readouterr().err
-    assert main([], {}) == 1
-    assert 'MONGODB_URI_AGENT and PROD_URL must be set' in capsys.readouterr().err
+    assert waits == []
+    assert main([], {}, wait=lambda: waits.append(1)) == 1
+    assert 'MONGODB_URI_AGENT and PROD_URL must be set' in capsys.readouterr().err and waits == [1]  # said once, then it waits
     secret = mongo_uri('agent', 'PASTE_SENTINEL-pw', '127.0.0.1:1', 'finance')  # built, not written out: the secret scan (TC-NF-05) reads a connection string with a password
     for env, text in [({'MONGODB_URI_AGENT': 'not a uri SENTINEL-pw', 'PROD_URL': PROD}, 'MONGODB_URI_AGENT is not'), ({'MONGODB_URI_AGENT': secret, 'PROD_URL': 'ftp://x'}, 'PROD_URL must be an http'),
                       ({'MONGODB_URI_AGENT': secret, 'PROD_URL': PROD, 'AGENT_LOCAL_PORT': 'abc'}, 'AGENT_LOCAL_PORT must be a port')]:
-        assert main([], env) == 1
+        assert main([], env, wait=lambda: waits.append(1)) == 1
         err = capsys.readouterr().err
         assert text in err and 'SENTINEL' not in err
+    assert main(['--once'], {}, wait=lambda: waits.append('no')) == 1 and 'no' not in waits  # a one-off check exits with the problem: nothing to keep alive
     with pytest.raises(ConfigError):
         MonitorSettings.from_env({'MONGODB_URI_AGENT': secret})
 

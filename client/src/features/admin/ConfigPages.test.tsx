@@ -18,7 +18,7 @@ const SKILL: SkillBody = {
   triggers: ['số dư', 'còn bao nhiêu'],
   pairs: [{ entity: 'wallet', phrases: ['ví của tôi'] }],
   followups: [{ vi: 'Còn tuần trước?', en: 'And last week?' }, { vi: 'Ví khác?', en: 'Other wallets?' }],
-  templates: { vi: { answer: 'Số dư: {{x}}', sources: 'Nguồn: ví' }, en: { answer: 'Balance: {{x}}', sources: 'Source: wallets' } },
+  templates: { vi: { answer: 'Số dư {period}:\n{facts}', sources: 'Giao dịch đã xác nhận {range}' }, en: { answer: 'Balance {period}:\n{facts}', sources: 'Confirmed transactions {range}' } },
   maxSteps: 4,
 };
 const version = (n: number, body: ConfigBody, more: Partial<ConfigVersion> = {}): ConfigVersion => ({ version: n, body, active: false, note: n ? `ghi chú ${n}` : null, authorId: n ? 'a1' : null, authorName: n ? 'Minh Quản Trị' : null, createdAt: at(n), ...more });
@@ -260,7 +260,7 @@ test('TC-F16-66 a skill: its fields are inputs, its code, mode and tools are rea
   expect(description).toHaveValue('Số dư của từng ví');
   expect(screen.getByRole('textbox', { name: 'Ví dụ câu hỏi' })).toHaveValue('momo còn bao nhiêu\nsố dư ví');
   expect(screen.getByRole('textbox', { name: 'Từ khoá kích hoạt' })).toHaveValue('số dư\ncòn bao nhiêu');
-  expect(screen.getByRole('textbox', { name: 'Câu trả lời (tiếng Việt)' })).toHaveValue('Số dư: {{x}}');
+  expect(screen.getByRole('textbox', { name: 'Câu trả lời (tiếng Việt)' })).toHaveValue('Số dư {period}:\n{facts}');
   expect(screen.getByRole('spinbutton', { name: 'Số bước tối đa' })).toHaveValue(4);
   const readOnly = screen.getByRole('heading', { name: 'Chỉ xem (nằm trong code)' }).closest('div')!;
   expect(readOnly).toHaveTextContent('pipeline');
@@ -275,6 +275,17 @@ test('TC-F16-66 a skill: its fields are inputs, its code, mode and tools are rea
   await waitFor(() => expect(posts).toHaveLength(1));
   expect(posts[0]).toEqual({ path: 'skill/so_du_vi', body: { body: { ...SKILL, description: 'Số dư của từng ví (đã sửa)' } } }); // every editable field, and only those
   expect(Object.keys((posts[0]!.body.body as object))).toEqual(['enabled', 'description', 'examples', 'triggers', 'pairs', 'followups', 'templates', 'maxSteps']);
+});
+
+test('TC-F16-66 the template fields say which placeholders are filled in and which one is required, in vi and en; the stand-in template is a real one with {facts}', async () => {
+  renderApp('/admin/skills?key=so_du_vi');
+  const answer = await screen.findByRole('textbox', { name: 'Câu trả lời (tiếng Việt)' });
+  expect(answer).toHaveValue('Số dư {period}:\n{facts}'); // a real template, not a stand-in with no {facts}
+  expect(answer).toHaveAccessibleDescription('Chỗ được điền: {period}, {facts}, {filter} (kỳ, các dòng số liệu, danh mục hoặc ví nhắc tới). Phải có {facts}.');
+  expect(screen.getByRole('textbox', { name: 'Dòng nguồn (tiếng Việt)' })).toHaveAccessibleDescription('Chỗ được điền: {range} (những ngày đã đọc).');
+  await i18n.changeLanguage('en');
+  expect(screen.getByRole('textbox', { name: 'Answer (English)' })).toHaveAccessibleDescription('Filled in: {period}, {facts}, {filter} (the period, the lines of figures, the categories or wallets named). {facts} must be there.');
+  expect(screen.getByRole('textbox', { name: 'Sources line (English)' })).toHaveAccessibleDescription('Filled in: {range} (the days that were read).');
 });
 
 test('TC-F16-66 a skill\'s pairs and follow-up chips can be added and removed, and a refused draft shows the agent\'s reason', async () => {
@@ -348,6 +359,19 @@ test('TC-F16-66 a failed list shows the Retry banner and Retry asks again; an un
   renderApp('/admin/prompts');
   await user.click(await screen.findByRole('button', { name: 'Thử lại' }));
   expect(await screen.findByRole('button', { name: 'decide.vi' })).toBeInTheDocument();
+  expect(calls).toBe(2);
+});
+
+test('TC-F16-66 a phone opens /admin/prompts?key=decide.vi (no list on screen) and the list request fails: the error with Retry, never a skeleton for ever; Retry loads the editor', async () => {
+  const user = userEvent.setup();
+  let calls = 0;
+  server.use(http.get('*/api/admin/config/prompt', () => (++calls === 1 ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x' } }, { status: 500 }) : HttpResponse.json({ items: items.prompt }))));
+  renderApp('/admin/prompts?key=decide.vi');
+  const retry = await screen.findByRole('button', { name: 'Thử lại' });
+  expect(screen.getByText('Đã có lỗi xảy ra. Vui lòng thử lại.')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Đang tải…')).not.toBeInTheDocument(); // no skeleton
+  await user.click(retry);
+  expect(await screen.findByRole('textbox', { name: 'Nội dung' })).toHaveValue('Bạn chọn kỹ năng.');
   expect(calls).toBe(2);
 });
 

@@ -16,6 +16,7 @@ from agent.embedder import FakeEmbedder
 from agent.setup import main as setup_main
 from agent.skills import load_skills
 from agent.tools import default_registry
+from agent.trace import Trace
 from agent.versions import ConfigInvalid, ConfigStore, NotFound
 from fake_vllm import FakeVllm
 from turn_helpers import ask, make_user, seed_stats
@@ -134,6 +135,74 @@ def test_a_skill_draft_with_a_bad_field_fails_the_skill_schema_and_only_the_edit
     assert check({**SKILL_BODY, 'code': 'so_du_vi', 'mode': base['mode'], 'tools': base['tools']}) == check(SKILL_BODY)  # the same code, mode and tools as the YAML are not a change
     # A draft that holds only the field it changes keeps the others of the active version.
     assert check({'enabled': False})['description'] == SKILL_BODY['description'] and check({'enabled': False})['enabled'] is False
+
+
+BAD_TEMPLATES = [
+    ('a name nothing fills', 'Số dư {nope}: {facts}'), ('an unclosed brace', 'Số dư {facts'), ('a numbered placeholder', 'Số dư {0} {facts}'), ('an attribute of the figures', 'Số dư {facts.__class__}'),
+    ('a stray }', 'Số dư }'), ('no {facts}: the answer would drop the figures', 'Không có số liệu'), ('a conversion', 'Số dư {facts!r}'), ('a format spec', 'Số dư {facts:>10}'),
+    ('empty braces', 'Số dư {} {facts}'), ('an index', 'Số dư {facts[0]}'),
+]
+
+
+@pytest.mark.parametrize('why,bad', BAD_TEMPLATES, ids=[why for why, _ in BAD_TEMPLATES])
+def test_an_answer_template_that_cannot_be_filled_is_refused_with_its_path_and_saves_nothing(desk, why, bad):
+    """TC-F16-56 An answer template with a name nothing fills, an unclosed or stray brace, a numbered or empty placeholder, an attribute, index, conversion or format spec, or no {facts} is refused as 422 CONFIG_INVALID naming templates.<lang>.answer, and nothing is saved (so no routed question can turn into a 500)"""
+    body = json.loads(json.dumps(SKILL_BODY))
+    body['templates']['vi']['answer'] = bad
+    before = rows(desk)
+    response = desk.client.post('/v1/config', json={'kind': 'skill', 'key': 'so_du_vi', 'body': body, 'authorId': str(AUTHOR)}, headers=desk.auth)
+    assert response.status_code == 422 and response.json()['error']['code'] == 'CONFIG_INVALID', why
+    error = response.json()['error']
+    assert 'templates.vi.answer' in error['message'] and error['details'][0]['field'] == 'templates.vi.answer'
+    assert 'SENTINEL' not in response.text and bad not in error['message']  # the reason says what is wrong, never repeats the text
+    assert rows(desk) == before
+    assert prompts.version('decide.vi') == 0 and desk.app.state.deps.skills['so_du_vi'] == FILES['so_du_vi']
+
+
+@pytest.mark.parametrize('lang,part,bad', [('vi', 'sources', 'Nguồn {facts} {range}'), ('en', 'sources', 'Source {range'), ('en', 'sources', 'Source {period}'), ('en', 'answer', '{filter}: {facts} {when}')],
+                         ids=['{facts} in sources', 'unclosed in en sources', '{period} in sources', '{when} in en answer'])
+def test_a_sources_template_holds_only_range_and_each_language_is_checked(desk, lang, part, bad):
+    """TC-F16-56 A sources template may hold only {range}; the English templates are checked like the Vietnamese ones; the reason names templates.<lang>.<part>"""
+    body = json.loads(json.dumps(SKILL_BODY))
+    body['templates'][lang][part] = bad
+    response = desk.client.post('/v1/config', json={'kind': 'skill', 'key': 'so_du_vi', 'body': body, 'authorId': str(AUTHOR)}, headers=desk.auth)
+    assert response.status_code == 422 and response.json()['error']['details'][0]['field'] == f'templates.{lang}.{part}'
+    assert rows(desk, version={'$gt': 0}) == []
+
+
+def test_every_shipped_template_passes_the_check_and_the_loader_holds_the_files_to_it(desk):
+    """TC-F16-56 The version-0 rows made from the shipped files pass the same check a draft does, and a YAML with a template that cannot be filled stops the load like any other bad skill file"""
+    for code, skill in FILES.items():
+        assert desk.config.check('skill', code, skill_files.editable(skill)) == skill_files.editable(skill), code
+    zero = {one['key']: one for one in rows(desk, kind='skill', version=0)}
+    for code in FILES:
+        assert desk.config.check('skill', code, zero[code]['body']) == zero[code]['body'], code
+    raw = skill_files.raw_of(FILES['so_du_vi'])
+    raw['templates'] = {'vi': {**raw['templates']['vi'], 'answer': 'Số dư {nope} {facts}'}, 'en': raw['templates']['en']}
+    with pytest.raises(ValueError, match=r'templates\.vi\.answer'):
+        skill_files.build_skill(raw, 'so_du_vi.yaml', REGISTRY, 'so_du_vi')
+
+
+def test_the_names_a_template_may_hold_are_the_ones_graph_py_fills():
+    """TC-F16-56 The placeholders the check allows are exactly the keyword arguments graph.py gives template['answer'].format and template['sources'].format (so a name added to one and not the other fails here)"""
+    import ast
+    from pathlib import Path
+
+    tree = ast.parse((Path(__file__).resolve().parents[1] / 'graph.py').read_text(encoding='utf-8'))
+    filled = {'answer': set(), 'sources': set()}
+    for node in ast.walk(tree):
+        call = node.func if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'format' else None
+        if call is not None and isinstance(call.value, ast.Subscript) and isinstance(call.value.value, ast.Name) and call.value.value.id == 'template' and isinstance(call.value.slice, ast.Constant):
+            filled[call.value.slice.value] |= {keyword.arg for keyword in node.keywords}
+    assert filled == {'answer': set(skill_files.ANSWER_FIELDS), 'sources': set(skill_files.SOURCES_FIELDS)}
+
+
+def test_a_template_with_a_literal_brace_is_fine_when_it_is_doubled(desk):
+    """TC-F16-56 {{ and }} are literal braces: an answer that holds them and {facts} is accepted and prints the braces"""
+    body = json.loads(json.dumps(SKILL_BODY))
+    body['templates']['vi']['answer'] = 'Số dư {{ví}}: {facts}'
+    assert desk.config.check('skill', 'so_du_vi', body)['templates']['vi']['answer'] == 'Số dư {{ví}}: {facts}'
+    assert 'Số dư {ví}: x' == body['templates']['vi']['answer'].format(period='', facts='x', filter='')
 
 
 def test_a_tools_timeout_is_100_to_60000_and_only_enabled_and_timeout_can_change(desk):
@@ -401,6 +470,34 @@ def test_a_trace_records_the_versions_it_used_after_a_save_a_roll_back_and_a_res
     reload(desk)
     turn()
     assert desk.vllm.requests[0]['messages'][0]['content'] == (base + '\nBản 3.').strip()  # the model really got the edited prompt
+
+
+def test_a_reload_in_the_middle_of_a_turn_does_not_relabel_what_the_turn_already_sent():
+    """TC-F16-64 configVersions holds the version each prompt and the chosen skill had when they were used: a reload before the turn ends changes none of them"""
+    current = {('prompt', 'decide.vi'): 1, ('skill', 'so_du_vi'): 2}
+    trace = Trace('turn', 'turn-1', versions=lambda kind, key: current.get((kind, key), 0))
+
+    class Model:
+        model = 'm'
+
+        def ask(self, task, schema, system, user, deadline, **options):
+            return SimpleNamespace(raw='{}', prompt_tokens=1, completion_tokens=1, value=None)
+
+    mark = trace.begin()
+    trace.recording(Model()).ask('choose', None, prompts.load('decide', 'vi'), 'q', 0)
+    trace.add_span('find_skills', 0.0, 3, {'steps': []}, {'skillCode': 'so_du_vi'}, mark)  # the skill is chosen here
+    current.update({('prompt', 'decide.vi'): 5, ('skill', 'so_du_vi'): 6})  # a reload lands while the turn is still running
+    row = trace.finish(state={'skillCode': 'so_du_vi'})
+    assert row['configVersions'] == {'prompt:decide.vi': 1, 'skill:so_du_vi': 2}
+
+
+def test_the_prompt_key_list_is_read_once():
+    """TC-F16-64 prompts.keys() lists the folder once, so looking a text up on every model call (identify) reads no directory"""
+    prompts.keys()
+    assert prompts.keys() is prompts.keys() and 'decide.vi' in prompts.keys()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(type(prompts.FOLDER), 'glob', lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError('the folder was listed again')))
+        assert prompts.identify(prompts.read_file('decide.vi')) == ['decide.vi'] and prompts.identify('not a prompt') == []
 
 
 def test_a_skill_version_and_the_receipt_prompts_are_in_configversions_too(desk):
