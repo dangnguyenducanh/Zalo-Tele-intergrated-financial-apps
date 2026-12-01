@@ -32,7 +32,7 @@ client/src/
 │   ├── bot/        # BotInboxPage, LinkCard, LinkedAccounts, DraftList, DraftCard, ReceiptUpload, resizeImage.ts, qrCode.ts
 │   ├── link/       # LinkPage: confirm a link that started in the chat (/link)
 │   ├── settings/   # SettingsPage, ProfileForm, PasswordForm, SessionsList, PreferencesForm
-│   ├── admin/      # AdminUsersPage, AdminCategoriesPage, TemplateDialog; TracesPage and its parts (*built, T83 and T84, §5.12*); *planned (§5.12):* ErrorsPage, HealthPage, PromptsPage, SkillsPage and their parts
+│   ├── admin/      # AdminUsersPage, AdminCategoriesPage, TemplateDialog; TracesPage and its parts (*built, T83 and T84, §5.12*); ErrorsPage and HealthPage (*built, T85*); PromptsPage, SkillsPage, ConfigPage, ConfigEditor, SkillForm, VersionList, VersionCompare, SaveConfigDialog (*built, T86*)
 │   └── notFound/   # NotFoundPage
 ├── types/api.ts           # shared types: User, Language, ThemeMode, AuthResponse, RegisterInput, UpdateMeInput, ClaimPreview, ApiError + isApiError()
 ├── i18n/                  # index.ts, errors.ts, format.ts, {vi,en}/<namespace>.json
@@ -66,10 +66,10 @@ client/src/
     /admin/users       → AdminUsersPage
     /admin/categories  → AdminCategoriesPage
     /admin/traces      → TracesPage        (built, T83 and T84, §2.13, §5.12.2)
-    /admin/errors      → ErrorsPage        (planned, §2.13, §5.12.3)
-    /admin/health      → HealthPage        (planned, §2.13, §5.12.4)
-    /admin/prompts     → PromptsPage       (planned, §2.13, §5.12.5)
-    /admin/skills      → SkillsPage        (planned, §2.13, §5.12.5; "Skills & tools")
+    /admin/errors      → ErrorsPage        (built, T85, §2.13, §5.12.3)
+    /admin/health      → HealthPage        (built, T85, §2.13, §5.12.4)
+    /admin/prompts     → PromptsPage       (built, T86, §2.13, §5.12.5)
+    /admin/skills      → SkillsPage        (built, T86, §2.13, §5.12.5; "Skills & tools")
 *                → NotFoundPage
 ```
 
@@ -95,7 +95,7 @@ Pages are lazy-loaded with the route `lazy` option (each feature's `routes.tsx`)
 | *(planned, §2.12)* Email of a pending sign-up (plus the masked address and the name, for "Change it") | `sessionStorage`, **never the password** | `/verify-email` survives a reload in this tab; the password lives only on the server, as a bcrypt hash (§2.12.2 step 4) |
 | *(planned, §2.11)* Assistant drawer open or closed, the text being typed | Local `useState` where the drawer is mounted | The thread itself is server data: RTK Query, tag `AssistantThread` (§5.10.6) |
 
-**RTK Query tags:** `Wallet`, `Category`, `Transaction`, `Budget`, `Stats`, `Draft`, `Session`, `ChatLink`, `AdminUser`, `AdminCategory`. Example: creating a transaction invalidates `Transaction`, `Stats`, `Budget` and `Wallet`, so the dashboard, budget bars and wallet balances update automatically. One more tag, `AssistantThread` (built, §5.10.6), and `Trace` (built, T83: the traces list, a trace and its session). *Planned (§2.13, §5.12.6):* `AdminError`, `AdminHealth`, `AgentConfig`, `ConfigVersion`.
+**RTK Query tags:** `Wallet`, `Category`, `Transaction`, `Budget`, `Stats`, `Draft`, `Session`, `ChatLink`, `AdminUser`, `AdminCategory`. Example: creating a transaction invalidates `Transaction`, `Stats`, `Budget` and `Wallet`, so the dashboard, budget bars and wallet balances update automatically. One more tag, `AssistantThread` (built, §5.10.6), and `Trace` (built, T83: the traces list, a trace and its session). *Built (T85 and T86, §5.12.6):* `AdminError`, `AdminHealth`, `AgentConfig`, `ConfigVersion`.
 
 **Token handling (`baseQueryWithRefresh`):**
 
@@ -499,13 +499,17 @@ Keys and wording are left to the builder (§2.12.6), in vi and en. The email its
 3. **Resend on step 2 of `/forgot-password`:** §2.12 has no reset-resend endpoint, so it calls `forgot` again. Confirm that this is meant.
 4. **Sign-up on the way to `/link`:** §5.9.8 item 5 asks whether `RegisterPage` honours `state.from`; the same applies after `/verify-email`.
 
-## 5.12 Admin monitoring: traces, errors, health, prompts and skills (planned, §2.13)
+## 5.12 Admin monitoring: traces, errors, health, prompts and skills (built, §2.13)
 
-Five admin pages for the agent service: `/admin/traces`, `/admin/errors`, `/admin/health`, `/admin/prompts`, `/admin/skills` ("Skills & tools"). Behaviour is in [02-features.md §2.13.3 and §2.13.4](02-features.md); endpoints in [04-backend.md §4.4](04-backend.md) ("Admin monitoring"). Component, hook and key names below are proposals; wording not given by §2.13 is the builder's, in vi and en. Built as two bundles, one PR each (§2.13.7; docs/08 §8.7.3): B-MON-1 (traces, then the message panel and routing scores: **built**) and B-MON-2 (errors and health, then prompts and skills: planned). Only `/admin/traces` is built; the rest of this section is **planned**.
+Five admin pages for the agent service: `/admin/traces`, `/admin/errors`, `/admin/health`, `/admin/prompts`, `/admin/skills` ("Skills & tools"). Behaviour is in [02-features.md §2.13.3 and §2.13.4](02-features.md); endpoints in [04-backend.md §4.4](04-backend.md) ("Admin monitoring"). Component, hook and key names below are proposals; wording not given by §2.13 is the builder's, in vi and en. Built as two bundles, one PR each (§2.13.7; docs/08 §8.7.3): B-MON-1 (traces, then the message panel and routing scores: **built**) and B-MON-2 (errors and health, then prompts and skills: planned). All five pages are built: `/admin/traces` (B-MON-1), `/admin/errors` and `/admin/health` (T85) and `/admin/prompts` and `/admin/skills` (T86); "As built" below says what the builder chose.
 
 ### 5.12.1 Routes, menu and files
 
 **Built (B-MON-1, T83 and T84): `/admin/traces`** with its list, detail, Routing view and message panel, the `Trace` tag, the nav entry (`nav.adminTraces`, an `Activity` icon) and the `monitoring` namespace. What the builder chose: the files are `TracesPage`, `TraceFilters`, `TraceList`, `TraceDetail` (the header and "config used" are inside it), `TraceTimeline`, `SpanCard`, `JsonBox`, `RoutingView`, `MessagePanel` (its four tabs are inside it) and `traceParts` (the status chip, the ms) and `traceUtils` (the date, the JSON text); the types are in `adminApi.ts` with the other admin types; the tab names Input · Output · Prompt · Retrieval · Tools and Chat · Request · Actions · Session are the same in Vietnamese and English; the Chat tab has its own read-only bubble and does **not** reuse the drawer's, because the drawer's confirm card has Đồng ý / Thôi buttons that an admin must never be able to press; a trace's detail sits under the filters next to the list from `md` up and replaces it below (a Back button); the message panel is under the header and above the timeline; a card's JSON shows a `đã cắt` chip when the agent cut a text. Everything else in this section is planned.
+
+**As built (B-MON-2, T85 and T86).**
+- **Errors and Health (T85).** `ErrorsPage` has a range select (24 hours, 7 or 30 days; 24 hours sends nothing and takes the API's default, the others send `from` worked out when picked or refreshed), the three cards, one table per kind inside a region named by its caption, and the "Xem trace / See traces" link of each group, whose accessible name starts with its text (`Xem trace: <cause>`); the link carries `status` + `reason` or `node` + `reason` and the range as Vietnam days. `HealthPage` asks again every time it opens (`refetchOnMountOrArgChange`) and has a Refresh button; the strip is `aria-hidden` and each part has its text summary below it ("Express, 24 giờ qua: 287 ổn, 1 một phần, 0 lỗi, 0 không có dữ liệu"), every box has the time and its word as a `title`, the `agentLocal` strip is shown too, and the heal line (the API's `healed`) shows when the tunnel was last healed.
+- **Prompts and Skills & tools (T86).** One shared `ConfigPage` (the two pages are thin wrappers) lists the keys and opens `ConfigEditor` for the chosen one, side by side from `md` up and one at a time below it (a Back button); the keys of a skill and a tool list sit in two regions and `?kind=tool` picks the tool list. `enabled` is a switch in the list: turning it saves a version at once (a partial body `{enabled}` that the agent lays over the version in use), with no dialog. `ConfigEditor` shows what cannot be edited (a skill's mode and tools, a tool's description, parameters, sideEffect and the skills that use it) above the form; `SkillForm` has the editable fields only (lists are one item a line); a prompt over 20,000 characters, a timeout outside 100 to 60,000 ms and `maxSteps` outside 1 to 8 are stopped before the call, everything else is the agent's `CONFIG_INVALID`. Save opens `SaveConfigDialog` (the note, the eval warning tied by `aria-describedby`) for a change of text; a draft that changes only `enabled` saves at once. `VersionList` (a list, newest first, version 0 `v0, từ code` last) has View, Roll back (`aria-label` "Roll back v2") and, on version 0, "Đặt lại theo code / Reset to code"; `VersionCompare` is line by line with a sign and a hidden word for a screen reader on each changed line. The line "có hiệu lực trong vòng 60 giây" is always on the page.
 
 - **Routes** (§5.2): five more entries in `adminRoutes` of `client/src/features/admin/routes.tsx`, each `lazy: async () => ({ Component: (await import('./TracesPage')).default })` like the two today, inside `<AdminRoute>` (403 screen for a non-admin; the API answers 403 as well). A page's code loads only when opened.
 - **Menu:** `navItems.tsx` gets five `adminOnly` entries after the two admin ones: Trace · Lỗi · Tình trạng · Prompt · Kỹ năng & công cụ in vi, Traces · Errors · Health · Prompts · Skills & tools in en (`nav.adminTraces`, `nav.adminErrors`, `nav.adminHealth`, `nav.adminPrompts`, `nav.adminSkills` in `common`; Lucide icons from `components/icons.ts`, the builder's choice). Below `md` they appear in the `Thêm` / `More` sheet with the other pages.
@@ -595,5 +599,5 @@ A new `monitoring` namespace (`import.meta.glob` picks it up; the builder may sp
 1. ~~Which filter does "See traces" use for a degraded group?~~ **Answered (§2.13.3): the list filters by `reason` and by degraded `node`.**
 2. ~~Does `enabled` on a skill or tool save at once, and does it show the eval warning?~~ **Answered (§2.13.4): it saves a version at once, with no note and no warning; editing text asks and warns.**
 3. ~~Does Reset to code ask for confirmation?~~ **Answered (§2.13.4): no, roll back and reset are one click.**
-4. Does the health page refresh by itself, or only on open and on a button? (Not in §2.13: it runs one live check on open.)
+4. ~~Does the health page refresh by itself, or only on open and on a button?~~ **Answered (T85): only when it opens and on its Refresh button; there is no polling.**
 5. ~~Where does the page get the version-0 text of a prompt?~~ **Answered (§2.13.4): from `agentConfigVersions`, where the agent writes it on start (docs/04 §4.4).**
