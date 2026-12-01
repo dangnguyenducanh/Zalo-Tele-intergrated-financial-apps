@@ -24,10 +24,11 @@ test('TC-NF-05 no env file is tracked or was ever committed; only .env.example',
   expect(tracked.filter(isEnvFile)).toEqual([]);
   expect(tracked).toContain('.env.example');
 
-  // Every path ever added in the history git has here (CI checks out one commit, a full clone sees all).
-  const everAdded = (await git('log', '--all', '--diff-filter=A', '--name-only', '--format=')).split('\n');
+  // Every env path ever added in the history git has here (CI checks out one commit, a full clone sees all). The pathspecs make git compare only those paths in each commit instead
+  // of listing every file of every commit, which is the same proof with far less work; --full-history keeps the commits on every side of a merge, so none is skipped.
+  const everAdded = (await git('log', '--all', '--full-history', '--diff-filter=A', '--name-only', '--format=', '--', ':(glob)**/.env', ':(glob)**/.env.*')).split('\n');
   expect([...new Set(everAdded.filter(isEnvFile))]).toEqual([]);
-});
+}, 60_000); // it walks the whole history: under a loaded host the default 5 s is not enough (BUG-049)
 
 test('TC-NF-05 tracked files hold no credentials: no bot token, database password, private key or local secret', async () => {
   const patterns = {
@@ -53,4 +54,4 @@ test('TC-NF-05 tracked files hold no credentials: no bot token, database passwor
     for (const { name, value } of localSecrets) if (text.includes(value)) leaks.push(`${path}: value of ${name}`);
   }
   expect(leaks).toEqual([]);
-});
+}, 60_000); // it reads every tracked file: the same reason

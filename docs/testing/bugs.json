@@ -754,5 +754,23 @@
     "status": "Fixed (awaiting retest)",
     "dateClosed": "",
     "evidence": "with the thread load and the answer delayed 1.5 s, the old ask() failed TC-F14-117 and TC-F14-119, the new one passes both; 30x run in PR #161"
+  },
+  {
+    "id": "BUG-049",
+    "dateFound": "2026-12-01",
+    "foundBy": "verify-staging-da51ab5 (full server run under host load)",
+    "feature": "Non-functional",
+    "severity": "S4 Trivial",
+    "title": "TC-NF-05 \"no env file is tracked or was ever committed\" hits the 5 s test timeout when the host is busy",
+    "stepsToReproduce": "1. Run the whole server suite (npm test -w server) on a host with a high load average (about 40 while other agents run their suites).\n2. Look at server/test/static.test.js: TC-NF-05 'no env file is tracked or was ever committed; only .env.example'.",
+    "expected": "The test passes: no env file is tracked and none was ever added in the history.",
+    "actual": "The test failed with a timeout of 5000 ms in 2 of 2 full server runs under load (0.9 s when run alone).",
+    "rootCause": "The test lists every file ever added in the whole history (`git log --all --diff-filter=A --name-only`, over a thousand lines and growing with every commit) and Vitest's default test timeout is 5 s. On a loaded machine the git process and the Node process that reads its output share the CPU with everything else, so it ran past the limit. The check itself is right.",
+    "fix": "The git call compares only env paths in each commit (pathspecs `:(glob)**/.env` and `:(glob)**/.env.*`, with --full-history so no side of a merge is skipped), which finds the same files (checked on a throwaway repo where an env file was added and deleted again) with far less work; both TC-NF-05 tests get an explicit 60 s timeout with a comment saying why (one walks the whole history, the other reads every tracked file). What the tests prove is unchanged.",
+    "filesOrCommit": "server/test/static.test.js; B-MON-2 (#157, #158)",
+    "regressionTest": "TC-NF-05",
+    "status": "Fixed (awaiting retest)",
+    "dateClosed": "",
+    "evidence": "the new git command and the old one list the same two files in a throwaway repo (an env file added in one commit and removed in the next, plus a side branch); the whole static.test.js passes"
   }
 ]
