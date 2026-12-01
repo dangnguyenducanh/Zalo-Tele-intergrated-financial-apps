@@ -3,7 +3,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addTransaction, createAccount, logIn, noHorizontalScroll, type Account } from './helpers';
+import { addTransaction, createAccount, drawerSettled, logIn, noHorizontalScroll, type Account } from './helpers';
 
 // The "Hỏi Sổ chi tiêu" drawer in a real browser against the real API (docs/07 §7.9.5 *drawer E2E*). The E2E API server answers the
 // agent service with canned texts and writes its agentTurns rows like the real agent (server/test/helpers/bot-api-stub.js): these
@@ -36,8 +36,11 @@ const askBox = (dialog: Locator) => dialog.getByRole('textbox', { name: 'Câu h�
 // Text of the thread. The visually hidden live region repeats each answer and error once, so a plain search of the dialog finds it twice.
 const said = (dialog: Locator, text: string, exact = true) => dialog.getByRole('log').getByText(text, { exact });
 
+// Gửi is enabled once the thread has loaded and no question is on its way. The drawer drops Enter before that (its box keeps the text), so a
+// send fired on a busy machine got lost (BUG-048): wait for the button, then send.
 async function ask(dialog: Locator, text: string) {
   await askBox(dialog).fill(text);
+  await expect(dialog.getByRole('button', { name: 'Gửi' })).toBeEnabled();
   await askBox(dialog).press('Enter');
 }
 
@@ -274,6 +277,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await logIn(page, account.email);
     await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).click();
     const dialog = drawer(page);
+    await drawerSettled(dialog); // the card is measured at 375 px: not while the drawer is still sliding in (BUG-047)
     const budgetsSet = async () => ((await (await request.get('/api/budgets', { headers: account.headers })).json()) as unknown[]).length;
     expect(await budgetsSet()).toBe(0);
 

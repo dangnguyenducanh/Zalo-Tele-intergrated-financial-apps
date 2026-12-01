@@ -718,5 +718,41 @@
     "status": "Fixed (awaiting retest)",
     "dateClosed": "",
     "evidence": "found: charter-runs/2026-11-27/charter-web-a/repro-stale-dashboard/ (run.log, 3 screenshots, stale-dashboard.mp4) and skeptic-0/run2.log (local)"
+  },
+  {
+    "id": "BUG-047",
+    "dateFound": "2026-12-01",
+    "foundBy": "reviewer of PR #159",
+    "feature": "F14 Assistant",
+    "severity": "S4 Trivial",
+    "title": "E2E TC-F14-314 fails now and then under parallel load: the confirm card is measured while the drawer is still sliding in",
+    "stepsToReproduce": "1. Run client/e2e/assistant.spec.ts together with monitoring.spec.ts and admin.spec.ts, --workers=6 --repeat-each=30.\n2. Or slow the slide on purpose: .MuiDrawer-paper { transition-duration: 2s !important } and measure right after the drawer opens.",
+    "expected": "The card fits inside the 375 px phone frame (right edge at most 375 px).",
+    "actual": "Now and then the card's right edge measured 384.1 px against 375 px (1 run in 6 on staging 4fd26ce; 32 of 32 when run alone). With the slide slowed to 2 s the drawer's content measured 639.7 px.",
+    "rootCause": "The test measured the card as soon as it was visible. The drawer's slide-in takes 225 ms and on a busy machine the card appeared while the panel was still translated in from the right edge. The layout itself is fine once settled.",
+    "fix": "A drawerSettled helper in client/e2e/helpers.ts waits until the drawer's transform is back to none after two painted frames (no fixed sleep); TC-F14-314 calls it right after opening the drawer and still asserts 375 px.",
+    "filesOrCommit": "client/e2e/helpers.ts, client/e2e/assistant.spec.ts; T87 (#160)",
+    "regressionTest": "TC-F14-314",
+    "status": "Fixed (awaiting retest)",
+    "dateClosed": "",
+    "evidence": "PR #160's card; the slowed-slide probe measured 639.7 px before the wait and 301 px after it"
+  },
+  {
+    "id": "BUG-048",
+    "dateFound": "2026-12-01",
+    "foundBy": "T87 coder (30x parallel e2e run)",
+    "feature": "F14 Assistant",
+    "severity": "S4 Trivial",
+    "title": "E2E TC-F14-117 (and once TC-F14-119) fail now and then under parallel load: a question is typed before the drawer can take it, and the drawer drops it",
+    "stepsToReproduce": "1. Run client/e2e/assistant.spec.ts together with monitoring.spec.ts and admin.spec.ts, --workers=6 --repeat-each=30 (TC-F14-117 failed 2 of 30; TC-F14-119 failed 1 of 30 in the next run).\n2. Or delay GET /api/assistant/thread and the answer to 'chi tiêu hết hạn' by 1.5 s (page.route) and run both tests.",
+    "expected": "The digit 2 after the lapsed ask-back gets the line 'Câu hỏi đã hết hạn, hãy hỏi lại'.",
+    "actual": "The Enter is dropped and the box still holds the text: line 156 of TC-F14-117 never finds 'Câu hỏi đã hết hạn, hãy hỏi lại'; line 249 of TC-F14-119 never finds the rules answer.",
+    "rootCause": "The drawer sends only when canSend (no question on its way and the thread loaded) and drops Enter otherwise (AssistantDrawer.tsx, by design). The ask() helper of assistant.spec.ts filled the box and pressed Enter at once. After a reopen (thread still loading) or right after the previous send (answer still on its way) on a busy machine, that Enter was dropped. The app behaves as intended.",
+    "fix": "ask() waits for the Gửi button to be enabled (it is, exactly when the drawer can send) before pressing Enter. No sleep, no assertion weakened.",
+    "filesOrCommit": "client/e2e/assistant.spec.ts; T87 (#160)",
+    "regressionTest": "TC-F14-117, TC-F14-119",
+    "status": "Fixed (awaiting retest)",
+    "dateClosed": "",
+    "evidence": "with the thread load and the answer delayed 1.5 s, the old ask() failed TC-F14-117 and TC-F14-119, the new one passes both; 30x run in PR #161"
   }
 ]
