@@ -52,7 +52,7 @@ async function answerWhatsApp({ request }) {
 // ---- The agent service (docs/07 §7.9.5 *drawer E2E*) ----
 // POST /v1/turn answers fixed texts, keyed by the question, and writes the agentTurns row like the real agent, so the drawer's thread,
 // "Xoá", the daily count and the ask-back state are the real Express code on real rows. A Playwright spec switches the stub to "down"
-// (500), "busy" (503 AGENT_BUSY) or "unreachable" (no answer at all) by writing that word to the file below, one file per API port like the bot replies.
+// (500) or "busy" (503 AGENT_BUSY) by writing that word to the file below, one file per API port like the bot replies.
 export const agentModeFile = () => join(tmpdir(), `e2e-agent-${process.env.PORT ?? '4100'}.txt`);
 
 function agentMode() {
@@ -62,6 +62,9 @@ function agentMode() {
     return 'ok'; // no file, no switch
   }
 }
+
+// The question that gets no answer at all from the stub (client/e2e/monitoring.spec.ts).
+export const UNREACHABLE = 'tháng này chi bao nhiêu mà agent không trả lời?';
 
 const agentError = (status, code) => HttpResponse.json({ error: { code, message: code } }, { status });
 const AGENT_EXAMPLES = ['tháng này ăn uống hết bao nhiêu?', 'momo còn bao nhiêu?', 'tổng kết tuần này'];
@@ -170,9 +173,9 @@ async function answerTurn({ request }) {
   const mode = agentMode();
   if (mode === 'busy') return agentError(503, 'AGENT_BUSY');
   if (mode === 'down') return agentError(500, 'INTERNAL');
-  if (mode === 'unreachable') return HttpResponse.error(); // no answer at all, like a dead tunnel: Express writes a stub trace (docs/02 §2.13.1)
   if (request.headers.get('authorization') !== `Bearer ${AGENT_SECRET}`) return agentError(401, 'UNAUTHORIZED');
   const body = await request.json();
+  if (body.text === UNREACHABLE) return HttpResponse.error(); // no answer at all, like a dead tunnel: Express writes a stub trace (docs/02 §2.13.1). Per question, not a mode file, so a spec that uses it cannot disturb the others running at the same time
   if (await AgentTurn.exists({ userId: body.userId, requestId: body.requestId })) return agentError(409, 'DUPLICATE'); // the row is the memory, as in the agent
   if (body.trigger === 'confirm') return answerConfirm(body);
   const proposal = await proposalFor(body);

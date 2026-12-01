@@ -1,9 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { createAccount, E2E_ADMIN, logIn, noHorizontalScroll, type Account } from './helpers';
 
 // Admin monitoring (docs/02 §2.13, docs/07 §7.11): /admin/traces in a real browser against the real API. The E2E API server answers the agent with canned texts and writes a small
@@ -14,6 +11,7 @@ test.use({ locale: 'vi-VN', reducedMotion: 'reduce' });
 const OWN = 'tháng này ăn uống hết bao nhiêu?';
 const FIRST = 'tháng 10 thu bao nhiêu';
 const OTHER = 'tổng kết tuần';
+const UNREACHABLE = 'tháng này chi bao nhiêu mà agent không trả lời?'; // the question the E2E agent stub never answers (bot-api-stub.js UNREACHABLE)
 
 // One question to the drawer's endpoint, as the web sends it.
 async function ask(request: APIRequestContext, account: Account, message: string) {
@@ -155,19 +153,13 @@ test('TC-F16-16 a normal user is refused by the API on every trace route and see
 
 test('TC-F16-15 a question asked while the agent cannot be reached leaves a stub trace the admin sees with its error code and reason', async ({ page, request }) => {
   const lan = await createAccount(request, 'Lan');
-  // The E2E agent stub is switched by a file, one per API port, like assistant.spec.ts does: "unreachable" is no answer at all, as from a dead tunnel.
-  const mode = join(tmpdir(), `e2e-agent-${process.env.PORT ?? '4100'}.txt`);
-  writeFileSync(mode, 'unreachable');
-  try {
-    const res = await request.post('/api/assistant/chat', { headers: lan.headers, data: { message: OWN, requestId: randomUUID() } });
-    expect(res.status()).toBe(503);
-  } finally {
-    rmSync(mode, { force: true });
-  }
+  // The E2E agent stub gives no answer at all to this one question, as a dead tunnel does (server/test/helpers/bot-api-stub.js).
+  const res = await request.post('/api/assistant/chat', { headers: lan.headers, data: { message: UNREACHABLE, requestId: randomUUID() } });
+  expect(res.status()).toBe(503);
   await openAdminTraces(page, `?email=${encodeURIComponent(lan.email)}`);
   const table = page.getByRole('region', { name: 'Số trace tìm thấy: 1' });
   await expect(table.getByRole('row').nth(1)).toContainText('AGENT_UNAVAILABLE');
-  await table.getByRole('button', { name: OWN }).click();
+  await table.getByRole('button', { name: UNREACHABLE }).click();
   const detail = page.getByRole('region', { name: 'Chi tiết trace' });
   await expect(detail.getByText('TypeError')).toBeVisible(); // the reason: the connection was refused
   await expect(detail.getByText('Trace này không có bước nào', { exact: false })).toBeVisible();
