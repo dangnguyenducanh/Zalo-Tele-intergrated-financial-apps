@@ -4,21 +4,30 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vite
 import { env } from '../src/config/env.js';
 import { agentConfigured, readReceipt, turn } from '../src/services/agent.js';
 import { AGENT_SECRET, AGENT_URL, createAgentStub, receiptAnswer, turnAnswer } from './helpers/agent-stub.js';
+import { clearTestDb, startTestDb, stopTestDb } from './helpers/db.js';
 
 // services/agent.js (docs/04 §4.11 "Express side"): the one client of the agent service, against an MSW stub on a dummy host.
 const stub = createAgentStub();
 const USER = '65f0c0ffee0c0ffee0c0ffee';
 const ask = (extra = {}) => ({ userId: USER, channel: 'web', threadKey: 'web', requestId: 'req-1', text: 'tháng này ăn uống hết bao nhiêu', language: 'vi', ...extra });
 
-beforeAll(stub.listen);
-afterEach(() => {
+// A call that got no answer from the agent leaves a stub trace in `turnTraces` (docs/02 §2.13.1; TC-F16-15 checks the row, test/traces.test.js), so these tests have a database.
+beforeAll(async () => {
+  await startTestDb();
+  stub.listen();
+});
+afterEach(async () => {
   stub.reset();
   vi.useRealTimers();
   vi.restoreAllMocks();
   env.AGENT_URL = AGENT_URL;
   env.AGENT_SECRET = AGENT_SECRET;
+  await clearTestDb();
 });
-afterAll(stub.close);
+afterAll(async () => {
+  stub.close();
+  await stopTestDb();
+});
 
 describe('TC-F14-91 the request: one bearer, one body, the Vietnam date', () => {
   test('TC-F14-91 a turn from the web sends Authorization: Bearer <AGENT_SECRET> and the fields /v1/turn takes, and returns the answer untouched', async () => {
@@ -164,7 +173,7 @@ describe('TC-F14-280 readReceipt: the request', () => {
 
     expect(stub.receiptCalls).toHaveLength(1);
     expect(stub.receiptCalls[0].authorization).toBe(`Bearer ${AGENT_SECRET}`);
-    expect(stub.receiptCalls[0].body).toEqual({ userId: USER, image: PHOTO.toString('base64'), mime: 'image/jpeg', platform: 'telegram', fileRef: 'AgACAgUAAxkBAAIBlarge', allowLlm: true });
+    expect(stub.receiptCalls[0].body).toEqual({ userId: USER, image: PHOTO.toString('base64'), mime: 'image/jpeg', platform: 'telegram', fileRef: 'AgACAgUAAxkBAAIBlarge', allowLlm: true, requestId: expect.stringMatching(/^[0-9a-f-]{36}$/) }); // requestId: the uuid Express makes (§2.13.1)
     expect(answer).toEqual(receiptAnswer({ kept: true }));
     expect(stub.calls).toEqual([]); // not a turn
   });

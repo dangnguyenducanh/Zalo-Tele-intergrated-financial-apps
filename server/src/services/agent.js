@@ -1,10 +1,12 @@
 // The one client of the agent service (docs/04 §4.11 "Express side"): POST /v1/turn and POST /v1/receipt with the shared secret as a bearer.
 // The agent holds the question engine; Express keeps classify, capture and every write. Nothing here is called unless
 // agentConfigured() is true, and the callers answer the help text otherwise (docs/04 §4.2).
+import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 import { AgentTurn } from '../models/AgentTurn.js';
 import { AppSetting } from '../models/AppSetting.js';
+import { TurnTrace } from '../models/TurnTrace.js';
 import { User } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
 import { vnParts } from '../utils/vnTime.js';
@@ -32,6 +34,50 @@ function unavailable(reason, what = 'turn') {
   console.warn(`[agent] ${what} failed: ${reason}`);
   return new AppError(503, 'AGENT_UNAVAILABLE', 'The assistant is not answering');
 }
+
+// ---- stub traces (docs/02 §2.13.1, docs/04 §4.11 "Express stub trace") ----
+// The agent writes one `turnTraces` row for every request it handles. When Express got NO answer from it (refused, timeout, a body that is not the agent's JSON, such as the
+// tunnel's error page), or the agent refused the call before handling it (401 for a wrong AGENT_SECRET, 422 for a body that fails validation: both are answered before any handler
+// runs, so the agent writes no row), Express inserts a stub, so an outage or a wrong secret shows up on /admin/traces. An error from a request the agent did handle (AGENT_BUSY,
+// DUPLICATE, RATE_LIMITED, a 5xx it raised) has the agent's own row, so no stub. It is one insert, the only write Express makes to `turnTraces`; one that fails is logged by class
+// and never changes what the user is answered.
+const TRACE_TEXT_BYTES = 20 * 1024; // a text field over 20 KB is cut there and the object marked `truncated: true`, as in the agent's rows
+
+function cutText(text) {
+  return Buffer.from(text).subarray(0, TRACE_TEXT_BYTES).toString('utf8').replace(/\uFFFD+$/, ''); // not in the middle of a letter
+}
+
+// A body as a trace keeps it: no field over 20 KB. The bearer secret is a header, never in a body.
+function traceBody(body) {
+  const kept = JSON.parse(JSON.stringify(body)); // undefined fields are not sent, so they are not kept
+  for (const [key, value] of Object.entries(kept)) {
+    if (typeof value === 'string' && Buffer.byteLength(value) > TRACE_TEXT_BYTES) {
+      kept[key] = cutText(value);
+      kept.truncated = true;
+    }
+  }
+  return kept;
+}
+
+async function writeStub({ kind, requestId, userId, trigger, channel, threadKey, language, actionId, request, startedAt, reason }) {
+  try {
+    const now = new Date();
+    const row = {
+      turnId: null, requestId, kind, trigger: trigger ?? null, userId, channel: channel ?? null, threadKey: threadKey ?? null, language: language ?? null,
+      route: null, skillCode: null, retrieval: null, model: null, promptTokens: null, completionTokens: null,
+      ms: now - startedAt, status: 'AGENT_UNAVAILABLE', reason, degraded: [], configVersions: {}, request: traceBody(request),
+      response: { error: { code: 'AGENT_UNAVAILABLE', message: 'The assistant is not answering', reason } }, actionId: actionId ?? null, spans: [], createdAt: now,
+    };
+    row.bytes = Buffer.byteLength(JSON.stringify(row));
+    await TurnTrace.create(row);
+  } catch (err) {
+    console.warn(`[agent] stub trace not written: ${err.name}`); // the class only: the message may hold the user's text
+  }
+}
+
+// What the agent said: its own error JSON (`{ error: { code } }`) means it handled the request (and wrote a row); the 401 and 422 it answers before any handler, and anything that is
+// not that JSON, mean it did not.
+const agentHandled = (status, code) => status !== 401 && status !== 422 && code !== '-';
 
 // ---- the model gate (docs/02 §2.11.4, docs/04 §4.11) ----
 // It gates only the model: with it shut the agent still answers every pipeline skill and template (decision D26). To switch the assistant off
@@ -99,25 +145,35 @@ export async function turn({ trigger = 'chat', userId, channel, threadKey, reque
   if (!agentConfigured()) throw new AppError(503, 'FEATURE_NOT_CONFIGURED', 'The assistant is not configured (AGENT_URL, AGENT_SECRET)');
 
   const allow = await allowLlm({ userId, channel });
+  const sent = { trigger, userId: String(userId), channel, threadKey, requestId, text, actionId, skill, language, month, today: vietnamToday(), allowLlm: allow };
+  const stub = (startedAt, reason) => writeStub({ kind: 'turn', requestId, userId, trigger, channel, threadKey, language, actionId, request: sent, startedAt, reason });
+  const startedAt = new Date();
   let res;
   let answer;
   try {
     res = await fetch(`${env.AGENT_URL.replace(/\/$/, '')}/v1/turn`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${env.AGENT_SECRET}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ trigger, userId: String(userId), channel, threadKey, requestId, text, actionId, skill, language, month, today: vietnamToday(), allowLlm: allow }),
+      body: JSON.stringify(sent),
       signal: AbortSignal.timeout(channel === 'web' ? WEB_BUDGET_MS : CHAT_BUDGET_MS), // also covers reading the answer
     });
     answer = await res.json().catch(() => null); // an HTML page from the tunnel is not JSON: it is a failure below
   } catch (err) {
-    throw unavailable(err.name); // TimeoutError, TypeError (connection refused) …
+    await stub(startedAt, err.name); // TimeoutError, TypeError (connection refused) …
+    throw unavailable(err.name);
   }
 
   const code = typeof answer?.error?.code === 'string' && /^[A-Z_]{1,40}$/.test(answer.error.code) ? answer.error.code : '-';
   if (res.status === 409 && code === 'DUPLICATE') throw new AppError(409, 'DUPLICATE', 'This request was already answered');
   if (res.status === 503 && code === 'AGENT_BUSY') throw new AppError(503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment');
-  if (!res.ok) throw unavailable(`status ${res.status} ${code}`);
-  if (typeof answer?.text !== 'string') throw unavailable('status 200 with no answer');
+  if (!res.ok) {
+    if (!agentHandled(res.status, code)) await stub(startedAt, `status ${res.status}`);
+    throw unavailable(`status ${res.status} ${code}`);
+  }
+  if (typeof answer?.text !== 'string') {
+    await stub(startedAt, `status ${res.status}`);
+    throw unavailable('status 200 with no answer');
+  }
   return answer;
 }
 
@@ -150,24 +206,38 @@ export async function askBackState(userId, channel, threadKey) {
 export async function readReceipt({ userId, image, mime, platform, fileRef }) {
   if (!agentConfigured()) throw new AppError(503, 'FEATURE_NOT_CONFIGURED', 'The assistant is not configured (AGENT_URL, AGENT_SECRET)');
 
+  // A uuid for this call: the agent keeps it on its trace, and a stub carries it too, so the two can be matched (docs/02 §2.13.1).
+  const requestId = randomUUID();
+  const sent = { userId: String(userId), image: image.toString('base64'), mime, platform, fileRef: String(fileRef || 'upload').slice(0, 256), allowLlm: true, requestId };
+  // A trace never keeps the photo: its placeholder, as the agent writes it.
+  const stub = (startedAt, reason) =>
+    writeStub({ kind: 'receipt', requestId, userId, request: { ...sent, image: `[image, ${Math.max(1, Math.round(image.length / 1024))} KB, ${mime}]` }, startedAt, reason });
+  const startedAt = new Date();
   let res;
   let answer;
   try {
     res = await fetch(`${env.AGENT_URL.replace(/\/$/, '')}/v1/receipt`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${env.AGENT_SECRET}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: String(userId), image: image.toString('base64'), mime, platform, fileRef: String(fileRef || 'upload').slice(0, 256), allowLlm: true }),
+      body: JSON.stringify(sent),
       signal: AbortSignal.timeout(RECEIPT_BUDGET_MS), // also covers reading the answer
     });
     answer = await res.json().catch(() => null); // an HTML page from the tunnel is not JSON: it is a failure below
   } catch (err) {
-    throw unavailable(err.name, 'receipt'); // TimeoutError, TypeError (connection refused) …
+    await stub(startedAt, err.name); // TimeoutError, TypeError (connection refused) …
+    throw unavailable(err.name, 'receipt');
   }
 
   const code = typeof answer?.error?.code === 'string' && /^[A-Z_]{1,40}$/.test(answer.error.code) ? answer.error.code : '-';
   if (res.status === 503 && code === 'AGENT_BUSY') throw new AppError(503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment');
   if (res.status === 429 && code === 'RATE_LIMITED') throw new AppError(429, 'RATE_LIMITED', 'Too many receipts today, try again tomorrow');
-  if (!res.ok) throw unavailable(`status ${res.status} ${code}`, 'receipt');
-  if (answer === null || typeof answer !== 'object' || Array.isArray(answer)) throw unavailable('status 200 with no answer', 'receipt');
+  if (!res.ok) {
+    if (!agentHandled(res.status, code)) await stub(startedAt, `status ${res.status}`);
+    throw unavailable(`status ${res.status} ${code}`, 'receipt');
+  }
+  if (answer === null || typeof answer !== 'object' || Array.isArray(answer)) {
+    await stub(startedAt, `status ${res.status}`);
+    throw unavailable('status 200 with no answer', 'receipt');
+  }
   return answer;
 }

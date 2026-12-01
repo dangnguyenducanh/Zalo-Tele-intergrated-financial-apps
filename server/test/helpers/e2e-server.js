@@ -6,7 +6,7 @@
 // when the shell, a CI secret or a copied server/.env holds real Gmail settings.
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { AGENT_SECRET, AGENT_URL } from './agent-stub.js';
-import { stubOutboundHttp } from './bot-api-stub.js';
+import { E2E_ADMIN, stubOutboundHttp } from './bot-api-stub.js';
 import { installMailStub } from './mail-stub.js';
 
 // Before the app is imported: config/env.js reads the environment on import, and with both set the mailer would use SMTP.
@@ -22,4 +22,8 @@ if (!process.env.MONGODB_URI) {
 }
 stubOutboundHttp();
 installMailStub((await import('../../src/services/mail.js')).setMailSender);
+// One admin account for the specs that need the /admin/* pages (docs/07 §7.11): the same seed `npm run seed` runs, from the environment of this server only.
+// It logs in with E2E_ADMIN (client/e2e/helpers.ts) and, like every account, is made fresh with the in-memory database.
+await (await import('../../src/config/db.js')).connectDb();
+await (await import('../../src/services/users.js')).seedUsers({ SEED_ADMIN_EMAIL: E2E_ADMIN.email, SEED_ADMIN_PASSWORD: E2E_ADMIN.password });
 await import('../../src/local.js'); // imported after MONGODB_URI is set, because env.js reads it on import

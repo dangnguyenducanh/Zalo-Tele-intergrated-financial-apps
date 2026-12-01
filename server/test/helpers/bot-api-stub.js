@@ -2,6 +2,7 @@
 // Zalo Bot APIs, the WhatsApp Graph API and the agent service are answered here, so an E2E run never messages a real chat or calls a
 // real agent, even with real tokens in the environment. Any other host except localhost fails with a network error, so a new
 // outbound call cannot slip in.
+import { randomUUID } from 'node:crypto';
 import { appendFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,7 +12,11 @@ import { AgentTurn } from '../../src/models/AgentTurn.js';
 import { Category } from '../../src/models/Category.js';
 import { PendingAction } from '../../src/models/PendingAction.js';
 import { Transaction } from '../../src/models/Transaction.js';
+import { TurnTrace } from '../../src/models/TurnTrace.js';
 import { AGENT_SECRET, AGENT_URL } from './agent-stub.js';
+
+// The one admin account of the E2E server (server/test/helpers/e2e-server.js seeds it); the specs for /admin/* log in with it.
+export const E2E_ADMIN = { email: 'e2e-admin@example.com', password: 'secret123' };
 
 // Every stubbed Bot API call as { platform, method, chatId }. Never the token: it is in the URL (Telegram, Zalo) or a header (WhatsApp).
 export const botCalls = [];
@@ -47,7 +52,7 @@ async function answerWhatsApp({ request }) {
 // ---- The agent service (docs/07 §7.9.5 *drawer E2E*) ----
 // POST /v1/turn answers fixed texts, keyed by the question, and writes the agentTurns row like the real agent, so the drawer's thread,
 // "Xoá", the daily count and the ask-back state are the real Express code on real rows. A Playwright spec switches the stub to "down"
-// (500) or "busy" (503 AGENT_BUSY) by writing that word to the file below, one file per API port like the bot replies.
+// (500), "busy" (503 AGENT_BUSY) or "unreachable" (no answer at all) by writing that word to the file below, one file per API port like the bot replies.
 export const agentModeFile = () => join(tmpdir(), `e2e-agent-${process.env.PORT ?? '4100'}.txt`);
 
 function agentMode() {
@@ -93,6 +98,46 @@ export function cannedAnswer(text) {
   return rules({ text: ['Mình trả lời được các câu hỏi về thu chi của bạn, ví dụ:', ...AGENT_EXAMPLES.map((e) => `- ${e}`)].join('\n') });
 }
 
+// The trace the real agent writes for every request (docs/02 §2.13.1), made small: enough spans for the pages to show their tabs. A model turn (route `agent`) has a prompt on
+// `decide`; every turn has the scores of the skills on `find_skills` (docs/02 §2.13.2) and one tool call on `act`. Numbers are made up, like the answers.
+const SKILL_LABELS = { thu_chi_ky: 'Thu chi theo kỳ', so_du_vi: 'Số dư ví', chi_theo_danh_muc: 'Chi theo danh mục' };
+const scored = (code) => [
+  { code: 'thu_chi_ky', label: SKILL_LABELS.thu_chi_ky, cosine: 0.713, cosineRank: 1, words: ['thu bao nhiêu'], decisive: false, wordRank: 1, score: 1, rank: 1, selected: code === 'thu_chi_ky', why: code === 'thu_chi_ky' ? null : 'gap to #1 below 0.15' },
+  { code: 'so_du_vi', label: SKILL_LABELS.so_du_vi, cosine: 0.655, cosineRank: 2, words: [], decisive: false, wordRank: null, score: 0.45, rank: 2, selected: code === 'so_du_vi', why: code === 'so_du_vi' ? null : 'gap to #1 below 0.15' },
+  { code: 'chi_theo_danh_muc', label: SKILL_LABELS.chi_theo_danh_muc, cosine: 0.402, cosineRank: 3, words: [], decisive: false, wordRank: null, score: 0.3, rank: 3, selected: false, why: 'below the threshold' },
+];
+const span = (node, startMs, ms, input, output, more = {}) => ({ node, startMs, ms, status: 'ok', input, output, ...more });
+
+function spansFor(body, answer) {
+  const model = answer.route === 'agent';
+  const code = 'thu_chi_ky';
+  return [
+    span('ingress', 0, 2, { text: body.text, channel: body.channel }, { text: body.text, blocked: null }),
+    span('find_skills', 4, 18, { standalone: body.text }, { retrieval: 'direct', skillCode: code }, {
+      retrieval: { kind: 'skills', skills: scored(code), decision: { retrieval: 'direct', reason: 'gap', followed: 'rules answered', embedMs: 9, rankMs: 1 } },
+    }),
+    span('decide', 24, model ? 640 : 1, { skillCode: code, retrieval: 'direct' }, { skillCode: code, plan: [{ tool: 'get_period_summary', args: {} }] }, model && {
+      prompt: [{ schema: 'choose', messages: [{ role: 'system', content: 'Chọn một kỹ năng.' }, { role: 'user', content: JSON.stringify({ question: body.text }) }], raw: JSON.stringify({ skill: code }), promptTokens: 120, completionTokens: 18, ms: 600 }],
+    }),
+    span('act', 700, 12, { plan: [{ tool: 'get_period_summary' }] }, { facts: answer.facts }, {
+      toolCalls: [{ tool: 'get_period_summary', args: { start: '2026-11-01', end: '2026-11-30' }, ok: true, ms: 10, resultSummary: '3 figures' }],
+    }),
+    span('generate_answer', 715, 3, { facts: answer.facts, skillCode: code }, { answer: answer.text }),
+    span('save_turn', 720, 4, { answer: answer.text }, {}),
+  ];
+}
+
+async function writeTrace(body, answer, extra = {}) {
+  const model = answer.route === 'agent';
+  const row = {
+    turnId: randomUUID().replaceAll('-', ''), requestId: body.requestId, kind: 'turn', trigger: body.trigger, userId: body.userId, channel: body.channel, threadKey: body.threadKey, language: body.language,
+    route: model ? 'model' : 'rules', skillCode: 'thu_chi_ky', retrieval: 'direct', model: model ? 'qwen3.5-2b' : null, promptTokens: model ? 120 : 0, completionTokens: model ? 18 : 0, ms: 724,
+    status: 'ok', reason: null, degraded: [], configVersions: {}, request: body, response: { ...answer, steps: [], timingsMs: [] }, actionId: null, spans: spansFor(body, answer), createdAt: new Date(), ...extra,
+  };
+  row.bytes = Buffer.byteLength(JSON.stringify(row));
+  await TurnTrace.create(row);
+}
+
 // A change the model proposed (C3, docs/07 §7.9.5): the stub does what the agent's propose_action does, one pendingActions row (10 minutes) kept on the turn's row
 // as `actionId`, and the reply carries `action`; Express checks the card against the user's own words and shows it. "đặt ngân sách đi lại 600k" is a budget of the
 // user's own Đi lại category for this month (typed as "/hoi đặt ngân sách đi lại 600k": with an amount and no command it is a capture), "xoá khoản cuối cùng" deletes the user's newest transaction, which the turn's read tool "returned" (toolCalls[].ids).
@@ -117,6 +162,7 @@ async function answerConfirm(body) {
   const row = await PendingAction.findOne({ _id: body.actionId, userId: body.userId }).lean();
   const text = row?.status === 'done' ? `Đã xong: ${row.summary}` : 'Thao tác này không còn hiệu lực.';
   await AgentTurn.create({ userId: body.userId, channel: row?.channel ?? 'web', threadKey: row?.threadKey ?? 'web', requestId: body.requestId, trigger: 'confirm', command: false, question: null, answer: text, route: 'rules', facts: [], sources: [], followups: [], actionId: row?._id, clearedAt: null, createdAt: new Date() });
+  await writeTrace({ ...body, channel: row?.channel ?? body.channel, threadKey: row?.threadKey ?? body.threadKey }, { route: 'rules', text, facts: [], sources: [], followups: [] }, { actionId: row?._id ?? null, skillCode: null, retrieval: null });
   return HttpResponse.json({ route: 'rules', text, facts: [], sources: [], followups: [], steps: [], timingsMs: [] });
 }
 
@@ -124,6 +170,7 @@ async function answerTurn({ request }) {
   const mode = agentMode();
   if (mode === 'busy') return agentError(503, 'AGENT_BUSY');
   if (mode === 'down') return agentError(500, 'INTERNAL');
+  if (mode === 'unreachable') return HttpResponse.error(); // no answer at all, like a dead tunnel: Express writes a stub trace (docs/02 §2.13.1)
   if (request.headers.get('authorization') !== `Bearer ${AGENT_SECRET}`) return agentError(401, 'UNAUTHORIZED');
   const body = await request.json();
   if (await AgentTurn.exists({ userId: body.userId, requestId: body.requestId })) return agentError(409, 'DUPLICATE'); // the row is the memory, as in the agent
@@ -153,6 +200,7 @@ async function answerTurn({ request }) {
     clearedAt: null,
     createdAt: new Date(),
   });
+  await writeTrace(body, answer, proposal ? { actionId: card._id } : {});
   console.info('[bot-api-stub] agent turn answered'); // never the question
   return HttpResponse.json({ ...answer, steps: [], timingsMs: [] });
 }
