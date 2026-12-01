@@ -41,6 +41,7 @@ function health(more: Partial<HealthResult> = {}): HealthResult {
     history: Object.fromEntries(PARTS.map((part) => [part, strip(part === 'express' ? { 100: 'partial' } : part === 'agent' ? { 101: 'down', 102: 'down', 103: 'none' } : {})])) as HealthResult['history'],
     uptime: Object.fromEntries(PARTS.map((part) => [part, part === 'agent' ? { h24: 99.31, d7: 98 } : part === 'vllm' ? { h24: null, d7: null } : { h24: 100, d7: 100 }])) as HealthResult['uptime'],
     banner: null,
+    healed: [],
     ...more,
   };
 }
@@ -188,6 +189,18 @@ test.each([
   renderApp('/admin/health');
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent(text);
+});
+
+test('TC-F16-43 the last time the tunnel was healed shows as a line of its own, and none shows nothing', async () => {
+  healthBody = health({ healed: ['2026-12-01T01:20:00.000Z', '2026-12-01T02:44:00.000Z'] });
+  renderApp('/admin/health');
+  expect(await screen.findByRole('status')).toHaveTextContent('Đường hầm của trợ lý đã được tự sửa lần gần nhất lúc 09:44.'); // the newest of the two
+});
+
+test('TC-F16-43 with no heal in the last 24 hours the page has no heal line', async () => {
+  renderApp('/admin/health');
+  await screen.findByRole('region', { name: 'Bây giờ' });
+  expect(screen.queryByText(/tự sửa/)).not.toBeInTheDocument();
 });
 
 test('TC-F16-43 the banner reads "No data from the GPU host since 09:12" in English, and the page is English in full', async () => {

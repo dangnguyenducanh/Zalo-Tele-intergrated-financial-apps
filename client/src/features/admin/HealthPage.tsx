@@ -72,6 +72,12 @@ function Content({ data }: { data: HealthResult }) {
         </Alert>
       )}
 
+      {data.healed.length > 0 && (
+        <Alert severity="info" role="status">
+          {t('health.healed', { time: moment(data.healed.at(-1)!) })}
+        </Alert>
+      )}
+
       <Box component="section" aria-labelledby="health-now">
         <Typography id="health-now" variant="h6" component="h2" sx={{ mb: 1 }}>
           {t('health.now')}

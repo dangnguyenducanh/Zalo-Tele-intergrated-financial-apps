@@ -160,7 +160,44 @@ export type HealthResult = {
   history: Record<HealthPartKey, { at: string; state: BoxState }[]>;
   uptime: Record<HealthPartKey, { h24: number | null; d7: number | null }>;
   banner: { kind: 'agent_down' | 'no_data'; since: string | null } | null;
+  healed: string[]; // the times the tunnel was healed in the last 24 hours, oldest first
 };
+
+// ---- prompts, skills and tools with versions (docs/04 §4.4, docs/02 §2.13.4) ----
+
+export type ConfigKind = 'prompt' | 'skill' | 'tool';
+// One key of a list. `activeVersion` is computed (0 = from code, when no saved version is active). A skill adds what the page shows read-only (its mode, labels and tool names), a tool its
+// description, parameters, sideEffect and the skills that use it; both have `enabled` (the saved switch).
+export type ConfigItem = {
+  key: string;
+  activeVersion: number;
+  versions: number;
+  updatedAt: string;
+  enabled?: boolean | null;
+  mode?: string | null;
+  labelVi?: string | null;
+  labelEn?: string | null;
+  tools?: string[];
+  description?: string | null;
+  parameters?: Record<string, unknown> | null;
+  sideEffect?: string | null;
+  skills?: string[];
+};
+export type SkillBody = {
+  enabled: boolean;
+  description: string;
+  examples: string[];
+  triggers: string[];
+  pairs: { entity: 'category' | 'wallet'; phrases: string[] }[];
+  followups: { vi: string; en: string }[];
+  templates: Record<'vi' | 'en', { answer: string; sources: string; empty?: string }>;
+  maxSteps: number;
+};
+export type ToolBody = { enabled: boolean; timeoutMs: number };
+export type ConfigBody = string | SkillBody | ToolBody;
+// A version of a key: version 0 is the file ("from code"), the others are saved. `active` is false for version 0 always.
+export type ConfigVersion = { version: number; body: ConfigBody; active: boolean; note: string | null; authorId: string | null; authorName: string | null; createdAt: string };
+export type ConfigVersions = { activeVersion: number; items: ConfigVersion[] };
 
 export const adminApi = api.injectEndpoints({
   endpoints: (builder) => ({
@@ -227,6 +264,23 @@ export const adminApi = api.injectEndpoints({
       query: () => '/admin/health',
       providesTags: ['AdminHealth'],
     }),
+    // The agent writes these (a save, a roll back), so only a successful mutation invalidates them, and opening a page asks again.
+    getConfigList: builder.query<{ items: ConfigItem[] }, ConfigKind>({
+      query: (kind) => `/admin/config/${kind}`,
+      providesTags: ['AgentConfig'],
+    }),
+    getConfigVersions: builder.query<ConfigVersions, { kind: ConfigKind; key: string }>({
+      query: ({ kind, key }) => `/admin/config/${kind}/${encodeURIComponent(key)}/versions`,
+      providesTags: (_result, _error, { kind, key }) => [{ type: 'ConfigVersion', id: `${kind}:${key}` }],
+    }),
+    saveConfig: builder.mutation<Omit<ConfigVersion, 'authorName'>, { kind: ConfigKind; key: string; body: unknown; note?: string }>({
+      query: ({ kind, key, ...body }) => ({ url: `/admin/config/${kind}/${encodeURIComponent(key)}`, method: 'POST', body }),
+      invalidatesTags: (_result, error, { kind, key }) => (error ? [] : [{ type: 'ConfigVersion', id: `${kind}:${key}` }, 'AgentConfig']),
+    }),
+    activateConfig: builder.mutation<{ activeVersion: number }, { kind: ConfigKind; key: string; version: number }>({
+      query: ({ kind, key, version }) => ({ url: `/admin/config/${kind}/${encodeURIComponent(key)}/activate`, method: 'POST', body: { version } }),
+      invalidatesTags: (_result, error, { kind, key }) => (error ? [] : [{ type: 'ConfigVersion', id: `${kind}:${key}` }, 'AgentConfig']),
+    }),
     getTraceSession: builder.query<{ items: SessionTurn[] }, string>({
       query: (id) => `/admin/traces/${id}/session`,
       providesTags: (_result, _error, id) => [{ type: 'Trace', id: `SESSION-${id}` }],
@@ -250,6 +304,10 @@ export const {
   useGetTraceSessionQuery,
   useGetErrorsQuery,
   useGetHealthQuery,
+  useGetConfigListQuery,
+  useGetConfigVersionsQuery,
+  useSaveConfigMutation,
+  useActivateConfigMutation,
 } = adminApi;
 
 // The API error code of a failed mutation (shown with errorMessage), e.g. "LAST_ADMIN".

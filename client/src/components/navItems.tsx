@@ -1,4 +1,4 @@
-import { Activity, CircleAlert, Gauge, HeartPulse, Inbox, LayoutDashboard, ReceiptText, Settings, ShieldUser, Tags, Wallet, ListTree } from '@/components/icons';
+import { Activity, CircleAlert, FileText, Gauge, HeartPulse, Inbox, LayoutDashboard, ReceiptText, Settings, ShieldUser, Tags, Wallet, ListTree, Wrench } from '@/components/icons';
 import type { ReactElement } from 'react';
 import type { User } from '@/types/api';
 
@@ -27,6 +27,8 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/admin/traces', labelKey: 'nav.adminTraces', icon: <Activity {...ICON} />, adminOnly: true },
   { to: '/admin/errors', labelKey: 'nav.adminErrors', icon: <CircleAlert {...ICON} />, adminOnly: true },
   { to: '/admin/health', labelKey: 'nav.adminHealth', icon: <HeartPulse {...ICON} />, adminOnly: true },
+  { to: '/admin/prompts', labelKey: 'nav.adminPrompts', icon: <FileText {...ICON} />, adminOnly: true },
+  { to: '/admin/skills', labelKey: 'nav.adminSkills', icon: <Wrench {...ICON} />, adminOnly: true },
 ];
 
 export function navItemsFor(user: User | null): NavItem[] {

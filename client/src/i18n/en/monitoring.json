@@ -302,6 +302,130 @@
       "no_data": "No data from the GPU host since {{time}}",
       "noDataEver": "No data has arrived from the GPU host yet",
       "agent_down": "The assistant has not been answering since {{time}}. Check the tunnel and the GPU host."
+    },
+    "healed": "The assistant's tunnel was last healed automatically at {{time}}."
+  },
+  "prompts": {
+    "title": "Prompts",
+    "intro": "The assistant's prompts: the instructions the model gets at each step. Every save makes a new version; the original in the code is always kept and can be put back at any time."
+  },
+  "skills": {
+    "title": "Skills & tools",
+    "intro": "The assistant's skills (description, examples, trigger words, template answers) and the tools it uses (on or off, timeout). Every save makes a new version."
+  },
+  "config": {
+    "lists": {
+      "skill": "Skills",
+      "tool": "Tools"
+    },
+    "empty": "Nothing yet: the assistant has not written its originals. Restart the assistant after the update.",
+    "pick": "Pick an item from the list to look at and edit it.",
+    "back": "Back to the list",
+    "notFound": "This item was not found.",
+    "on": "On",
+    "editor": "Edit {{key}}",
+    "viewing": "You are looking at {{version}}, not the version in use. Saving makes a new version from this text.",
+    "saved": "Version {{version}} saved. It is live within 60 seconds.",
+    "rolledBack": "Switched to version {{version}}. It is live within 60 seconds.",
+    "resetDone": "Reset to the code. It is live within 60 seconds.",
+    "liveIn": "Saving, rolling back and resetting to the code all go live within 60 seconds, with no deploy.",
+    "problems": {
+      "empty": "The text cannot be empty.",
+      "tooLong": "Longer than {{max}} characters.",
+      "timeout": "The timeout is a whole number from {{min}} to {{max}} ms.",
+      "maxSteps": "The maximum steps is a whole number from 1 to 8."
+    },
+    "prompt": {
+      "text": "Text",
+      "count": "{{count}} / {{max}} characters"
+    },
+    "skill": {
+      "enabled": "Enabled",
+      "description": "Description",
+      "examples": "Example questions",
+      "triggers": "Trigger words",
+      "onePerLine": "One item a line.",
+      "pairs": "Phrase pairs with a category or wallet",
+      "pairEntity": "Kind of pair {{n}}",
+      "entities": {
+        "category": "Category",
+        "wallet": "Wallet"
+      },
+      "pairPhrases": "Phrases of pair {{n}}",
+      "removePair": "Remove pair {{n}}",
+      "addPair": "Add a pair",
+      "followups": "Follow-up chips",
+      "chipVi": "Chip {{n}} (Vietnamese)",
+      "chipEn": "Chip {{n}} (English)",
+      "removeChip": "Remove chip {{n}}",
+      "addChip": "Add a chip",
+      "remove": "Remove",
+      "templates": {
+        "vi": "Template answer (Vietnamese)",
+        "en": "Template answer (English)"
+      },
+      "answer": {
+        "vi": "Answer (Vietnamese)",
+        "en": "Answer (English)"
+      },
+      "sources": {
+        "vi": "Sources line (Vietnamese)",
+        "en": "Sources line (English)"
+      },
+      "empty": {
+        "vi": "Line when nothing ran (Vietnamese)",
+        "en": "Line when nothing ran (English)"
+      },
+      "emptyHelp": "Leave empty if the skill always has something to answer with.",
+      "maxSteps": "Maximum steps"
+    },
+    "tool": {
+      "enabled": "Enabled",
+      "timeout": "Timeout (ms)",
+      "timeoutHelp": "From {{min}} to {{max}} ms."
+    },
+    "readOnly": {
+      "title": "Read-only (lives in the code)",
+      "code": "Code",
+      "mode": "Mode",
+      "tools": "Tools",
+      "description": "Description",
+      "sideEffect": "Side effect",
+      "usedBy": "Skills that use this tool",
+      "parameters": "Parameters of the tool"
+    },
+    "versions": {
+      "title": "Versions",
+      "number": "v{{version}}",
+      "fromCodeLabel": "v0, from code",
+      "fromCodeNote": "The original in the code",
+      "inUse": "In use",
+      "noAuthor": "author unknown",
+      "view": "View",
+      "rollBack": "Roll back",
+      "reset": "Reset to code"
+    },
+    "save": {
+      "title": "Save a new version",
+      "warning": "Prompts and skills are normally checked with the skill eval before a change; saving here skips it.",
+      "note": "Note (optional)",
+      "noteCount": "{{count}} / {{max}}",
+      "button": "Save",
+      "confirm": "Save version"
+    },
+    "compare": {
+      "title": "Compare two versions",
+      "left": "Left",
+      "right": "Right",
+      "sameVersion": "Both sides are the same version.",
+      "identical": "The two versions are identical.",
+      "changes_one": "{{count}} line differs",
+      "changes_other": "{{count}} lines differ",
+      "region": "Comparing {{left}} and {{right}}",
+      "kinds": {
+        "removed": "removed",
+        "added": "added"
+      }
     }
   }
 }

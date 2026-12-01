@@ -302,6 +302,130 @@
       "no_data": "Không có dữ liệu từ máy GPU từ {{time}}",
       "noDataEver": "Chưa nhận được dữ liệu nào từ máy GPU",
       "agent_down": "Trợ lý không trả lời từ {{time}}. Hãy kiểm tra đường hầm và máy GPU."
+    },
+    "healed": "Đường hầm của trợ lý đã được tự sửa lần gần nhất lúc {{time}}."
+  },
+  "prompts": {
+    "title": "Prompt",
+    "intro": "Các prompt của trợ lý: lời hướng dẫn mô hình ở từng bước. Mỗi lần lưu tạo một phiên bản mới; bản gốc trong code luôn còn và có thể đặt lại bất cứ lúc nào."
+  },
+  "skills": {
+    "title": "Kỹ năng & công cụ",
+    "intro": "Các kỹ năng của trợ lý (mô tả, ví dụ, từ khoá, câu trả lời mẫu) và các công cụ nó dùng (bật hay tắt, thời gian chờ). Mỗi lần lưu tạo một phiên bản mới."
+  },
+  "config": {
+    "lists": {
+      "skill": "Kỹ năng",
+      "tool": "Công cụ"
+    },
+    "empty": "Chưa có mục nào: trợ lý chưa ghi các bản gốc. Khởi động lại trợ lý sau khi cập nhật.",
+    "pick": "Chọn một mục ở danh sách để xem và sửa.",
+    "back": "Về danh sách",
+    "notFound": "Không tìm thấy mục này.",
+    "on": "Bật",
+    "editor": "Chỉnh sửa {{key}}",
+    "viewing": "Bạn đang xem {{version}}, không phải bản đang dùng. Lưu sẽ tạo một phiên bản mới từ nội dung này.",
+    "saved": "Đã lưu phiên bản {{version}}. Có hiệu lực trong vòng 60 giây.",
+    "rolledBack": "Đã chuyển về phiên bản {{version}}. Có hiệu lực trong vòng 60 giây.",
+    "resetDone": "Đã đặt lại theo code. Có hiệu lực trong vòng 60 giây.",
+    "liveIn": "Lưu, quay lại bản cũ hay đặt lại theo code đều có hiệu lực trong vòng 60 giây, không cần triển khai lại.",
+    "problems": {
+      "empty": "Nội dung không được để trống.",
+      "tooLong": "Dài hơn {{max}} ký tự.",
+      "timeout": "Thời gian chờ là số nguyên từ {{min}} đến {{max}} ms.",
+      "maxSteps": "Số bước tối đa là số nguyên từ 1 đến 8."
+    },
+    "prompt": {
+      "text": "Nội dung",
+      "count": "{{count}} / {{max}} ký tự"
+    },
+    "skill": {
+      "enabled": "Đang bật",
+      "description": "Mô tả",
+      "examples": "Ví dụ câu hỏi",
+      "triggers": "Từ khoá kích hoạt",
+      "onePerLine": "Mỗi dòng một mục.",
+      "pairs": "Cặp cụm từ và danh mục hoặc ví",
+      "pairEntity": "Loại của cặp {{n}}",
+      "entities": {
+        "category": "Danh mục",
+        "wallet": "Ví"
+      },
+      "pairPhrases": "Cụm từ của cặp {{n}}",
+      "removePair": "Xoá cặp {{n}}",
+      "addPair": "Thêm cặp",
+      "followups": "Gợi ý câu hỏi tiếp theo",
+      "chipVi": "Gợi ý {{n}} (tiếng Việt)",
+      "chipEn": "Gợi ý {{n}} (English)",
+      "removeChip": "Xoá gợi ý {{n}}",
+      "addChip": "Thêm gợi ý",
+      "remove": "Xoá",
+      "templates": {
+        "vi": "Câu trả lời mẫu (tiếng Việt)",
+        "en": "Câu trả lời mẫu (English)"
+      },
+      "answer": {
+        "vi": "Câu trả lời (tiếng Việt)",
+        "en": "Câu trả lời (English)"
+      },
+      "sources": {
+        "vi": "Dòng nguồn (tiếng Việt)",
+        "en": "Dòng nguồn (English)"
+      },
+      "empty": {
+        "vi": "Câu khi không có gì để chạy (tiếng Việt)",
+        "en": "Câu khi không có gì để chạy (English)"
+      },
+      "emptyHelp": "Để trống nếu kỹ năng luôn có gì để trả lời.",
+      "maxSteps": "Số bước tối đa"
+    },
+    "tool": {
+      "enabled": "Đang bật",
+      "timeout": "Thời gian chờ (ms)",
+      "timeoutHelp": "Từ {{min}} đến {{max}} ms."
+    },
+    "readOnly": {
+      "title": "Chỉ xem (nằm trong code)",
+      "code": "Mã",
+      "mode": "Chế độ",
+      "tools": "Công cụ",
+      "description": "Mô tả",
+      "sideEffect": "Tác động",
+      "usedBy": "Kỹ năng dùng công cụ này",
+      "parameters": "Tham số của công cụ"
+    },
+    "versions": {
+      "title": "Các phiên bản",
+      "number": "v{{version}}",
+      "fromCodeLabel": "v0, từ code",
+      "fromCodeNote": "Bản gốc trong code",
+      "inUse": "Đang dùng",
+      "noAuthor": "không rõ người lưu",
+      "view": "Xem",
+      "rollBack": "Roll back",
+      "reset": "Đặt lại theo code"
+    },
+    "save": {
+      "title": "Lưu phiên bản mới",
+      "warning": "Prompt và kỹ năng thường được kiểm tra bằng bộ eval trước khi đổi (docs/07 §7.9.6); lưu ở đây bỏ qua bước đó.",
+      "note": "Ghi chú (không bắt buộc)",
+      "noteCount": "{{count}} / {{max}}",
+      "button": "Lưu",
+      "confirm": "Lưu phiên bản"
+    },
+    "compare": {
+      "title": "So sánh hai phiên bản",
+      "left": "Bên trái",
+      "right": "Bên phải",
+      "sameVersion": "Hai bên là cùng một phiên bản.",
+      "identical": "Hai phiên bản giống hệt nhau.",
+      "changes_one": "{{count}} dòng khác nhau",
+      "changes_other": "{{count}} dòng khác nhau",
+      "region": "So sánh {{left}} và {{right}}",
+      "kinds": {
+        "removed": "đã xoá",
+        "added": "đã thêm"
+      }
     }
   }
 }
