@@ -74,7 +74,7 @@ export default function TracesPage() {
                 onPage={(next) => update((query) => (next === 1 ? query.delete('page') : query.set('page', String(next))))}
               />
             ) : (
-              <Skeleton variant="rounded" height={320} aria-label={t('traces.caption', { count: 0 })} />
+              <Skeleton variant="rounded" height={320} aria-label={t('common:loading')} />
             )}
           </Box>
         )}

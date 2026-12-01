@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { errorMessage } from '@/i18n/errors';
 import { useGetTraceQuery, type Trace } from './adminApi';
-import MessagePanel from './MessagePanel';
+import MessagePanel, { type TabName } from './MessagePanel';
 import RoutingView from './RoutingView';
 import SpanCard from './SpanCard';
 import TraceTimeline from './TraceTimeline';
@@ -14,7 +14,8 @@ import { useWhen } from './traceUtils';
 // The detail of one trace (docs/05 §5.12.2): the header, the timeline bar, the config it used and one collapsible card per span.
 export default function TraceDetail({ id }: { id: string }) {
   const { t } = useTranslation('monitoring');
-  const { data, error, isFetching, refetch } = useGetTraceQuery(id);
+  const [tab, setTab] = useState<TabName>('chat');
+  const { currentData: data, error, isFetching, refetch } = useGetTraceQuery(id); // currentData: this id's answer only, never the previous trace while the next one loads or fails
   if (error && !data) {
     const missing = 'status' in error && error.status === 404;
     return missing ? (
@@ -33,10 +34,10 @@ export default function TraceDetail({ id }: { id: string }) {
     );
   }
   if (!data) return <Skeleton variant="rounded" height={240} aria-label={t('traces.detail.title')} />;
-  return <Detail trace={data} />;
+  return <Detail key={data.id} trace={data} tab={tab} onTab={setTab} />; // a new trace starts with its cards closed
 }
 
-function Detail({ trace }: { trace: Trace }) {
+function Detail({ trace, tab, onTab }: { trace: Trace; tab: TabName; onTab: (tab: TabName) => void }) {
   const { t } = useTranslation('monitoring');
   const [open, setOpen] = useState<Set<number>>(new Set());
   const cards = useRef(new Map<number, HTMLDivElement>());
@@ -57,7 +58,7 @@ function Detail({ trace }: { trace: Trace }) {
   return (
     <Stack component="section" spacing={2} aria-label={t('traces.detail.title')}>
       <Header trace={trace} />
-      <MessagePanel trace={trace} />
+      <MessagePanel trace={trace} tab={tab} onTab={onTab} />
       {trace.spans.length === 0 ? (
         <Alert severity="info">{t('traces.detail.noSpans')}</Alert>
       ) : (

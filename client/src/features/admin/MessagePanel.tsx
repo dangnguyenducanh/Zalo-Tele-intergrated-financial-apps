@@ -1,5 +1,5 @@
 import { Alert, Box, Button, Chip, Link as MuiLink, Paper, Skeleton, Stack, Tab, Tabs, Typography } from '@mui/material';
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { errorMessage } from '@/i18n/errors';
@@ -9,7 +9,7 @@ import { Ms, StatusChip } from './traceParts';
 import { useWhen } from './traceUtils';
 
 const TABS = ['chat', 'request', 'actions', 'session'] as const;
-type TabName = (typeof TABS)[number];
+export type TabName = (typeof TABS)[number];
 
 type Fact = { id?: string; label: string; display: string };
 const list = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
@@ -17,13 +17,13 @@ const record = (value: unknown): Record<string, unknown> => (typeof value === 'o
 
 // The message panel of a trace (docs/05 §5.12.2): the turn as the user saw it (Chat), the request and response bodies, what the turn did (Actions) and the user's other turns of the
 // same thread (Session). Read-only on purpose: it does not reuse the drawer's bubbles, whose confirm card has Đồng ý / Thôi buttons an admin must never be able to press.
-export default function MessagePanel({ trace }: { trace: Trace }) {
+// The open tab belongs to the caller (TraceDetail), so a click in Session that opens another trace keeps you on Session while the next trace loads.
+export default function MessagePanel({ trace, tab, onTab }: { trace: Trace; tab: TabName; onTab: (tab: TabName) => void }) {
   const { t } = useTranslation('monitoring');
-  const [tab, setTab] = useState<TabName>('chat');
   const id = useId();
   return (
     <Paper component="section" variant="outlined" aria-label={t('traces.panel.label')} sx={{ p: 2 }}>
-      <Tabs value={tab} onChange={(_event, next: TabName) => setTab(next)} aria-label={t('traces.panel.tabs.label')} variant="scrollable" scrollButtons={false}>
+      <Tabs value={tab} onChange={(_event, next: TabName) => onTab(next)} aria-label={t('traces.panel.tabs.label')} variant="scrollable" scrollButtons={false}>
         {TABS.map((name) => (
           <Tab key={name} value={name} label={t(`traces.panel.tabs.${name}`)} id={`${id}-tab-${name}`} aria-controls={`${id}-panel-${name}`} />
         ))}

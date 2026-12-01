@@ -10,10 +10,16 @@ import { addTransaction, createAccount, logIn, noHorizontalScroll, type Account 
 // specs prove the screens and the real Express code, not the numbers. A spec switches the stub to a 503 by writing a word to a file.
 test.use({ locale: 'vi-VN', reducedMotion: 'reduce' });
 
-const MODE_FILE = join(tmpdir(), `e2e-agent-${process.env.PORT ?? '4100'}.txt`);
-const setAgent = (mode: 'down' | 'busy' | 'ok') => (mode === 'ok' ? rmSync(MODE_FILE, { force: true }) : writeFileSync(MODE_FILE, mode));
-test.beforeEach(() => setAgent('ok'));
-test.afterEach(() => setAgent('ok')); // a failed spec must not leave the agent down for the next file
+// The stub's switch is per account (one file per user id, server/test/helpers/bot-api-stub.js): the other spec files running in parallel workers
+// keep getting answers while one test here has its own account "down" or "busy".
+const modeFile = (account: Account) => join(tmpdir(), `e2e-agent-${process.env.PORT ?? '4100'}-${account.id}.txt`);
+const switched: Account[] = [];
+const setAgent = (account: Account, mode: 'down' | 'busy' | 'ok') => {
+  if (mode === 'ok') return rmSync(modeFile(account), { force: true });
+  switched.push(account);
+  writeFileSync(modeFile(account), mode);
+};
+test.afterEach(() => switched.splice(0).forEach((account) => setAgent(account, 'ok'))); // a failed spec must not leave its account's agent down
 
 const QUESTION = 'tháng 10 thu bao nhiêu';
 const CHIP = 'Đây là câu hỏi · Hỏi Sổ chi tiêu ›';
@@ -89,13 +95,13 @@ for (const [width, height, scheme] of [[1280, 800, 'light'], [1280, 800, 'dark']
     expect(await countSaved(request, account)).toBe(1);
 
     // The agent service stops: the bubble says so and Thử lại works once it is back.
-    setAgent('down');
+    setAgent(account, 'down');
     await ask(dialog, 'số dư các ví');
     await expect(said(dialog, DOWN)).toBeVisible();
     await expect(said(dialog, 'Trang Tổng quan và Giao dịch vẫn hiện số liệu của bạn.')).toBeVisible();
     await expect(askBox(dialog)).toHaveValue('số dư các ví'); // the question stays in the input
     expect(await violations(page)).toEqual([]);
-    setAgent('ok');
+    setAgent(account, 'ok');
     await dialog.getByRole('button', { name: 'Thử lại' }).click();
     await expect(said(dialog, 'Mình trả lời được các câu hỏi về thu chi của bạn, ví dụ:', false)).toBeVisible();
     await expect(askBox(dialog)).toHaveValue('');
@@ -201,7 +207,7 @@ test('TC-F14-119 with the agent service stopped the app still works: the bubble 
   const account = await createAccount(request);
   await page.setViewportSize({ width: 375, height: 812 });
   await logIn(page, account.email);
-  setAgent('down');
+  setAgent(account, 'down');
 
   // A question typed in QuickAdd, sent by the chip: the drawer shows the unavailable bubble and keeps the question.
   const box = page.getByRole('textbox', { name: 'Thêm nhanh' });
@@ -212,7 +218,7 @@ test('TC-F14-119 with the agent service stopped the app still works: the bubble 
   await expect(askBox(dialog)).toHaveValue(QUESTION);
 
   // Busy has its own text.
-  setAgent('busy');
+  setAgent(account, 'busy');
   await dialog.getByRole('button', { name: 'Thử lại' }).click();
   await expect(said(dialog, 'Trợ lý đang trả lời nhiều người, thử lại sau vài giây')).toBeVisible();
   await expect(said(dialog, DOWN)).toHaveCount(0); // the new bubble replaces the old one
@@ -235,7 +241,7 @@ test('TC-F14-119 with the agent service stopped the app still works: the bubble 
   await expect(page.getByRole('main')).toContainText('cafe'); // a card list on a phone, a table on a desktop
 
   // Back up: a question is answered again, no redeploy and no reload of the server.
-  setAgent('ok');
+  setAgent(account, 'ok');
   await page.goto('/');
   await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).click();
   await ask(drawer(page), 'số dư các ví');

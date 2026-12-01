@@ -52,12 +52,13 @@ async function answerWhatsApp({ request }) {
 // ---- The agent service (docs/07 §7.9.5 *drawer E2E*) ----
 // POST /v1/turn answers fixed texts, keyed by the question, and writes the agentTurns row like the real agent, so the drawer's thread,
 // "Xoá", the daily count and the ask-back state are the real Express code on real rows. A Playwright spec switches the stub to "down"
-// (500) or "busy" (503 AGENT_BUSY) by writing that word to the file below, one file per API port like the bot replies.
-export const agentModeFile = () => join(tmpdir(), `e2e-agent-${process.env.PORT ?? '4100'}.txt`);
+// (500) or "busy" (503 AGENT_BUSY) for ONE account by writing that word to the file below, one file per API port and user id. Per account,
+// never one file for the whole stub: the specs run in parallel workers and another file's traces must still get answers.
+export const agentModeFile = (userId) => join(tmpdir(), `e2e-agent-${process.env.PORT ?? '4100'}-${userId}.txt`);
 
-function agentMode() {
+function agentMode(userId) {
   try {
-    return readFileSync(agentModeFile(), 'utf8').trim();
+    return readFileSync(agentModeFile(userId), 'utf8').trim();
   } catch {
     return 'ok'; // no file, no switch
   }
@@ -170,11 +171,11 @@ async function answerConfirm(body) {
 }
 
 async function answerTurn({ request }) {
-  const mode = agentMode();
-  if (mode === 'busy') return agentError(503, 'AGENT_BUSY');
-  if (mode === 'down') return agentError(500, 'INTERNAL');
   if (request.headers.get('authorization') !== `Bearer ${AGENT_SECRET}`) return agentError(401, 'UNAUTHORIZED');
   const body = await request.json();
+  const mode = agentMode(body.userId);
+  if (mode === 'busy') return agentError(503, 'AGENT_BUSY');
+  if (mode === 'down') return agentError(500, 'INTERNAL');
   if (body.text === UNREACHABLE) return HttpResponse.error(); // no answer at all, like a dead tunnel: Express writes a stub trace (docs/02 §2.13.1). Per question, not a mode file, so a spec that uses it cannot disturb the others running at the same time
   if (await AgentTurn.exists({ userId: body.userId, requestId: body.requestId })) return agentError(409, 'DUPLICATE'); // the row is the memory, as in the agent
   if (body.trigger === 'confirm') return answerConfirm(body);

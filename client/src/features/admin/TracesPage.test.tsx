@@ -257,6 +257,24 @@ test('TC-F16-20 an unknown id says so; a failed list load shows the error with R
   expect(await screen.findByRole('region', { name: 'Số trace tìm thấy: 4' })).toBeInTheDocument();
 });
 
+test('TC-F16-20 when the id changes the old trace is gone at once: the next one, or the error of the next one, and its cards start closed', async () => {
+  const user = userEvent.setup();
+  const { router } = renderApp('/admin/traces?id=t1');
+  const detailView = await screen.findByRole('region', { name: 'Chi tiết trace' });
+  await user.click(within(detailView).getByRole('button', { name: /^decide/, expanded: false }));
+  expect(await within(detailView).findByRole('tablist', { name: 'Nội dung của bước decide' })).toBeInTheDocument();
+
+  await router.navigate('/admin/traces?id=gone'); // an id the API does not know (the cap deleted it)
+  expect(await screen.findByText('Không tìm thấy trace này.')).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Chi tiết trace' })).not.toBeInTheDocument();
+
+  traces.t2 = detail('t2');
+  await router.navigate('/admin/traces?id=t2');
+  const next = await screen.findByRole('region', { name: 'Chi tiết trace' });
+  expect(within(next).queryByRole('tablist', { name: 'Nội dung của bước decide' })).not.toBeInTheDocument(); // the card opened for t1 is closed here
+  expect(within(next).getByText('req-1')).toBeInTheDocument();
+});
+
 test('TC-F16-20 an empty answer says no trace matches, and the storage line says there are none yet', async () => {
   list = [];
   server.use(http.get('*/api/admin/traces', () => HttpResponse.json({ items: [], total: 0, page: 1, storage: { usedMb: 0, maxMb: 150, oldestAt: null } })));

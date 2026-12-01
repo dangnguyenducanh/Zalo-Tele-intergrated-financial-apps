@@ -715,6 +715,14 @@ def route_after_act(state):
 NODES = [ingress, load_context, rewrite_question, recall_memory, find_skills, decide, act, generate_answer, guard_output, suggest_followups, save_turn]
 
 
+def keep(state, call, *args, **kwargs):
+    """The trace's own bookkeeping: a bug in it is logged by class only and never costs the answer (docs/02 §2.13.1: a trace never changes what the user gets)."""
+    try:
+        return call(*args, **kwargs)
+    except Exception as exc:
+        log.error('request=%s node=trace error=%s', state['turnId'], type(exc).__name__)
+
+
 def traced(fn, deps, name=None):
     """Wrap a node: record it in `steps`, time it, log one line (turn id, node, time). The node sees its own step, so
     save_turn stores the whole list; its own time cannot be known before the write, so the stored row shows 0 for it.
@@ -726,18 +734,18 @@ def traced(fn, deps, name=None):
     def run(state):
         trace = state.get('trace')
         clock = trace.clock if trace is not None else time.perf_counter
-        mark = trace.begin() if trace is not None else 0
+        mark = (keep(state, trace.begin) or 0) if trace is not None else 0
         started = clock()
         seen = {**state, 'steps': [*state['steps'], name], 'timingsMs': [*state['timingsMs'], {'node': name, 'ms': 0}]}
         try:
             update = fn(seen, deps)
         except Exception as exc:
             if trace is not None:
-                trace.add_span(name, started, round((clock() - started) * 1000), seen, None, mark, error=exc)
+                keep(state, trace.add_span, name, started, round((clock() - started) * 1000), seen, None, mark, error=exc)
             raise
         ms = round((clock() - started) * 1000)
         if trace is not None:
-            trace.add_span(name, started, ms, seen, update, mark)
+            keep(state, trace.add_span, name, started, ms, seen, update, mark)
         log.info('request=%s node=%s ms=%d', state['turnId'], name, ms)
         return {**update, 'steps': seen['steps'], 'timingsMs': [*state['timingsMs'], {'node': name, 'ms': ms}]}
 

@@ -449,6 +449,26 @@ def test_a_trace_that_cannot_be_written_never_changes_the_answer(desk, agent_db,
     assert 'node=trace error=OperationFailure' in caplog.text and 'not authorized' not in caplog.text and 'tháng này' not in caplog.text
 
 
+@pytest.mark.parametrize('broken', ['begin', 'add_span'])
+def test_a_trace_bookkeeping_bug_never_changes_the_answer_and_never_hides_a_node_error(desk, caplog, monkeypatch, broken):
+    """TC-F16-10 (review round 1) a span that cannot be kept is logged by class only; the answer is the same, and a node that raised still raises its own error"""
+    expected = ask(desk.client, desk.auth, desk.user, text='tháng này thu bao nhiêu?', requestId='b-1').json()
+    monkeypatch.setattr(Trace, broken, lambda self, *a, **k: (_ for _ in ()).throw(RuntimeError('span broke on tháng này')))
+    with caplog.at_level(logging.DEBUG, logger='uvicorn.error'):
+        response = ask(desk.client, desk.auth, desk.user, text='tháng này thu bao nhiêu?', requestId='b-2')
+        clock = Clock()
+        _, state = start(clock, trigger='chat')
+        assert traced(Node(clock, 5, {}), None, 'find_skills')(state)['steps'] == ['find_skills']
+
+        def raises(state, deps):
+            raise ValueError('the node broke')
+
+        with pytest.raises(ValueError, match='the node broke'):
+            traced(raises, None, 'find_skills')(state)
+    assert response.status_code == 200 and response.json() == expected | {'timingsMs': response.json()['timingsMs']}
+    assert 'node=trace error=RuntimeError' in caplog.text and 'span broke' not in caplog.text and 'tháng này' not in caplog.text
+
+
 # ---- TC-F16-13, TC-F16-14: setup and the role ----
 
 def test_setup_creates_turn_traces_with_its_six_indexes_and_no_ttl(mongo, db):
