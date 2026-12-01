@@ -4,6 +4,9 @@ import type { SkillForm as Form } from './configParts';
 
 type Props = { form: Form; onChange: (next: Form) => void };
 
+// The names the agent fills in a skill's answer and sources templates (agent/skills ANSWER_FIELDS and SOURCES_FIELDS; the agent refuses any other, docs/02 §2.13.4).
+const ANSWER_NAMES = '{period}, {facts}, {filter}';
+
 // The fields of a skill that an admin may change (docs/02 §2.13.4, docs/05 §5.12.5): enabled, description, examples, triggers, pairs, followups, the vi and en templates and maxSteps.
 // `code`, `mode` and the tool list are not here: they are shown read-only above the form. Lists are one item a line.
 export default function SkillForm({ form, onChange }: Props) {
@@ -73,8 +76,8 @@ export default function SkillForm({ form, onChange }: Props) {
             {t(`config.skill.templates.${lang}`)}
           </Typography>
           <Stack spacing={1.5}>
-            <TextField {...lines} label={t(`config.skill.answer.${lang}`)} value={form.templates[lang].answer} onChange={(event) => setTemplate(lang, { answer: event.target.value })} />
-            <TextField {...lines} minRows={1} label={t(`config.skill.sources.${lang}`)} value={form.templates[lang].sources} onChange={(event) => setTemplate(lang, { sources: event.target.value })} />
+            <TextField {...lines} label={t(`config.skill.answer.${lang}`)} helperText={t('config.skill.answerHint', { names: ANSWER_NAMES, required: '{facts}' })} value={form.templates[lang].answer} onChange={(event) => setTemplate(lang, { answer: event.target.value })} />
+            <TextField {...lines} minRows={1} label={t(`config.skill.sources.${lang}`)} helperText={t('config.skill.sourcesHint', { names: '{range}' })} value={form.templates[lang].sources} onChange={(event) => setTemplate(lang, { sources: event.target.value })} />
             <TextField {...lines} minRows={1} label={t(`config.skill.empty.${lang}`)} helperText={t('config.skill.emptyHelp')} value={form.templates[lang].empty} onChange={(event) => setTemplate(lang, { empty: event.target.value })} />
           </Stack>
         </Box>

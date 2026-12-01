@@ -112,8 +112,8 @@ class ConfigStore:
             try:
                 return skill_files.editable(skill_files.apply(self.skill_in_use(key), body, self.deps.registry))
             except (ValueError, KeyError, TypeError) as bad:
-                first = re.match(r'[A-Za-z]+', str(bad).split(': ', 1)[-1])  # every message starts with the field it is about, after "skill so_du_vi: " when the loader wrote it
-                raise ConfigInvalid(str(bad), first.group() if first and first.group() in (*skill_files.EDITABLE, *skill_files.FIXED) else None) from None
+                first = re.match(r'[A-Za-z]+(?:\.[A-Za-z]+)*', str(bad).split(': ', 1)[-1])  # every message starts with the field it is about (a path such as templates.vi.answer), after "skill so_du_vi: " when the loader wrote it
+                raise ConfigInvalid(str(bad), first.group() if first and first.group().split('.')[0] in (*skill_files.EDITABLE, *skill_files.FIXED) else None) from None
         return self.check_tool(key, body)
 
     def check_tool(self, key, body):

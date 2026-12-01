@@ -377,6 +377,8 @@
         "en": "Line when nothing ran (English)"
       },
       "emptyHelp": "Leave empty if the skill always has something to answer with.",
+      "answerHint": "Filled in: {{names}} (the period, the lines of figures, the categories or wallets named). {{required}} must be there.",
+      "sourcesHint": "Filled in: {{names}} (the days that were read).",
       "maxSteps": "Maximum steps"
     },
     "tool": {

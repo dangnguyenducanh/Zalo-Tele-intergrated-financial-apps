@@ -1,6 +1,8 @@
 # The skills of the agent service (docs/02 §2.11.3 "Skills"): one YAML file each in this folder, read when the service
 # starts. A file that is wrong stops the start, so a bad skill never reaches a user. sync.py copies them to `agentSkills`
 # and routing.py ranks them for a question.
+import re
+import string
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -54,6 +56,36 @@ def text_list(value):
     return isinstance(value, list) and 0 < len(value) <= MAX_LIST and all(text_of(one) for one in value)
 
 
+# The names a template may hold. The answer and sources templates are filled by `str.format` in graph.py (`generate_answer` and `agent_answer`), with exactly these keyword arguments: a name
+# that is not here would raise KeyError on every question the skill answers, and a template with no {facts} would answer without the user's figures. A test keeps the two in step with graph.py.
+ANSWER_FIELDS = ('period', 'facts', 'filter')  # the period in words, the lines of figures, the " · name, name" of linked categories and wallets
+SOURCES_FIELDS = ('range',)  # the days the answer read
+NAME = re.compile(r'[A-Za-z_]+')
+
+
+def check_template(text, allowed, required=()):
+    """Raise ValueError (the problem, never the text) unless `text` can be filled with `str.format(**allowed)`: braces that close, only plain names from `allowed` (no `{0}`, no `{}`, no
+    attribute or index such as `{facts.__class__}`, no conversion `!r`, no format spec `:>10`), and every name of `required` there. `{{` and `}}` are literal braces."""
+    try:
+        parts = list(string.Formatter().parse(text))
+    except ValueError:  # a "{" or a "}" that is not closed or doubled
+        raise ValueError('has a { or } that does not close: write {{ or }} for a brace that is meant literally') from None
+    used = []
+    for _, name, spec, conversion in parts:
+        if name is None:
+            continue
+        if spec or conversion:
+            raise ValueError('has a placeholder with a conversion or a format spec; only plain {name} is allowed')
+        if not NAME.fullmatch(name):
+            raise ValueError('has a numbered, empty or attribute or index placeholder; only plain names are allowed')
+        if name not in allowed:
+            raise ValueError(f'has the placeholder {{{name}}}, which is not filled here; the names are {", ".join("{" + one + "}" for one in allowed)}')
+        used.append(name)
+    for name in required:
+        if name not in used:
+            raise ValueError(f'must hold {{{name}}}')
+
+
 def read_skill(path, registry):
     return build_skill(yaml.safe_load(path.read_text(encoding='utf-8')), path.name, registry, path.stem)
 
@@ -84,6 +116,11 @@ def build_skill(raw, where, registry, code):
         template = template if isinstance(template, dict) else {}
         if not text_of(template.get('answer')) or not text_of(template.get('sources')):
             raise ValueError(f'{where}: templates.{lang} needs an answer and a sources line')
+        for part, allowed, required in (('answer', ANSWER_FIELDS, ('facts',)), ('sources', SOURCES_FIELDS, ())):
+            try:
+                check_template(template[part], allowed, required)
+            except ValueError as problem:
+                raise ValueError(f'{where}: templates.{lang}.{part} {problem}') from None
         if 'empty' in template and not text_of(template['empty']):
             raise ValueError(f'{where}: templates.{lang}.empty must be a line of text')
     if not text_of(raw.get('labelVi')) or not text_of(raw.get('labelEn')) or not text_of(raw.get('description')):

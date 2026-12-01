@@ -377,6 +377,8 @@
         "en": "Câu khi không có gì để chạy (English)"
       },
       "emptyHelp": "Để trống nếu kỹ năng luôn có gì để trả lời.",
+      "answerHint": "Chỗ được điền: {{names}} (kỳ, các dòng số liệu, danh mục hoặc ví nhắc tới). Phải có {{required}}.",
+      "sourcesHint": "Chỗ được điền: {{names}} (những ngày đã đọc).",
       "maxSteps": "Số bước tối đa"
     },
     "tool": {
