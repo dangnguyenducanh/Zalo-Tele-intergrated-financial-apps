@@ -48,7 +48,7 @@ test('TC-F16-34 the Session tab lists only that user\'s turns in the thread with
   const search = page.getByRole('search', { name: 'Bộ lọc trace' });
   await search.getByLabel('Email người dùng').fill(lan.email);
   await search.getByRole('button', { name: 'Lọc', exact: true }).click();
-  const table = page.getByRole('region', { name: 'Số trace tìm thấy: 2' });
+  const table = page.getByRole('region', { name: 'Số trace tìm thấy: 2', exact: true });
   await expect(table).toBeVisible();
   await expect(table.getByRole('button', { name: OTHER })).toHaveCount(0);
   await expect(table.getByRole('row').nth(1)).toContainText(OWN); // the newest first
@@ -113,6 +113,9 @@ test('TC-F16-21 the Trace page at phone and desktop widths in light and dark: no
   // The list is every user's newest first, 20 a page, and the specs of the other files write traces into the same server at the same time (a run with several workers had 115 of them): the
   // row this test seeded is on page 1 only by luck. So the list is filtered by this test's own account, as TC-F16-34 and TC-F16-15 do: its two traces are all there is, whatever the others do.
   const { lan } = await seed(request);
+  // And to prove it every run, not by luck: 21 newer traces from another account, more than a page, so an unfiltered list would not show Lan's row at all.
+  const noise = await createAccount(request, 'Noise');
+  await Promise.all(Array.from({ length: 21 }, (_, i) => ask(request, noise, `câu hỏi gây nhiễu số ${i}`)));
   const mine = `?email=${encodeURIComponent(lan.email)}`;
   await openAdminTraces(page, mine);
   const found: string[] = [];
@@ -120,7 +123,7 @@ test('TC-F16-21 the Trace page at phone and desktop widths in light and dark: no
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto(`/admin/traces${mine}`);
-    const table = page.getByRole('region', { name: 'Số trace tìm thấy: 2' });
+    const table = page.getByRole('region', { name: 'Số trace tìm thấy: 2', exact: true });
     await expect(table).toBeVisible();
     expect(await noHorizontalScroll(page), `${width} ${scheme} list`).toBe(true);
     found.push(...(await violations(page)).map((v) => `${width} ${scheme} list ${v}`));
@@ -136,7 +139,7 @@ test('TC-F16-21 the Trace page at phone and desktop widths in light and dark: no
     if (width < 900) {
       await expect(table).toHaveCount(0); // below md the detail replaces the list…
       await page.getByRole('button', { name: 'Về danh sách' }).click(); // …and Back brings it back
-      await expect(page.getByRole('region', { name: 'Số trace tìm thấy: 2' })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Số trace tìm thấy: 2', exact: true })).toBeVisible();
     }
   }
   expect(found).toEqual([]); // every page is checked before failing, so one run lists every problem
@@ -170,7 +173,7 @@ test('TC-F16-15 a question asked while the agent cannot be reached leaves a stub
   const res = await request.post('/api/assistant/chat', { headers: lan.headers, data: { message: UNREACHABLE, requestId: randomUUID() } });
   expect(res.status()).toBe(503);
   await openAdminTraces(page, `?email=${encodeURIComponent(lan.email)}`);
-  const table = page.getByRole('region', { name: 'Số trace tìm thấy: 1' });
+  const table = page.getByRole('region', { name: 'Số trace tìm thấy: 1', exact: true });
   await expect(table.getByRole('row').nth(1)).toContainText('AGENT_UNAVAILABLE');
   await table.getByRole('button', { name: UNREACHABLE }).click();
   const detail = page.getByRole('region', { name: 'Chi tiết trace' });
@@ -204,7 +207,7 @@ test('TC-F16-43 a question the agent never answers shows on /admin/errors as its
   await expect(search.getByLabel('Trạng thái')).toHaveValue('AGENT_UNAVAILABLE'); // the group's filter is in the form
   await search.getByLabel('Email người dùng').fill(lan.email); // every spec writes traces into the same server: this one's own account tells it from the others
   await search.getByRole('button', { name: 'Lọc', exact: true }).click();
-  const table = page.getByRole('region', { name: 'Số trace tìm thấy: 1' });
+  const table = page.getByRole('region', { name: 'Số trace tìm thấy: 1', exact: true });
   await expect(table.getByRole('button', { name: UNREACHABLE })).toBeVisible();
 });
 
@@ -277,11 +280,16 @@ test('TC-F16-67 edit a prompt and save: the new version is in use; roll back to 
   await expect(rows.first()).toContainText('Đang dùng');
   await expect(text).toHaveValue(/ngắn gọn/);
 
-  // Compare the version in use with the one before it, side by side.
-  const compare = page.getByRole('region', { name: /^So sánh v\d/ });
+  // Compare the code (version 0) with the version in use, side by side. The pair is chosen, not the default one: an earlier run on this key may have saved the same text.
+  const section = page.getByRole('region', { name: 'So sánh hai phiên bản', exact: true });
+  await section.getByLabel('Bên trái').selectOption('0');
+  const newest = await section.getByLabel('Bên phải').locator('option').first().getAttribute('value');
+  await section.getByLabel('Bên phải').selectOption(newest);
+  const compare = page.getByRole('region', { name: /^So sánh v0, từ code và v\d+$/ });
   await expect(compare).toBeVisible();
   await compare.scrollIntoViewIfNeeded();
-  await expect(page.getByRole('status').filter({ hasText: 'dòng khác nhau' })).toBeVisible();
+  await expect(section.getByRole('status')).toContainText('dòng khác nhau');
+  await expect(compare).toContainText('ngắn gọn');
   await page.screenshot({ path: testInfo.outputPath('prompts-history-compare.png'), fullPage: true });
 
   // One click back to the code: the chip moves to version 0 and the text is the file's again; one click forward again.
@@ -314,7 +322,7 @@ test('TC-F16-66 Skills & tools: a switch saves at once, a tool\'s timeout is che
   await page.goto('/admin/skills');
   await expect(page.getByRole('heading', { level: 1, name: 'Kỹ năng & công cụ' })).toBeVisible();
   const skills = page.getByRole('region', { name: 'Kỹ năng' });
-  const toggle = skills.getByRole('switch', { name: `Bật e2e_skill_${n}` });
+  const toggle = skills.getByRole('switch', { name: `Bật e2e_skill_${n}`, exact: true }); // exact: e2e_skill_1 is also in e2e_skill_10 to 15
   await expect(toggle).toBeChecked();
   await toggle.click();
   await expect(page.getByRole('dialog')).toHaveCount(0); // a switch asks for no note and shows no eval warning
@@ -352,7 +360,7 @@ test('TC-F16-66 the "Config used" chips of a trace open that skill at that versi
   const lan = await createAccount(request, 'Lan');
   await ask(request, lan, OWN);
   await openAdminTraces(page, `?email=${encodeURIComponent(lan.email)}`);
-  await page.getByRole('region', { name: 'Số trace tìm thấy: 1' }).getByRole('button', { name: OWN }).click();
+  await page.getByRole('region', { name: 'Số trace tìm thấy: 1', exact: true }).getByRole('button', { name: OWN }).click();
   const detail = page.getByRole('region', { name: 'Chi tiết trace' });
   const chip = detail.getByRole('link', { name: 'skill:thu_chi_ky: v0, từ code' });
   await expect(chip).toHaveAttribute('href', '/admin/skills?key=thu_chi_ky&version=0');
