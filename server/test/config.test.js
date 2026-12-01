@@ -11,6 +11,7 @@ import { clearTestDb, startTestDb, stopTestDb } from './helpers/db.js';
 
 // Admin monitoring, part 2, versioned config (docs/02 §2.13.4, docs/04 §4.4 "Admin monitoring", docs/07 §7.11.2 TC-F16-16 (config), 59 to 61): the admin routes read the versions from
 // Mongo and send every save and every roll back to the agent, which is the only writer (a stub agent here). Express writes nothing to agent*.
+vi.setConfig({ testTimeout: 30_000 }); // a busy host (load average 40 or more) needs more than the default 5 s (BUG-049)
 const stub = createAgentStub();
 const AGENT_ID = '65f0c0ffee0c0ffee0c0ffee';
 

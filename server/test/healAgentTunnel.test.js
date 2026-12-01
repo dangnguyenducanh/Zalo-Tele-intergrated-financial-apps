@@ -3,10 +3,11 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 // tools/heal-agent-tunnel.sh (docs/02 §2.13.5, docs/07 §7.11.2 TC-F16-44 to 50) runs here in a temporary repo with a made-up agent/.env and server/.env and FAKE `curl`, `docker`,
 // `npx` and tools/vercel-env-push.sh first on PATH: each records its call and does what the test scripted. No network, no Docker, no Vercel, no database; the clock is HEAL_NOW.
+vi.setConfig({ testTimeout: 30_000 }); // each test starts bash a few times: a busy host (load average 40 or more) needs more than the default 5 s (BUG-049)
 const realTools = resolve(dirname(fileURLToPath(import.meta.url)), '../../tools');
 const PROD = 'https://made-up-prod.example.test';
 const SECRET_URL = 'https://secret-path-4242.trycloudflare.com'; // a quick-tunnel address: the URL itself is the secret, so it must never reach heal.log

@@ -13,6 +13,8 @@ import { clearTestDb, startTestDb, stopTestDb } from './helpers/db.js';
 
 // Admin monitoring, part 2, errors and health (docs/02 §2.13.3 and §2.13.5, docs/04 §4.4 "Admin monitoring" and "GET /health/agent", docs/07 §7.11.2 TC-F16-16 (errors, health), 35 to 39):
 // GET /api/health/agent, GET /api/admin/errors and GET /api/admin/health against a real MongoDB and a stub agent. Only the clock is faked (Date), so the 5-minute boxes are exact.
+// Some tests here make 120 requests in a row or wait out the 2 s timeout of the agent check: on a busy host (load average 40 or more) the default 5 s is not enough, which is what BUG-049 was.
+vi.setConfig({ testTimeout: 60_000 });
 const stub = createAgentStub();
 const NOW = new Date('2026-12-01T03:02:30.000Z');
 const at = (time) => new Date(`2026-12-01T${time}:00.000Z`);
