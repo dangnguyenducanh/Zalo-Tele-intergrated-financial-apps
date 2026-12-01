@@ -1173,13 +1173,13 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
 - **ID:** `admin-traces`. **Status: planned, not built; nothing here is verified. Names marked (vi: builder) have no wording in §2.13.**
 - **Source Entry Points:**
   - UI: `client/src/features/admin/TracesPage.tsx`, `TraceFilters.tsx`, `TraceList.tsx`, `TraceDetail.tsx` (`TraceHeader`, `TraceTimeline`, `ConfigUsed`, `SpanCard`, `JsonBox`, `RoutingView`), `MessagePanel.tsx` (`ChatTab`, `RequestTab`, `ActionsTab`, `SessionTab`); route in `client/src/features/admin/routes.tsx` under `client/src/auth/AdminRoute.tsx`. File names are proposals (docs/05 §5.12.1).
-  - API / state: `client/src/features/admin/adminApi.ts` (`getTraces`, `getTrace`, `getTraceSession`; tag `Trace`), `server/src/routes/admin.js` (`GET /api/admin/traces`, `GET /api/admin/traces/:id`, `GET /api/admin/traces/:id/session`; `requireAuth` plus `requireRole('admin')`); data `turnTraces` written by `agent/graph.py` (`traced()`) and, for a call that got no answer from the agent, by `server/src/services/agent.js` (stub trace)
+  - API / state: `client/src/features/admin/adminApi.ts` (`getTraces`, `getTrace`, `getTraceSession`; tag `Trace`), `server/src/routes/admin.js` (`GET /api/admin/traces`, `GET /api/admin/traces/:id`, `GET /api/admin/traces/:id/session`; `requireAuth` plus `requireRole('admin')`); data `turnTraces` written by `agent/graph.py` (`traced()`) and, for a call that got no answer from the agent or that the agent refused before handling it (401, 422), by `server/src/services/agent.js` (stub trace)
   - Bot (if any): none
 - **Sub-features:**
-  - `List`: newest first, 20 a page, filters from, to, channel, user email, kind, route, skill, status, reason, degraded node, question text (in the URL query); a row shows the question (or `Ảnh hoá đơn` / `Receipt photo`), user, channel, skill, status chip, total ms (red over 10 s), tokens; a line `Traces use 63 / 150 MB, oldest …` (from `storage: {usedMb, maxMb, oldestAt}` in the list answer).
+  - `List`: newest first, 20 a page, filters from, to, channel, user email, kind, route, skill, status, reason, degraded node, question text (in the URL query); a row shows the question (or `Ảnh hoá đơn` / `Receipt photo`), user, channel, skill, status chip (`ok`, `partial` when the status is `ok` but `degradedCount` is above 0, or the error code), total ms (red over 10 s), tokens; a line `Traces use 63 / 150 MB, oldest …` (from `storage: {usedMb, maxMb, oldestAt}` in the list answer).
   - `Detail`: header, timeline bar (one block per span), `Config used` links, one collapsible card per span with tabs `Input`, `Output`, `Prompt`, `Retrieval`, `Tools` (a tab only when the span has it, each JSON box with `Copy`), the Routing view in the Retrieval tab of `find_skills`.
   - `Message panel`: tabs `Chat` (the turn as the user saw it, marked `Lượt này` / `This turn`), `Request` (request and response), `Actions`, `Session` (only that user's turns of the same channel and thread).
-  - `Stub trace`: an outage call shows its error code and reason (for example `AGENT_UNAVAILABLE`, `TypeError`) and no spans.
+  - `Stub trace`: an outage call, or one the agent refused (wrong secret, invalid body), shows its error code and reason (for example `AGENT_UNAVAILABLE`, `TypeError`) and no spans.
 - **User Navigation Path:**
   1. Open `/login`, sign in as an admin → wait for the app shell
   2. Click navigation link `Traces` (common:nav.adminTraces), or open `/admin/traces`
@@ -1223,10 +1223,10 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - API / state: `client/src/features/admin/adminApi.ts` (`getHealth`; tag `AdminHealth`), `server/src/routes/admin.js` (`GET /api/admin/health`; runs one live check per call), `server/src/routes/health.js` (`GET /api/health/agent`, public); data `agentHealthChecks` written by the `monitor` service (`agent/monitor`), `tools/heal-agent-tunnel.sh` on the GPU host
   - Bot (if any): none
 - **Sub-features:**
-  - `Now`: Express, MongoDB, the agent (through its public URL), vLLM, embedder: green, amber or red with the last good check (`down` = the check answered with an error, was refused or timed out at 2 s; `unknown` = not checkable because a part it depends on is down).
+  - `Now`: Express, MongoDB, the agent (through its public URL), vLLM, embedder: green `ok`, red `down` (the check answered with an error, was refused or timed out at 2 s) or amber `unknown` (not checkable because a part it depends on is down), with the last good check; under the agent a line `trên máy GPU` / `on the GPU host`: `ok` or `down` (`agentLocal`, from the newest `agentHealthChecks` row).
   - `History`: 24-hour strip per part, one box per 5 minutes (green, amber, red, grey = no data); uptime % for 24 h and 7 days.
   - `Banner`: agent unreachable for 5 minutes or more, or no check for 5 minutes: `Không có dữ liệu từ máy GPU từ 09:12` / `No data from the GPU host since 09:12`.
-  - `Tunnel self-heal`: a health row can carry `healed: <time>`; how the page shows it is the builder's.
+  - `Tunnel self-heal`: a health row can carry `healed: <time>` (the heal script appends it to a state file that `monitor` reads read-only); how the page shows it is the builder's.
 - **User Navigation Path:**
   1. Sign in as an admin → click navigation link `Health` (common:nav.adminHealth), or open `/admin/health`
   2. Wait for heading level 1 `Health` (opening it runs one live check)
