@@ -772,5 +772,41 @@
     "status": "Fixed (awaiting retest)",
     "dateClosed": "",
     "evidence": "the new git command and the old one list the same two files in a throwaway repo (an env file added in one commit and removed in the next, plus a side branch); the whole static.test.js passes"
+  },
+  {
+    "id": "BUG-050",
+    "dateFound": "2026-12-01",
+    "foundBy": "production charter run (Tunnel self-heal drill, MT-15)",
+    "feature": "F11 Admin",
+    "severity": "S2 Major",
+    "title": "The tunnel self-heal fails at \"push AGENT_URL to production\" when it runs from cron, so production's assistant stays down",
+    "stepsToReproduce": "1. Install the heal cron line exactly as docs/06 showed it (no PATH on the line) on a host where Node comes from nvm and /usr/bin/npx belongs to an old system npm.\n2. Restart the tunnel (docker compose … restart tunnel) so production's AGENT_URL is stale.\n3. Wait two minutes and read ~/.local/state/sochitieu-agent/heal.log.",
+    "expected": "heal.log says \"healed: new tunnel URL pushed to production and the current production build redeployed\" and /api/health/agent answers agent ok again within 5 minutes.",
+    "actual": "heal.log says \"heal failed at step: push AGENT_URL to production (the health page stays red)\"; production answered {\"agent\":\"down\"} until the next attempt 10 minutes later.",
+    "rootCause": "cron starts the script with PATH=/usr/bin:/bin, so tools/vercel-env-push.sh runs /usr/bin/npx: the system npm 8.5.1 on Node 12. The Vercel CLI pinned in tools/deploy.sh (66.6.0) needs Node 20 or newer; under Node 12 it stops with a SyntaxError (exit 1), so the push fails. The tests use a fake npx on the PATH, so they could not see it.",
+    "fix": "The cron line carries its own PATH with the nvm Node 22 bin folder first (installed on the GPU host); docs/06 shows the line with PATH, says why and that the Node must be 20 or newer.",
+    "filesOrCommit": "host crontab; docs/06-deployment.md (heal cron line)",
+    "regressionTest": "MT-15 (Tunnel self-heal drill)",
+    "status": "Fixed (awaiting retest)",
+    "dateClosed": "",
+    "evidence": "heal.log: 13:53:01Z \"heal failed at step: push AGENT_URL to production\"; under env -i PATH=/usr/bin:/bin npx is /usr/bin/npx (npm 8.5.1, Node 12) and the pinned Vercel CLI exits 1, with the cron line's PATH it prints Vercel CLI 66.6.0; after the crontab change the cron attempt at 14:03:01Z logged \"healed\", /api/health/agent answered agent ok and the health row at 14:04:54Z carries healed 14:03:01Z"
+  },
+  {
+    "id": "BUG-051",
+    "dateFound": "2026-12-01",
+    "foundBy": "production charter run (Admin monitoring pages, MT-14), checked again from the traces",
+    "feature": "F10 Receipt upload",
+    "severity": "S2 Major",
+    "title": "On production some clear receipts are refused as unreadable: the reading has the total, then check_total says NO_TOTAL",
+    "stepsToReproduce": "1. On production, upload server/test/fixtures/receipts/mcocr_public_145014cftxo.jpg (or mcocr_public_145014khrvg.jpg) as a receipt.\n2. Open the request's trace in /admin/traces.",
+    "expected": "A draft with total 114 700 ₫ (116 000 ₫ for khrvg), as the agent gives when the same file is sent to /v1/receipt directly.",
+    "actual": "POST /api/receipts answers 422 RECEIPT_UNREADABLE. In the trace read_receipt has total_payable 114700 and check_total returns {\"error\":\"NO_TOTAL\"}; the trace status is ok. The same result every time (cftxo at 13:29, 13:32 and 13:43 UTC; khrvg at 13:42:35 and 13:42:46 UTC).",
+    "rootCause": "Not proven. The failing reads differ from the passing direct reads of the same file in their re-read of the numbers (80 entries, the cap, against 31), so the check that the total is printed among the numbers or the transcript (agent/receipt_graph.py check_total, :64-80) probably fails; the image Express sends (fileRef from the upload) is likely not byte-identical to the fixture. Not the same as #67, which changes only the KIE path.",
+    "fix": "",
+    "filesOrCommit": "agent/receipt_graph.py (check_total, pick_total); server/src/services/receiptQwen.js",
+    "regressionTest": "",
+    "status": "Open",
+    "dateClosed": "",
+    "evidence": "prod-charters run 2026-12-01 (3 uploads, 422); turnTraces spans of the failing requests (numbers 80 vs 31); direct /v1/receipt calls on the GPU host read both files with the right totals"
   }
 ]
