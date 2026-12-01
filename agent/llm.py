@@ -20,9 +20,10 @@ HEALTH_SECONDS = 5  # a health answer, or a failed call, is remembered this long
 class ModelFailed(Exception):
     """The model gave nothing usable. `reason` is one short word: down, timeout, status, not_json or deadline."""
 
-    def __init__(self, reason):
+    def __init__(self, reason, raw=None):
         super().__init__(reason)
         self.reason = reason
+        self.raw = raw  # what the model said, when it said something that was not the asked JSON (the trace keeps it; no log does)
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,7 @@ class Answer:
     value: BaseModel  # the reply, validated against the schema that was asked for
     prompt_tokens: int
     completion_tokens: int
+    raw: str = ''  # the text the model answered, as it came (the trace keeps it)
 
 
 class ChatModel:
@@ -74,8 +76,9 @@ class ChatModel:
         except openai.OpenAIError:  # an error status (the SDK raises APIStatusError, a subclass)
             raise ModelFailed('status') from None
         try:
-            value = schema.model_validate_json(reply.choices[0].message.content or '')
+            raw = reply.choices[0].message.content or ''
+            value = schema.model_validate_json(raw)
         except (ValidationError, IndexError, AttributeError):  # a reply cut at the token limit is not JSON either
-            raise ModelFailed('not_json') from None
+            raise ModelFailed('not_json', locals().get('raw')) from None
         usage = reply.usage
-        return Answer(value, getattr(usage, 'prompt_tokens', 0) or 0, getattr(usage, 'completion_tokens', 0) or 0)
+        return Answer(value, getattr(usage, 'prompt_tokens', 0) or 0, getattr(usage, 'completion_tokens', 0) or 0, raw)

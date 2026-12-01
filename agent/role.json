@@ -7,6 +7,7 @@
     {
       "actions": ["find", "insert", "update", "remove"],
       "collections": ["agentSkills", "agentTools", "agentTurns", "agentMemory", "agentCategoryVectors", "receiptReads"]
-    }
+    },
+    { "actions": ["find", "insert", "remove", "collStats"], "collections": ["turnTraces"] }
   ]
 }

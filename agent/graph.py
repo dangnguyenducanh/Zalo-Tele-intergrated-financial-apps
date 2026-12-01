@@ -32,6 +32,7 @@ from langgraph.graph import END, START, StateGraph
 from pymongo.errors import DuplicateKeyError
 
 from . import askback, digest, followup, guard, lexicon, model_input, model_nodes, routing, texts
+from .trace import attach, result_summary
 from .routing import cosine
 from .tools.period import VN, count_in, day_period, default_period, find_period, meaning, period_in, unit_of, week_period, words_of
 from .tools.registry import MAX_LIMIT, ToolContext
@@ -92,6 +93,7 @@ class TurnState(TypedDict, total=False):
     ties: list  # words that name more than one row: {phrase, entities}; linked to none
     reply: dict | None  # a bare 1-3 that answers an ask-back: {kind: run|expired|invalid, ...}
     queryVector: list | None  # the question's embedding, made once (recall_memory), used by find_skills
+    embedMs: int | None  # the time that embedding took, for the trace
     memories: list
     candidates: list
     retrieval: str  # direct | choose | none
@@ -121,6 +123,7 @@ class TurnState(TypedDict, total=False):
     guard: str
     steps: list
     timingsMs: list
+    trace: Any  # the request's trace (trace.py): the spans traced() adds, the model calls and notes of the node that runs; None in a test that builds no trace
 
 
 @dataclass
@@ -136,8 +139,8 @@ class Deps:
     tool_vectors: dict = field(default_factory=dict)  # {tool name: embedding}, the same: agent mode offers the tools closest to the question
 
 
-def new_state(request, turn_id, deps, started=None):
-    """The first state of a turn, from a TurnRequest. `started` is when the request arrived (its time budget runs from there)."""
+def new_state(request, turn_id, deps, started=None, trace=None):
+    """The first state of a turn, from a TurnRequest. `started` is when the request arrived (its time budget runs from there). `trace` is the request's trace (trace.py)."""
     started = started if started is not None else time.monotonic()
     return TurnState(
         turnId=turn_id, userId=ObjectId(request.userId), channel=request.channel, threadKey=request.threadKey, requestId=request.requestId,
@@ -146,7 +149,7 @@ def new_state(request, turn_id, deps, started=None):
         deadline=started + BUDGET_SECONDS.get(request.channel, 25), command=False, blocked=None, user=None, categories=[], wallets=[],
         history=[], pendingAction=None, standalone=None, period=None, periodNamed=False, count=None, entities=[], ties=[], reply=None, queryVector=None,
         memories=[], candidates=[], retrieval='none', skillCode=None, askBack=None, filters=[], skipped=[], plan=[], toolCalls=[], facts=[], results={}, answer='', sources=[], action=None, card=None, followups=[], route='rules',
-        model=None, promptTokens=0, completionTokens=0, rewritten=False, agent=False, round=0, maxRounds=0, done=False, wording=None, guard='pass', steps=[], timingsMs=[])
+        model=None, promptTokens=0, completionTokens=0, rewritten=False, agent=False, round=0, maxRounds=0, done=False, wording=None, guard='pass', steps=[], timingsMs=[], trace=trace)
 
 
 # ---- helpers ----
@@ -273,20 +276,24 @@ def rewrite_question(state, deps):
 def recall_memory(state, deps):
     """Embeds the question once and reads the user's long-term memory rows close to it (cosine >= 0.6, at most 5, and their
     `lastUsedAt` is set). The vector stays in the state for find_skills. A command or an ask-back reply has no search, so
-    it embeds nothing. If the embedder fails the rules still answer: find_skills then ranks by words alone."""
+    it embeds nothing. If the embedder fails the rules still answer: find_skills then ranks by words alone.
+    The trace keeps each memory it matched with its cosine (docs/02 §2.13.2) and how long the embedding took."""
     if state['skill'] or state['reply'] or not state['standalone'] or deps.embedder is None:
         return {'memories': [], 'queryVector': None}
+    embedding = time.perf_counter()
     try:
         vector = deps.embedder.encode([state['standalone']])[0]
     except Exception as exc:  # the class only: the message may hold the user's text
         log.error('request=%s node=recall_memory error=%s', state['turnId'], type(exc).__name__)
         return {'memories': [], 'queryVector': None}
+    embed_ms = round((time.perf_counter() - embedding) * 1000)
     rows = deps.db['agentMemory'].find({'userId': state['userId']}, {'text': 1, 'embedding': 1}, max_time_ms=MAX_TIME_MS)  # at most 200 a user
     close = sorted(((cosine(vector, row['embedding']), row) for row in rows if row.get('embedding')), key=lambda pair: -pair[0])
     close = [(score, row) for score, row in close if score >= MEMORY_COSINE][:MEMORY_LIMIT]
     if close:
         deps.db['agentMemory'].update_many({'userId': state['userId'], '_id': {'$in': [row['_id'] for _, row in close]}}, {'$set': {'lastUsedAt': deps.now()}})
-    return {'queryVector': vector, 'memories': [{'text': row['text'], 'score': round(score, 3)} for score, row in close]}
+    attach(state, retrieval={'kind': 'memory', 'memories': [{'text': row['text'], 'cosine': round(score, 3)} for score, row in close]})
+    return {'queryVector': vector, 'memories': [{'text': row['text'], 'score': round(score, 3)} for score, row in close], 'embedMs': embed_ms}
 
 
 def bare_category(state):
@@ -299,15 +306,35 @@ def find_skills(state, deps):
     """The hybrid search of routing.py over the enabled pipeline skills: the top 3 with scores, and `direct`, `choose` or `none`. A `none` goes to agent mode (the skill
     hoi_tu_do) when the model gate is open (model_open: the health check comes last, so a closed gate never touches vLLM), else to the help text. The row keeps `none`.
     A question whose own words hold a change verb ("đặt ngân sách đi lại 600k") goes to the proposal skill instead, whatever the search found, and only when the gate is open: with it
-    shut the rules answer as they always did. The row keeps what the search said. The verb only routes: whether a card is shown is Express's check (decision D27)."""
+    shut the rules answer as they always did. The row keeps what the search said. The verb only routes: whether a card is shown is Express's check (decision D27).
+    The trace keeps the scores of every skill that scored and the decision with its reason, what followed, and the time of the embedding and of the ranking (docs/02 §2.13.2);
+    none of it takes part in the decision."""
     skills = pipeline_skills(deps, asked=True)
-    retrieval, candidates = routing.rank(state['standalone'] or '', state['entities'], skills, deps.vectors, state['queryVector'])
+    started = time.perf_counter()
+    ranked = routing.ranking(state['standalone'] or '', state['entities'], skills, deps.vectors, state['queryVector'], state['language'])
+    rank_ms = round((time.perf_counter() - started) * 1000)
+    retrieval, candidates, reason, rows = ranked.retrieval, ranked.candidates, ranked.reason, ranked.skills
     if retrieval == 'none' and BARE_SKILL in skills and bare_category(state):  # no skill matched, and the words are only a category and a period: its total, with no model
-        retrieval, candidates = 'direct', [{'code': BARE_SKILL, 'score': 1.0}]
+        retrieval, candidates, reason, rows = 'direct', [{'code': BARE_SKILL, 'score': 1.0}], 'bare category + period', chosen_row(rows, BARE_SKILL, skills, state['language'])
     proposing = agent_skill(deps, PROPOSE_SKILL) is not None and routing.asks_for_change(state['text']) and model_nodes.model_open(state, deps)
     agent = proposing or (retrieval == 'none' and agent_skill(deps) is not None and model_nodes.model_open(state, deps))
     code = PROPOSE_SKILL if proposing else candidates[0]['code'] if retrieval == 'direct' else AGENT_SKILL if agent else None
+    if proposing:
+        reason, followed = 'change verb → de_xuat_thao_tac', 'proposal skill'
+    elif retrieval == 'none':
+        reason, followed = ('no match → agent mode', 'agent mode') if agent else ('no match → help text', 'help text')
+    else:
+        followed = 'rules answered' if retrieval == 'direct' else 'model picks, else ask-back'
+    attach(state, retrieval={'kind': 'skills', 'skills': rows, 'decision': {'retrieval': retrieval, 'reason': reason, 'followed': followed, 'embedMs': state.get('embedMs'), 'rankMs': rank_ms}})
     return {'candidates': candidates, 'retrieval': retrieval, 'skillCode': code, 'agent': agent, 'maxRounds': deps.skills[code].max_steps if agent else 0}
+
+
+def chosen_row(rows, code, skills, language):
+    """The rows of a search that found nothing, with `code` chosen by the bare-category rule: its row (made when the search gave it none) first and selected."""
+    own = next((row for row in rows if row['code'] == code), None) or {
+        'code': code, 'label': skills[code].label_vi if language == 'vi' else skills[code].label_en, 'cosine': None, 'cosineRank': None, 'words': [], 'decisive': False, 'wordRank': None, 'score': 1.0}
+    chosen = {**own, 'score': 1.0, 'selected': True, 'why': None}
+    return [{**chosen, 'rank': 1}, *({**row, 'rank': place} for place, row in enumerate((row for row in rows if row['code'] != code), 2))]
 
 
 def plan_skill(skill, state, deps):
@@ -374,7 +401,13 @@ def decide(state, deps):
         return event_plan(state, deps)
     code, picked = state['skillCode'] or state['skill'], None
     if state['retrieval'] == 'choose' and not code:
-        picked = model_nodes.choose(state, deps, pipeline_skills(deps, asked=True)) if model_nodes.model_open(state, deps) else None
+        asked = model_nodes.model_open(state, deps)
+        picked = model_nodes.choose(state, deps, pipeline_skills(deps, asked=True)) if asked else None
+        if asked:  # the model was asked: the trace keeps what it was offered, what it picked and what it filled in
+            pick = picked['pick'] if picked else None
+            options = [{'id': one['code'], 'label': skill_label(deps, one['code'], state['language']), 'cosine': cosine_of(state['queryVector'], deps.vectors.get(one['code']))} for one in state['candidates'][:3]]
+            attach(state, retrieval={'kind': 'choice', 'node': 'decide', 'options': options, 'picked': picked['skill'] if picked else None,
+                                     'arguments': {'categoryIds': pick.categoryIds, 'walletIds': pick.walletIds, 'period': pick.period} if pick else {}})
         if picked is None:
             card, ask = askback.build(state, deps)
             return {'card': card, 'askBack': ask, 'plan': []}
@@ -396,6 +429,16 @@ def decide(state, deps):
         ran |= {'retrieval': 'choose', 'route': 'agent', 'model': deps.chat_model.model, 'promptTokens': state['promptTokens'] + picked['tokens'][0],
                 'completionTokens': state['completionTokens'] + picked['tokens'][1]}
     return ran
+
+
+def skill_label(deps, code, language):
+    skill = deps.skills.get(code)
+    return (skill.label_vi if language == 'vi' else skill.label_en) if skill else code
+
+
+def cosine_of(query, vector):
+    """The cosine of the question's embedding with another one, 3 places, or None when either is missing (no embedder, or a text that was never embedded)."""
+    return None if query is None or vector is None else round(cosine(query, vector), 3)
 
 
 def agent_args(pick, state, deps):
@@ -441,6 +484,10 @@ def decide_agent(state, deps):
     if skill.code == PROPOSE_SKILL:  # a proposal reads once and then proposes: a tool that already ran is not offered again (the model read the list twice and proposed nothing)
         tools = [name for name in tools if not any(call['tool'] == name for call in state['toolCalls'])]
     picked = model_nodes.pick_tool(state, deps, tools, skill.code == PROPOSE_SKILL)
+    attach(state, retrieval={'kind': 'choice', 'node': 'decide_propose' if skill.code == PROPOSE_SKILL else 'decide_agent',  # the tools it was offered (the closest to the question), what it picked and filled in
+                             'options': [{'id': name, 'label': name, 'cosine': cosine_of(state['queryVector'], deps.tool_vectors.get(name))} for name in tools],
+                             'picked': picked['pick'].tool if picked else None,
+                             'arguments': {key: value for key, value in picked['pick'].model_dump().items() if key != 'tool'} if picked else {}})
     if picked is None:
         return {'plan': [], 'done': False}
     pick, tokens = picked['pick'], picked['tokens']
@@ -476,7 +523,7 @@ def act(state, deps):
     calls, facts, results, action = [], [], {}, None
     for step in confirm_plan(state['pendingAction']) if state['trigger'] == 'confirm' else state['plan']:
         result = deps.registry.call(step['tool'], step['args'], step['preset'], context)
-        call = {'tool': step['tool'], 'args': result.args, 'ok': result.ok, 'ms': result.ms}
+        call = {'tool': step['tool'], 'args': result.args, 'ok': result.ok, 'ms': result.ms, 'resultSummary': result_summary(result.data, result.facts) if result.ok else ''}
         if result.error:
             call['error'] = result.error
         if result.ok and (ids := [row['id'] for row in result.data.get('transactions') or [] if row.get('id')]):
@@ -671,14 +718,26 @@ NODES = [ingress, load_context, rewrite_question, recall_memory, find_skills, de
 def traced(fn, deps, name=None):
     """Wrap a node: record it in `steps`, time it, log one line (turn id, node, time). The node sees its own step, so
     save_turn stores the whole list; its own time cannot be known before the write, so the stored row shows 0 for it.
-    `name` is the node's name when its function has another one (the receipt graph's check_total node: check_total is also the rule)."""
+    `name` is the node's name when its function has another one (the receipt graph's check_total node: check_total is also the rule).
+    With a trace in the state (trace.py) it also keeps the node's span: what it read, what it returned, the model calls and the notes it made, and the error of a node that raised
+    (the exception still goes on: the span is written first, because no state comes back from a node that raised)."""
     name = name or fn.__name__
 
     def run(state):
-        started = time.perf_counter()
+        trace = state.get('trace')
+        clock = trace.clock if trace is not None else time.perf_counter
+        mark = trace.begin() if trace is not None else 0
+        started = clock()
         seen = {**state, 'steps': [*state['steps'], name], 'timingsMs': [*state['timingsMs'], {'node': name, 'ms': 0}]}
-        update = fn(seen, deps)
-        ms = round((time.perf_counter() - started) * 1000)
+        try:
+            update = fn(seen, deps)
+        except Exception as exc:
+            if trace is not None:
+                trace.add_span(name, started, round((clock() - started) * 1000), seen, None, mark, error=exc)
+            raise
+        ms = round((clock() - started) * 1000)
+        if trace is not None:
+            trace.add_span(name, started, ms, seen, update, mark)
         log.info('request=%s node=%s ms=%d', state['turnId'], name, ms)
         return {**update, 'steps': seen['steps'], 'timingsMs': [*state['timingsMs'], {'node': name, 'ms': ms}]}
 
