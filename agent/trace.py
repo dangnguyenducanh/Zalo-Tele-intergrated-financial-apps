@@ -13,6 +13,8 @@ import bson
 from bson import ObjectId
 from pydantic import BaseModel
 
+from . import prompts
+
 log = logging.getLogger('uvicorn.error')
 LIMIT = 20 * 1024  # bytes of one text field (docs/02 §2.13.1 "Size")
 BATCH = 500  # the oldest rows deleted at a time when the collection is over its cap
@@ -144,6 +146,11 @@ class Recording:
 
     def ask(self, task, schema, system, user, deadline, **options):
         started = time.perf_counter()
+        # Which prompts this call carries (their files or their saved versions): the trace says which versions answered (docs/02 §2.13.1 `configVersions`).
+        parts = [part.get('text') for part in user if isinstance(part, dict) and part.get('type') == 'text'] if isinstance(user, list) else []  # a receipt read puts its prompt next to the photo
+        for text in (system, *parts):
+            for key in prompts.identify(text):
+                self._trace.used[('prompt', key)] = self._trace.versions('prompt', key)  # the version of the text that is being sent now: a reload later in the turn cannot relabel it
         call = {'schema': task, 'messages': [*([{'role': 'system', 'content': system}] if system else []), {'role': 'user', 'content': user}]}
         try:
             answer = self._model.ask(task, schema, system, user, deadline, **options)
@@ -163,11 +170,13 @@ class Trace:
     """One request's trace while it runs: the header it was born with, the spans `traced()` adds, the model calls and notes of the node that is running. `finish` makes the row."""
 
     def __init__(self, kind, turn_id, *, request_id=None, user_id=None, request=None, trigger=None, channel=None, thread_key=None, language=None, action_id=None, now=None,
-                 clock=time.perf_counter):
+                 clock=time.perf_counter, versions=None):
         self.kind, self.turn_id, self.request_id, self.user_id, self.request = kind, turn_id, request_id, user_id, request
         self.trigger, self.channel, self.thread_key, self.language, self.action_id = trigger, channel, thread_key, language, action_id
         self.clock, self.t0, self.created = clock, clock(), now
         self.spans, self.degraded, self.calls, self.notes, self.model = [], [], [], {}, None
+        self.versions = versions or (lambda kind, key: 0)  # (kind, key) → the version in use (versions.ConfigStore.version); 0 = from code
+        self.used = {}  # {(kind, key): version} of every prompt this request sent and the skill it chose, each noted when it was used: `configVersions` is this
 
     def recording(self, model):
         return Recording(model, self)
@@ -182,6 +191,8 @@ class Trace:
         span = {'node': node, 'startMs': round((started - self.t0) * 1000), 'ms': ms, 'status': 'ok',
                 'input': {key: seen[key] for key in READS.get(node, ()) if key in seen},
                 'output': {key: (vector_note(one) if key == 'queryVector' and one else one) for key, one in (update or {}).items() if key not in BOOKKEEPING}}
+        if update and update.get('skillCode'):
+            self.used.setdefault(('skill', update['skillCode']), self.versions('skill', update['skillCode']))  # the skill is chosen here (find_skills, decide): its version is the one in use at this moment
         calls = self.calls[mark:]
         if calls:
             span['prompt'] = calls
@@ -201,6 +212,14 @@ class Trace:
                 self.degraded += [{'node': node, 'reason': reason} for reason in dict.fromkeys(reasons)]
         self.spans.append(clean(span))
 
+    def config_versions(self, state):
+        """{ "prompt:decide.vi": 1, "skill:so_du_vi": 0 }: every prompt this request sent and the skill that answered, with the version that was in use (0 = from code). Tools are left out on
+        purpose: a tool's switch and timeout act on the whole service, and `toolCalls` shows which ran."""
+        used = dict(self.used)
+        if state.get('skillCode'):
+            used.setdefault(('skill', state['skillCode']), self.versions('skill', state['skillCode']))  # only when the choice was not seen as it was made
+        return {f'{kind}:{key}': version for (kind, key), version in sorted(used.items())}
+
     def finish(self, *, status='ok', reason=None, response=None, state=None, now=None):
         """The row: the header, the spans and the bodies, as the page reads them. `state` is the graph's final state when there is one (a request that ended in an error has none)."""
         state = state or {}
@@ -211,7 +230,7 @@ class Trace:
                'threadKey': self.thread_key, 'language': self.language, 'route': 'model' if done else 'rules', 'skillCode': state.get('skillCode'),
                'retrieval': state.get('retrieval') if self.kind == 'turn' else None, 'model': self.model,
                'promptTokens': sum(call.get('promptTokens', 0) for call in self.calls), 'completionTokens': sum(call.get('completionTokens', 0) for call in self.calls),
-               'ms': round((self.clock() - self.t0) * 1000), 'status': status, 'reason': reason, 'degraded': clean(self.degraded), 'configVersions': {},
+               'ms': round((self.clock() - self.t0) * 1000), 'status': status, 'reason': reason, 'degraded': clean(self.degraded), 'configVersions': self.config_versions(state),
                'request': clean(self.request), 'response': clean(response), 'actionId': action_id, 'spans': self.spans, 'createdAt': now or self.created}
         row['bytes'] = len(bson.encode(row))
         return row

@@ -38,6 +38,14 @@ INDEXES = {
         IndexModel([('requestId', 1)]),
         IndexModel([('turnId', 1)]),
     ],
+    # docs/02 §2.13.5: one row per `monitor` check, every 60 s, with the agent's MongoDB user; Express reads. The TTL keeps 30 days, so it never grows.
+    'agentHealthChecks': [IndexModel([('at', 1)], expireAfterSeconds=30 * DAY)],
+    # docs/02 §2.13.4: the saved versions of prompts, skills and tools. One row of a (kind, key) is active at a time (the unique partial index), and a version number is used once;
+    # version 0 is the file ("from code") and is never active. Nothing is ever removed, and no TTL.
+    'agentConfigVersions': [
+        IndexModel([('kind', 1), ('key', 1)], unique=True, partialFilterExpression={'active': True}),
+        IndexModel([('kind', 1), ('key', 1), ('version', 1)], unique=True),
+    ],
 }
 
 # D15: the agent never reads password hashes. A role cannot limit the fields of a collection, so it gets no right on

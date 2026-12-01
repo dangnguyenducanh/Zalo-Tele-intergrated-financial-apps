@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import mongoose from 'mongoose';
 import { http, HttpResponse, passthrough } from 'msw';
 import { setupServer } from 'msw/node';
 import { AgentTurn } from '../../src/models/AgentTurn.js';
@@ -13,7 +14,7 @@ import { Category } from '../../src/models/Category.js';
 import { PendingAction } from '../../src/models/PendingAction.js';
 import { Transaction } from '../../src/models/Transaction.js';
 import { TurnTrace } from '../../src/models/TurnTrace.js';
-import { AGENT_SECRET, AGENT_URL } from './agent-stub.js';
+import { AGENT_SECRET, AGENT_URL, healthAnswer } from './agent-stub.js';
 
 // The one admin account of the E2E server (server/test/helpers/e2e-server.js seeds it); the specs for /admin/* log in with it.
 export const E2E_ADMIN = { email: 'e2e-admin@example.com', password: 'secret123' };
@@ -136,7 +137,7 @@ async function writeTrace(body, answer, extra = {}) {
   const row = {
     turnId: randomUUID().replaceAll('-', ''), requestId: body.requestId, kind: 'turn', trigger: body.trigger, userId: body.userId, channel: body.channel, threadKey: body.threadKey, language: body.language,
     route: model ? 'model' : 'rules', skillCode: 'thu_chi_ky', retrieval: 'direct', model: model ? 'qwen3.5-2b' : null, promptTokens: model ? 120 : 0, completionTokens: model ? 18 : 0, ms: 724,
-    status: 'ok', reason: null, degraded: [], configVersions: {}, request: body, response: { ...answer, steps: [], timingsMs: [] }, actionId: null, spans: spansFor(body, answer), createdAt: new Date(), ...extra,
+    status: 'ok', reason: null, degraded: [], configVersions: { 'skill:thu_chi_ky': 0, ...(model ? { 'prompt:decide.vi': 0 } : {}) }, request: body, response: { ...answer, steps: [], timingsMs: [] }, actionId: null, spans: spansFor(body, answer), createdAt: new Date(), ...extra,
   };
   row.bytes = Buffer.byteLength(JSON.stringify(row));
   await TurnTrace.create(row);
@@ -209,6 +210,53 @@ async function answerTurn({ request }) {
   return HttpResponse.json({ ...answer, steps: [], timingsMs: [] });
 }
 
+// ---- The agent's versioned config (docs/02 §2.13.4, docs/07 §7.11.2 TC-F16-67) ----
+// POST /v1/config and /v1/config/activate do what the agent does, in small: check the draft (a prompt keeps the placeholders of its version 0, a tool's timeoutMs is 100 to 60,000, a skill
+// has its text fields), write the next version into `agentConfigVersions` and make it the one active, or flip which one is. Express reads the rows and the pages show them, so the real
+// admin routes and pages run end to end. There is no 60 s reload here: nothing in the stub agent reads the config.
+const configRows = () => mongoose.connection.collection('agentConfigVersions');
+const invalid = (message) => HttpResponse.json({ error: { code: 'CONFIG_INVALID', message, details: [{ issue: message }] } }, { status: 422 });
+const placeholders = (text) => new Set(String(text).match(/\[\[[A-Za-z0-9_]+\]\]/g) ?? []);
+
+function checkDraft(kind, body, zero) {
+  if (kind === 'prompt') {
+    if (typeof body !== 'string' || !body.trim()) return 'the prompt is empty';
+    const lost = [...placeholders(zero.body)].filter((one) => !placeholders(body).has(one));
+    return lost.length ? `the prompt lost ${lost.join(', ')}: every placeholder of the version in the code must stay` : null;
+  }
+  if (kind === 'tool') {
+    const merged = { ...zero.body, ...body };
+    return Number.isInteger(merged.timeoutMs) && merged.timeoutMs >= 100 && merged.timeoutMs <= 60_000 ? null : 'timeoutMs must be a whole number from 100 to 60,000 ms';
+  }
+  const merged = { ...zero.body, ...body };
+  return typeof merged.description === 'string' && merged.description.trim() && Array.isArray(merged.followups) && [2, 3].includes(merged.followups.length) ? null : 'followups must be 2-3 chips and the description a text';
+}
+
+async function answerConfig({ request }) {
+  if (request.headers.get('authorization') !== `Bearer ${AGENT_SECRET}`) return agentError(401, 'UNAUTHENTICATED');
+  const { kind, key, body, note, authorId } = await request.json();
+  const zero = await configRows().findOne({ kind, key, version: 0 });
+  if (!zero) return agentError(404, 'NOT_FOUND');
+  const problem = checkDraft(kind, body, zero);
+  if (problem) return invalid(problem);
+  const active = await configRows().findOne({ kind, key, active: true });
+  const top = await configRows().find({ kind, key }).sort({ version: -1 }).limit(1).next();
+  const row = { kind, key, version: top.version + 1, body: kind === 'prompt' ? body.trim() : { ...(active?.body ?? zero.body), ...body }, active: false, note: note ?? null, authorId: authorId ? new mongoose.Types.ObjectId(authorId) : null, createdAt: new Date() };
+  await configRows().insertOne(row);
+  await configRows().updateMany({ kind, key, active: true }, { $set: { active: false } });
+  await configRows().updateOne({ kind, key, version: row.version }, { $set: { active: true } });
+  return HttpResponse.json({ ...row, _id: undefined, active: true, authorId: authorId ?? null, createdAt: row.createdAt.toISOString() });
+}
+
+async function answerActivate({ request }) {
+  if (request.headers.get('authorization') !== `Bearer ${AGENT_SECRET}`) return agentError(401, 'UNAUTHENTICATED');
+  const { kind, key, version } = await request.json();
+  if (version !== 0 && !(await configRows().findOne({ kind, key, version }))) return agentError(404, 'NOT_FOUND');
+  await configRows().updateMany({ kind, key, active: true }, { $set: { active: false } });
+  if (version !== 0) await configRows().updateOne({ kind, key, version }, { $set: { active: true } });
+  return HttpResponse.json({ activeVersion: version });
+}
+
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 
 // Starts intercepting fetch and node:http in this process. Returns the MSW server (close() stops it).
@@ -219,6 +267,10 @@ export function stubOutboundHttp() {
     http.post('https://bot-api.zaloplatforms.com/:bot/:method', answer('zalo')),
     http.post('https://graph.facebook.com/:version/:phoneNumberId/messages', answerWhatsApp),
     http.post(`${AGENT_URL}/v1/turn`, answerTurn),
+    // The agent's open /health (docs/02 §2.13.5): the live check of /admin/health and GET /api/health/agent. Up here; the pages' history comes from the rows e2e-server.js writes.
+    http.get(`${AGENT_URL}/health`, () => HttpResponse.json(healthAnswer())),
+    http.post(`${AGENT_URL}/v1/config`, answerConfig),
+    http.post(`${AGENT_URL}/v1/config/activate`, answerActivate),
     // Anything else: this machine passes through (the KIE service runs on 127.0.0.1), any other host fails
     // with a network error, so the caller's fetch throws and the reason is in the server log.
     http.all('*', ({ request }) => {

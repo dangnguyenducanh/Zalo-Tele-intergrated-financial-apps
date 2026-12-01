@@ -764,7 +764,7 @@ Re-embedding: a row whose `embedHash` (SHA-256 of its text) changed is re-embedd
 
 ### Admin monitoring (planned, §2.13)
 
-Partly built: the traces, the stub traces, the size cap, `/admin/traces` with its detail and the message panel, and the routing scores are built (B-MON-1, T83 and T84); errors, health, the `monitor` service, the heal script and versioned config are not (B-MON-2). The architecture of [§2.13](02-features.md#213-admin-monitoring-traces-errors-health-and-versioned-agent-config-planned): admins see every agent turn, the failures, the health of each part and can edit prompts, skills and tools with versions. Our own pages and our own collections; no third-party tracing service.
+Built: the traces, the stub traces, the size cap, `/admin/traces` with its detail and the message panel, and the routing scores (B-MON-1, T83 and T84); errors, health, the `monitor` service, the heal script and versioned config (B-MON-2, T85 and T86). What is left is on the GPU host: the cron line, starting `monitor` and the drills (docs/06 §6.13). The architecture of [§2.13](02-features.md#213-admin-monitoring-traces-errors-health-and-versioned-agent-config-planned): admins see every agent turn, the failures, the health of each part and can edit prompts, skills and tools with versions. Our own pages and our own collections; no third-party tracing service.
 
 ```mermaid
 flowchart LR

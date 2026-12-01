@@ -152,7 +152,7 @@ def choose(state, deps, skills):
 def closest_tools(skill, deps, vector, count=OFFERED):
     """The names of `count` of the skill's tools closest to the question: the cosine of the tool's embedding (made at start: `deps.tool_vectors`) with the question's, ties by
     name. Without a question vector or a tool's vector the first ones of the skill's list are offered."""
-    names = [tool.name for tool in skill.tools]
+    names = [tool.name for tool in skill.tools if deps.registry.tools[tool.name].enabled]  # a tool an admin turned off is not offered
     if vector is None or any(name not in deps.tool_vectors for name in names):
         return names[:count]
     return sorted(names, key=lambda name: (-cosine(vector, deps.tool_vectors[name]), name))[:count]

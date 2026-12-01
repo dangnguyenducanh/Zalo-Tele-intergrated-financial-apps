@@ -13,7 +13,7 @@
 | Manage **default categories** (templates copied to new users) | — | — | ✅ |
 | See system stats (users, linked chats, transactions by source) | — | — | ✅ |
 | Read other users' transactions | — | — | ❌ (privacy by design; the one exception is the assistant traces of §2.13, built, T83: questions and answers, for fixing problems) |
-| See assistant traces, errors and health; edit agent prompts, skills and tools with versions (§2.13; the traces are built, T83 and T84, the rest planned) | — | — | ✅ |
+| See assistant traces, errors and health; edit agent prompts, skills and tools with versions (§2.13; built: the traces, T83 and T84, and errors, health and versioned config, T85 and T86) | — | — | ✅ |
 | Ask the assistant; turn the assistant and reminders on or off (§2.11) | — | ✅ | ✅ |
 | Switch the local model on/off at runtime, run the daily cron now (§2.11) | — | — | ✅ |
 
@@ -39,7 +39,7 @@ Each feature is a complete slice (screen → API → collection), and most have 
 | F12 | **Preferences**: language vi/en, theme light/dark/system; saved per user and in localStorage | U | Settings, app bar |
 | F13 | **Web quick add**: a text box on the Dashboard and Transactions pages. You type `phở 45k` (same syntax as the bot), see a live preview (amount, category, wallet, date), and press Enter to save. A line with no amount, or past the 10th, is named inline and nothing is saved until it is fixed. The full form is one click away | C | Dashboard, Transactions |
 | F14 | **Assistant** (§2.11; held: the assistant on WhatsApp, T70, and the category suggestion in chat and web, T75): questions about your own money in chat and in the Dashboard drawer (rules first, then a local model on our own GPU), budget pace, why-did-I-spend-more, fix/undo/split from chat; the model may propose a change that you confirm | R (C U D only through confirm) | Dashboard drawer, (chat) |
-| F16 | **Admin monitoring** (§2.13; built, T83 and T84: the traces of every agent request, the message panel and the routing scores; planned: errors, health, prompts and skills with versions): an admin opens one agent turn and sees what each node read, wrote and asked the model, how the skills scored and which tools ran | C (traces, by the agent and Express) R | Admin traces (`/admin/traces`) |
+| F16 | **Admin monitoring** (§2.13; built, T83 to T86: the traces of every agent request, the message panel and the routing scores, errors, health with the tunnel self-heal, and prompts, skills and tools with versions): an admin opens one agent turn and sees what each node read, wrote and asked the model, how the skills scored and which tools ran | C (traces, by the agent and Express) R | Admin traces (`/admin/traces`) |
 | F15 | **Proactive notices** (§2.11): opt-in evening digest, early budget warning, weekly/monthly report, recurring bills prepared as drafts | C (drafts, notices) | (chat), Settings |
 
 > **The web app works without the bots.** Customers who don't use Telegram or Zalo record everything on the website, with the quick-add box (F13) or the full add/edit form (F4). The bots are an extra way in, not the only one.
@@ -52,7 +52,7 @@ Each feature is a complete slice (screen → API → collection), and most have 
 - Messages the WhatsApp bot sends first (reminders, alerts outside a reply): they need paid, pre-approved Meta templates. The bot only replies.
 - Bots in group chats, on every platform.
 
-## 2.3 Screens (14 routes; the slides require at least 6)
+## 2.3 Screens (18 routes; the slides require at least 6)
 
 | Route | Screen | Main content |
 |---|---|---|
@@ -70,6 +70,10 @@ Each feature is a complete slice (screen → API → collection), and most have 
 | `/settings` | Settings | Profile, password, language, theme, sessions (current + others, revoke). "Trợ lý" switch (on by default) and reminder choice (§2.11) |
 | `/admin/users` | Admin · Users | System stats (F11), search, role/status chips, lock/unlock, change role. runtime assistant switch, "Chạy ngay" cron button (§2.11) |
 | `/admin/categories` | Admin · Default categories | Template list (vi/en names, keywords), add/edit/delete |
+| `/admin/errors` | Admin · Errors *(built, T85, §2.13.3)* | Range (24 hours, 7 or 30 days), three cards (errors, error rate, most frequent group), failed requests grouped by status and reason and failed steps by node and reason, each with "Xem trace / See traces" |
+| `/admin/health` | Admin · Health *(built, T85, §2.13.3)* | The parts now with their last good check and the GPU host's own line, a 24-hour strip per part with uptime, the heal line and the banner |
+| `/admin/prompts` | Admin · Prompts *(built, T86, §2.13.4)* | The prompt files, the text in use, versions with one-click Roll back and "Đặt lại theo code / Reset to code", compare, save with a note and the eval warning |
+| `/admin/skills` | Admin · Skills & tools *(built, T86, §2.13.4)* | Skills and tools with their on/off switch (saved at once) and editors for the editable fields, the same versions and compare |
 | `/admin/traces` | Admin · Traces *(built, T83 and T84, §2.13.3)* | Filters, the list of agent requests (newest first, 20 a page), and a trace's detail: header, timeline, spans with Input · Output · Prompt · Retrieval · Tools, the Routing view, and the message panel Chat · Request · Actions · Session |
 | `*` | 404 | Link home |
 
@@ -739,7 +743,7 @@ From 2,850 only `capture` and `link` replies are sent. A command's effect still 
 
 ## 2.13 Admin monitoring: traces, errors, health and versioned agent config (planned)
 
-> **Status (2026-12-01): partly built.** The traces of §2.13.1, the pages `/admin/traces` (list, detail, Routing view) and the message panel (Chat · Request · Actions · Session), and the scores of §2.13.2 are built (bundle B-MON-1, cards T83 and T84). Errors, health, tunnel self-heal and versioned config (§2.13.3 `/admin/errors` and `/admin/health`, §2.13.4, §2.13.5) are planned (bundle B-MON-2). Designed in the "assistant monitoring" brainstorm of 2026-12-01, modelled on a typical chatbot admin console (traces, error log, prompts, skills). Decided by the owner in that session: our own traces inside `/admin` (not Langfuse or LangSmith), full text for admins with no time limit, editable prompts, skills and tools with versions, no cost or usage charts in this version.
+> **Status (2026-12-01): built.** The traces of §2.13.1, the pages `/admin/traces` (list, detail, Routing view) and the message panel (Chat · Request · Actions · Session), and the scores of §2.13.2 are built (bundle B-MON-1, cards T83 and T84). Errors, health, tunnel self-heal and versioned config (§2.13.3 `/admin/errors` and `/admin/health`, §2.13.4, §2.13.5) are built too (bundle B-MON-2, cards T85 and T86); what stays for the person who runs the GPU host is installing the cron line, starting `monitor` and the drills (docs/06 §6.13 "Monitoring"). Designed in the "assistant monitoring" brainstorm of 2026-12-01, modelled on a typical chatbot admin console (traces, error log, prompts, skills). Decided by the owner in that session: our own traces inside `/admin` (not Langfuse or LangSmith), full text for admins with no time limit, editable prompts, skills and tools with versions, no cost or usage charts in this version.
 
 **Why.** On 2026-12-01 the agent's quick tunnel died at 03:30 and every question got "Trợ lý đang bận bảo trì" until a person read the container logs hours later. Nobody could see it from the app, and nobody can see today why a question got the answer it got: the agent keeps only the node names and their milliseconds (`steps`, `timingsMs`), and a log line per node. An admin needs to open one turn and see what each node read, what it wrote, which prompt the model got, how the skills scored, which tools ran, and which prompt and skill versions answered; to see failures grouped by cause; to see at a glance whether the agent, its tunnel, vLLM and the database are up; and to fix a prompt or a skill without a deploy.
 
@@ -805,6 +809,7 @@ All under `/admin`, behind `<AdminRoute>`, in vi/en and light/dark like the othe
 **`/admin/health`.**
 - **Now:** Express, MongoDB, the agent **through its public URL** (`agentPublic`: the path Express uses, so a dead tunnel is red; under it a small line "trên máy GPU / on the GPU host: ok|down" from `agentLocal`, so the admin sees at once whether the tunnel or the agent itself is down), vLLM and the embedder, each with its last good check: green `ok`, red `down`, amber `unknown` (it could not be checked because a part it depends on is down). `agentLocal` comes from the newest `agentHealthChecks` row, because Express cannot see the GPU host itself. Opening the page runs one live check from Express (its own database ping and `GET <AGENT_URL>/health`, 2 s timeout).
 - **History:** a 24-hour strip, one box per 5 minutes per part (green, amber = some checks failed, red = all failed, grey = no data), and uptime % for 24 h and 7 days.
+- **Heal line:** when the heal script restarted the tunnel in the last 24 hours (`monitor` copies its time into a row's `healed`), the page says when it last did, so the drill and an owner can see that the script acted.
 - **Banner** when the agent has been unreachable for 5 minutes or more, or when no check has arrived for 5 minutes ("Không có dữ liệu từ máy GPU từ 09:12 / No data from the GPU host since 09:12").
 
 ### 2.13.4 Prompts, skills and tools with versions
@@ -846,7 +851,7 @@ and writes one row to **`agentHealthChecks`** `{at, parts: {agentPublic, agentLo
 
 ### 2.13.7 Build order
 
-Two bundles, one branch and one PR each, through the reviewer and the merger (docs/08 §8.7.3). **B-MON-1 (built):** steps 1 and 2. **B-MON-2 (planned):** steps 3 and 4, started after B-MON-1 merges.
+Two bundles, one branch and one PR each, through the reviewer and the merger (docs/08 §8.7.3). **B-MON-1 (built):** steps 1 and 2. **B-MON-2 (built):** steps 3 and 4.
 1. **Traces:** `traced()` records spans; `turnTraces`, the size cap, Express stub traces; `/admin/traces` list and detail with the span tabs.
 2. **Message panel and routing:** Chat · Request · Actions · Session; the scores of §2.13.2 in `routing.rank` and `recall_memory`, and the Routing view.
 3. **Errors and health:** `/admin/errors`, `GET /api/health/agent`, the `monitor` service, `agentHealthChecks`, `/admin/health`, `tools/heal-agent-tunnel.sh`.

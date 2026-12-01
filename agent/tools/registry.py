@@ -51,6 +51,7 @@ class Tool:
     side_effect: str = 'read'
     collections: tuple = ()
     hidden: tuple = ()  # arguments the skill's code fills and the model must never see (compare_periods' `unit`): left out of the stored schema
+    enabled: bool = True  # an admin's switch (docs/02 §2.13.4, versions.py): a tool that is off is never run and never offered to the model
 
 
 @dataclass
@@ -83,6 +84,8 @@ class ToolRegistry:
         tool = self.tools.get(name)
         if tool is None:
             return done('UNKNOWN_TOOL')
+        if not tool.enabled:
+            return done('DISABLED')
         left = ctx.deadline - time.monotonic()
         if left <= 0:
             return done('DEADLINE')

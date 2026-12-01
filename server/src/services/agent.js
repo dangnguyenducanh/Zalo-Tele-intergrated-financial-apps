@@ -132,6 +132,29 @@ async function vllmDown() {
   return down;
 }
 
+// GET <AGENT_URL>/health with a 2 s timeout, read the way the health pages do (docs/02 §2.13.5): the agent is `ok` when /health answers 200 with the agent's JSON (an error status, a
+// refused connection, a timeout, a stale URL and an error page from the tunnel are all `down`), `vllm` and `embedder` are the fields it returns (`ok` | `down`, else `unknown`), and with the
+// agent down they are `unknown`: they could not be checked. With AGENT_URL unset: `not_configured`. No secret is sent (/health is open) and nothing of the answer is kept.
+export async function probeAgent() {
+  if (!env.AGENT_URL) return { agent: 'not_configured', vllm: 'unknown', embedder: 'unknown' };
+  const down = { agent: 'down', vllm: 'unknown', embedder: 'unknown' };
+  try {
+    const res = await fetch(`${env.AGENT_URL.replace(/\/$/, '')}/health`, { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) }); // the signal also covers reading the body
+    const body = res.ok ? await res.json().catch(() => null) : null;
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) return down;
+    const part = (value) => (value === 'ok' || value === 'down' ? value : 'unknown');
+    return { agent: 'ok', vllm: part(body.vllm), embedder: part(body.embedder) };
+  } catch {
+    return down;
+  }
+}
+
+// GET /health/agent (public): only {agent, vllm}, no detail, no URL, no secret; `{agent: 'not_configured'}` with AGENT_URL unset.
+export async function agentHealth() {
+  const { agent, vllm } = await probeAgent();
+  return agent === 'not_configured' ? { agent } : { agent, vllm };
+}
+
 // `ai.on` of GET /assistant/thread: would a question of this user's, asked on the web now, reach the model? The gate as a turn works it out, with an agent
 // service to run it on, and vLLM not known to be down.
 export async function modelOn(userId) {
@@ -240,4 +263,51 @@ export async function readReceipt({ userId, image, mime, platform, fileRef }) {
     throw unavailable('status 200 with no answer', 'receipt');
   }
   return answer;
+}
+
+// ---- versioned config (docs/02 §2.13.4, docs/04 §4.4 and §4.11): the agent is the only writer ----
+// A save and a roll back are one call each to the agent's POST /v1/config and /v1/config/activate with the bearer secret; Express writes no agent* collection. The check of the draft is the
+// agent's (the code that loads the files), so a draft it refuses comes back as 422 CONFIG_INVALID with its reason (which names a field or a placeholder, never the draft) and nothing is saved.
+// An agent that is down, slow or answering something else is AGENT_UNAVAILABLE and nothing changes. The timeout is the builder's call (docs/04 §4.4): a save writes two small rows, 10 s is plenty.
+const CONFIG_MS = 10_000;
+
+async function configCall(path, payload) {
+  if (!agentConfigured()) throw new AppError(503, 'FEATURE_NOT_CONFIGURED', 'The assistant is not configured (AGENT_URL, AGENT_SECRET)');
+  let res;
+  let answer;
+  try {
+    res = await fetch(`${env.AGENT_URL.replace(/\/$/, '')}${path}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.AGENT_SECRET}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(CONFIG_MS),
+    });
+    answer = await res.json().catch(() => null);
+  } catch (err) {
+    throw unavailable(err.name, 'config');
+  }
+  const code = typeof answer?.error?.code === 'string' && /^[A-Z_]{1,40}$/.test(answer.error.code) ? answer.error.code : '-';
+  if (res.status === 422 && code === 'CONFIG_INVALID') {
+    const { message, details } = answer.error;
+    throw new AppError(422, 'CONFIG_INVALID', typeof message === 'string' ? message.slice(0, 500) : 'The draft is not valid', Array.isArray(details) ? details : undefined);
+  }
+  if (res.status === 404 && code === 'NOT_FOUND') throw new AppError(404, 'NOT_FOUND', 'No such prompt, skill or tool, or no such version of it');
+  if (!res.ok) throw unavailable(`status ${res.status} ${code}`, 'config'); // a wrong secret (401) and a body the agent refuses (422 VALIDATION_ERROR) are the user's to fix less than ours
+  if (answer === null || typeof answer !== 'object' || Array.isArray(answer)) throw unavailable('status 200 with no answer', 'config');
+  return answer;
+}
+
+// POST /admin/config/:kind/:key → the new version the agent wrote and made active: { version, body, active, note, authorId, createdAt }.
+export async function saveConfig({ kind, key, body, note, authorId }) {
+  const answer = await configCall('/v1/config', { kind, key, body, ...(note ? { note } : {}), authorId: String(authorId) });
+  if (!Number.isInteger(answer.version)) throw unavailable('status 200 with no version', 'config');
+  const { version, body: saved, active, note: kept, authorId: author, createdAt } = answer;
+  return { version, body: saved, active, note: kept ?? null, authorId: author ?? null, createdAt };
+}
+
+// POST /admin/config/:kind/:key/activate → { activeVersion }: a roll back to an older version, or version 0 to reset to the files.
+export async function activateConfig({ kind, key, version, authorId }) {
+  const answer = await configCall('/v1/config/activate', { kind, key, version, authorId: String(authorId) });
+  if (!Number.isInteger(answer.activeVersion)) throw unavailable('status 200 with no version', 'config');
+  return { activeVersion: answer.activeVersion };
 }

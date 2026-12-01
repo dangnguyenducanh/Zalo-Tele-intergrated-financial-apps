@@ -3,6 +3,7 @@
   "copy": "Sao chép",
   "copied": "Đã sao chép",
   "copyFailed": "Không sao chép được",
+  "refresh": "Làm mới",
   "traces": {
     "title": "Trace",
     "intro": "Mỗi lần trợ lý được gọi để trả lời một câu hỏi, đọc một ảnh hoá đơn hay gợi ý một danh mục đều để lại một trace. Chỉ quản trị viên xem được, kèm nội dung câu hỏi và câu trả lời.",
@@ -223,6 +224,210 @@
         "confirm": "(trả lời một thẻ xác nhận)"
       },
       "node": "lượt này"
+    }
+  },
+  "errors": {
+    "title": "Lỗi",
+    "intro": "Các yêu cầu gửi tới trợ lý đã thất bại, gom theo nguyên nhân, và các bước bị lỗi trong khi yêu cầu vẫn được trả lời (ví dụ mô hình quá chậm nên quy tắc trả lời thay). Dữ liệu lấy từ các trace.",
+    "range": {
+      "label": "Khoảng thời gian",
+      "24h": "24 giờ qua",
+      "7d": "7 ngày qua",
+      "30d": "30 ngày qua"
+    },
+    "cards": {
+      "errors": "Số lỗi",
+      "rate": "Tỉ lệ lỗi",
+      "top": "Nhóm lỗi nhiều nhất",
+      "topNone": "Chưa có nhóm nào",
+      "topCount_one": "{{count}} lần",
+      "topCount_other": "{{count}} lần"
+    },
+    "none": "Không có lỗi trong khoảng thời gian này.",
+    "failed": {
+      "title": "Yêu cầu thất bại",
+      "intro": "Trạng thái và lý do mà yêu cầu kết thúc.",
+      "caption_one": "Yêu cầu thất bại: {{count}} nhóm",
+      "caption_other": "Yêu cầu thất bại: {{count}} nhóm",
+      "empty": "Không có yêu cầu nào thất bại."
+    },
+    "degraded": {
+      "title": "Bước bị lỗi nhưng yêu cầu vẫn được trả lời",
+      "intro": "Một bước của trợ lý lỗi (mô hình quá chậm, một công cụ báo lỗi) và các quy tắc trả lời thay.",
+      "caption_one": "Bước lỗi nhưng yêu cầu vẫn trả lời: {{count}} nhóm",
+      "caption_other": "Bước lỗi nhưng yêu cầu vẫn trả lời: {{count}} nhóm",
+      "empty": "Không có bước nào lỗi."
+    },
+    "columns": {
+      "cause": "Nguyên nhân",
+      "count": "Số lần",
+      "firstSeen": "Thấy lần đầu",
+      "lastSeen": "Thấy lần cuối",
+      "channels": "Kênh",
+      "traces": "Trace"
+    },
+    "seeTraces": "Xem trace"
+  },
+  "health": {
+    "title": "Tình trạng",
+    "intro": "Express, MongoDB, trợ lý (qua địa chỉ công khai mà người dùng đi qua), vLLM và embedder, kiểm tra mỗi phút từ máy GPU, cộng một lần kiểm tra trực tiếp mỗi khi mở trang này.",
+    "now": "Bây giờ",
+    "history": "Lịch sử 24 giờ",
+    "states": {
+      "ok": "Ổn",
+      "down": "Lỗi",
+      "unknown": "Không rõ"
+    },
+    "parts": {
+      "express": "Express",
+      "mongo": "MongoDB",
+      "agent": "Trợ lý (qua địa chỉ công khai)",
+      "agentLocal": "Trợ lý trên máy GPU",
+      "vllm": "vLLM (mô hình)",
+      "embedder": "Embedder (bge-m3)"
+    },
+    "lastGood": "Lần ổn gần nhất: {{time}}",
+    "neverGood": "Chưa có lần nào ổn",
+    "onGpuHost": "Trên máy GPU: {{state}}",
+    "checkedAt": "kiểm tra lúc {{time}}",
+    "boxes": {
+      "ok": "Ổn",
+      "partial": "Một phần",
+      "down": "Lỗi",
+      "none": "Không có dữ liệu"
+    },
+    "uptime": "24 giờ {{h24}} · 7 ngày {{d7}}",
+    "summary": "{{part}}, 24 giờ qua: {{ok}} ổn, {{partial}} một phần, {{down}} lỗi, {{none}} không có dữ liệu",
+    "banner": {
+      "no_data": "Không có dữ liệu từ máy GPU từ {{time}}",
+      "noDataEver": "Chưa nhận được dữ liệu nào từ máy GPU",
+      "agent_down": "Trợ lý không trả lời từ {{time}}. Hãy kiểm tra đường hầm và máy GPU."
+    },
+    "healed": "Đường hầm của trợ lý đã được tự sửa lần gần nhất lúc {{time}}."
+  },
+  "prompts": {
+    "title": "Prompt",
+    "intro": "Các prompt của trợ lý: lời hướng dẫn mô hình ở từng bước. Mỗi lần lưu tạo một phiên bản mới; bản gốc trong code luôn còn và có thể đặt lại bất cứ lúc nào."
+  },
+  "skills": {
+    "title": "Kỹ năng & công cụ",
+    "intro": "Các kỹ năng của trợ lý (mô tả, ví dụ, từ khoá, câu trả lời mẫu) và các công cụ nó dùng (bật hay tắt, thời gian chờ). Mỗi lần lưu tạo một phiên bản mới."
+  },
+  "config": {
+    "lists": {
+      "skill": "Kỹ năng",
+      "tool": "Công cụ"
+    },
+    "empty": "Chưa có mục nào: trợ lý chưa ghi các bản gốc. Khởi động lại trợ lý sau khi cập nhật.",
+    "pick": "Chọn một mục ở danh sách để xem và sửa.",
+    "back": "Về danh sách",
+    "notFound": "Không tìm thấy mục này.",
+    "on": "Bật",
+    "editor": "Chỉnh sửa {{key}}",
+    "viewing": "Bạn đang xem {{version}}, không phải bản đang dùng. Lưu sẽ tạo một phiên bản mới từ nội dung này.",
+    "saved": "Đã lưu phiên bản {{version}}. Có hiệu lực trong vòng 60 giây.",
+    "rolledBack": "Đã chuyển về phiên bản {{version}}. Có hiệu lực trong vòng 60 giây.",
+    "resetDone": "Đã đặt lại theo code. Có hiệu lực trong vòng 60 giây.",
+    "liveIn": "Lưu, quay lại bản cũ hay đặt lại theo code đều có hiệu lực trong vòng 60 giây, không cần triển khai lại.",
+    "problems": {
+      "empty": "Nội dung không được để trống.",
+      "tooLong": "Dài hơn {{max}} ký tự.",
+      "timeout": "Thời gian chờ là số nguyên từ {{min}} đến {{max}} ms.",
+      "maxSteps": "Số bước tối đa là số nguyên từ 1 đến 8."
+    },
+    "prompt": {
+      "text": "Nội dung",
+      "count": "{{count}} / {{max}} ký tự"
+    },
+    "skill": {
+      "enabled": "Đang bật",
+      "description": "Mô tả",
+      "examples": "Ví dụ câu hỏi",
+      "triggers": "Từ khoá kích hoạt",
+      "onePerLine": "Mỗi dòng một mục.",
+      "pairs": "Cặp cụm từ và danh mục hoặc ví",
+      "pairEntity": "Loại của cặp {{n}}",
+      "entities": {
+        "category": "Danh mục",
+        "wallet": "Ví"
+      },
+      "pairPhrases": "Cụm từ của cặp {{n}}",
+      "removePair": "Xoá cặp {{n}}",
+      "addPair": "Thêm cặp",
+      "followups": "Gợi ý câu hỏi tiếp theo",
+      "chipVi": "Gợi ý {{n}} (tiếng Việt)",
+      "chipEn": "Gợi ý {{n}} (English)",
+      "removeChip": "Xoá gợi ý {{n}}",
+      "addChip": "Thêm gợi ý",
+      "remove": "Xoá",
+      "templates": {
+        "vi": "Câu trả lời mẫu (tiếng Việt)",
+        "en": "Câu trả lời mẫu (English)"
+      },
+      "answer": {
+        "vi": "Câu trả lời (tiếng Việt)",
+        "en": "Câu trả lời (English)"
+      },
+      "sources": {
+        "vi": "Dòng nguồn (tiếng Việt)",
+        "en": "Dòng nguồn (English)"
+      },
+      "empty": {
+        "vi": "Câu khi không có gì để chạy (tiếng Việt)",
+        "en": "Câu khi không có gì để chạy (English)"
+      },
+      "emptyHelp": "Để trống nếu kỹ năng luôn có gì để trả lời.",
+      "answerHint": "Chỗ được điền: {{names}} (kỳ, các dòng số liệu, danh mục hoặc ví nhắc tới). Phải có {{required}}.",
+      "sourcesHint": "Chỗ được điền: {{names}} (những ngày đã đọc).",
+      "maxSteps": "Số bước tối đa"
+    },
+    "tool": {
+      "enabled": "Đang bật",
+      "timeout": "Thời gian chờ (ms)",
+      "timeoutHelp": "Từ {{min}} đến {{max}} ms."
+    },
+    "readOnly": {
+      "title": "Chỉ xem (nằm trong code)",
+      "code": "Mã",
+      "mode": "Chế độ",
+      "tools": "Công cụ",
+      "description": "Mô tả",
+      "sideEffect": "Tác động",
+      "usedBy": "Kỹ năng dùng công cụ này",
+      "parameters": "Tham số của công cụ"
+    },
+    "versions": {
+      "title": "Các phiên bản",
+      "number": "v{{version}}",
+      "fromCodeLabel": "v0, từ code",
+      "fromCodeNote": "Bản gốc trong code",
+      "inUse": "Đang dùng",
+      "noAuthor": "không rõ người lưu",
+      "view": "Xem",
+      "rollBack": "Roll back",
+      "reset": "Đặt lại theo code"
+    },
+    "save": {
+      "title": "Lưu phiên bản mới",
+      "warning": "Prompt và kỹ năng thường được kiểm tra bằng bộ eval trước khi đổi (docs/07 §7.9.6); lưu ở đây bỏ qua bước đó.",
+      "note": "Ghi chú (không bắt buộc)",
+      "noteCount": "{{count}} / {{max}}",
+      "button": "Lưu",
+      "confirm": "Lưu phiên bản"
+    },
+    "compare": {
+      "title": "So sánh hai phiên bản",
+      "left": "Bên trái",
+      "right": "Bên phải",
+      "sameVersion": "Hai bên là cùng một phiên bản.",
+      "identical": "Hai phiên bản giống hệt nhau.",
+      "changes_one": "{{count}} dòng khác nhau",
+      "changes_other": "{{count}} dòng khác nhau",
+      "region": "So sánh {{left}} và {{right}}",
+      "kinds": {
+        "removed": "đã xoá",
+        "added": "đã thêm"
+      }
     }
   }
 }
