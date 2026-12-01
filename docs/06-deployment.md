@@ -570,7 +570,7 @@ Limits:
 - **Production only.** Staging is never touched (decision D19: staging has no `AGENT_URL`).
 - Its log has times and outcomes, never the URL's secret path or a token.
 
-Crontab line (`crontab -e` as that user; create the log directory first with `mkdir -p ~/.local/state/sochitieu-agent`). Give the line its own `PATH` with the bin folder of the Node that `npx` should come from (`dirname "$(command -v npx)"` in your login shell, e.g. an nvm folder) first: cron starts with a bare `PATH`, and on a host where `/usr/bin/npx` belongs to an old system npm the push step fails with `heal failed at step: push AGENT_URL to production` (BUG-050). After a Node upgrade, update that folder.
+Crontab line (`crontab -e` as that user; create the log directory first with `mkdir -p ~/.local/state/sochitieu-agent`). Give the line its own `PATH` with the bin folder of the Node that `npx` should come from (`dirname "$(command -v npx)"` in your login shell, e.g. an nvm folder; Node 20 or newer, which the pinned Vercel CLI needs) first: cron starts with a bare `PATH`, and on a host where `/usr/bin/npx` runs an old system Node the push step fails with `heal failed at step: push AGENT_URL to production` (BUG-050). After a Node upgrade, update that folder.
 
 ```cron
 * * * * * PATH=<node bin folder>:/usr/local/bin:/usr/bin:/bin <repo>/tools/heal-agent-tunnel.sh >> ~/.local/state/sochitieu-agent/heal.log 2>&1
