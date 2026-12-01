@@ -385,6 +385,26 @@ describe('TC-F16-38 the heals', () => {
   });
 });
 
+describe('TC-F16-38 only a heal of the last 24 hours is a heal', () => {
+  test('TC-F16-38 monitor copies the newest line of the heal file into a row after every restart, so a row of today can carry the time of a heal of days ago: it is not in the list', async () => {
+    stub.health = live;
+    const admin = await adminApi();
+    await checks().insertOne(row(at('03:00'), {}, { healed: new Date('2026-11-27T10:00:00.000Z') })); // the reviewer's case: a heal four days ago
+    expect((await admin.get('/admin/health')).body.healed).toEqual([]);
+  });
+
+  test('TC-F16-38 the edge: a heal 23 hours old is listed, one 25 hours old is not, even when both rows are inside the strip', async () => {
+    stub.health = live;
+    const admin = await adminApi();
+    await checks().insertMany([
+      row(at('03:00'), {}, { healed: new Date('2026-11-30T02:00:00.000Z') }), // 25 h 2 min before now
+      row(at('03:01'), {}, { healed: new Date('2026-11-30T04:10:00.000Z') }), // 22 h 52 min before now
+      row(at('03:02'), {}, { healed: new Date('2026-12-01T02:59:00.000Z') }),
+    ]);
+    expect((await admin.get('/admin/health')).body.healed).toEqual(['2026-11-30T04:10:00.000Z', '2026-12-01T02:59:00.000Z']);
+  });
+});
+
 describe('TC-F16-39 the banner', () => {
   test('TC-F16-39 no row for 5 minutes or more: no_data, with the time of the last row', async () => {
     stub.health = live;

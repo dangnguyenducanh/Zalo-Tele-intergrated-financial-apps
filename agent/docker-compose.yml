@@ -78,7 +78,7 @@ services:
   monitor:
     # docs/02 §2.13.5: every 60 s it checks the agent as users reach it (<PROD_URL>/api/health/agent), Express and MongoDB (<PROD_URL>/api/health) and the agent, vLLM and the
     # embedder here on loopback, and writes one row to agentHealthChecks. The agent image, so no second build; no GPU, no tunnel URL (it never needs it), no Docker socket and no
-    # AGENT_SECRET: it gets only the variables below, from agent/.env (an unset one makes it stop with a message that names it, and leaves the other services alone).
+    # AGENT_SECRET: it gets only the variables below, from agent/.env (an unset one makes it say so once, naming the variable, and wait (an exit would be restarted for ever by `restart: unless-stopped`); the other services are not affected).
     build: .
     image: sochitieu/agent:local
     command: ["python", "-m", "agent.monitor"]

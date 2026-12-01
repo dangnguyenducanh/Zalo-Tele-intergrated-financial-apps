@@ -339,7 +339,7 @@ export async function getHealth() {
     uptime[part] = { h24: percent(ok, down), d7: percent(week[`ok_${part}`] ?? 0, week[`down_${part}`] ?? 0) };
   }
   // The times the tunnel was healed in these 24 hours (the heal script's `healed`, copied into a row by `monitor`), oldest first: the drill and the page show that the script acted.
-  const healed = rows.filter((row) => row.healed).map((row) => row.healed);
+  const healed = rows.filter((row) => row.healed && row.healed.getTime() >= dayAgo).map((row) => row.healed); // `monitor` copies the time of a heal into a row, which can be a row of today for a heal of days ago: only a heal of the last 24 hours counts
   return { now, history, uptime, banner: bannerOf(rows, newest, nowMs), healed };
 }
 

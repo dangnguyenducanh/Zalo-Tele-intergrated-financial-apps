@@ -21,9 +21,10 @@ def key_of(node, language=None):
     return f'{node}.{language}' if language else node
 
 
+@cache
 def keys():
-    """Every prompt file's key, sorted: the list the admin pages edit."""
-    return sorted(path.name.removesuffix('.txt') for path in FOLDER.glob('*.txt'))
+    """Every prompt file's key, sorted: the list the admin pages edit. The folder is read once (the files are part of the image; a trace asks for this on every model call)."""
+    return tuple(sorted(path.name.removesuffix('.txt') for path in FOLDER.glob('*.txt')))
 
 
 @cache

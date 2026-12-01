@@ -4,7 +4,7 @@
 #   { at, parts: { agentPublic, agentLocal, express, mongo, vllm, embedder }: ok | down | unknown, ms, healed? }
 # `down`: the check answered with an error, was refused or timed out (2 s). `unknown`: it could not be checked because a part it depends on is down (vLLM and the embedder when the agent
 # is down, MongoDB when Express is), or the public route answered `not_configured`. It never needs the tunnel URL and holds no secret (not even AGENT_SECRET: compose passes it three variables).
-# `healed` is the time of the newest tunnel heal in the state directory the heal script writes (tools/heal-agent-tunnel.sh, mounted read-only here) that no earlier row has recorded.
+# `healed` is the time of the newest tunnel heal in the state directory the heal script writes (tools/heal-agent-tunnel.sh, mounted read-only here) that happened since this process started and that no earlier row has recorded: the file keeps every heal, so a restart must not bring an old one back.
 # Output is the §2.11.6 rule: times and states, never a URL's path, a question or a figure. One check that fails never stops the loop; a row that cannot be inserted is logged by class.
 import argparse
 import json
@@ -80,7 +80,7 @@ class Monitor:
 
     def __init__(self, settings, rows, *, http=fetch, now=lambda: datetime.now(timezone.utc), clock=time.perf_counter):
         self.settings, self.rows, self.http, self.now, self.clock = settings, rows, http, now, clock
-        self.recorded = None  # the newest heal time a row has carried
+        self.recorded = now()  # the newest heal time a row has carried, or this start: a heal from before it (the file keeps every one) is old news and is never copied into a row
         self.last = {}  # the states of the last row, to log only a change
 
     def probe(self, url):
@@ -111,7 +111,7 @@ class Monitor:
         return {name: parts[name] for name in PARTS}
 
     def healed(self):
-        """The newest time in the heal script's `healed` file (one ISO time a line) that no earlier row recorded, or None. A missing or unreadable file is no news."""
+        """The newest time in the heal script's `healed` file (one ISO time a line) that is later than this start and than any time an earlier row recorded, or None. A missing or unreadable file is no news."""
         try:
             lines = (Path(self.settings.state_dir) / 'healed').read_text().split()
         except OSError:
@@ -124,7 +124,7 @@ class Monitor:
                 continue
         times = [one if one.tzinfo else one.replace(tzinfo=timezone.utc) for one in times]
         newest = max(times, default=None)
-        if newest is None or (self.recorded is not None and newest <= self.recorded):
+        if newest is None or newest <= self.recorded:
             return None
         self.recorded = newest
         return newest
@@ -158,7 +158,15 @@ class Monitor:
             stop.wait(max(0.0, next_at - time.monotonic()))
 
 
-def main(argv=None, env=os.environ):
+def idle():
+    """Wait until `docker stop` (SIGTERM) or Ctrl-C."""
+    stop = threading.Event()
+    for one in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(one, lambda *_: stop.set())
+    stop.wait()
+
+
+def main(argv=None, env=os.environ, wait=None):
     parser = argparse.ArgumentParser(
         prog='python -m agent.monitor',
         description='Check the agent as Express reaches it, Express and MongoDB, and the agent, vLLM and the embedder locally, every 60 seconds, and write one row to agentHealthChecks. '
@@ -171,6 +179,9 @@ def main(argv=None, env=os.environ):
         settings = MonitorSettings.from_env(env)
     except ConfigError as problem:
         print(f'monitor: {problem}', file=sys.stderr)
+        if not args.once:
+            # Said once, then it waits: with `restart: unless-stopped` an exit would be restarted for ever, one message a few seconds. It ends on `docker stop`.
+            (wait or idle)()
         return 1
     if args.once:
         class Nowhere:

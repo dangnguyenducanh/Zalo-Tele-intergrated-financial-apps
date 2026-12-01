@@ -150,7 +150,7 @@ class Recording:
         parts = [part.get('text') for part in user if isinstance(part, dict) and part.get('type') == 'text'] if isinstance(user, list) else []  # a receipt read puts its prompt next to the photo
         for text in (system, *parts):
             for key in prompts.identify(text):
-                self._trace.used.add(('prompt', key))
+                self._trace.used[('prompt', key)] = self._trace.versions('prompt', key)  # the version of the text that is being sent now: a reload later in the turn cannot relabel it
         call = {'schema': task, 'messages': [*([{'role': 'system', 'content': system}] if system else []), {'role': 'user', 'content': user}]}
         try:
             answer = self._model.ask(task, schema, system, user, deadline, **options)
@@ -176,7 +176,7 @@ class Trace:
         self.clock, self.t0, self.created = clock, clock(), now
         self.spans, self.degraded, self.calls, self.notes, self.model = [], [], [], {}, None
         self.versions = versions or (lambda kind, key: 0)  # (kind, key) → the version in use (versions.ConfigStore.version); 0 = from code
-        self.used = set()  # (kind, key) of every prompt this request sent and the skill that answered: `configVersions` is these with their versions
+        self.used = {}  # {(kind, key): version} of every prompt this request sent and the skill it chose, each noted when it was used: `configVersions` is this
 
     def recording(self, model):
         return Recording(model, self)
@@ -191,6 +191,8 @@ class Trace:
         span = {'node': node, 'startMs': round((started - self.t0) * 1000), 'ms': ms, 'status': 'ok',
                 'input': {key: seen[key] for key in READS.get(node, ()) if key in seen},
                 'output': {key: (vector_note(one) if key == 'queryVector' and one else one) for key, one in (update or {}).items() if key not in BOOKKEEPING}}
+        if update and update.get('skillCode'):
+            self.used.setdefault(('skill', update['skillCode']), self.versions('skill', update['skillCode']))  # the skill is chosen here (find_skills, decide): its version is the one in use at this moment
         calls = self.calls[mark:]
         if calls:
             span['prompt'] = calls
@@ -213,10 +215,10 @@ class Trace:
     def config_versions(self, state):
         """{ "prompt:decide.vi": 1, "skill:so_du_vi": 0 }: every prompt this request sent and the skill that answered, with the version that was in use (0 = from code). Tools are left out on
         purpose: a tool's switch and timeout act on the whole service, and `toolCalls` shows which ran."""
-        used = set(self.used)
+        used = dict(self.used)
         if state.get('skillCode'):
-            used.add(('skill', state['skillCode']))
-        return {f'{kind}:{key}': self.versions(kind, key) for kind, key in sorted(used)}
+            used.setdefault(('skill', state['skillCode']), self.versions('skill', state['skillCode']))  # only when the choice was not seen as it was made
+        return {f'{kind}:{key}': version for (kind, key), version in sorted(used.items())}
 
     def finish(self, *, status='ok', reason=None, response=None, state=None, now=None):
         """The row: the header, the spans and the bodies, as the page reads them. `state` is the graph's final state when there is one (a request that ended in an error has none)."""
