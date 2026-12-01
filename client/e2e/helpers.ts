@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 // Shared by the settings, journeys and non-functional specs. Every test registers its own fresh account through
 // the API (its own cookie jar, so the browser stays logged out) against the in-memory database (playwright.config.ts).
@@ -96,5 +96,15 @@ export async function logIn(page: Page, email: string, password = PASSWORD) {
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
   await expect(page.getByRole('button', { name: 'Tài khoản' })).toBeVisible();
 }
+
+// The side drawer has finished sliding in (BUG-047): its transform is back to none, checked after two painted frames. A box
+// measured earlier is still on its way in from the right edge (384 px against a 375 px phone) and fails on a busy machine.
+export const drawerSettled = (drawer: Locator) =>
+  expect
+    .poll(() => drawer.evaluate(async (el) => {
+      await new Promise((frame) => requestAnimationFrame(() => requestAnimationFrame(frame)));
+      return getComputedStyle(el).transform;
+    }), { message: 'the drawer has finished sliding in' })
+    .toBe('none');
 
 export const noHorizontalScroll = (page: Page) => page.evaluate('document.documentElement.scrollWidth <= window.innerWidth');

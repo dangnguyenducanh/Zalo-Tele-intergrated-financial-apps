@@ -3,7 +3,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addTransaction, createAccount, logIn, noHorizontalScroll, type Account } from './helpers';
+import { addTransaction, createAccount, drawerSettled, logIn, noHorizontalScroll, type Account } from './helpers';
 
 // The "Hỏi Sổ chi tiêu" drawer in a real browser against the real API (docs/07 §7.9.5 *drawer E2E*). The E2E API server answers the
 // agent service with canned texts and writes its agentTurns rows like the real agent (server/test/helpers/bot-api-stub.js): these
@@ -274,6 +274,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await logIn(page, account.email);
     await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).click();
     const dialog = drawer(page);
+    await drawerSettled(dialog); // the card is measured at 375 px: not while the drawer is still sliding in (BUG-047)
     const budgetsSet = async () => ((await (await request.get('/api/budgets', { headers: account.headers })).json()) as unknown[]).length;
     expect(await budgetsSet()).toBe(0);
 

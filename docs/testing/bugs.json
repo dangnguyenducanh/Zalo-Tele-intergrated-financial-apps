@@ -718,5 +718,23 @@
     "status": "Fixed (awaiting retest)",
     "dateClosed": "",
     "evidence": "found: charter-runs/2026-11-27/charter-web-a/repro-stale-dashboard/ (run.log, 3 screenshots, stale-dashboard.mp4) and skeptic-0/run2.log (local)"
+  },
+  {
+    "id": "BUG-047",
+    "dateFound": "2026-12-01",
+    "foundBy": "reviewer of PR #159",
+    "feature": "F14 Assistant",
+    "severity": "S4 Trivial",
+    "title": "E2E TC-F14-314 fails now and then under parallel load: the confirm card is measured while the drawer is still sliding in",
+    "stepsToReproduce": "1. Run client/e2e/assistant.spec.ts together with monitoring.spec.ts and admin.spec.ts, --workers=6 --repeat-each=30.\n2. Or slow the slide on purpose: .MuiDrawer-paper { transition-duration: 2s !important } and measure right after the drawer opens.",
+    "expected": "The card fits inside the 375 px phone frame (right edge at most 375 px).",
+    "actual": "Now and then the card's right edge measured 384.1 px against 375 px (1 run in 6 on staging 4fd26ce; 32 of 32 when run alone). With the slide slowed to 2 s the drawer's content measured 639.7 px.",
+    "rootCause": "The test measured the card as soon as it was visible. The drawer's slide-in takes 225 ms and on a busy machine the card appeared while the panel was still translated in from the right edge. The layout itself is fine once settled.",
+    "fix": "A drawerSettled helper in client/e2e/helpers.ts waits until the drawer's transform is back to none after two painted frames (no fixed sleep); TC-F14-314 calls it right after opening the drawer and still asserts 375 px.",
+    "filesOrCommit": "client/e2e/helpers.ts, client/e2e/assistant.spec.ts; T87 (#160)",
+    "regressionTest": "TC-F14-314",
+    "status": "Fixed (awaiting retest)",
+    "dateClosed": "",
+    "evidence": "PR #160's card; the slowed-slide probe measured 639.7 px before the wait and 301 px after it"
   }
 ]
