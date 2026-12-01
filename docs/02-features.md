@@ -12,7 +12,8 @@
 | List users, lock/unlock, change role | — | — | ✅ |
 | Manage **default categories** (templates copied to new users) | — | — | ✅ |
 | See system stats (users, linked chats, transactions by source) | — | — | ✅ |
-| Read other users' transactions | — | — | ❌ (privacy by design) |
+| Read other users' transactions | — | — | ❌ (privacy by design; the one exception is the assistant traces of §2.13, planned: questions and answers, for fixing problems) |
+| See assistant traces, errors and health; edit agent prompts, skills and tools with versions (§2.13, planned) | — | — | ✅ |
 | Ask the assistant; turn the assistant and reminders on or off (§2.11) | — | ✅ | ✅ |
 | Switch the local model on/off at runtime, run the daily cron now (§2.11) | — | — | ✅ |
 
@@ -604,7 +605,7 @@ From 2,850 only `capture` and `link` replies are sent. A command's effect still 
 - `users` gains `assistantOn` (default `true`, the "Trợ lý" switch) and `notify` (`off|daily|weekly`, default `off`). `chatLinks` gains `lastConfirmedId`. `note` and `receipt.merchant` are saved NFC-normalized.
 - **Access per component.** Express (the app's MongoDB user) can read and write everything but never writes `agent*`. The agent service uses its own MongoDB user `sochitieu_agent` with a custom role: `find` on `usersForAgent`, a MongoDB view on `users` that keeps only `_id`, `language` and `assistantOn` (the role has **no right on `users`**, so the agent cannot read password hashes, sessions, chat links or tokens; agent code reads users only through the view), and `find` on `categories`, `wallets`, `transactions`, `budgets`; `find/insert/update` on `pendingActions`; `find/insert/update/remove` on `agentSkills`, `agentTools`, `agentTurns`, `agentMemory`, `agentCategoryVectors`, `receiptReads`. The role has no index, collection or drop right, and the service creates nothing when it starts: `python -m agent.setup`, run with the app user's connection string, creates the collections, their indexes and the view, and is run again after any change to them (defaults D14 and D15, taken 2026-11-25). Every query a tool runs starts with `{userId}` from the request.
 - **Environment variables on Vercel** (all optional; a missing one turns its feature off, as with KIE): `AGENT_URL` (its value comes from `AGENT_PUBLIC_URL`, like `KIE_URL` from `KIE_PUBLIC_URL`; unset → questions get the help text), `AGENT_SECRET` (`openssl rand -hex 32`), `ASSISTANT_ENABLED` (the runtime switch's starting value, default `false`), `ASSISTANT_CHANNELS` (default `web,telegram,zalo,whatsapp`), `CRON_SECRET` (unchanged). **On the GPU host** (`agent/.env`, never on Vercel): `AGENT_SECRET`, `MONGODB_URI_AGENT` (the `sochitieu_agent` user), `VLLM_BASE_URL=http://127.0.0.1:8300/v1`, `LLM_MODEL=qwen3.5-2b`, `EMBED_MODEL=BAAI/bge-m3`, `HF_HOME`.
-- **Logs** carry only the turn id, node and error class, never the question, notes, figures or tool arguments, in Express and in the agent service.
+- **Logs** carry only the turn id, node and error class, never the question, notes, figures or tool arguments, in Express and in the agent service. *(§2.13, planned: this holds for logs only; the admin traces in `turnTraces` keep the full text.)*
 - `docs/01` (components and flows), `docs/03` (collections and the agent's role), `docs/04` (`services/agent.js`, endpoints, error codes), `docs/05` (drawer, chips, Settings and admin switches), `docs/06` (GPU host, vLLM, tunnel, secrets) and `docs/07` (pytest, evals, cases below) describe this design and are updated again in the PR that builds each part.
 
 ### 2.11.7 Build order
@@ -733,3 +734,131 @@ From 2,850 only `capture` and `link` replies are sent. A command's effect still 
 | Login, refresh, the bots and the existing test users behave exactly as before | Option B touches nothing else |
 
 **Left to the builder:** file layout (`services/emailCodes.js` or inside `services/auth.js`), i18n keys and the exact wording (vi + en), the HTML of the email, how the code box shows its countdown, and the `nodemailer` version pinned at build time.
+
+## 2.13 Admin monitoring: traces, errors, health and versioned agent config (planned)
+
+> **Status (2026-12-01): planned, not built.** Designed in the "assistant monitoring" brainstorm of 2026-12-01, modelled on the MASS chatbot admin (Traces, Nhật ký lỗi, Prompts, Skills). Decided by the owner in that session: our own traces inside `/admin` (not Langfuse or LangSmith), full text for admins with no time limit, editable prompts, skills and tools with versions, no cost or usage charts in this version.
+
+**Why.** On 2026-12-01 the agent's quick tunnel died at 03:30 and every question got "Trợ lý đang bận bảo trì" until a person read the container logs hours later. Nobody could see it from the app, and nobody can see today why a question got the answer it got: the agent keeps only the node names and their milliseconds (`steps`, `timingsMs`), and a log line per node. An admin needs to open one turn and see what each node read, what it wrote, which prompt the model got, how the skills scored, which tools ran, and which prompt and skill versions answered; to see failures grouped by cause; to see at a glance whether the agent, its tunnel, vLLM and the database are up; and to fix a prompt or a skill without a deploy.
+
+**Success looks like:** an admin opens `/admin/traces`, clicks a turn and, without reading any log, can say which skill was chosen and why (scores), what the model was asked and answered, which tools ran with what arguments, and which config versions were used; a dead tunnel shows red on `/admin/health` within 2 minutes; a prompt edit is live within 60 s and can be rolled back in one click.
+
+**Decided.**
+- **Our own traces in our app**, stored in our Atlas cluster, read only through `/api/admin/*` (`requireRole('admin')`). No third-party tracing service: questions and figures never leave our systems.
+- **Full text, admin only, no time limit.** Each node's input, output and prompt are kept as they were. A size cap (§2.13.1) deletes the oldest traces instead of a time-to-live.
+- **This changes two privacy rules on purpose:** §2.1 "Read other users' transactions: Admin ❌" becomes "Admin ❌ through the app's pages, except the assistant traces of §2.13", and the §2.11.6 rule "Logs carry only the turn id, node and error class" now covers *logs* (stdout) only: traces are not logs, and do hold the text. The Settings line under the "Trợ lý" switch says so (§2.13.6).
+- **Prompts, skills and tools are editable with versions**; today's files stay the defaults ("version 0, from code").
+- **Out of this version:** cost and usage charts, per-user analytics, an eval button, alerts by mail or chat. The health page shows problems; nobody is paged.
+
+### 2.13.1 What a trace holds
+
+One row per agent request in a new collection **`turnTraces`**: every `/v1/turn` (chat, confirm, schedule, event), every `/v1/receipt` and every category suggestion. It is written once, when the request ends, by the agent; for a call that never reached the agent (refused connection, timeout, an error page from the tunnel) Express writes a **stub trace** with the error instead, so outages show up as traces too. `turnTraces` is shared like `pendingActions` (the agent's role gets `insert` on it, Express `insert` for stubs and `find`), because the rule "Express never writes `agent*`" stays.
+
+**Header:** `requestId` (the turn id the logs already print), `kind` (`turn` | `receipt` | `categorize`), `trigger`, `userId`, `channel`, `threadKey`, `language`, `route` (`rules` | `model`), `skillCode`, `retrieval` (`direct` | `choose` | `none`), `model` (or null), `promptTokens`, `completionTokens`, `ms` (total), `status` (`ok`, or the error code the request ended with, as the API already names them: `AGENT_UNAVAILABLE`, `AGENT_BUSY`, `DUPLICATE`, `RATE_LIMITED`, `VALIDATION_ERROR`, `INTERNAL`, …), `reason` (the error class or short word: `TypeError`, `TimeoutError`, `status 502`), `degraded` (`[{node, reason}]`: a span that failed while the request still answered, e.g. `generate_answer` with `ModelFailed: timeout` when the rules answered instead, or a tool that raised), `configVersions` (`{ "prompt:generate_answer.vi": 3, "skill:so_du_vi": 0, … }`, every prompt and skill the request used; 0 = from code), `request` (the body Express sent, never the bearer secret), `response` (the body the agent sent back, or the error), `actionId` (the `pendingActions` card it made or answered), `bytes`, `createdAt`.
+
+**Spans:** `spans: [{ node, startMs, ms, status, error?, input, output, prompt?, retrieval?, toolCalls? }]`, one per graph node in the order they ran, recorded by the `traced()` wrapper in `agent/graph.py` that already times every node:
+- `input`: the state fields the node reads; `output`: the fields it returned.
+- `prompt`: for a node that asked vLLM, the messages exactly as sent (system and user), the JSON schema name, the raw text the model answered, its tokens and ms. A receipt image is replaced by `"[image, 412 KB, image/jpeg]"`: images are never stored (§2.2 non-goals).
+- `retrieval`: for `recall_memory` and `find_skills`, the scores of §2.13.2.
+- `toolCalls`: `[{ tool, args, ok, ms, resultSummary, ids?, error? }]` (`resultSummary`: "3 transactions", "2 wallets").
+- `error`: the class and message of a node that raised.
+
+**Size.** A text field over 20 KB is cut there and marked `truncated: true`. `TRACE_MAX_MB` (default 150; the free cluster has 512 MB for everything) is checked after each insert at most once a minute: while `turnTraces` is bigger, the oldest rows are deleted in batches of 500. The traces page shows "Traces use 63 / 150 MB, oldest 14/10/2026". A rules-only turn is a few KB, a turn that used the model 20–40 KB.
+
+### 2.13.2 Routing scores
+
+`find_skills` ranks skills two ways and fuses them (`routing.rank`: word matches and bge-m3 cosine similarity, reciprocal rank fusion). Today only the fused score of the top 3 survives. The trace keeps, for **every enabled skill that scored**:
+
+| Field | Meaning |
+|---|---|
+| `code`, `label` | The skill |
+| `cosine`, `cosineRank` | Cosine similarity between the question's embedding and the skill's (e.g. 0.812), and its rank among skills |
+| `words`, `decisive`, `wordRank` | Which trigger words and pairs matched, whether a decisive (anchor) word matched, and its rank by words |
+| `score`, `rank` | The fused score (0–1, as today) and the final rank |
+| `selected`, `why` | ✓ for the chosen skill; otherwise the reason: "gap to #1 below 0.15", "below the threshold", "disabled for this user" |
+
+…and the **decision**: `retrieval` with its reason (`anchor`, `gap`, `single`, `bare category + period`, `change verb → de_xuat_thao_tac`, `no match → agent mode` or `→ help text`), what followed (rules answered, the model chose, an ask-back was sent, agent mode started), and `embedMs`, `rankMs`. `recall_memory` keeps each memory row it matched with its cosine (used when ≥ 0.6, at most 5). When a model node chooses (`decide` among close skills, `decide_agent` among the 6 closest tools in agent mode, `decide_propose` for a change card, `llm_choose` for a category tie in a category suggestion), the span keeps the options it was offered with their cosine, what it picked and the arguments it filled.
+
+### 2.13.3 Admin pages
+
+All under `/admin`, behind `<AdminRoute>`, in vi/en and light/dark like the other admin pages. The admin menu gains **Traces, Errors, Health, Prompts, Skills & tools**.
+
+**`/admin/traces`: list.** Newest first, 20 a page. Filters: time range, channel, user email, kind, route, skill, status (ok or an error code), and text in the question. A row: the question (or "Ảnh hoá đơn" / "Receipt photo"), user, channel, skill, status chip, total ms (red over 10 s) and tokens.
+
+**Trace detail** (opens beside the list):
+- **Header:** time, user, channel, language, kind, route, skill, model, latency, tokens, status and reason.
+- **Timeline bar:** one coloured block per span, its width its ms, with the node names and ms under it.
+- **Config used:** each prompt and skill version the turn used, as links to that version (§2.13.4).
+- **Spans:** one collapsible card per node with its ms and status, and the tabs **Input · Output · Prompt · Retrieval · Tools**; a tab shows only when the span has it. JSON is pretty-printed; every box has Copy.
+- **Routing view** (the Retrieval tab of `find_skills`, also summed up in Actions): the table and decision of §2.13.2, the chosen skill highlighted.
+
+**Message panel** (right side of the detail, tabs):
+- **Chat:** this turn as the user saw it: their question, then the reply bubble with its facts, sources line, follow-up chips and card (ask-back options, confirm card), marked "Lượt này / This turn".
+- **Request:** `request` and `response` of the header, pretty-printed, each with Copy. For a stub trace, Response shows the error code and reason.
+- **Actions:** what the turn did: the model's decision (skill or tool picked, with arguments, or "chosen by rules"), every tool call (name, arguments, ok/error, ms, result summary), the action results handed to `generate_answer`, and the confirm card if any (kind, `proposed` → `confirmed` | `cancelled` | `expired`, its result), linked to the trace of the confirm turn.
+- **Session:** the user's other turns in the same `channel` + `threadKey`, oldest first, this one highlighted; a click opens that trace. Only that user's turns are listed.
+
+**`/admin/errors`.** Failed traces grouped by `status` + `reason`, and degraded spans grouped by `node` + `reason` (a second table: the request answered, but a part failed, such as the model timing out), over a time range (default 24 h): count, first and last seen, channels, and "Xem trace / See traces" opening the list with that filter. Cards on top: errors in range, error rate (failed ÷ all traces), the most frequent group. No collection of its own: one aggregation on `turnTraces`.
+
+**`/admin/health`.**
+- **Now:** Express, MongoDB, the agent **through its public URL** (the path Express uses, so a dead tunnel is red), vLLM and the embedder, each green/amber/red with its last good check. Opening the page runs one live check from Express (its own database ping and `GET <AGENT_URL>/health`, 2 s timeout).
+- **History:** a 24-hour strip, one box per 5 minutes per part (green, amber = some checks failed, red = all failed, grey = no data), and uptime % for 24 h and 7 days.
+- **Banner** when the agent has been unreachable for 5 minutes or more, or when no check has arrived for 5 minutes ("Không có dữ liệu từ máy GPU từ 09:12 / No data from the GPU host since 09:12").
+
+### 2.13.4 Prompts, skills and tools with versions
+
+**What can be edited:**
+- **Prompts:** the full text of each file in `agent/prompts/` (per node and language: `decide.vi`, `generate_answer.en`, `read_receipt`, …).
+- **Skills** (`agentSkills`): `enabled`, `description`, `examples`, `triggers`, `pairs`, `followups`, the vi/en templates, `maxSteps`. `code`, `mode` and the tool list stay in the YAML.
+- **Tools** (`agentTools`): `enabled` and `timeoutMs`. The handler code, its parameters and its `sideEffect` stay in the repo; the page shows them read-only with the skills that use the tool.
+
+**Versions.** New collection **`agentConfigVersions`**: `{kind: prompt|skill|tool, key, version, body, active, note, authorId, createdAt}`, one `active: true` per `(kind, key)` (unique partial index). The files are **version 0, "from code"**, used whenever no saved version is active, so "Đặt lại theo code / Reset to code" always works and an empty collection behaves exactly as today. Each save adds a version and makes it active; **Roll back** makes an older one active again; nothing is ever deleted. Any two versions can be compared side by side.
+
+**Saving goes through the agent** (the rule "Express never writes `agent*`" stays): `POST /api/admin/config/:kind/:key` → Express calls the agent's `POST /v1/config` with the bearer secret → the agent checks the draft with the same code that loads the files (a prompt must keep every placeholder its version 0 has, such as `[[f1]]`; a skill must pass the skill schema; a tool's `timeoutMs` is 100–25,000), writes the version and answers it. A bad draft → 422 `CONFIG_INVALID` with the reason. With the agent down the save fails with `AGENT_UNAVAILABLE` and nothing changes.
+
+**Going live.** Every 60 s the agent reads the newest `createdAt` of `agentConfigVersions`; when it changed, it reloads the active versions over the files (the `load()` cache of `agent/prompts` and the skill and tool rows `sync.py` keeps in memory) and embeds a skill again when its description, examples or labels changed. Every trace records the versions it used (`configVersions`).
+
+**The save dialog warns:** "Prompt và kỹ năng thường được kiểm tra bằng bộ eval trước khi đổi (docs/07 §7.9.6); lưu ở đây bỏ qua bước đó. / Prompts and skills are normally checked with the skill eval before a change; saving here skips it."
+
+### 2.13.5 Health checks from the GPU host
+
+Vercel's free plan runs a cron once a day, so the checks run on the GPU host: a new service **`monitor`** in `agent/docker-compose.yml` (no GPU, read-only, `cap_drop: ALL`) checks every 60 s:
+- the agent **through its public tunnel URL** (`AGENT_PUBLIC_URL/health`), which also reports vLLM and the embedder;
+- Express (`<PROD_URL>/api/health`, which pings MongoDB);
+and writes one row to **`agentHealthChecks`** `{at, parts: {agentPublic, express, mongo, vllm, embedder}: ok|down|unknown, ms}` with the agent's MongoDB user (30-day TTL; no user data). If the host is down, rows stop arriving and the page shows grey plus the banner of §2.13.3, so a dead machine is still visible. If the self-healing tunnel is chosen later (restart the tunnel and push the new URL when it dies), it belongs in this same service.
+
+### 2.13.6 Data, settings and setup
+
+- New collections: `turnTraces` (shared: agent inserts, Express inserts stubs and reads; indexes `createdAt`, `(status, createdAt)`, `(userId, createdAt)`, `(channel, threadKey, createdAt)`, `requestId`; no TTL), `agentConfigVersions` (agent writes, Express reads), `agentHealthChecks` (monitor writes, Express reads; TTL 30 days). `python -m agent.setup` creates them and their indexes and adds them to the `sochitieu_agent` role.
+- New endpoints, all `requireRole('admin')`: `GET /api/admin/traces` (filters, page), `GET /api/admin/traces/:id`, `GET /api/admin/traces/:id/session`, `GET /api/admin/errors`, `GET /api/admin/health`, `GET /api/admin/config/:kind` and `/:kind/:key/versions`, `POST /api/admin/config/:kind/:key` (save), `POST /api/admin/config/:kind/:key/activate` (roll back or reset to 0). New agent endpoint `POST /v1/config` (bearer). New error code `CONFIG_INVALID` (422).
+- New settings: `TRACE_MAX_MB` (agent, default 150); `PROD_URL` and `AGENT_PUBLIC_URL` in `agent/.env` for `monitor`.
+- **Settings line** under "Trợ lý" becomes: "Câu hỏi được trả lời trên máy chủ của Sổ chi tiêu, không gửi cho bên thứ ba. Quản trị viên có thể xem lại câu hỏi và câu trả lời để sửa lỗi. / Questions are answered on Sổ chi tiêu's own server and never sent to a third party. Admins may review questions and answers to fix problems."
+- **Logs** (stdout) keep the §2.11.6 rule: no question, figure or argument. Only `turnTraces` holds the text.
+- `docs/03` (the three collections, the role), `docs/04` (endpoints, `/v1/config`, error code), `docs/05` (the five pages, the menu), `docs/06` (`monitor`, settings) and `docs/07` (cases below) are updated in the PR that builds each part; §2.2 gains F16 and §2.3 the five routes when they are built.
+
+### 2.13.7 Build order
+
+Four PRs, each through the reviewer and the merger (docs/08):
+1. **Traces:** `traced()` records spans; `turnTraces`, the size cap, Express stub traces; `/admin/traces` list and detail with the span tabs.
+2. **Message panel and routing:** Chat · Request · Actions · Session; the scores of §2.13.2 in `routing.rank` and `recall_memory`, and the Routing view.
+3. **Errors and health:** `/admin/errors`, the `monitor` service, `agentHealthChecks`, `/admin/health`.
+4. **Versioned config:** `agentConfigVersions`, `/v1/config`, the 60 s reload, `configVersions` on traces, the Prompts and Skills & tools pages.
+
+### 2.13.8 Acceptance checks
+
+| Check | Proves |
+|---|---|
+| A question on the web → one `turnTraces` row whose spans match `steps` in order, with input, output and, for a model node, the prompt and the raw answer | Traces are complete |
+| A receipt photo → a `receipt` trace whose prompt shows `[image, … KB]` and no image bytes | Images are never stored |
+| A normal user → 403 on every `/api/admin/traces|errors|health|config` route; the pages show the 403 screen | Admin only |
+| Stop the agent and ask → a stub trace `AGENT_UNAVAILABLE · TypeError`; `/admin/errors` counts it; `/admin/health` turns the agent red within 2 minutes | Outages are visible |
+| Stop the `monitor` service → grey boxes and the "no data since" banner after 5 minutes | A dead host is visible |
+| A field over 20 KB is cut and marked; with `TRACE_MAX_MB=1` the oldest rows are deleted until under 1 MB | Size is bounded |
+| `find_skills` on "momo còn bao nhiêu" → every scored skill with cosine, words, fused score; `so_du_vi` selected with its reason | Routing scores |
+| The Session tab lists only that user's turns in that thread; a click opens the other trace | No other user's data leaks into a session |
+| Edit `generate_answer.vi`, save → version 1 active; the next answer's trace shows `prompt:generate_answer.vi: 1` within 60 s; roll back → 0 | Versions go live and back |
+| A prompt without its `[[f1]]` placeholder, a skill with a bad field → 422 `CONFIG_INVALID`, nothing saved | Bad config is refused |
+| Turn off a skill → it no longer appears among the scored skills of new traces | Skill switches work |
+| Logs (agent and Express stdout) still hold no question, figure or tool argument | The logging rule stands |
+
+**Left to the builder:** the colours of the timeline, the JSON viewer component, page sizes, how the diff of two versions is drawn, and whether the size check runs in the agent or in `monitor`.
