@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.js';
 import { requireRole } from '../middleware/requireRole.js';
 import {
+  activateConfigVersion,
   createTemplate,
   deleteTemplate,
   getAssistantSwitch,
@@ -10,9 +11,12 @@ import {
   getHealth,
   getTrace,
   getTraceSession,
+  listConfig,
+  listConfigVersions,
   listTemplates,
   listTraces,
   listUsers,
+  saveConfigVersion,
   setAssistantSwitch,
   systemStats,
   updateTemplate,
@@ -54,6 +58,13 @@ const tracesQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
 });
 const traceId = z.string().regex(/^[0-9a-f]{24}$/i);
+
+// Versioned config (docs/04 §4.4): a prompt is text, a skill or a tool an object of its editable fields; the agent checks the contents (422 CONFIG_INVALID), this checks the shape.
+const configKind = z.enum(['prompt', 'skill', 'tool']);
+const configKey = z.string().regex(/^[A-Za-z0-9_.-]{1,100}$/);
+const configParams = z.object({ kind: configKind, key: configKey });
+const configSave = (kind) => z.object({ body: kind === 'prompt' ? z.string().max(100_000) : z.record(z.string(), z.unknown()), note: z.string().trim().max(200).optional() });
+const configActivate = z.object({ version: z.number().int().min(0).max(1_000_000) });
 // GET /admin/errors range (docs/04 §4.4): both optional, a range that ends before it starts is refused.
 const errorsQuery = z
   .object({ from: z.coerce.date().optional(), to: z.coerce.date().optional() })
@@ -125,6 +136,26 @@ router.get('/errors', async (req, res) => {
 
 router.get('/health', async (req, res) => {
   res.json(await getHealth());
+});
+
+// Prompts, skills and tools with versions (docs/02 §2.13.4): read from Mongo; every save and roll back goes through the agent, the only writer.
+router.get('/config/:kind', async (req, res) => {
+  res.json(await listConfig(configKind.parse(req.params.kind)));
+});
+
+router.get('/config/:kind/:key/versions', async (req, res) => {
+  const { kind, key } = configParams.parse(req.params);
+  res.json(await listConfigVersions(kind, key));
+});
+
+router.post('/config/:kind/:key', async (req, res) => {
+  const { kind, key } = configParams.parse(req.params);
+  res.status(201).json(await saveConfigVersion(kind, key, configSave(kind).parse(req.body), req.user.id));
+});
+
+router.post('/config/:kind/:key/activate', async (req, res) => {
+  const { kind, key } = configParams.parse(req.params);
+  res.json(await activateConfigVersion(kind, key, configActivate.parse(req.body), req.user.id));
 });
 
 // "Chạy ngay" (docs/02 §2.11.2): the daily cron's loop, run now. Crons don't fire locally, and the demo needs it. A second press sends nothing again.

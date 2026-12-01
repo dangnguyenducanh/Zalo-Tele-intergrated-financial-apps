@@ -9,7 +9,7 @@ import { Transaction } from '../models/Transaction.js';
 import { TurnTrace } from '../models/TurnTrace.js';
 import { User } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
-import { probeAgent, runtimeSwitch } from './agent.js';
+import { activateConfig, probeAgent, runtimeSwitch, saveConfig } from './agent.js';
 import { seedCategoryTemplates } from './categories.js';
 import { revokeAllSessions } from './sessions.js';
 
@@ -279,7 +279,7 @@ const boxState = ({ ok, down }) => (ok + down === 0 ? 'none' : down === 0 ? 'ok'
 // Reading the rows: [] and nulls when the database does not answer, so a page about health still answers 200 (the live line says mongo is down).
 async function healthRows(since, sevenDays) {
   try {
-    const rows = await checksCollection().find({ at: { $gte: since } }, { projection: { at: 1, parts: 1 } }).sort({ at: 1 }).toArray();
+    const rows = await checksCollection().find({ at: { $gte: since } }, { projection: { at: 1, parts: 1, healed: 1 } }).sort({ at: 1 }).toArray();
     const sums = Object.fromEntries(Object.keys(HEALTH_PARTS).flatMap((part) => [[`ok_${part}`, { $sum: { $cond: [{ $eq: [`$parts.${HEALTH_PARTS[part]}`, 'ok'] }, 1, 0] } }], [`down_${part}`, { $sum: { $cond: [{ $eq: [`$parts.${HEALTH_PARTS[part]}`, 'down'] }, 1, 0] } }]]));
     const [week = {}] = await checksCollection().aggregate([{ $match: { at: { $gte: sevenDays } } }, { $group: { _id: null, ...sums } }]).toArray();
     const newest = await checksCollection().findOne({}, { sort: { at: -1 }, projection: { at: 1, parts: 1 } });
@@ -302,7 +302,7 @@ function bannerOf(rows, newest, nowMs) {
   return since && nowMs - since.getTime() >= BANNER_MS ? { kind: 'agent_down', since } : null;
 }
 
-// GET /admin/health: { now, history, uptime, banner }. A dead agent is 200 with red parts, never an error.
+// GET /admin/health: { now, history, uptime, banner, healed }. A dead agent is 200 with red parts, never an error.
 export async function getHealth() {
   const nowMs = Date.now();
   const [probe, ping] = await Promise.all([probeAgent(), mongoose.connection.db.admin().ping().then(() => 'ok', () => 'down')]);
@@ -338,5 +338,81 @@ export async function getHealth() {
     history[part] = boxes.map((box) => ({ at: box.at, state: boxState(box) }));
     uptime[part] = { h24: percent(ok, down), d7: percent(week[`ok_${part}`] ?? 0, week[`down_${part}`] ?? 0) };
   }
-  return { now, history, uptime, banner: bannerOf(rows, newest, nowMs) };
+  // The times the tunnel was healed in these 24 hours (the heal script's `healed`, copied into a row by `monitor`), oldest first: the drill and the page show that the script acted.
+  const healed = rows.filter((row) => row.healed).map((row) => row.healed);
+  return { now, history, uptime, banner: bannerOf(rows, newest, nowMs), healed };
 }
+
+// ---- versioned config (docs/02 §2.13.4, docs/04 §4.4): read here, written only by the agent ----
+// `agentConfigVersions` holds, per prompt, skill and tool, the version-0 row the agent writes on start (the file, "from code") and every saved version. Express reads it, never writes it;
+// a save and a roll back go through the agent (services/agent.js). A skill's and a tool's read-only facts come from `agentSkills` and `agentTools`, which the agent keeps in step with the files.
+const configRows = () => mongoose.connection.collection('agentConfigVersions');
+
+// The version in use: the one saved version that is active, or 0 when none is (a version-0 row is never active: "no active row" means the files).
+const activeOf = (rows) => rows.find((row) => row.active)?.version ?? 0;
+
+// GET /admin/config/:kind → { items: [{ key, activeVersion, versions, updatedAt, ...read-only facts }] }, by key. `versions` counts the saved ones (not version 0), `updatedAt` is the
+// newest row's time. A skill adds its mode, labels and tool names; a tool its description, parameters, sideEffect and the skills that use it.
+export async function listConfig(kind) {
+  const rows = await configRows().find({ kind }, { projection: { key: 1, version: 1, active: 1, createdAt: 1, 'body.enabled': 1 } }).toArray();
+  const byKey = Map.groupBy(rows, (row) => row.key);
+  const items = [...byKey.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, own]) => ({
+    key,
+    activeVersion: activeOf(own),
+    versions: own.filter((row) => row.version > 0).length,
+    updatedAt: own.reduce((newest, row) => (row.createdAt > newest ? row.createdAt : newest), own[0].createdAt),
+    // The saved switch of a skill or a tool (the version in use, version 0 when none is): what the list's switch shows. A prompt has none.
+    ...(kind === 'prompt' ? {} : { enabled: (own.find((row) => row.active) ?? own.find((row) => row.version === 0))?.body?.enabled ?? null }),
+  }));
+  if (kind === 'skill') {
+    const skills = await mongoose.connection.collection('agentSkills').find({ userId: null }, { projection: { code: 1, labelVi: 1, labelEn: 1, mode: 1, tools: 1 } }).toArray();
+    const known = new Map(skills.map((skill) => [skill.code, skill]));
+    for (const item of items) {
+      const skill = known.get(item.key);
+      Object.assign(item, { mode: skill?.mode ?? null, labelVi: skill?.labelVi ?? null, labelEn: skill?.labelEn ?? null, tools: (skill?.tools ?? []).map((tool) => tool.name) });
+    }
+  }
+  if (kind === 'tool') {
+    const [tools, skills] = await Promise.all([
+      mongoose.connection.collection('agentTools').find({}, { projection: { name: 1, description: 1, parameters: 1, sideEffect: 1 } }).toArray(),
+      mongoose.connection.collection('agentSkills').find({ userId: null }, { projection: { code: 1, tools: 1 } }).toArray(),
+    ]);
+    const known = new Map(tools.map((tool) => [tool.name, tool]));
+    for (const item of items) {
+      const tool = known.get(item.key);
+      Object.assign(item, {
+        description: tool?.description ?? null,
+        parameters: tool?.parameters ?? null,
+        sideEffect: tool?.sideEffect ?? null,
+        skills: skills.filter((skill) => (skill.tools ?? []).some((one) => one.name === item.key)).map((skill) => skill.code).sort(),
+      });
+    }
+  }
+  return { items };
+}
+
+// GET /admin/config/:kind/:key/versions → { activeVersion, items }: newest first, version 0 "from code" last, each { version, body, active, note, authorId, authorName, createdAt }.
+// The client compares two of them side by side from these bodies. 404 for a key the agent has not written (or does not have).
+export async function listConfigVersions(kind, key) {
+  const rows = await configRows().find({ kind, key }).sort({ version: -1 }).toArray();
+  if (rows.length === 0) throw notFound('Prompt, skill or tool');
+  const authorIds = [...new Set(rows.map((row) => row.authorId).filter(Boolean).map(String))];
+  const authors = authorIds.length ? await User.find({ _id: mongoose.trusted({ $in: authorIds }) }, 'name').lean() : [];
+  const names = new Map(authors.map((user) => [String(user._id), user.name]));
+  return {
+    activeVersion: activeOf(rows),
+    items: rows.map((row) => ({
+      version: row.version,
+      body: row.body,
+      active: Boolean(row.active),
+      note: row.note ?? null,
+      authorId: row.authorId ? String(row.authorId) : null,
+      authorName: row.authorId ? (names.get(String(row.authorId)) ?? null) : null,
+      createdAt: row.createdAt,
+    })),
+  };
+}
+
+// POST /admin/config/:kind/:key {body, note?} and …/activate {version}: the agent checks, writes and flips; Express passes the admin's id and answers what the agent did.
+export const saveConfigVersion = (kind, key, { body, note }, adminId) => saveConfig({ kind, key, body, note, authorId: adminId });
+export const activateConfigVersion = (kind, key, { version }, adminId) => activateConfig({ kind, key, version, authorId: adminId });

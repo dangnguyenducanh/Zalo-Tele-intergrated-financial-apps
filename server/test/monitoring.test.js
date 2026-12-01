@@ -367,6 +367,22 @@ describe('TC-F16-38 GET /api/admin/health', () => {
   });
 });
 
+describe('TC-F16-38 the heals', () => {
+  test('TC-F16-38 the times the tunnel was healed in the last 24 hours (the `healed` of a row, copied by monitor) come back oldest first, and none is an empty list', async () => {
+    stub.health = live;
+    const admin = await adminApi();
+    expect((await admin.get('/admin/health')).body.healed).toEqual([]);
+    await checks().insertMany([
+      ...minutes('02:00', '02:30'),
+      row(at('02:31'), {}, { healed: at('02:29') }),
+      row(at('02:32'), {}),
+      row(at('02:40'), {}, { healed: at('02:38') }),
+      row(DAY_BEFORE('01:00'), {}, { healed: DAY_BEFORE('00:59') }), // more than 24 hours ago: not listed
+    ]);
+    expect((await admin.get('/admin/health')).body.healed).toEqual([at('02:29').toISOString(), at('02:38').toISOString()]);
+  });
+});
+
 describe('TC-F16-39 the banner', () => {
   test('TC-F16-39 no row for 5 minutes or more: no_data, with the time of the last row', async () => {
     stub.health = live;
