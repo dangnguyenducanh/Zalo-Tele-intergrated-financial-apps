@@ -425,6 +425,7 @@ The agent service never uses the app's `finance_app` user. In Atlas → the proj
 | `find` | `usersForAgent`, `categories`, `wallets`, `transactions`, `budgets` |
 | `find`, `insert`, `update` | `pendingActions` |
 | `find`, `insert`, `update`, `remove` | `agentSkills`, `agentTools`, `agentTurns`, `agentMemory`, `agentCategoryVectors`, `receiptReads` |
+| `find`, `insert`, `remove`, `collStats` | `turnTraces` *(built, T83: one row per agent request; the size cap deletes the oldest rows and reads the size)* |
 
    **Nothing on `users`** (decision D15, default taken 2026-11-25): a role cannot limit the fields of a collection, so `find` on `users` would let the agent read every password hash. `usersForAgent` is a view on `users` that shows only `_id`, `language` and `assistantOn`; step 2 creates it, and the role can list it before it exists. No database or global actions, no index or drop right (D14). Free clusters support custom roles and views; a change can take up to 30 s to apply. For another database (staging, `finance_staging`) repeat the three rows for that database.
 2. **Collections, indexes and the view** (the TTL and unique indexes of [03-database.md](03-database.md) §3.7, and `usersForAgent`) are created with the **app user**, because `sochitieu_agent` has no right to create them (decision D14, default taken 2026-11-25) and the service creates nothing when it starts. From the repository, with Python 3.12 and `pip install -r agent/requirements.txt`, and the app user's string read from `server/.env` without typing it:
@@ -433,7 +434,7 @@ The agent service never uses the app's `finance_app` user. In Atlas → the proj
 MONGODB_URI="$(grep -E '^MONGODB_URI=' server/.env | cut -d= -f2-)" MONGODB_DB=finance python -m agent.setup
 ```
 
-   It prints `finance: 7 agent collections with their indexes, view usersForAgent`. `MONGODB_DB` is optional when the URI names the database. Running it again is safe, and it is **run again after any card that changes an agent index or the `usersForAgent` view** (such a card says so). `python -m agent.setup --help` shows the usage. Setup stops with "setup needs the app user" if it is given `sochitieu_agent`'s string.
+   It prints `finance: 8 agent collections with their indexes, view usersForAgent` (the eighth, `turnTraces`, since T83: run it again with the app user after that card). `MONGODB_DB` is optional when the URI names the database. Running it again is safe, and it is **run again after any card that changes an agent index or the `usersForAgent` view** (such a card says so). `python -m agent.setup --help` shows the usage. Setup stops with "setup needs the app user" if it is given `sochitieu_agent`'s string.
 3. **Database Users → Add New Database User**: `sochitieu_agent`, **Autogenerate Secure Password**, role: only the custom role `sochitieuAgent`. The network access list already allows `0.0.0.0/0` (§6.2).
 4. Its URI, with the database name: `mongodb+srv://sochitieu_agent:<password>@<cluster>.mongodb.net/finance?retryWrites=true&w=majority&appName=sochitieu-agent`. It goes only into `agent/.env` (next step).
 
@@ -553,7 +554,7 @@ New settings in `agent/.env`:
 | Variable | Value |
 |---|---|
 | `PROD_URL` | Production's public base URL (`https://<project>.vercel.app`, no trailing slash). Staging is never monitored. The heal script reads it too |
-| `TRACE_MAX_MB` | Size cap of `turnTraces` in MB, default `150`; the agent checks it after an insert, at most once a minute, and deletes the oldest rows past it (§2.13.1, [03-database.md](03-database.md)). Optional |
+| `TRACE_MAX_MB` | Size cap of `turnTraces` in MB, default `150`; the agent checks it after an insert, at most once a minute, and deletes the oldest rows past it (§2.13.1, [03-database.md](03-database.md)). Optional. Express reads the same name for the size line of `/admin/traces` only ("Traces use 63 / 150 MB", default 150): if it is changed in `agent/.env`, set it in the Vercel project too |
 | `AGENT_COMPOSE_PROJECT` *(planned, §2.13.5)* | Read by the heal script only: the compose project name, in `agent/.env` on the GPU host. Default `sochitieu-agent` |
 | `AGENT_COMPOSE_FILES` | Read by the heal script only: the compose files of this project, in order, including the host's own override file (for example `docker-compose.yml:docker-compose.override.yml`, relative to `agent/`). No host path is in the repo. Needed only on a host that runs the heal script |
 | `AGENT_LOCAL_PORT` | Read by the heal script only: the port the agent listens on at `127.0.0.1` (default `8310`; the other one when an override file moved it). Optional |
@@ -573,7 +574,7 @@ Crontab line (`crontab -e` as that user; create the log directory first with `mk
 ```
 
 **Setup order (after step 8 above, when the monitoring cards are merged):**
-9. **Atlas:** the role of step 2 gains the rights on `turnTraces`, `agentConfigVersions` and `agentHealthChecks` (`agent/role.json` is the definition), then run `python -m agent.setup` again with the app user (step 2) to create the three collections and their indexes.
+9. **Atlas:** the role of step 2 gains the rights on `turnTraces` (built, T83), `agentConfigVersions` and `agentHealthChecks` (planned, B-MON-2; `agent/role.json` is the definition), then run `python -m agent.setup` again with the app user (step 2) to create the collections and their indexes (`turnTraces` now, the other two with their cards).
 10. **`agent/.env`:** add `PROD_URL` (and `TRACE_MAX_MB` if 150 is not right). Where the agent runs on another port or with an override file, also `AGENT_COMPOSE_FILES` and `AGENT_LOCAL_PORT` for the heal script.
 11. **Redeploy production** so it carries `GET /api/health/agent` and the admin routes (in the agent flow, the merger's `deploy-production`, [08 §8.4](08-agent-workflow.md) R5).
 12. **Start `monitor`** on the GPU host: `docker compose -p sochitieu-agent up -d --build` in `agent/` (with `--no-deps` and the service names, as in step 4, when §6.6's `sochitieu-vllm` already runs). Within 2 minutes `/admin/health` shows each part green.

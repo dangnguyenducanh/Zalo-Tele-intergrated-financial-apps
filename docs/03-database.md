@@ -259,7 +259,7 @@ What WhatsApp changes in §3.3. It adds no collection and no index. The enums ab
 Mostly not built yet. It lists what docs/02 §2.11 adds to §3.3; as each part is built, its change moves into §3.3 and is removed here. **Built by T44 (the agent service scaffold):** the command that creates the agent's collections, their indexes and the `usersForAgent` view (`python -m agent.setup`, below), and the agent's MongoDB role (`agent/role.json`); the rows themselves are written by the cards that follow. The questions, receipt reading and category suggestions run in the **agent service** (Python, FastAPI + LangGraph) on the GPU host, next to vLLM serving Qwen3.5-2B (§2.11.4); the backend side is in [04-backend.md §4.11](04-backend.md). Where a shape is not named in §2.11, this section says so or leaves it to the builder.
 
 Two rules shape every row below:
-- **Writes stay in Express.** The agent service writes only its own collections (`agentSkills`, `agentTools`, `agentTurns`, `agentMemory`, `agentCategoryVectors`, `receiptReads`) and inserts proposals into `pendingActions`. *(Planned, §2.13: also `agentConfigVersions` and `agentHealthChecks`, and the shared `turnTraces`; none of them holds money.)* Every money write (a confirmed action card, a receipt draft, a category move, an A7 keyword) is done by Express through the same services as the web.
+- **Writes stay in Express.** The agent service writes only its own collections (`agentSkills`, `agentTools`, `agentTurns`, `agentMemory`, `agentCategoryVectors`, `receiptReads`) and inserts proposals into `pendingActions`. *(Built, T83: also the shared `turnTraces`. Planned, §2.13: `agentConfigVersions` and `agentHealthChecks`; none of them holds money.)* Every money write (a confirmed action card, a receipt draft, a category move, an A7 keyword) is done by Express through the same services as the web.
 - **Every agent query starts with `{ userId }`** from the request context. Express sends the `userId`; the model never sees or sets it.
 
 ### New collections (planned)
@@ -559,7 +559,7 @@ The role is created in Atlas (Database Access → Custom Roles); the steps are i
 
 ### Admin monitoring collections (planned, §2.13)
 
-Three new collections, not built yet. Design: [§2.13](02-features.md#213-admin-monitoring-traces-errors-health-and-versioned-agent-config-planned), architecture: [01-architecture.md §1.9 "Admin monitoring"](01-architecture.md#admin-monitoring-planned-213). None of them holds password hashes, sessions or tokens.
+Three new collections: `turnTraces` is built (T83, with its indexes in `python -m agent.setup` and its rights in `agent/role.json`); `agentConfigVersions` and `agentHealthChecks` are not built yet (B-MON-2). Design: [§2.13](02-features.md#213-admin-monitoring-traces-errors-health-and-versioned-agent-config-planned), architecture: [01-architecture.md §1.9 "Admin monitoring"](01-architecture.md#admin-monitoring-planned-213). None of them holds password hashes, sessions or tokens.
 
 | Collection | One row per | Written by | Read by | Indexes | Removed by |
 |---|---|---|---|---|---|
