@@ -36,8 +36,11 @@ const askBox = (dialog: Locator) => dialog.getByRole('textbox', { name: 'Câu h�
 // Text of the thread. The visually hidden live region repeats each answer and error once, so a plain search of the dialog finds it twice.
 const said = (dialog: Locator, text: string, exact = true) => dialog.getByRole('log').getByText(text, { exact });
 
+// Gửi is enabled once the thread has loaded and no question is on its way. The drawer drops Enter before that (its box keeps the text), so a
+// send fired on a busy machine got lost (BUG-048): wait for the button, then send.
 async function ask(dialog: Locator, text: string) {
   await askBox(dialog).fill(text);
+  await expect(dialog.getByRole('button', { name: 'Gửi' })).toBeEnabled();
   await askBox(dialog).press('Enter');
 }
 
