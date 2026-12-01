@@ -29,7 +29,7 @@ def tool_fields(tool):
     unseen = FORBIDDEN_ARGS | set(tool.hidden)
     schema['properties'] = {key: value for key, value in schema.get('properties', {}).items() if key not in unseen}
     return {'description': tool.description, 'parameters': schema, 'sideEffect': tool.side_effect, 'timeoutMs': tool.timeout_ms,
-            'collections': list(tool.collections), 'enabled': True, 'version': 1}
+            'collections': list(tool.collections), 'enabled': tool.enabled, 'version': 1}
 
 
 def store(db, collection, key, rows, embedder, scope=None):

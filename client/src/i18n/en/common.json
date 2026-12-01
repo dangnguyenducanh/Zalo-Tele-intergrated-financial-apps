@@ -18,6 +18,11 @@
     "settings": "Settings",
     "adminUsers": "Manage users",
     "adminCategories": "Default categories",
+    "adminTraces": "Traces",
+    "adminErrors": "Errors",
+    "adminHealth": "Health",
+    "adminPrompts": "Prompts",
+    "adminSkills": "Skills & tools",
     "more": "More",
     "moreTitle": "More pages"
   },

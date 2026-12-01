@@ -272,6 +272,7 @@ MONGODB_DB=finance_staging npm run seed:test -w server      # staging
 - [ ] *(Planned, §2.11)* **Chạy ngay** on the admin page sends the digest to an opted-in Telegram test user; pressing it again sends nothing new
 - [ ] *(Planned, §2.11)* Vercel → the production project → **Cron Jobs** lists `/api/cron/daily`
 - [ ] *(Planned, §2.11)* Stop the agent service (`docker compose -p sochitieu-agent stop agent`) → a question gets the help text, a photo is not read: the bot asks for the amount and the web upload answers 503 `AGENT_UNAVAILABLE` (no other reader steps in); start it again
+- [ ] *(Built, T85, §2.13)* Monitoring: `/admin/health` shows Express, MongoDB, the agent (public, with its "on the GPU host" line), vLLM and the embedder green with a check from the last 2 minutes (`monitor` is running); the heal cron job is installed (`crontab -l` shows `tools/heal-agent-tunnel.sh`) and `heal.log` shows no failed heal today
 - [ ] *(Planned, §2.12)* Register a new address → the code arrives within about 15 s (check spam) → entering it lands on the Dashboard; **Forgot password?** → code → new password → the old one fails
 - [ ] *(After the Meta setup, §6.12)* WhatsApp: the linked chat shows the profile name, and the test phone's number appears nowhere in the app (Bot inbox, Transactions, Admin) or in the API responses in DevTools
 
@@ -411,6 +412,8 @@ vllm serve Qwen/Qwen3.5-2B --served-model-name qwen3.5-2b --host 127.0.0.1 --por
 
 Compose reads `HF_HOME` from `agent/.env` for the volume paths. The `agent` image starts uvicorn on `127.0.0.1:8310`.
 
+**Port 8310 already taken on the host?** Run the agent on another port with a compose override file (for example `agent/docker-compose.override.yml`, which compose reads on its own; keep it on that host and do not commit it): give `agent` a `command` that starts the same uvicorn line with the new `--port`, and give `tunnel` a `command` whose `--url` points at `http://127.0.0.1:<new port>`. Express never uses the port, only the tunnel URL (`AGENT_PUBLIC_URL`, pushed as `AGENT_URL`), so nothing else changes; use the new port in the local `curl` checks of this section.
+
 ### Atlas: a custom role and the user `sochitieu_agent`
 
 The agent service never uses the app's `finance_app` user. In Atlas → the project → **Database & Network Access**:
@@ -422,6 +425,9 @@ The agent service never uses the app's `finance_app` user. In Atlas → the proj
 | `find` | `usersForAgent`, `categories`, `wallets`, `transactions`, `budgets` |
 | `find`, `insert`, `update` | `pendingActions` |
 | `find`, `insert`, `update`, `remove` | `agentSkills`, `agentTools`, `agentTurns`, `agentMemory`, `agentCategoryVectors`, `receiptReads` |
+| `find`, `insert`, `remove`, `collStats` | `turnTraces` *(built, T83: one row per agent request; the size cap deletes the oldest rows and reads the size)* |
+| `insert` | `agentHealthChecks` *(built, T85: `monitor`'s row every 60 s; Express reads it)* |
+| `find`, `insert`, `update` | `agentConfigVersions` *(built, T86: the saved versions of prompts, skills and tools, `update` only flips `active`; nothing is ever removed)* |
 
    **Nothing on `users`** (decision D15, default taken 2026-11-25): a role cannot limit the fields of a collection, so `find` on `users` would let the agent read every password hash. `usersForAgent` is a view on `users` that shows only `_id`, `language` and `assistantOn`; step 2 creates it, and the role can list it before it exists. No database or global actions, no index or drop right (D14). Free clusters support custom roles and views; a change can take up to 30 s to apply. For another database (staging, `finance_staging`) repeat the three rows for that database.
 2. **Collections, indexes and the view** (the TTL and unique indexes of [03-database.md](03-database.md) §3.7, and `usersForAgent`) are created with the **app user**, because `sochitieu_agent` has no right to create them (decision D14, default taken 2026-11-25) and the service creates nothing when it starts. From the repository, with Python 3.12 and `pip install -r agent/requirements.txt`, and the app user's string read from `server/.env` without typing it:
@@ -430,7 +436,7 @@ The agent service never uses the app's `finance_app` user. In Atlas → the proj
 MONGODB_URI="$(grep -E '^MONGODB_URI=' server/.env | cut -d= -f2-)" MONGODB_DB=finance python -m agent.setup
 ```
 
-   It prints `finance: 7 agent collections with their indexes, view usersForAgent`. `MONGODB_DB` is optional when the URI names the database. Running it again is safe, and it is **run again after any card that changes an agent index or the `usersForAgent` view** (such a card says so). `python -m agent.setup --help` shows the usage. Setup stops with "setup needs the app user" if it is given `sochitieu_agent`'s string.
+   It prints `finance: 10 agent collections with their indexes, view usersForAgent` (the eighth, `turnTraces`, since T83, and the ninth and tenth, `agentHealthChecks` and `agentConfigVersions`, since T85 and T86: run it again with the app user after those cards, and widen the role with them: the table above and `agent/role.json`). `MONGODB_DB` is optional when the URI names the database. Running it again is safe, and it is **run again after any card that changes an agent index or the `usersForAgent` view** (such a card says so). `python -m agent.setup --help` shows the usage. Setup stops with "setup needs the app user" if it is given `sochitieu_agent`'s string.
 3. **Database Users → Add New Database User**: `sochitieu_agent`, **Autogenerate Secure Password**, role: only the custom role `sochitieuAgent`. The network access list already allows `0.0.0.0/0` (§6.2).
 4. Its URI, with the database name: `mongodb+srv://sochitieu_agent:<password>@<cluster>.mongodb.net/finance?retryWrites=true&w=majority&appName=sochitieu-agent`. It goes only into `agent/.env` (next step).
 
@@ -527,6 +533,7 @@ The KIE lesson: a dead tunnel silently broke receipts. So before a demo (also in
 - `curl -s https://<agent tunnel>/health` → `vllm: ok`, and the URL equals the pushed `AGENT_PUBLIC_URL`.
 - `nvidia-smi`: GPU memory headroom (nothing else has grabbed the 12 GB).
 - One receipt read in under 10 s.
+- *(Planned, §2.13)* `docker compose -p sochitieu-agent ps` also lists `monitor`; `/admin/health` is green; the heal cron job is installed (see "Monitoring" below).
 
 ### Staging
 
@@ -537,6 +544,48 @@ The KIE lesson: a dead tunnel silently broke receipts. So before a demo (also in
 *(Built, T53: the entry, the route and the digest. The agent service must answer for the digest to be written: with `AGENT_URL` unset a run only counts every user as skipped. Built, T62: the recurring-bill drafts (§2.11.2 B3) need no agent, so with `AGENT_URL` unset the cron still makes them for users who turned reminders on, and sends the Telegram ones; a Zalo one goes out with the user's next reply.)* `CRON_SECRET` is in the table above: generate it with `openssl rand -hex 32` and paste it at the step 6 prompt. You never type it anywhere else: Vercel adds the header itself. After the deploy that carries the `crons` entry (§6.3), Vercel → the project → **Settings → Cron Jobs** lists `/api/cron/daily`, with a **Run** button for a manual test. Crons don't fire locally; use the admin **Chạy ngay** button (`POST /api/admin/cron/daily`) there and for the demo.
 
 **Both projects run the cron.** §2.11.2 says production only, but every deploy of ours is a production deploy (§6.3), so Vercel runs the `crons` entry in the staging project too, against `finance_staging` and with the same bot tokens. Whether staging should send proactive messages is **left to you**. To stop it, remove `CRON_SECRET` from the staging project after the push (Vercel → `sochitieu-btl-staging` → Settings → Environment Variables) and redeploy staging: its cron calls then get 401. With `AGENT_URL` unset on staging (above), its cron sends only B3 drafts anyway.
+
+### Monitoring: `monitor` and the tunnel heal (built, §2.13)
+
+Built (T85): `agent/monitor.py`, the `monitor` entry of `agent/docker-compose.yml`, `tools/heal-agent-tunnel.sh` (`--help`, `--dry-run`) and the pages. What is left is yours, on the GPU host: the Atlas role, `agent.setup`, the variables, `docker compose up`, and the crontab line below. Design: [§2.13.5](02-features.md#2135-health-checks-and-tunnel-self-heal-on-the-gpu-host) and [01-architecture.md §1.9 "Admin monitoring"](01-architecture.md#admin-monitoring-planned-213). Vercel's free plan runs a cron once a day, so the checks run on the GPU host, in two pieces with different rights.
+
+**The `monitor` service.** A fourth service of the `sochitieu-agent` compose project, built from the agent image (`python -m agent.monitor`; `--help` says the usage, `--once` runs one check and prints the states without writing): no GPU, read-only, `cap_drop: ALL`, no Docker socket; it mounts the heal script's state dir (`~/.local/state/sochitieu-agent`, below) **read-only**, the host path in the compose entry being the builder's. Every 60 s it calls `PROD_URL/api/health/agent` (the public path through the tunnel), `PROD_URL/api/health` (Express and MongoDB) and the agent's own `/health` on the host's loopback (agent, vLLM, embedder), and inserts one row into `agentHealthChecks` with the agent's MongoDB user (30-day TTL, no user data). `agentPublic` is stored `unknown` when `/api/health/agent` answers `not_configured`. It never needs the tunnel URL. It must reach the agent on loopback, so it follows the other services' network setup (the exact compose entry is left to the builder).
+
+New settings in `agent/.env`:
+
+| Variable | Value |
+|---|---|
+| `PROD_URL` | Production's public base URL (`https://<project>.vercel.app`, no trailing slash). Staging is never monitored. The heal script reads it too |
+| `TRACE_MAX_MB` | Size cap of `turnTraces` in MB, default `150`; the agent checks it after an insert, at most once a minute, and deletes the oldest rows past it (§2.13.1, [03-database.md](03-database.md)). Optional. Express reads the same name for the size line of `/admin/traces` only ("Traces use 63 / 150 MB", default 150): if it is changed in `agent/.env`, set it in the Vercel project too |
+| `AGENT_COMPOSE_PROJECT` | Read by the heal script only: the compose project name, in `agent/.env` on the GPU host. Default `sochitieu-agent` |
+| `AGENT_COMPOSE_FILES` | Read by the heal script only: the compose files of this project, in order, including the host's own override file (for example `docker-compose.yml:docker-compose.override.yml`, relative to `agent/`). No host path is in the repo. Needed only on a host that runs the heal script |
+| `AGENT_LOCAL_PORT` | The port the agent listens on at `127.0.0.1` (default `8310`; the other one when an override file moved it). Read by the heal script and passed to `monitor` by the compose file. Optional |
+| `HEAL_STATE_DIR_ON_HOST` | Optional, read by compose only: the host directory the heal script writes its state to and `monitor` mounts read-only (default `~/.local/state/sochitieu-agent`). Create it first (`mkdir -p`) so it belongs to the user of the cron job, not to root |
+
+**The heal script `tools/heal-agent-tunnel.sh`.** A host cron job that runs every minute as the user who runs the compose project. It reads no database: each run it makes the two checks itself, `curl` of `<PROD_URL>/api/health/agent` and of `http://127.0.0.1:<AGENT_LOCAL_PORT>/health` (2 s timeouts; the public one fails on an error, a refusal, a timeout or `agent: down`), and keeps its count of runs in a row in a small state file `fails`, next to `healed`. It fixes the one case a restart can fix: the agent answers locally but not through its public URL (the public check failed and the local one passed, on 2 runs in a row). Then it restarts `tunnel`, waits for the new `https://*.trycloudflare.com` line (read from what was logged after the restart began: the container's log is kept across a restart and still holds the dead URL), checks `<new URL>/health`, writes it as `AGENT_PUBLIC_URL` in `server/.env`, runs `tools/vercel-env-push.sh production AGENT_URL` and redeploys the **current production build** (`vercel redeploy` of the production URL: same code with the new variable; never a deploy of the checkout). It then appends the heal time to a state file, `healed` (one ISO time per line), in `~/.local/state/sochitieu-agent/` (next to `heal.log`); `monitor` reads it through its read-only mount and copies the newest time it has not recorded yet into its next row's `healed`. **It runs on the GPU host and needs, there:** a checkout of the repo (for `tools/`), `server/.env` with `AGENT_PUBLIC_URL` and the Vercel project ids, and a logged-in Vercel CLI (the steps above already use all three). It runs the same compose command as the rest of this section, so on a host that runs the agent on another port through the compose override file (see "Port 8310 already taken"), the script uses that file and that port too: it reads the compose project name, the compose files (the host's own override file included) and the agent's local port and `PROD_URL` from `agent/.env` (`AGENT_COMPOSE_PROJECT`, `AGENT_COMPOSE_FILES`, `AGENT_LOCAL_PORT`, `PROD_URL`: the table above), so no host path is in the repo.
+
+Limits:
+- **At most once every 10 minutes and 6 times a day.** A failed heal stops there and leaves the health page red.
+- **Only when the agent is fine locally.** With the local check failing it does nothing: the container's `restart: unless-stopped` owns that.
+- **Production only.** Staging is never touched (decision D19: staging has no `AGENT_URL`).
+- Its log has times and outcomes, never the URL's secret path or a token.
+
+Crontab line (`crontab -e` as that user; create the log directory first with `mkdir -p ~/.local/state/sochitieu-agent`):
+
+```cron
+* * * * * <repo>/tools/heal-agent-tunnel.sh >> ~/.local/state/sochitieu-agent/heal.log 2>&1
+```
+
+**Setup order (after step 8 above, when the monitoring cards are merged):**
+9. **Atlas:** the role of step 2 gains the rights on `turnTraces` (T83), `agentHealthChecks` (T85) and `agentConfigVersions` (T86) (`agent/role.json` is the definition: the three rows of the table in step 1), then run `python -m agent.setup` again with the app user (step 2) to create the collections and their indexes; it prints `10 agent collections`. Until the role and the collections are there the agent still starts and answers on the files, and logs `node=config error=OperationFailure`. If `monitor` is started with no `PROD_URL` (or another bad setting) it logs the message once and waits, so Docker does not restart it in a loop; set the variable and `docker compose up -d monitor` again.
+10. **`agent/.env`:** add `PROD_URL` (and `TRACE_MAX_MB` if 150 is not right). `mkdir -p ~/.local/state/sochitieu-agent` as the user of the cron job. Where the agent runs on another port or with an override file, also `AGENT_COMPOSE_FILES` and `AGENT_LOCAL_PORT` for the heal script.
+11. **Redeploy production** so it carries `GET /api/health/agent` and the admin routes (in the agent flow, the merger's `deploy-production`, [08 §8.4](08-agent-workflow.md) R5).
+12. **Start `monitor`** on the GPU host: `docker compose -p sochitieu-agent up -d --build` in `agent/` (with `--no-deps` and the service names, as in step 4, when §6.6's `sochitieu-vllm` already runs). Within 2 minutes `/admin/health` shows each part green.
+13. **Install the heal cron job** (the crontab line above) and check that `heal.log` is created and stays quiet while everything is up.
+
+**Checks:** stop `monitor` → grey boxes and the "no data" banner after 5 minutes; restart `cloudflared` by hand so production's `AGENT_URL` is stale → within 5 minutes the script pushes the new URL, redeploys and a question answers again; stop the agent container → no heal is tried and the page stays red until it is back (§2.13.8).
+
+**The tunnel URL changes** (above) is then done by the script for production; the manual steps stay for staging (if you pushed `AGENT_URL` there) and for the moment the script gives up.
 
 ## 6.14 Gmail SMTP for email codes (§2.12)
 

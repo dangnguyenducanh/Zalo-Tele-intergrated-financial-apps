@@ -3,6 +3,7 @@
   "NETWORK_ERROR": "Cannot reach the server. Check your connection and try again.",
   "BAD_REQUEST": "The request is not valid.",
   "VALIDATION_ERROR": "Some data is not valid. Please check and try again.",
+  "CONFIG_INVALID": "The draft is not valid, so nothing was saved.",
   "UNAUTHENTICATED": "Please log in to continue.",
   "TOKEN_EXPIRED": "Your session has expired. Please log in again.",
   "INVALID_CREDENTIALS": "Wrong email or password.",

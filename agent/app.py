@@ -3,18 +3,23 @@
 # ids and error classes only.
 # POST /v1/turn (T45) runs the question engine of graph.py behind the queue of turn_queue.py; POST /v1/receipt (T71) runs receipt_graph.py behind the same
 # queue; POST /v1/categorize (T74) runs categorize_graph behind it too. All of them inherit the bearer check, the error shape and the log line.
+# Every one of the three leaves one `turnTraces` row when it ends, whatever the answer was (trace.py, docs/02 §2.13.1): a failed insert is logged by class and never changes the answer.
 # The local model (T63): VLLM_BASE_URL makes a ChatModel (llm.py); /health says whether vLLM is up, and nothing here needs it to be.
-# When the service starts (the lifespan below) sync.py copies the skills and tools to MongoDB and embeds the new ones.
+# When the service starts (the lifespan below) sync.py copies the skills and tools to MongoDB and embeds the new ones, and versions.py writes the version-0 rows of every prompt, skill and tool
+# and loads the active saved versions; a background task looks again every 60 s (docs/02 §2.13.4). POST /v1/config and /v1/config/activate are how an admin's draft is checked, saved and
+# made active (Express never writes those rows).
 import hashlib
 import http
 import logging
 import re
 import sys
+import threading
 import time
 import uuid
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from hmac import compare_digest
+from typing import Any, Literal
 
 from bson import ObjectId
 from fastapi import FastAPI, Request
@@ -22,6 +27,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 from pymongo import MongoClient
 from starlette.websockets import WebSocketClose
 
@@ -35,10 +41,32 @@ from .schemas import CategorizeRequest, ReceiptRequest, TurnRequest
 from .skills import load_skills
 from .sync import sync
 from .tools import default_registry
+from .trace import Trace, TraceStore, base64_size, image_note
 from .turn_queue import Busy, TurnQueue
+from .versions import ConfigInvalid, ConfigStore, NotFound, public
 
 log = logging.getLogger('uvicorn.error')  # the container log; uvicorn's own access log is off (Dockerfile)
 REQUEST_ID = re.compile(r'[A-Za-z0-9:._-]{1,128}')  # Express sends the chat reference <platform>:<chatId>:<messageId>
+RELOAD_LOOK_SECONDS = 5  # how often the background task asks the config store whether 60 seconds have passed
+
+
+class ConfigDraft(BaseModel):
+    """POST /v1/config from Express's POST /api/admin/config/:kind/:key: the admin's draft. `body` is a prompt's text, a skill's fields or a tool's `{enabled, timeoutMs}`; the check is versions.py's."""
+    model_config = ConfigDict(extra='forbid')
+    kind: Literal['prompt', 'skill', 'tool']
+    key: str = Field(min_length=1, max_length=100, pattern=r'^[A-Za-z0-9_.-]+$')
+    body: Any
+    note: str | None = Field(None, max_length=200)
+    authorId: str | None = Field(None, pattern=r'^[0-9a-f]{24}$')
+
+
+class ConfigActivate(BaseModel):
+    """POST /v1/config/activate: a roll back to an older version, or `version: 0` to reset to the files."""
+    model_config = ConfigDict(extra='forbid')
+    kind: Literal['prompt', 'skill', 'tool']
+    key: str = Field(min_length=1, max_length=100, pattern=r'^[A-Za-z0-9_.-]+$')
+    version: int = Field(ge=0, le=1_000_000)
+    authorId: str | None = Field(None, pattern=r'^[0-9a-f]{24}$')
 
 
 def error_response(status, code, message, details=None):
@@ -90,8 +118,8 @@ def gpu_free_mb():
         return None
 
 
-def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skills=None, queue=None):
-    """The service. The keyword arguments are for tests: a fixed clock, a fake chat model, other skills, a smaller queue."""
+def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skills=None, queue=None, config_clock=None):
+    """The service. The keyword arguments are for tests: a fixed clock, a fake chat model, other skills, a smaller queue, the clock of the 60 s config reload."""
     settings = settings or Settings.from_env()  # raises ConfigError: the service refuses to start
     embedder = embedder or load_embedder(settings)  # the real one loads bge-m3 here, so it is loaded when we answer
     # pymongo's own DEBUG log writes every command and reply (the user's question, the ids, the amounts): keep it off even
@@ -108,11 +136,38 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
     receipt_graph = build_receipt_graph(deps)
     categorize_graph = build_categorize_graph(deps)
     queue = queue or TurnQueue()
+    traces = TraceStore(deps.db, settings.trace_max_mb)
+    config = ConfigStore(deps, **({'clock': config_clock} if config_clock else {}))
+
+    def record(trace, **ending):
+        """The request ended: write its row. Nothing that goes wrong here reaches the caller; the log has the class only."""
+        try:
+            app.state.traces.write(trace.finish(**ending))
+        except Exception as exc:
+            log.error('request=%s node=trace error=%s', trace.turn_id, type(exc).__name__)
+
+    def refuse(trace, status, code, message, reason):
+        """An error the agent answers itself (busy, a repeat, a limit, a reader that does not answer): the trace says so, then the caller gets Express's error shape."""
+        record(trace, status=code, reason=reason, response={'error': {'code': code, 'message': message}})
+        return error_response(status, code, message)
+
+    def start():
+        embedded = sync(deps)  # nothing is served until it is done; a database or an embedder that fails stops the start
+        config.start()  # the version-0 rows and the active saved versions: left out, logged by class, when the host has not run setup or widened the role yet
+        return embedded  # {skills, tools}: how many rows were embedded
 
     @asynccontextmanager
     async def lifespan(app):
-        sync(deps)  # nothing is served until it is done; a database or an embedder that fails stops the start
+        start()
+        stop = threading.Event()
+
+        def look():  # every 60 s the active versions are compared with the ones loaded (the store keeps the time; this only asks often)
+            while not stop.wait(RELOAD_LOOK_SECONDS):
+                config.tick()
+
+        threading.Thread(target=look, name='config-reload', daemon=True).start()
         yield
+        stop.set()
         mongo.close()
 
     # No /docs, /redoc or /openapi.json: the tunnel would show them without a secret.
@@ -120,7 +175,8 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
     app.state.settings, app.state.embedder, app.state.mongo = settings, embedder, mongo
     app.state.deps, app.state.graph, app.state.queue, app.state.receipt_graph = deps, graph, queue, receipt_graph
     app.state.categorize_graph = categorize_graph
-    app.state.sync = lambda: sync(deps)  # what the lifespan runs: tests that do not enter it call this
+    app.state.traces, app.state.config = traces, config
+    app.state.sync = start  # what the lifespan runs: tests that do not enter it call this
 
     # Added first, so it sits inside the logger below (the last one added is the outermost): a 401 is logged too.
     app.add_middleware(RequireSecret, secret=settings.agent_secret)
@@ -158,48 +214,88 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
     def turn(body: TurnRequest, request: Request):
         # A plain `def`: FastAPI runs it in a thread, so pymongo and the graph never block the event loop.
         started = time.monotonic()
+        turn_id = request.state.request_id
+        trace = Trace('turn', turn_id, request_id=body.requestId, user_id=ObjectId(body.userId), request=body.model_dump(mode='json'), trigger=body.trigger, channel=body.channel,
+                      thread_key=body.threadKey, language=body.language, action_id=ObjectId(body.actionId) if body.actionId else None, now=deps.now(), versions=config.version)
         try:
             with queue.slot():
-                state = graph.invoke(new_state(body, request.state.request_id, deps, started))
+                state = graph.invoke(new_state(body, turn_id, deps, started, trace))
         except Busy:
-            return error_response(503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment')
+            return refuse(trace, 503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment', 'Busy')
         except Duplicate:
-            return error_response(409, 'DUPLICATE', 'This request was already answered')
-        except Exception:
+            return refuse(trace, 409, 'DUPLICATE', 'This request was already answered', 'Duplicate')
+        except Exception as crash:
             # A crash after ingress leaves a row with no answer, and the redelivery would then be refused as a duplicate.
             with suppress(Exception):
                 deps.db['agentTurns'].delete_one({'userId': ObjectId(body.userId), 'requestId': body.requestId, 'answer': None})
+            record(trace, status='INTERNAL', reason=type(crash).__name__, response={'error': {'code': 'INTERNAL', 'message': 'Internal server error'}})
             raise
         reply = {'route': state['route'], 'text': state['answer'], 'facts': state['facts'], 'sources': state['sources'],
                  'followups': state['followups'], 'steps': state['steps'], 'timingsMs': state['timingsMs']}
-        return reply | {key: state[key] for key in ('action', 'card') if state[key]}
+        reply |= {key: state[key] for key in ('action', 'card') if state[key]}
+        record(trace, response=reply, state=state)
+        return reply
 
     @app.post('/v1/receipt')
     def receipt(body: ReceiptRequest, request: Request):
         # Decision D29: the gate of a receipt is Express's global one (`allowLlm`) and a model to ask; the user's own switch and the question caps do not apply.
-        # A closed gate is a 503 with no model call and no row, whatever else is wrong with the user.
+        # A closed gate is a 503 with no model call and no row, whatever else is wrong with the user (no receiptReads row: the trace is the only thing it leaves).
+        turn_id = request.state.request_id
+        sent = body.model_dump(mode='json') | {'image': image_note(base64_size(body.image), body.mime)}  # the photo is never stored: its placeholder is
+        trace = Trace('receipt', turn_id, request_id=body.requestId, user_id=ObjectId(body.userId), request=sent, now=deps.now(), versions=config.version)
         if not body.allowLlm or deps.chat_model is None:
-            return error_response(503, 'AGENT_UNAVAILABLE', 'Receipt reading is not available')
+            return refuse(trace, 503, 'AGENT_UNAVAILABLE', 'Receipt reading is not available', 'ModelOff')
         try:
             with queue.slot():  # the turns' queue: vLLM has 8 sequences for both
-                return receipt_graph.invoke(new_receipt_state(body, request.state.request_id, time.monotonic()))['reply']
+                state = receipt_graph.invoke(new_receipt_state(body, turn_id, time.monotonic(), trace))
         except Busy:
-            return error_response(503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment')
+            return refuse(trace, 503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment', 'Busy')
         except RateLimited:
-            return error_response(429, 'RATE_LIMITED', 'Too many receipts today, try again tomorrow')
+            return refuse(trace, 429, 'RATE_LIMITED', 'Too many receipts today, try again tomorrow', 'RateLimited')
         except ReaderUnavailable:
-            return error_response(503, 'AGENT_UNAVAILABLE', 'The receipt reader is not answering')
+            return refuse(trace, 503, 'AGENT_UNAVAILABLE', 'The receipt reader is not answering', 'ReaderUnavailable')
+        except Exception as crash:
+            record(trace, status='INTERNAL', reason=type(crash).__name__, response={'error': {'code': 'INTERNAL', 'message': 'Internal server error'}})
+            raise
+        record(trace, response=state['reply'], state=state)
+        return state['reply']
 
     @app.post('/v1/categorize')
-    def categorize(body: CategorizeRequest):
+    def categorize(body: CategorizeRequest, request: Request):
         # A suggestion is neither a question nor a receipt: no cap, and its row is `trigger: event`, so it never uses up the question cap. It waits in the same queue as the turns (vLLM has 8 sequences for all).
+        turn_id = request.state.request_id
+        trace = Trace('categorize', turn_id, request_id=body.requestId, user_id=ObjectId(body.userId), request=body.model_dump(mode='json'), now=deps.now(), versions=config.version)
         try:
             with queue.slot():
-                return categorize_graph.invoke(new_categorize_state(body, time.monotonic()))['reply']
+                state = categorize_graph.invoke(new_categorize_state(body, time.monotonic(), turn_id, trace))
         except Busy:
-            return error_response(503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment')
+            return refuse(trace, 503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment', 'Busy')
         except Unavailable:
-            return error_response(503, 'AGENT_UNAVAILABLE', 'The category suggestion is not available')
+            return refuse(trace, 503, 'AGENT_UNAVAILABLE', 'The category suggestion is not available', 'Unavailable')
+        except Exception as crash:
+            record(trace, status='INTERNAL', reason=type(crash).__name__, response={'error': {'code': 'INTERNAL', 'message': 'Internal server error'}})
+            raise
+        record(trace, response=state['reply'], state=state)
+        return state['reply']
+
+    @app.post('/v1/config')
+    def save_config(body: ConfigDraft):
+        """Check an admin's draft with the code that loads the files, write it as the next version and make it active (docs/04 §4.11). A bad draft is 422 CONFIG_INVALID with the reason (never the draft)."""
+        try:
+            row = config.save(body.kind, body.key, body.body, body.note, ObjectId(body.authorId) if body.authorId else None)
+        except ConfigInvalid as bad:
+            return error_response(422, 'CONFIG_INVALID', bad.reason, [{'field': bad.field, 'issue': bad.reason}] if bad.field else [{'issue': bad.reason}])
+        except NotFound:
+            return error_response(404, 'NOT_FOUND', 'No such prompt, skill or tool')
+        return public(row)
+
+    @app.post('/v1/config/activate')
+    def activate_config(body: ConfigActivate):
+        """Roll back to an older version, or reset to the files (version 0). Only flips which version is active."""
+        try:
+            return config.activate(body.kind, body.key, body.version, body.authorId)
+        except NotFound:
+            return error_response(404, 'NOT_FOUND', 'No such prompt, skill or tool, or no such version of it')
 
     @app.get('/health')
     def health():

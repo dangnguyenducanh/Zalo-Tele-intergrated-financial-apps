@@ -10,7 +10,7 @@
 #   choose  anything else: the top 3, and the model (T63) or an ask-back picks
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .tools.period import find_period, normalize, words_of
 
@@ -57,6 +57,7 @@ class Match:
     exact: bool = False  # the whole question is a trigger
     decisive: bool = False  # a pair: a question phrase and an entity the question links
     anchored: bool = False  # a trigger of a skill whose triggers are its own words was found
+    found: list = field(default_factory=list)  # the triggers and pair phrases that matched, as written in the skill: what a trace shows (it plays no part in the decision)
 
 
 def match_of(skill, text, kinds):
@@ -68,34 +69,82 @@ def match_of(skill, text, kinds):
             found.words += len(folded.split())
             found.exact |= folded == text
             found.anchored |= skill.anchored
+            found.found.append(trigger)
     for pair in skill.pairs:
-        if pair['entity'] in kinds and any(fold(phrase) in text for phrase in pair['phrases']):
+        phrase = next((phrase for phrase in pair['phrases'] if pair['entity'] in kinds and fold(phrase) in text), None)
+        if phrase is not None:
             found.words += 1
             found.decisive = True
+            found.found.append(phrase)
     return found
 
 
-def rank(text, entities, skills, vectors, query):
-    """The skills that may answer `text` (the enabled ones: {code: Skill}), best first, and what to do with them.
-    `vectors` is {code: embedding} and `query` the question's embedding (None: only the words count).
-    Returns (retrieval, [{code, score}] with at most 3, score = fused / BEST)."""
+@dataclass
+class Ranking:
+    """What the fusion worked out (docs/02 §2.13.2): the decision (`retrieval` and the `reason` it was reached), the top 3 as rank() has always answered them, and, for every skill
+    that scored, the numbers it was ranked by."""
+    retrieval: str  # direct | choose | none
+    reason: str  # exact trigger | anchor | decisive pair | gap | single | no clear winner | no match
+    candidates: list  # [{code, score}], at most 3, best first
+    skills: list = field(default_factory=list)  # one dict per skill that scored, best first: code, label, cosine, cosineRank, words, decisive, wordRank, score, rank, selected, why
+
+
+def ranking(text, entities, skills, vectors, query, language='vi'):
+    """The skills that may answer `text` (the enabled ones: {code: Skill}), best first, what to do with them and why. `vectors` is {code: embedding} and `query` the question's
+    embedding (None: only the words count). A skill `scored` when a word matched it or its vector is in the semantic list; only those are in `skills`. Nothing here decides
+    differently from rank(): this is the one computation, and rank() is its first two answers."""
     folded, kinds = fold(text), {entity['kind'] for entity in entities}
     found = {code: match_of(skill, folded, kinds) for code, skill in skills.items()}
     lexical = sorted((code for code in skills if found[code].words), key=lambda code: (-found[code].decisive, -found[code].words, code))
     close = {code: cosine(query, vectors[code]) for code in skills if query is not None and code in vectors}
     semantic = sorted(close, key=lambda code: (-close[code], code))
-    score = {code: sum(1 / (RRF_K + ranking.index(code) + 1) for ranking in (lexical, semantic) if code in ranking) / BEST for code in skills}
+    score = {code: sum(1 / (RRF_K + ranking_.index(code) + 1) for ranking_ in (lexical, semantic) if code in ranking_) / BEST for code in skills}
     top = sorted((code for code in skills if score[code]), key=lambda code: (-score[code], code))
     if not lexical and (not close or max(close.values()) < MIN_COSINE):
-        return 'none', []
+        return Ranking('none', 'no match', [], rows_of(top, skills, found, close, semantic, lexical, score, None, 'none', 'no match', language))
     exact = [code for code in lexical if found[code].exact]
     anchored = [code for code in lexical if found[code].anchored]
     decisive = [code for code in lexical if found[code].decisive]
     # An anchor names the topic itself, so it outranks the generic question word of a pair ("ngân sách ăn uống còn bao nhiêu" is the budget, not the category).
     # Two anchored skills in one question are not told apart by their anchors: the pairs then decide nothing either, so it is a choose.
     winner = exact[0] if len(exact) == 1 else anchored[0] if len(anchored) == 1 else decisive[0] if len(decisive) == 1 and not anchored else None
+    reason = 'exact trigger' if len(exact) == 1 else 'anchor' if len(anchored) == 1 else 'decisive pair' if winner else 'no clear winner'
     if winner is None and (len(top) == 1 or score[top[0]] - score[top[1]] >= GAP):
-        winner = top[0]
+        winner, reason = top[0], 'single' if len(top) == 1 else 'gap'
     if winner:
         top = [winner, *(code for code in top if code != winner)]
-    return 'direct' if winner else 'choose', [{'code': code, 'score': round(score[code], 3)} for code in top[:3]]
+    retrieval = 'direct' if winner else 'choose'
+    return Ranking(retrieval, reason, [{'code': code, 'score': round(score[code], 3)} for code in top[:3]],
+                   rows_of(top, skills, found, close, semantic, lexical, score, winner, retrieval, reason, language))
+
+
+def rows_of(top, skills, found, close, semantic, lexical, score, winner, retrieval, reason, language):
+    """The numbers of each skill that scored, for the trace: its cosine and its place by cosine, the words that matched and its place by words, the fused score, its final place, and
+    for a skill that was not chosen the reason it was not."""
+    rows = []
+    for place, code in enumerate(top, 1):
+        gap = score[top[0]] - score[code]
+        if retrieval == 'none' or (not found[code].words and close.get(code, 0) < MIN_COSINE):
+            why = 'below the threshold'
+        elif code == winner:
+            why = None
+        elif retrieval == 'direct':
+            why = f'gap to #1 at least {GAP}' if reason in ('gap', 'single') else f'{winner} won by its {reason}'
+        elif place == 1:
+            why = 'no clear winner'  # the first of a choose is not chosen either: the model or an ask-back picks among the top 3
+        elif place > 3:
+            why = 'outside the top 3'
+        else:
+            why = f'gap to #1 below {GAP}' if gap < GAP else f'gap to #1 at least {GAP}'
+        rows.append({'code': code, 'label': skills[code].label_vi if language == 'vi' else skills[code].label_en, 'cosine': round(close[code], 3) if code in close else None,
+                     'cosineRank': semantic.index(code) + 1 if code in close else None, 'words': list(found[code].found), 'decisive': found[code].decisive,
+                     'wordRank': lexical.index(code) + 1 if code in lexical else None, 'score': round(score[code], 3), 'rank': place, 'selected': code == winner, 'why': why})
+    return rows
+
+
+def rank(text, entities, skills, vectors, query):
+    """The skills that may answer `text` (the enabled ones: {code: Skill}), best first, and what to do with them.
+    `vectors` is {code: embedding} and `query` the question's embedding (None: only the words count).
+    Returns (retrieval, [{code, score}] with at most 3, score = fused / BEST)."""
+    result = ranking(text, entities, skills, vectors, query)
+    return result.retrieval, result.candidates

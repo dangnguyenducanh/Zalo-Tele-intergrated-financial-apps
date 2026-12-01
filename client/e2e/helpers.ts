@@ -2,17 +2,20 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 // Shared by the settings, journeys and non-functional specs. Every test registers its own fresh account through
 // the API (its own cookie jar, so the browser stays logged out) against the in-memory database (playwright.config.ts).
 
 export const PASSWORD = 'secret123';
 
+// The admin account the E2E server seeds (server/test/helpers/e2e-server.js), for the specs that need /admin/*.
+export const E2E_ADMIN = { email: 'e2e-admin@example.com', password: PASSWORD };
+
 // "YYYY-MM-DD" in Vietnam time, the day the app treats as today.
 export const TODAY = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
 
-export type Account = { email: string; headers: Record<string, string>; walletId: string; category: (vi: string) => string };
+export type Account = { id: string; email: string; headers: Record<string, string>; walletId: string; category: (vi: string) => string };
 
 // The mail the API under test did not send: server/test/helpers/mail-stub.js records every code in this file, one JSON
 // line per mail, after a first line { stub: true, pid } that marks a server with the stub (one file per API port).
@@ -66,7 +69,7 @@ export async function registerByApi(request: APIRequestContext, name = 'Lan', pa
   const { signupToken } = (await pending.json()) as { signupToken: string };
   const res = await request.post('/api/auth/register/verify', { headers, data: { email, code: await mailedCode(email), signupToken } });
   expect(res.status()).toBe(201);
-  const { accessToken, user } = (await res.json()) as { accessToken: string; user: { defaultWalletId: string } };
+  const { accessToken, user } = (await res.json()) as { accessToken: string; user: { id: string; defaultWalletId: string } };
   return { email, accessToken, user };
 }
 
@@ -75,7 +78,7 @@ export async function createAccount(request: APIRequestContext, name = 'Lan'): P
   const headers = { Authorization: `Bearer ${accessToken}` };
   const categories = (await (await request.get('/api/categories', { headers })).json()) as { id: string; names?: { vi: string } }[];
   const category = (vi: string) => categories.find((c) => c.names?.vi === vi)?.id ?? '';
-  return { email, headers, walletId: user.defaultWalletId, category };
+  return { id: user.id, email, headers, walletId: user.defaultWalletId, category };
 }
 
 // An expense (or income) today, in the seeded "Tiền mặt" wallet.
@@ -93,5 +96,15 @@ export async function logIn(page: Page, email: string, password = PASSWORD) {
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
   await expect(page.getByRole('button', { name: 'Tài khoản' })).toBeVisible();
 }
+
+// The side drawer has finished sliding in (BUG-047): its transform is back to none, checked after two painted frames. A box
+// measured earlier is still on its way in from the right edge (384 px against a 375 px phone) and fails on a busy machine.
+export const drawerSettled = (drawer: Locator) =>
+  expect
+    .poll(() => drawer.evaluate(async (el) => {
+      await new Promise((frame) => requestAnimationFrame(() => requestAnimationFrame(frame)));
+      return getComputedStyle(el).transform;
+    }), { message: 'the drawer has finished sliding in' })
+    .toBe('none');
 
 export const noHorizontalScroll = (page: Page) => page.evaluate('document.documentElement.scrollWidth <= window.innerWidth');

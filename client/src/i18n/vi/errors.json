@@ -3,6 +3,7 @@
   "NETWORK_ERROR": "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.",
   "BAD_REQUEST": "Yêu cầu không hợp lệ.",
   "VALIDATION_ERROR": "Dữ liệu chưa hợp lệ. Vui lòng kiểm tra lại.",
+  "CONFIG_INVALID": "Bản nháp không hợp lệ nên chưa được lưu.",
   "UNAUTHENTICATED": "Vui lòng đăng nhập để tiếp tục.",
   "TOKEN_EXPIRED": "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
   "INVALID_CREDENTIALS": "Email hoặc mật khẩu không đúng.",

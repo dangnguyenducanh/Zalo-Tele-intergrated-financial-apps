@@ -1,0 +1,433 @@
+{
+  "retry": "Retry",
+  "copy": "Copy",
+  "copied": "Copied",
+  "copyFailed": "Could not copy",
+  "refresh": "Refresh",
+  "traces": {
+    "title": "Traces",
+    "intro": "Every time the assistant is asked a question, reads a receipt photo or suggests a category, it leaves a trace. Only admins can see them, with the full question and answer.",
+    "filters": {
+      "label": "Trace filters",
+      "from": "From",
+      "to": "To",
+      "channel": "Channel",
+      "email": "User email",
+      "kind": "Kind",
+      "route": "Answered by",
+      "skill": "Skill",
+      "status": "Status",
+      "reason": "Error reason",
+      "node": "Failed step",
+      "q": "Text in the question",
+      "all": "All",
+      "apply": "Filter",
+      "clear": "Clear filters"
+    },
+    "kinds": {
+      "turn": "Question",
+      "receipt": "Receipt photo",
+      "categorize": "Category suggestion"
+    },
+    "routes": {
+      "rules": "Rules",
+      "model": "Used the model"
+    },
+    "channels": {
+      "web": "Web",
+      "telegram": "Telegram",
+      "zalo": "Zalo",
+      "whatsapp": "WhatsApp"
+    },
+    "storage": "Traces use {{used}} / {{max}} MB, oldest {{oldest}}",
+    "storageEmpty": "Traces use {{used}} / {{max}} MB, no traces yet",
+    "caption": "Traces found: {{count}}",
+    "empty": "No trace matches the filters.",
+    "receiptPhoto": "Receipt photo",
+    "noQuestion": "(no text)",
+    "columns": {
+      "time": "Time",
+      "question": "Question",
+      "user": "User",
+      "channel": "Channel",
+      "skill": "Skill",
+      "status": "Status",
+      "ms": "Time taken",
+      "tokens": "Tokens"
+    },
+    "status": {
+      "ok": "ok",
+      "partial": "partial"
+    },
+    "slow": "slow",
+    "ms": "{{ms}} ms",
+    "tokens": "{{prompt}} + {{completion}}",
+    "none": "–",
+    "open": "Open trace",
+    "back": "Back to the list",
+    "notFound": "Trace not found.",
+    "loadError": "Could not load the trace.",
+    "pagination": {
+      "page": "Page {{page}}",
+      "first": "First page",
+      "last": "Last page",
+      "next": "Next page",
+      "previous": "Previous page"
+    },
+    "detail": {
+      "title": "Trace detail",
+      "header": "Overview",
+      "time": "Time",
+      "user": "User",
+      "channel": "Channel",
+      "thread": "Conversation",
+      "language": "Language",
+      "kind": "Kind",
+      "route": "Answered by",
+      "skill": "Skill",
+      "model": "Model",
+      "latency": "Latency",
+      "tokens": "Tokens (prompt + answer)",
+      "status": "Status",
+      "reason": "Reason",
+      "turnId": "Turn id",
+      "requestId": "Request id",
+      "degraded": "Parts that failed while the request still answered",
+      "noSpans": "This trace has no steps: the request never reached the assistant, or was refused before it ran.",
+      "timeline": "Steps over time",
+      "configUsed": "Config used",
+      "configNone": "No saved version yet: the version in the code was used.",
+      "fromCode": "from code",
+      "version": "v{{version}}",
+      "spans": "Steps",
+      "spanStatus": {
+        "ok": "ok",
+        "degraded": "partly failed",
+        "error": "failed"
+      },
+      "emptyTab": "This step recorded nothing more."
+    },
+    "tabs": {
+      "label": "Contents of the {{node}} step",
+      "input": "Input",
+      "output": "Output",
+      "prompt": "Prompt",
+      "retrieval": "Retrieval",
+      "tools": "Tools"
+    },
+    "box": {
+      "label": "{{part}} of {{node}}",
+      "copy": "Copy the {{part}} of {{node}}",
+      "truncated": "truncated",
+      "empty": "(empty)"
+    },
+    "prompt": {
+      "call": "Model call {{n}}: {{schema}}",
+      "system": "system",
+      "user": "user",
+      "raw": "The model answered",
+      "tokens": "{{prompt}} + {{completion}} tokens",
+      "failed": "This call failed: {{reason}}"
+    },
+    "tools": {
+      "ok": "done",
+      "failed": "failed",
+      "args": "Arguments",
+      "summary": "Result"
+    },
+    "routing": {
+      "title": "Skill choice",
+      "table": "Score of every skill",
+      "skill": "Skill",
+      "cosine": "Cosine",
+      "cosineRank": "Cosine rank",
+      "words": "Matched words",
+      "decisive": "Decisive",
+      "wordRank": "Word rank",
+      "score": "Score",
+      "rank": "Rank",
+      "selected": "Chosen / why not",
+      "chosen": "Chosen",
+      "yes": "yes",
+      "no": "no",
+      "decision": "Decision",
+      "retrieval": "Search result",
+      "reason": "Reason",
+      "followed": "What followed",
+      "embedMs": "Embedding time",
+      "rankMs": "Ranking time",
+      "none": "No skill scored.",
+      "memory": "Memories matching the question",
+      "memoryNone": "No memory matched.",
+      "choice": "The model's choice",
+      "options": "Options offered to the model",
+      "picked": "The model picked",
+      "arguments": "Arguments the model filled",
+      "retrievals": {
+        "direct": "direct",
+        "choose": "choose",
+        "none": "none"
+      },
+      "noPick": "The model picked nothing: the call failed or its answer was not usable. The rules answered instead."
+    },
+    "panel": {
+      "label": "Question and answer",
+      "tabs": {
+        "label": "The exchange",
+        "chat": "Chat",
+        "request": "Request",
+        "actions": "Actions",
+        "session": "Session"
+      },
+      "thisTurn": "This turn",
+      "asked": "The user's question",
+      "noQuestion": "This turn has no question in words.",
+      "reply": "The assistant answered",
+      "noReply": "The assistant could not answer this turn.",
+      "facts": "Figures",
+      "followups": "Follow-ups",
+      "card": "Card",
+      "askBackOptions": "Options asked back",
+      "request": "Request",
+      "response": "Response",
+      "stubResponse": "No answer from the assistant: {{code}} ({{reason}})",
+      "actions": {
+        "decision": "Decision",
+        "byRules": "Chosen by rules",
+        "bySkill": "Skill {{skill}}",
+        "byModel": "The model picked {{pick}}",
+        "toolCalls": "Tools that ran",
+        "noToolCalls": "No tool ran in this turn.",
+        "results": "Data handed to the answer step",
+        "noResults": "No data was handed to the answer step.",
+        "action": "Confirm card",
+        "noAction": "This turn neither made nor answered a confirm card.",
+        "kind": "Kind",
+        "state": "State",
+        "states": {
+          "proposed": "proposed",
+          "confirmed": "confirmed",
+          "cancelled": "cancelled",
+          "expired": "expired"
+        },
+        "result": "Result",
+        "confirmTrace": "See the trace of the confirm turn",
+        "proposalTrace": "See the trace of the proposal",
+        "routing": "The skill scores are in the find_skills step, Retrieval tab."
+      },
+      "session": {
+        "title": "Turns in the same conversation",
+        "caption": "Turns: {{count}}",
+        "empty": "No other turns.",
+        "current": "the turn you are looking at",
+        "open": "Open the trace from {{time}}",
+        "confirm": "(the answer to a confirm card)"
+      },
+      "node": "this turn"
+    }
+  },
+  "errors": {
+    "title": "Errors",
+    "intro": "Requests to the assistant that failed, grouped by cause, and the steps that failed while the request was still answered (for example the model was too slow and the rules answered instead). The data comes from the traces.",
+    "range": {
+      "label": "Time range",
+      "24h": "Last 24 hours",
+      "7d": "Last 7 days",
+      "30d": "Last 30 days"
+    },
+    "cards": {
+      "errors": "Errors",
+      "rate": "Error rate",
+      "top": "Most frequent group",
+      "topNone": "No group yet",
+      "topCount_one": "{{count}} time",
+      "topCount_other": "{{count}} times"
+    },
+    "none": "No errors in this time range.",
+    "failed": {
+      "title": "Failed requests",
+      "intro": "The status and reason the request ended with.",
+      "caption_one": "Failed requests: {{count}} group",
+      "caption_other": "Failed requests: {{count}} groups",
+      "empty": "No request failed."
+    },
+    "degraded": {
+      "title": "Steps that failed while the request still answered",
+      "intro": "A step of the assistant failed (the model was too slow, a tool reported an error) and the rules answered instead.",
+      "caption_one": "Failed steps with an answer: {{count}} group",
+      "caption_other": "Failed steps with an answer: {{count}} groups",
+      "empty": "No step failed."
+    },
+    "columns": {
+      "cause": "Cause",
+      "count": "Count",
+      "firstSeen": "First seen",
+      "lastSeen": "Last seen",
+      "channels": "Channels",
+      "traces": "Traces"
+    },
+    "seeTraces": "See traces"
+  },
+  "health": {
+    "title": "Health",
+    "intro": "Express, MongoDB, the assistant (through the public address users go through), vLLM and the embedder, checked every minute from the GPU host, plus one live check each time this page opens.",
+    "now": "Now",
+    "history": "Last 24 hours",
+    "states": {
+      "ok": "OK",
+      "down": "Down",
+      "unknown": "Unknown"
+    },
+    "parts": {
+      "express": "Express",
+      "mongo": "MongoDB",
+      "agent": "Assistant (through its public URL)",
+      "agentLocal": "Assistant on the GPU host",
+      "vllm": "vLLM (model)",
+      "embedder": "Embedder (bge-m3)"
+    },
+    "lastGood": "Last good check: {{time}}",
+    "neverGood": "Never seen working",
+    "onGpuHost": "On the GPU host: {{state}}",
+    "checkedAt": "checked {{time}}",
+    "boxes": {
+      "ok": "OK",
+      "partial": "Partial",
+      "down": "Down",
+      "none": "No data"
+    },
+    "uptime": "24 h {{h24}} · 7 days {{d7}}",
+    "summary": "{{part}}, last 24 hours: {{ok}} ok, {{partial}} partial, {{down}} down, {{none}} no data",
+    "banner": {
+      "no_data": "No data from the GPU host since {{time}}",
+      "noDataEver": "No data has arrived from the GPU host yet",
+      "agent_down": "The assistant has not been answering since {{time}}. Check the tunnel and the GPU host."
+    },
+    "healed": "The assistant's tunnel was last healed automatically at {{time}}."
+  },
+  "prompts": {
+    "title": "Prompts",
+    "intro": "The assistant's prompts: the instructions the model gets at each step. Every save makes a new version; the original in the code is always kept and can be put back at any time."
+  },
+  "skills": {
+    "title": "Skills & tools",
+    "intro": "The assistant's skills (description, examples, trigger words, template answers) and the tools it uses (on or off, timeout). Every save makes a new version."
+  },
+  "config": {
+    "lists": {
+      "skill": "Skills",
+      "tool": "Tools"
+    },
+    "empty": "Nothing yet: the assistant has not written its originals. Restart the assistant after the update.",
+    "pick": "Pick an item from the list to look at and edit it.",
+    "back": "Back to the list",
+    "notFound": "This item was not found.",
+    "on": "On",
+    "editor": "Edit {{key}}",
+    "viewing": "You are looking at {{version}}, not the version in use. Saving makes a new version from this text.",
+    "saved": "Version {{version}} saved. It is live within 60 seconds.",
+    "rolledBack": "Switched to version {{version}}. It is live within 60 seconds.",
+    "resetDone": "Reset to the code. It is live within 60 seconds.",
+    "liveIn": "Saving, rolling back and resetting to the code all go live within 60 seconds, with no deploy.",
+    "problems": {
+      "empty": "The text cannot be empty.",
+      "tooLong": "Longer than {{max}} characters.",
+      "timeout": "The timeout is a whole number from {{min}} to {{max}} ms.",
+      "maxSteps": "The maximum steps is a whole number from 1 to 8."
+    },
+    "prompt": {
+      "text": "Text",
+      "count": "{{count}} / {{max}} characters"
+    },
+    "skill": {
+      "enabled": "Enabled",
+      "description": "Description",
+      "examples": "Example questions",
+      "triggers": "Trigger words",
+      "onePerLine": "One item a line.",
+      "pairs": "Phrase pairs with a category or wallet",
+      "pairEntity": "Kind of pair {{n}}",
+      "entities": {
+        "category": "Category",
+        "wallet": "Wallet"
+      },
+      "pairPhrases": "Phrases of pair {{n}}",
+      "removePair": "Remove pair {{n}}",
+      "addPair": "Add a pair",
+      "followups": "Follow-up chips",
+      "chipVi": "Chip {{n}} (Vietnamese)",
+      "chipEn": "Chip {{n}} (English)",
+      "removeChip": "Remove chip {{n}}",
+      "addChip": "Add a chip",
+      "remove": "Remove",
+      "templates": {
+        "vi": "Template answer (Vietnamese)",
+        "en": "Template answer (English)"
+      },
+      "answer": {
+        "vi": "Answer (Vietnamese)",
+        "en": "Answer (English)"
+      },
+      "sources": {
+        "vi": "Sources line (Vietnamese)",
+        "en": "Sources line (English)"
+      },
+      "empty": {
+        "vi": "Line when nothing ran (Vietnamese)",
+        "en": "Line when nothing ran (English)"
+      },
+      "emptyHelp": "Leave empty if the skill always has something to answer with.",
+      "answerHint": "Filled in: {{names}} (the period, the lines of figures, the categories or wallets named). {{required}} must be there.",
+      "sourcesHint": "Filled in: {{names}} (the days that were read).",
+      "maxSteps": "Maximum steps"
+    },
+    "tool": {
+      "enabled": "Enabled",
+      "timeout": "Timeout (ms)",
+      "timeoutHelp": "From {{min}} to {{max}} ms."
+    },
+    "readOnly": {
+      "title": "Read-only (lives in the code)",
+      "code": "Code",
+      "mode": "Mode",
+      "tools": "Tools",
+      "description": "Description",
+      "sideEffect": "Side effect",
+      "usedBy": "Skills that use this tool",
+      "parameters": "Parameters of the tool"
+    },
+    "versions": {
+      "title": "Versions",
+      "number": "v{{version}}",
+      "fromCodeLabel": "v0, from code",
+      "fromCodeNote": "The original in the code",
+      "inUse": "In use",
+      "noAuthor": "author unknown",
+      "view": "View",
+      "rollBack": "Roll back",
+      "reset": "Reset to code"
+    },
+    "save": {
+      "title": "Save a new version",
+      "warning": "Prompts and skills are normally checked with the skill eval before a change; saving here skips it.",
+      "note": "Note (optional)",
+      "noteCount": "{{count}} / {{max}}",
+      "button": "Save",
+      "confirm": "Save version"
+    },
+    "compare": {
+      "title": "Compare two versions",
+      "left": "Left",
+      "right": "Right",
+      "sameVersion": "Both sides are the same version.",
+      "identical": "The two versions are identical.",
+      "changes_one": "{{count}} line differs",
+      "changes_other": "{{count}} lines differ",
+      "region": "Comparing {{left}} and {{right}}",
+      "kinds": {
+        "removed": "removed",
+        "added": "added"
+      }
+    }
+  }
+}

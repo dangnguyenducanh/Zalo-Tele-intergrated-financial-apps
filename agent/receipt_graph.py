@@ -22,6 +22,7 @@ from .receipts.picker import choose_total, fold, goods_subtotal_only, is_foot_li
 from .tools.period import VN
 from .tools.registry import ToolContext
 from .tools.scope import MAX_TIME_MS
+from .trace import attach
 
 log = logging.getLogger('uvicorn.error')
 RECEIPT_CAP = 30  # reads per user per Vietnam day (docs/02 §2.11.4), counted from receiptReads
@@ -46,6 +47,7 @@ class ReceiptState(TypedDict, total=False):
     image: str  # the photo as a data URL: held in memory for the model call, never written or logged
     started: float
     deadline: float
+    trace: Any  # the request's trace (trace.py)
     reading: Any  # tools.read_receipt.Reading (the direct read); None when the model's reply was not the asked JSON
     lines: list  # the copy of the printed money lines: [{label, amount}]
     transcript: list  # the verbatim re-read, one text per printed line
@@ -91,12 +93,12 @@ def clean_items(items):
     return cleaned
 
 
-def new_receipt_state(request, turn_id, started=None):
-    """The first state of a read, from a ReceiptRequest. `started` is when the request arrived: its 60 seconds run from there."""
+def new_receipt_state(request, turn_id, started=None, trace=None):
+    """The first state of a read, from a ReceiptRequest. `started` is when the request arrived: its 60 seconds run from there. `trace` is the request's trace (trace.py)."""
     started = started if started is not None else time.monotonic()
     return ReceiptState(turnId=turn_id, userId=ObjectId(request.userId), platform=request.platform, fileRef=request.fileRef,
                         image=f'data:{request.mime};base64,{request.image}', started=started, deadline=started + RECEIPT_SECONDS, reading=None, error=None,
-                        lines=[], transcript=[], numbers=[], total=None, items=[], consistent=False, reply=None, steps=[], timingsMs=[])
+                        lines=[], transcript=[], numbers=[], total=None, items=[], consistent=False, reply=None, steps=[], timingsMs=[], trace=trace)
 
 
 # ---- nodes ----
@@ -113,10 +115,13 @@ def ingress(state, deps):
 def read_receipt(state, deps):
     """Run the tool: the photo and the model go in the tool's context, not in its arguments. An answer that is not the asked JSON is UNREADABLE; no answer is
     ReaderUnavailable."""
+    trace = state.get('trace')
+    model = trace.recording(deps.chat_model) if trace is not None else deps.chat_model  # the four asks, with the photo as its placeholder, go in the trace
     context = ToolContext(user_id=state['userId'], today=deps.now().astimezone(VN).date(), language='vi', deadline=state['deadline'], db=deps.db, now=deps.now(),
-                          image=state['image'], model=deps.chat_model)
+                          image=state['image'], model=model)
     result = deps.registry.call('read_receipt', {}, {}, context)
     reason = result.error or result.data.get('failed')  # the registry's failure is an error class, the tool's own a reason word
+    attach(state, toolCalls=[{'tool': 'read_receipt', 'args': {}, 'ok': not reason, 'ms': result.ms, 'resultSummary': '' if reason else 'photo read', **({'error': reason} if reason else {})}])
     if reason:
         log.error('request=%s node=read_receipt error=%s', state['turnId'], reason)
         if reason != 'not_json':

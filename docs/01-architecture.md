@@ -73,7 +73,7 @@ flowchart LR
 | **Chat linking (§2.10.2–2.10.3)** | Website side: the link card has one button per app from `links: { telegram, whatsapp, zalo }`. Chat side: the bot hands an unlinked chat a claim link, confirmed on the `/link` screen, and the Bot inbox then shows a "Not you? [Unlink]" notice for that link until dismissed | `services/chatLinks.js`. Website codes and claim links share the `linkCodes` collection (exactly one of `userId` or `chat` per row) |
 | **Question path (planned, §2.11.1–2.11.3)** | `classify(text, { followUp })` (pure, in `bot/ask.js`, rules of §2.11.1 unchanged) splits a message into **question** or **capture** before `createDrafts`. A question goes to the agent service's `POST /v1/turn`, which answers with text, facts, sources and an optional confirm card | One entry point for the bots, the web drawer (`POST /api/assistant/chat`) and the QuickAdd chip. No database or model in `classify`. Agent service down → the help text and the plain commands |
 | **Agent client (built in part, T48, §2.11)** | `services/agent.js`: one client for the agent service (`AGENT_URL`, `AGENT_SECRET`, timeouts 25 s in chat and 40 s on the web built; 60 s for receipts and 3 s for a category come with those calls; `requestId` passthrough). Maps a 503 or a timeout to the help text, `AGENT_UNAVAILABLE` or `AGENT_BUSY` | Replaces the KIE client when `RECEIPT_READER=qwen`. Performs no model call itself |
-| **Agent service (planned, §2.11, `agent/`)** | Python 3.12, FastAPI + LangGraph on the GPU host. One compiled graph for turns (chat, confirm, schedule, event) and two small graphs for receipts and categories. Skills and tools are registries in MongoDB; the bge-m3 embedder runs in the same process. Details in §1.9 | Its MongoDB user reads app data and writes only `agent*` collections and `pendingActions` proposals. Every endpoint except `GET /health` needs `Bearer AGENT_SECRET` |
+| **Agent service (planned, §2.11, `agent/`)** | Python 3.12, FastAPI + LangGraph on the GPU host. One compiled graph for turns (chat, confirm, schedule, event) and two small graphs for receipts and categories. Skills and tools are registries in MongoDB; the bge-m3 embedder runs in the same process. Details in §1.9 | Its MongoDB user reads app data and writes only `agent*` collections and `pendingActions` proposals *(planned, §2.13: also the shared `turnTraces`)*. Every endpoint except `GET /health` needs `Bearer AGENT_SECRET` |
 | **vLLM (planned, §2.11)** | Serves `Qwen/Qwen3.5-2B` as `qwen3.5-2b` on `127.0.0.1:8300` (OpenAI-compatible API), non-thinking mode, guided JSON for structured answers | Only the agent service reaches it. It is never on the tunnel |
 | **Daily cron and notices (partly built, T53; §2.11.2)** | One Vercel cron calls `GET /api/cron/daily` once a day. It loops over opted-in users, asks the agent service for each message due today (`/v1/turn`, `trigger: schedule`, §1.3), and sends it. Recurring-bill drafts (B3, built, T62) are made by Express itself after the digest and the reports, with no agent call, for users who turned reminders on (D25); a draft the user has not been shown cannot be reached from chat until it was sent (§2.11.2). A `notices` row (unique `(userId, kind, key)`) is inserted before each send, and `channelUsage` counts Zalo and WhatsApp sends (Zalo built in T49, WhatsApp with T70) | Checked with `CRON_SECRET` through the existing `sameSecret()`. Admins can run it by hand with `POST /api/admin/cron/daily`, because crons don't fire locally |
 | **Mailer (built, T35) and email codes (planned, §2.12)** | `services/mail.js` (built; nothing calls it yet) sends one plain-text + simple-HTML mail, `sendCode({ to, purpose, code, language })`, through Gmail SMTP with `nodemailer`. `emailCodes` holds a pending sign-up or a reset: the code's SHA-256 hash, tries, send times, and for sign-up the bcrypt hash of the password | No account exists until the code is right (§2.12.2). Without the Gmail settings, development logs the code and production registers as today (§2.12.4) |
@@ -298,7 +298,7 @@ sequenceDiagram
     A-->>P: 200 (webhook), then "🧾 Đang đọc hoá đơn…"
     A->>A: download the photo from the platform (as today)
     A->>A: the global model gate (globalGateOpen): closed, no call: KIE, or the bot asks for the amount
-    A->>G: POST /v1/receipt {userId, image (base64), mime, platform, fileRef, allowLlm} (60 s)
+    A->>G: POST /v1/receipt {userId, image (base64), mime, platform, fileRef, allowLlm, requestId?} (60 s)
     G->>D: ingress: this user's receipts today under 30 (receiptReads)
     G->>L: read_receipt: four asks at once with the image: the direct read {merchant, address, date, items, total_payable, currency, confidence}, the copied lines, a transcript, the printed numbers
     G->>G: check_total: payable total only (§2.6 rules in code), else NO_TOTAL
@@ -327,7 +327,7 @@ sequenceDiagram
     participant D as MongoDB
     A->>A: rule parser: no keyword matches → Khác/Other
     A->>C: the draft, sent first (as today)
-    A->>G: POST /v1/categorize {userId, note, merchant?, items?} (3 s, else skipped)
+    A->>G: POST /v1/categorize {userId, note, merchant?, items?, requestId?} (3 s, else skipped)
     G->>G: embed_note (bge-m3)
     G->>D: nearest_category: this user's agentCategoryVectors and agentMemory hints, cosine
     opt the top-2 scores are within 0.05
@@ -645,11 +645,11 @@ All `POST` with JSON and `Authorization: Bearer ${AGENT_SECRET}`, except `/healt
 | Endpoint | Request | Response |
 |---|---|---|
 | `/v1/turn` | `{trigger: chat\|confirm\|schedule\|event, userId, channel, threadKey, requestId, text?, actionId?, skill?, language, today}` | `{route: rules\|agent, text, facts[], sources[], action?, followups[], card?, steps[], timingsMs}` |
-| `/v1/receipt` (built, T71) | `{userId, image (base64 of the bytes Express holds, up to 10 MiB), mime (image/jpeg\|image/png), platform, fileRef, allowLlm}`; `allowLlm` is required, and `false` is a 503 with no model call | **200** `{total (integer VND), merchant, date (dd/mm/yyyy, or ""), items[{name, quantity, unitPrice, amount}], currency (VND), confidence (0 to 1), reconciliation {isConsistent}, model, ms}`, or **200** `{error: NO_TOTAL\|UNREADABLE}` |
-| `/v1/categorize` | `{userId, note, merchant?, items?}` | `{categoryId, score, method: embedding\|llm, alternatives[2]}` |
+| `/v1/receipt` (built, T71) | `{userId, image (base64 of the bytes Express holds, up to 10 MiB), mime (image/jpeg\|image/png), platform, fileRef, allowLlm, requestId?}`; `allowLlm` is required, and `false` is a 503 with no model call | **200** `{total (integer VND), merchant, date (dd/mm/yyyy, or ""), items[{name, quantity, unitPrice, amount}], currency (VND), confidence (0 to 1), reconciliation {isConsistent}, model, ms}`, or **200** `{error: NO_TOTAL\|UNREADABLE}` |
+| `/v1/categorize` | `{userId, note, merchant?, items?, requestId?}` | `{categoryId, score, method: embedding\|llm, alternatives[2]}` |
 | `GET /health` | none (no auth, no data) | `{vllm: ok\|down, embedder: ok, model, gpuFreeMb}` |
 
-`today` is the local date in Asia/Ho_Chi_Minh. Beyond 8 requests in vLLM (`--max-num-seqs 8`) the agent service queues at most 16; the next one gets 503 `AGENT_BUSY`.
+`today` is the local date in Asia/Ho_Chi_Minh. *(Built, T83, §2.13.1)* Express sends a `requestId` on every agent call: the optional field of `/v1/receipt` and `/v1/categorize` is a uuid it makes, and the agent stores it on the request's trace. Beyond 8 requests in vLLM (`--max-num-seqs 8`) the agent service queues at most 16; the next one gets 503 `AGENT_BUSY`.
 
 ### The graph
 
@@ -758,6 +758,56 @@ Re-embedding: a row whose `embedHash` (SHA-256 of its text) changed is re-embedd
 - **What reaches the model.** The standalone question, the names and ids of this user's categories and wallets (as enums), the facts the tools returned (for agent-mode wording), a receipt image, and a draft's note for a category tie. Never the user's id, name, email, phone, chat names or chat ids, and never a token. All of it stays on the GPU host: nothing goes to a third-party model, and the service refuses to start with a `VLLM_BASE_URL` that is not on this machine. Built (T63): **one serializer** (`agent/model_input.py`) builds every prompt from a short list of named parts (the question, the previous turn, the skills on offer, the user's categories and wallets, facts), so there is no way to hand it an identity; a number, date or period is a fact `{id, label, display}`, free text and names lose e-mails and runs of 8 or more digits (also with spaces or dots between them) to `•••`, and a note or a name is cut to 60 characters after that.
 - **The model cannot choose whose data it reads.** `FORBIDDEN_ARGS` in the tool registry (`userId`, `token`, `query`) are never in a tool's LLM-visible schema and are dropped if the model sends them. Every tool closes over `userId` from the request context, and preset arguments win over LLM arguments.
 - **The model cannot write numbers.** `generate_answer` writes `[[factId]]` placeholders that our code fills; `guard_output` rejects any digit, number word or verdict word not in the facts and falls back to the template.
-- **The agent service cannot change money data or read password hashes.** Its MongoDB user `sochitieu_agent` has a custom role (`agent/role.json`): `find` on `usersForAgent`, a view on `users` that projects only `_id`, `language` and `assistantOn`, and on `categories`, `wallets`, `transactions`, `budgets`; `find`/`insert`/`update` on `pendingActions`; `find`/`insert`/`update`/`remove` on `agentSkills`, `agentTools`, `agentTurns`, `agentMemory`, `agentCategoryVectors`, `receiptReads`. It has **no right on `users`** (a role cannot limit fields, so `find` on `users` would expose every hash; decision D15) and no index or collection right (D14): `python -m agent.setup`, run with the app user, creates them. Writes to app data happen only in Express, through the same services as the web, after the user's confirm where §2.11 requires one.
+- **The agent service cannot change money data or read password hashes.** Its MongoDB user `sochitieu_agent` has a custom role (`agent/role.json`): `find` on `usersForAgent`, a view on `users` that projects only `_id`, `language` and `assistantOn`, and on `categories`, `wallets`, `transactions`, `budgets`; `find`/`insert`/`update` on `pendingActions`; `find`/`insert`/`update`/`remove` on `agentSkills`, `agentTools`, `agentTurns`, `agentMemory`, `agentCategoryVectors`, `receiptReads`. It has **no right on `users`** (a role cannot limit fields, so `find` on `users` would expose every hash; decision D15) and no index or collection right (D14): `python -m agent.setup`, run with the app user, creates them. *(Built, T83: also `find`/`insert`/`remove` and `collStats` on `turnTraces`. Planned, §2.13: `find`/`insert`/`update` on `agentConfigVersions` and `insert` on `agentHealthChecks` for `monitor`; none of them holds money.)* Writes to app data happen only in Express, through the same services as the web, after the user's confirm where §2.11 requires one.
 - **Express ↔ agent service.** Server-to-server only, `Authorization: Bearer ${AGENT_SECRET}` compared in constant time; the browser and the chat apps never call the agent service. The tunnel exposes the agent's port only; `GET /health` answers without auth and returns no user data.
-- **Logs** on both sides carry the request id, node, timing and error class, never the question, notes, figures, tool arguments or the image. `agentTurns` keeps the turn for 30 days (TTL) for caps and debugging; admins never see it.
+- **Logs** on both sides carry the request id, node, timing and error class, never the question, notes, figures, tool arguments or the image. `agentTurns` keeps the turn for 30 days (TTL) for caps and debugging; admins never see it (admins read the text of a turn only in the assistant traces of §2.13, planned, below).
+
+### Admin monitoring (planned, §2.13)
+
+Built: the traces, the stub traces, the size cap, `/admin/traces` with its detail and the message panel, and the routing scores (B-MON-1, T83 and T84); errors, health, the `monitor` service, the heal script and versioned config (B-MON-2, T85 and T86). What is left is on the GPU host: the cron line, starting `monitor` and the drills (docs/06 §6.13). The architecture of [§2.13](02-features.md#213-admin-monitoring-traces-errors-health-and-versioned-agent-config-planned): admins see every agent turn, the failures, the health of each part and can edit prompts, skills and tools with versions. Our own pages and our own collections; no third-party tracing service.
+
+```mermaid
+flowchart LR
+    ADM["Admin (browser)<br/>/admin/traces, errors, health, prompts, skills"]
+    subgraph Vercel["Vercel: Express API"]
+        AR["admin routes<br/>/api/admin/* (requireRole admin)"]
+        HR["GET /api/health/agent (public, no detail)"]
+        AC["services/agent.js<br/>(writes a stub trace on failure)"]
+    end
+    subgraph GPU["GPU host: compose project sochitieu-agent"]
+        AG["agent<br/>traced() per node, POST /v1/config"]
+        MON["monitor<br/>python -m agent.monitor, every 60 s"]
+        TUN["tunnel"]
+    end
+    HEAL["host cron: tools/heal-agent-tunnel.sh"]
+    DB[("Atlas: turnTraces, agentConfigVersions, agentHealthChecks")]
+
+    ADM --> AR
+    AR -->|"find"| DB
+    AC -->|"stub trace"| DB
+    AR -->|"POST /v1/config, /v1/config/activate (Bearer)"| AC
+    AC --> TUN --> AG
+    AG -->|"one turnTraces row per request; agentConfigVersions"| DB
+    MON -->|"PROD_URL/api/health, /api/health/agent"| HR
+    HR -->|"GET AGENT_URL/health, 2 s"| AC
+    MON -->|"local /health"| AG
+    MON -->|"agentHealthChecks"| DB
+    HEAL -.->|"restart tunnel, push AGENT_URL, redeploy"| TUN
+```
+
+**Components**
+- **Agent `traced()`** (`agent/graph.py`, which already times every node) records one span per node, with its input, output, prompt and tool calls, and writes one **`turnTraces`** row when the request ends: every `/v1/turn`, `/v1/receipt` and category suggestion. After an insert, at most once a minute, it also checks the size of `turnTraces` against `TRACE_MAX_MB` and deletes the oldest rows while it is over.
+- **Express stub traces.** When a call got **no answer from the agent** (refused, timed out, a body that is not the agent's JSON such as the tunnel's error page), **or the agent refused it before handling it** (401 for a wrong `AGENT_SECRET`, 422 for a body that fails validation: no row is written then), `services/agent.js` inserts a stub trace with the error code instead, so outages and a wrong secret are traces too. An error from a request the agent did handle (`AGENT_BUSY`, a 5xx it raised) has the agent's row, so no stub; a failed stub insert is logged (error class only) and never changes the user's answer. `turnTraces` is shared like `pendingActions` (agent and Express both insert; only admins read, through Express).
+- **Express admin routes** (`requireRole('admin')`): traces, session, errors, health, config list, save and activate (§2.13.6). Errors are one aggregation on `turnTraces`; nothing else stores them.
+- **`agentConfigVersions`** is written **only by the agent**, through `POST /v1/config` (check and save a draft) and `POST /v1/config/activate` (roll back, or reset to version 0): Express writes no `agent*` collection beyond the `clearedAt` it already sets on `agentTurns`, so a save or a roll back goes browser → Express → agent. Express reads it for the history pages. Version 0 is written by the agent on start (it replaces its row when the text changed, and a version-0 row is never `active`): one `version: 0` row for each prompt file, each skill (its editable fields from the YAML, templates included) and each tool (`enabled`, `timeoutMs`), so Express reads Mongo only.
+- **`monitor`** is a new compose service built from the agent image (`python -m agent.monitor`; no GPU, read-only, `cap_drop: ALL`, no Docker socket; the heal script's state dir is mounted read-only). It writes `agentHealthChecks` with the agent's MongoDB user.
+- **`GET /api/health/agent`** is a new public Express route: it calls `<AGENT_URL>/health` with a 2 s timeout and answers only `{agent: ok|down, vllm: ok|down|unknown}` (`{agent: down, vllm: unknown}` when the agent is down; `{agent: "not_configured"}` with `AGENT_URL` unset), with its own rate limit of 120 calls a minute per IP (not `authRateLimit`). It is the way `monitor` sees the agent **as Express does**, so `monitor` never holds the tunnel URL.
+- **`tools/heal-agent-tunnel.sh`** is a host cron job that restarts the tunnel and moves production to the new URL (it appends the heal time to a state file that `monitor` copies into the next health row's `healed`; limits in [06-deployment.md §6.13](06-deployment.md#613-agent-service-and-local-model-planned-211)).
+
+**Data flows**
+1. **A turn becomes a trace.** Express → agent (`/v1/turn`) → the graph runs; `traced()` collects the spans → the agent inserts the `turnTraces` row (with `configVersions`, the prompt and skill versions it used). If Express got no answer from the agent, it inserts the stub. Admins read it through `/api/admin/traces`.
+2. **An admin save becomes a version.** `POST /api/admin/config/:kind/:key` → Express → agent `POST /v1/config` (Bearer) → the agent checks the draft with the code that loads the files → inserts the version and makes it active (a bad draft, including a skill draft that changes `code`, `mode` or the tool list, is 422 `CONFIG_INVALID`; agent down is `AGENT_UNAVAILABLE`, nothing changes). A roll back or reset goes `POST /api/admin/config/:kind/:key/activate` → agent `POST /v1/config/activate`, which only flips `active` (a reset leaves no active row for the key). Every 60 s the agent reads the active rows of `agentConfigVersions` (`kind`, `key`, `version`) and, when that set differs from the one it loaded (a save, a roll back or a reset all change it), reloads the active versions over the files.
+3. **Health every 60 s.** `monitor` calls `PROD_URL/api/health/agent` (the public path), `PROD_URL/api/health` (Express and MongoDB) and the agent's own `/health` on loopback (agent, vLLM, embedder), and inserts one `agentHealthChecks` row. A part is `down` when its check answered with an error, was refused or timed out (2 s), and `unknown` when it could not be checked because a part it depends on is down (vLLM and the embedder when the agent is down); the agent counts as `ok` when its `/health` answers 200. `/admin/health` reads the history and also runs one live check from Express. No row for 5 minutes is shown as "no data from the GPU host".
+4. **Tunnel heal.** The host cron job reads no database: it makes the public and the local check itself each minute and acts only when the public one failed and the local one passed on 2 runs in a row; it restarts `tunnel`, checks the new URL, writes `AGENT_PUBLIC_URL`, pushes `AGENT_URL` and redeploys the **current production build**. Production only; staging is never touched (D19). It runs on the GPU host and needs a checkout of the repo, `server/.env` with `AGENT_PUBLIC_URL` and the Vercel ids, and a logged-in Vercel CLI; it reads the compose files and the agent's local port from `agent/.env`.
+
+**Privacy change (on purpose, §2.13).** Admins can now read the **assistant text** (questions, answers, prompts, tool arguments) in `turnTraces`, and only there, with no time limit; the size cap deletes the oldest rows. Everything else stays: admins still do not read other users' transactions through the app's pages, and `agentTurns` stays unseen by admins. **Logs** (stdout) keep the rule above: no question, figure or argument. Images are never stored in a trace.

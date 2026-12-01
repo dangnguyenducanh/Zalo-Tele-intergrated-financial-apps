@@ -21,6 +21,7 @@ class Settings:
     llm_model: str = 'qwen3.5-2b'  # vLLM's served name; /health reports it
     embed_model: str = 'BAAI/bge-m3'  # must have a revision in models.lock
     vllm_base_url: str | None = None  # vLLM's OpenAI-compatible API on this machine; unset = no model, the rules answer (docs/02 §2.11.4)
+    trace_max_mb: float = 150  # `turnTraces` is cut back to this size, oldest rows first (docs/02 §2.13.1: the free cluster has 512 MB for everything)
 
     @classmethod
     def from_env(cls, env=os.environ):
@@ -36,12 +37,19 @@ class Settings:
         vllm = env.get('VLLM_BASE_URL', '').strip() or None
         if vllm and not on_this_machine(vllm):
             raise ConfigError('VLLM_BASE_URL must be an http(s) address on this machine (127.0.0.1): prompts never leave it')
+        try:
+            trace_max = float(env.get('TRACE_MAX_MB', '').strip() or cls.trace_max_mb)
+        except ValueError:
+            trace_max = 0
+        if not trace_max > 0:  # also NaN
+            raise ConfigError('TRACE_MAX_MB must be a number above 0 (megabytes)')
         return cls(
             agent_secret=env['AGENT_SECRET'],
             mongodb_uri_agent=env['MONGODB_URI_AGENT'],
             llm_model=env.get('LLM_MODEL') or cls.llm_model,
             embed_model=env.get('EMBED_MODEL') or cls.embed_model,
             vllm_base_url=vllm,
+            trace_max_mb=trace_max,
         )
 
 
