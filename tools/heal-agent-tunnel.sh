@@ -5,7 +5,7 @@
 #   public  <PROD_URL>/api/health/agent  answers {"agent":"ok",...}   (the way users reach the agent: through the tunnel and the URL Vercel holds)
 #   local   http://127.0.0.1:<AGENT_LOCAL_PORT>/health  answers 200     (the agent on this host)
 # and keeps the number of runs in a row with "public failed, local passed" in the state file `fails`. Only that case is healed, and only on the 2nd run in a row (a restart fixes
-# it: the agent is fine, its tunnel or the URL is not): restart `tunnel`, read the new https://*.trycloudflare.com line, check <new URL>/health, write it as AGENT_PUBLIC_URL in
+# it: the agent is fine, its tunnel or the URL is not): restart `tunnel`, read the new https://*.trycloudflare.com line (logged after the restart: the log of the start before is still there), check <new URL>/health, write it as AGENT_PUBLIC_URL in
 # server/.env, tools/vercel-env-push.sh production AGENT_URL, then redeploy the CURRENT production build (`vercel redeploy <PROD_URL>`: the same code with the new variable,
 # never a deploy of this checkout). On success the heal time is appended to the state file `healed`; `monitor` reads it (read-only mount) into its next health row.
 # With the local check failing it does nothing: the container's `restart: unless-stopped` owns that. At most one heal per 10 minutes and 6 per day, and an attempt that fails
@@ -142,10 +142,13 @@ say "heal started: public check failed twice while the agent is fine on this hos
 fail() { say "heal failed at step: $1 (the health page stays red)"; exit 0; }
 
 cd "$root/agent" || fail "checkout"
+# Docker keeps a container's log across a restart and cloudflared prints its new banner a few seconds after it starts, so the log still holds the URL of the start before (a dead address).
+# Only what was logged after the restart began is read: that is the new tunnel, or nothing yet (then the bounded wait below goes on).
+since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 "${compose[@]}" restart tunnel >/dev/null 2>&1 || fail "restart tunnel"
 url=""
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-  url="$("${compose[@]}" logs --no-color --tail 200 tunnel 2>&1 | grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1)"
+  url="$("${compose[@]}" logs --no-color --since "$since" tunnel 2>&1 | grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1)"
   [ -n "$url" ] && break
   sleep "$pause"
 done

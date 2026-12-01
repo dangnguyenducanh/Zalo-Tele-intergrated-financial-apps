@@ -44,7 +44,7 @@ case "$url" in
       http500) exit 22 ;;
     esac ;;
   http://127.0.0.1:*/health) [ "\${FAKE_LOCAL:-ok}" = ok ] || exit 7; say '{"vllm":"ok","embedder":"ok"}' ;;
-  https://*.trycloudflare.com/health) [ "\${FAKE_NEW_HEALTH:-ok}" = ok ] || exit 22; say '{"vllm":"ok"}' ;;
+  https://*.trycloudflare.com/health) [ "\${FAKE_NEW_HEALTH:-ok}" = ok ] || exit 22; [ -z "\${FAKE_ONLY_URL:-}" ] || [ "$url" = "\${FAKE_ONLY_URL}/health" ] || exit 22; say '{"vllm":"ok"}' ;;
   *) echo "fake curl: unexpected URL" >&2; exit 99 ;;
 esac
 exit 0
@@ -199,7 +199,7 @@ describe('TC-F16-46 the heal, step by step', () => {
     const steps = stepsOf(result);
     expect(steps.map((call) => [call.tool, call.args])).toEqual([
       ['docker', 'compose -p sochitieu-agent -f docker-compose.yml restart tunnel'],
-      ['docker', 'compose -p sochitieu-agent -f docker-compose.yml logs --no-color --tail 200 tunnel'],
+      ['docker', expect.stringMatching(/^compose -p sochitieu-agent -f docker-compose\.yml logs --no-color --since \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ tunnel$/)], // only what was logged after the restart
       ['curl', expect.stringContaining(`${SECRET_URL}/health`)],
       ['push', 'production AGENT_URL'],
       ['npx', `-y vercel@1.2.3 redeploy ${PROD}`],
@@ -228,6 +228,61 @@ describe('TC-F16-46 the heal, step by step', () => {
   test('TC-F16-46 a heal that did not run (one failure, or a skipped one) appends nothing to healed', () => {
     run(TUNNEL_DOWN);
     expect(existsSync(join(state, 'healed'))).toBe(false);
+  });
+});
+
+// A docker that is like the real one in the one way that matters here: the container's log is KEPT across `restart`, and the new banner is printed seconds after the restart (here from the 2nd
+// `logs` call on). `logs --since` shows only what came after the last restart. Generation n of the tunnel is https://tunnel-gen-n-aaaa.trycloudflare.com; generation 0 is the one that died.
+const STATEFUL_DOCKER = `#!/usr/bin/env bash
+printf 'docker\\t%s\\t\\n' "$*" >> "$FAKE_LOG"
+dir="$(dirname "$FAKE_LOG")"; log="$dir/dockerlog"
+[ -f "$log" ] || echo "2027 INF Your quick Tunnel has been created! Visit it at: https://tunnel-gen-0-aaaa.trycloudflare.com" > "$log"
+case " $* " in
+  *" restart tunnel "*)
+    echo $(( $(cat "$dir/restarts" 2>/dev/null || echo 0) + 1 )) > "$dir/restarts"; echo 0 > "$dir/polls"; wc -l < "$log" > "$dir/mark" ;;
+  *" logs "*)
+    echo $(( $(cat "$dir/polls" 2>/dev/null || echo 0) + 1 )) > "$dir/polls"
+    n=$(cat "$dir/restarts" 2>/dev/null || echo 0)
+    if [ "$n" -gt 0 ] && [ "$(cat "$dir/polls")" -ge 2 ] && ! grep -q "tunnel-gen-$n-" "$log"; then
+      echo "2027 INF Your quick Tunnel has been created! Visit it at: https://tunnel-gen-$n-aaaa.trycloudflare.com" >> "$log"
+    fi
+    case " $* " in *" --since "*) tail -n +"$(( $(cat "$dir/mark" 2>/dev/null || echo 0) + 1 ))" "$log" ;; *) cat "$log" ;; esac ;;
+esac
+exit 0
+`;
+const gen = (n) => `https://tunnel-gen-${n}-aaaa.trycloudflare.com`;
+
+describe('TC-F16-46 the URL is the one of the tunnel that was just started', () => {
+  beforeEach(() => writeFileSync(join(repo, 'bin', 'docker'), STATEFUL_DOCKER));
+
+  test('TC-F16-46 the log of the start before is still there after the restart: the heal reads only what was logged after the restart began and waits for the new banner', () => {
+    run({ ...TUNNEL_DOWN, FAKE_ONLY_URL: gen(1) });
+    later(60);
+    const result = run({ ...TUNNEL_DOWN, FAKE_ONLY_URL: gen(1) }); // only the new tunnel's /health answers: the dead address of generation 0 would fail the check
+    expect(serverEnv()).toContain(`AGENT_PUBLIC_URL=${gen(1)}\n`);
+    expect(serverEnv()).not.toContain('gen-0');
+    expect(result.out).toMatch(/healed: /);
+    const logs = result.calls.filter((call) => call.tool === 'docker' && /\blogs\b/.test(call.args));
+    expect(logs.length).toBeGreaterThanOrEqual(2); // the first poll found nothing yet: the bounded wait went on
+    expect(logs.every((call) => /--since \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/.test(call.args))).toBe(true);
+    expect(result.calls.filter((call) => call.tool === 'curl' && call.args.includes('trycloudflare.com')).every((call) => call.args.includes(gen(1)))).toBe(true); // the dead address was never even tried
+  });
+
+  test('TC-F16-47 a heal that failed leaves its dead URL in the log, and the next attempt does not take it: it waits for its own tunnel\'s banner', () => {
+    const only = { FAKE_ONLY_URL: gen(2) }; // generation 1 (the first attempt's) comes up but does not answer; generation 2 does
+    run({ ...TUNNEL_DOWN, ...only });
+    later(60);
+    const first = run({ ...TUNNEL_DOWN, ...only });
+    expect(first.out).toContain('heal failed at step: check the new tunnel URL');
+    expect(serverEnv()).toContain('old-one'); // nothing was written
+    expect(readFileSync(join(repo, 'dockerlog'), 'utf8')).toContain('tunnel-gen-1-'); // its dead banner is in the log now
+    later(11 * 60);
+    run({ ...TUNNEL_DOWN, ...only });
+    later(60);
+    const second = run({ ...TUNNEL_DOWN, ...only });
+    expect(second.out).toMatch(/healed: /);
+    expect(serverEnv()).toContain(`AGENT_PUBLIC_URL=${gen(2)}\n`);
+    expect(second.calls.filter((call) => call.tool === 'curl' && call.args.includes('trycloudflare.com')).map((call) => call.args)).not.toEqual(expect.arrayContaining([expect.stringContaining(gen(1))]));
   });
 });
 
