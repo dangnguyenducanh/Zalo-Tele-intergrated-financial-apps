@@ -7,6 +7,7 @@
 - **Part 1** — the 15 agent features (tiers A rule-based, B proactive, C optional AI), first package, open decisions.
 - **Part 2** — rules vs AI agent: who answers what on Telegram, Zalo, WhatsApp and the dashboard; guardrails; tech stack; cost. Checked by two skeptics and merged.
 - **Part 3** — text-to-query engine: skills like *tổng kết tuần*, the router, a typed query plan compiled to MongoDB, grounded numbers; modelled on environmental-text2sql. **Draft**: reviewer notes are listed, not applied (appendix).
+- **Part 4** — what admin monitoring changes inside the agent service: spans in `traced()`, routing scores, versioned config and `monitor` (**planned**, [02-features.md §2.13](02-features.md#213-admin-monitoring-traces-errors-health-and-versioned-agent-config-planned)).
 
 ---
 
@@ -1418,6 +1419,46 @@ Steps 1–4 are the rule-only engine: about 2–2.5 weeks for one student, with 
 2. **What a "week" means in the bot.** Recommended: Monday–Sunday, stated in every reply's assumptions. The dashboard's week-of-month (1–7, 8–14, 15–21, 22–end) would otherwise disagree with `/tuan`.
 3. **Planner model.** `claude-opus-5-5` (default, about 1–2 ¢ per planned question) or `claude-haiku-5-5` (about 0.1 ¢, no server-side refusal fallback). This is the user's call.
 4. **Per-user opt-in text** for `assistant.llm`. The planner receives the question plus category and wallet names but no amounts. Phrasing receives the facts, which include amounts and top notes.
+
+---
+
+## Part 4 — Admin monitoring in the agent (planned, §2.13)
+
+> **Planned, not built (2026-12-01).** The spec is [02-features.md §2.13](02-features.md#213-admin-monitoring-traces-errors-health-and-versioned-agent-config-planned); this part lists only what changes in the agent service (`agent/`). Where §2.13 leaves a choice to the builder, it is said so. The tests are [07-testing.md §7.11](07-testing.md#711-admin-monitoring-traces-errors-health-and-versioned-agent-config-planned-213) (TC-F16-…).
+
+### 4.1 `traced()` records spans (planned, §2.13)
+
+`traced()` in `agent/graph.py` already wraps every node to time it (`steps`, `timingsMs`). It also records one span per node, in run order: `{ node, startMs, ms, status, error?, input, output, prompt?, retrieval?, toolCalls? }`.
+
+- `input` is the state fields the node reads, `output` the fields it returned, `error` the class and message of a node that raised.
+- A node that asked vLLM adds `prompt`: the system and user messages as sent, the JSON schema name, the raw answer, tokens and ms. A receipt image becomes `"[image, 412 KB, image/jpeg]"` and is never stored, in `prompt` and in the row's `request` alike. How the model client hands its request and answer to the wrapper is the builder's choice.
+- `find_skills` and `recall_memory` add `retrieval` (§4.2); a node that runs tools adds `toolCalls: [{ tool, args, ok, ms, resultSummary, ids?, error? }]`.
+- A span that fails while the request still answers is also copied to the row's `degraded: [{ node, reason }]`.
+- The agent writes **one `turnTraces` row per request, when it ends**: `/v1/turn` (chat, confirm, schedule, event), `/v1/receipt` and `/v1/categorize`. The header is in §2.13.1 (`turnId` is the agent's own uuid, the id the logs print, and `requestId` is the id Express sends on every agent call (for a turn, the one `agentTurns` stores; for `/v1/receipt` and `/v1/categorize`, a uuid in a new optional field), which a stub trace also carries; `trigger`, `channel`, `threadKey` and `language` are null for a receipt or a category suggestion; `request` never holds the bearer secret; `configVersions` is §4.3). A text field over 20 KB is cut and marked `truncated: true`. **The agent** checks `TRACE_MAX_MB` (default 150; it reads the size with `collStats`) after an insert, at most once a minute, and deletes the oldest rows in batches of 500 while the collection is bigger; `monitor` does not touch it.
+- A request that got **no answer from the agent** (refused, timeout, a body that is not the agent's JSON, such as the tunnel's error page) gets a **stub trace from Express**, not from the agent; so does a call the agent refused **before handling it** (`RequireSecret`'s 401 `UNAUTHENTICATED` for a wrong secret, and a 422 body-validation error: both are answered before any handler runs, so the agent writes no row); an error from a request the agent did handle (`AGENT_BUSY`, a 5xx it raised) has the agent's row, so no stub. `turnTraces` is the one new collection both write, as `pendingActions` is; the agent's role gains `find`, `insert` and `remove` on it plus `collStats`, and `python -m agent.setup` creates it, its indexes and the grants.
+
+### 4.2 Routing scores (planned, §2.13.2)
+
+- **`routing.rank`** keeps its fusion (word matches and bge-m3 cosine, reciprocal rank fusion, k = 60) and its decisions. It returns, for **every enabled skill that scored**, not only the top 3: `code`, `label`, `cosine`, `cosineRank`, `words`, `decisive`, `wordRank`, the fused `score` and final `rank`, and `selected` with a `why` for each skill that was not chosen ("gap to #1 below 0.15", "below the threshold"). A disabled skill is not ranked, so it never appears among the scores.
+- **`find_skills`** also returns the decision: `retrieval` with its reason (`exact trigger`, `anchor`, `decisive pair`, `gap`, `single`, `bare category + period`, `change verb → de_xuat_thao_tac`, `no match → agent mode` or `→ help text`), what followed, and `embedMs`, `rankMs`.
+- **`recall_memory`** returns each memory row it matched with its cosine (used at 0.6 and above, at most 5).
+- A node where the model chooses (`decide`, `decide_agent`, `decide_propose`, `llm_choose`) keeps the options it was offered with their cosine, what it picked and the arguments it filled.
+
+### 4.3 Versioned config: `POST /v1/config`, the overlay and the 60 s reload (planned, §2.13.4)
+
+- **What can change.** Prompts: the full text of each file in `agent/prompts/`. Skills (`agentSkills`): `enabled`, `description`, `examples`, `triggers`, `pairs`, `followups`, the vi/en templates and `maxSteps`; `code`, `mode` and the tool list stay in the YAML. Tools (`agentTools`): `enabled` and `timeoutMs`; handler, parameters and `sideEffect` stay in the repo.
+- **`POST /v1/config`** (bearer, called by Express for `POST /api/admin/config/:kind/:key`) checks the draft with **the code that loads the files**: a prompt keeps every placeholder its version 0 has (such as `[[f1]]`), a skill passes the skill schema and does not change `code`, `mode` or the tool list, a tool's `timeoutMs` is 100–60,000 ms (`read_receipt` runs at 50,000). A good draft is written to `agentConfigVersions` as a new active version and returned; a bad one is 422 `CONFIG_INVALID` with the reason and nothing is saved. Express never writes the collection: it writes no `agent*` collection beyond the `clearedAt` it already sets on `agentTurns`.
+- **Version 0 is the files.** With no active saved version for a `(kind, key)` the `agent/prompts` file or YAML row is used, so an empty collection behaves as today. Activating an older version, or version 0, is how roll back and reset work (`POST /api/admin/config/:kind/:key/activate` → the agent's **`POST /v1/config/activate`**, bearer, §2.13.6; it only flips `active` to that version, or clears it for the key when the version is 0; it answers `{activeVersion}`, and the API reports `activeVersion` per key, 0 when no saved version is active). On start the agent also writes, or replaces when the text changed (`(kind, key, version)` is unique), the `version: 0` row for each prompt file (its text), each skill (its editable fields from the YAML, templates included: `agentSkills` does not hold them) and each tool (`enabled` and `timeoutMs` from the registry), never `active`, so Express (which reads Mongo only) can show them. `agentSkills.version` and `agentTools.version` (existing fields) are unrelated to this version number.
+- **The 60 s reload.** Every 60 s the agent reads the active rows of `agentConfigVersions` (`find({active: true}, {kind, key, version})`, a few dozen rows). When that set of `(kind, key, version)` differs from the one it loaded (a save, a roll back and a reset all change it), it reloads the active versions over the `load()` cache of `agent/prompts` and over the skill and tool rows `sync.py` keeps in memory, and embeds a skill again only when a field `sync.skill_text` embeds changed (`labelVi`, `labelEn`, `description`, `examples`, `triggers`). No restart, no deploy.
+- **Every trace records what answered it:** `configVersions: { "prompt:generate_answer.vi": 3, "skill:so_du_vi": 0, … }` for every prompt and skill the request used (0 = from code).
+
+### 4.4 The `monitor` module (planned, §2.13.5)
+
+`python -m agent.monitor` runs as its own service in `agent/docker-compose.yml`, built from the agent image: no GPU, read-only, `cap_drop: ALL`, no Docker socket; the heal script's state dir is mounted read-only. Every 60 s it checks the agent as Express reaches it (`GET <PROD_URL>/api/health/agent`: `agentPublic`, stored `unknown` when that route answers `not_configured`), Express and MongoDB (`<PROD_URL>/api/health`), and the agent, vLLM and the embedder locally (`http://127.0.0.1:<agent port>/health`: `agentLocal`, `vllm`, `embedder`). A part is `down` when its check answered with an error, was refused or timed out (2 s), and `unknown` when it could not be checked because a part it depends on is down (vLLM and the embedder when the agent is down); the agent is `ok` when its local `/health` answers 200, and vLLM and the embedder take the `vllm` and `embedder` fields it returns. It writes one row to `agentHealthChecks` `{ at, parts, ms, healed? }` with the agent's MongoDB user (30-day TTL, no user data). It never needs the tunnel URL. The host-side `tools/heal-agent-tunnel.sh` does not read these rows or any database: each minute it makes the public and the local check itself (2 s timeouts), keeps its count of runs in a row in a small state file, and acts when the public one failed and the local one passed on 2 runs in a row (it appends the heal time to a state file, which `monitor` reads through a read-only mount and copies into its next row's `healed`) but is not part of the agent: it has its own rights and rules (§2.13.5).
+
+### 4.5 The logging rule stays (planned, §2.13.6)
+
+Standard output of the agent, and the output of `monitor` and the heal script, keep the §2.11.6 rule: the turn id, the node, timings and the error class, never a question, a figure, a tool argument or a prompt. Traces are not logs: `turnTraces` is the only place the text lives, readable only through `/api/admin/*` by an admin.
 
 ---
 
