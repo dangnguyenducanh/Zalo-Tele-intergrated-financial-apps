@@ -74,8 +74,23 @@ export default function ConfigPage({ page, kinds }: Props) {
 // The editor of the chosen key, from the list (which also holds the read-only facts of a skill or a tool). An unknown key says so.
 function Chosen({ kind, keyName, view, onView }: { kind: ConfigKind; keyName: string; view: number | null; onView: (version: number | null) => void }) {
   const { t } = useTranslation('monitoring');
-  const { data } = useGetConfigListQuery(kind);
+  const { data, isError, isFetching, refetch } = useGetConfigListQuery(kind);
   const item = data?.items.find((one) => one.key === keyName);
+  if (isError && !data) {
+    // A phone opened from a "Config used" link has no list on screen, so this is the only place that can say the list did not load (a failed query is an error with a Retry, never a skeleton for ever).
+    return (
+      <Alert
+        severity="error"
+        action={
+          <Button color="inherit" size="small" loading={isFetching} onClick={() => void refetch()}>
+            {t('retry')}
+          </Button>
+        }
+      >
+        {errorMessage('GENERIC')}
+      </Alert>
+    );
+  }
   if (!data) return <Skeleton variant="rounded" height={320} aria-label={t('common:loading')} />;
   if (!item) return <Alert severity="info">{t('config.notFound')}</Alert>;
   return <ConfigEditor kind={kind} item={item} view={view} onView={onView} />;
