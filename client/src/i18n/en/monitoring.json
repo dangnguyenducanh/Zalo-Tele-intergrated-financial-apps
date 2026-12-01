@@ -1,0 +1,228 @@
+{
+  "retry": "Retry",
+  "copy": "Copy",
+  "copied": "Copied",
+  "copyFailed": "Could not copy",
+  "traces": {
+    "title": "Traces",
+    "intro": "Every time the assistant is asked a question, reads a receipt photo or suggests a category, it leaves a trace. Only admins can see them, with the full question and answer.",
+    "filters": {
+      "label": "Trace filters",
+      "from": "From",
+      "to": "To",
+      "channel": "Channel",
+      "email": "User email",
+      "kind": "Kind",
+      "route": "Answered by",
+      "skill": "Skill",
+      "status": "Status",
+      "reason": "Error reason",
+      "node": "Failed step",
+      "q": "Text in the question",
+      "all": "All",
+      "apply": "Filter",
+      "clear": "Clear filters"
+    },
+    "kinds": {
+      "turn": "Question",
+      "receipt": "Receipt photo",
+      "categorize": "Category suggestion"
+    },
+    "routes": {
+      "rules": "Rules",
+      "model": "Used the model"
+    },
+    "channels": {
+      "web": "Web",
+      "telegram": "Telegram",
+      "zalo": "Zalo",
+      "whatsapp": "WhatsApp"
+    },
+    "storage": "Traces use {{used}} / {{max}} MB, oldest {{oldest}}",
+    "storageEmpty": "Traces use {{used}} / {{max}} MB, no traces yet",
+    "caption": "Traces found: {{count}}",
+    "empty": "No trace matches the filters.",
+    "receiptPhoto": "Receipt photo",
+    "noQuestion": "(no text)",
+    "columns": {
+      "time": "Time",
+      "question": "Question",
+      "user": "User",
+      "channel": "Channel",
+      "skill": "Skill",
+      "status": "Status",
+      "ms": "Time taken",
+      "tokens": "Tokens"
+    },
+    "status": {
+      "ok": "ok",
+      "partial": "partial"
+    },
+    "slow": "slow",
+    "ms": "{{ms}} ms",
+    "tokens": "{{prompt}} + {{completion}}",
+    "none": "–",
+    "open": "Open trace",
+    "back": "Back to the list",
+    "notFound": "Trace not found.",
+    "loadError": "Could not load the trace.",
+    "pagination": {
+      "page": "Page {{page}}",
+      "first": "First page",
+      "last": "Last page",
+      "next": "Next page",
+      "previous": "Previous page"
+    },
+    "detail": {
+      "title": "Trace detail",
+      "header": "Overview",
+      "time": "Time",
+      "user": "User",
+      "channel": "Channel",
+      "thread": "Conversation",
+      "language": "Language",
+      "kind": "Kind",
+      "route": "Answered by",
+      "skill": "Skill",
+      "model": "Model",
+      "latency": "Latency",
+      "tokens": "Tokens (prompt + answer)",
+      "status": "Status",
+      "reason": "Reason",
+      "turnId": "Turn id",
+      "requestId": "Request id",
+      "degraded": "Parts that failed while the request still answered",
+      "noSpans": "This trace has no steps: the request never reached the assistant, or was refused before it ran.",
+      "timeline": "Steps over time",
+      "configUsed": "Config used",
+      "configNone": "No saved version yet: the version in the code was used.",
+      "fromCode": "from code",
+      "version": "v{{version}}",
+      "spans": "Steps",
+      "spanStatus": {
+        "ok": "ok",
+        "degraded": "partly failed",
+        "error": "failed"
+      },
+      "emptyTab": "This step recorded nothing more."
+    },
+    "tabs": {
+      "label": "Contents of the {{node}} step",
+      "input": "Input",
+      "output": "Output",
+      "prompt": "Prompt",
+      "retrieval": "Retrieval",
+      "tools": "Tools"
+    },
+    "box": {
+      "label": "{{part}} of {{node}}",
+      "copy": "Copy the {{part}} of {{node}}",
+      "truncated": "truncated",
+      "empty": "(empty)"
+    },
+    "prompt": {
+      "call": "Model call {{n}}: {{schema}}",
+      "system": "system",
+      "user": "user",
+      "raw": "The model answered",
+      "tokens": "{{prompt}} + {{completion}} tokens",
+      "failed": "This call failed: {{reason}}"
+    },
+    "tools": {
+      "ok": "done",
+      "failed": "failed",
+      "args": "Arguments",
+      "summary": "Result"
+    },
+    "routing": {
+      "title": "Skill choice",
+      "table": "Score of every skill",
+      "skill": "Skill",
+      "cosine": "Cosine",
+      "cosineRank": "Cosine rank",
+      "words": "Matched words",
+      "decisive": "Decisive",
+      "wordRank": "Word rank",
+      "score": "Score",
+      "rank": "Rank",
+      "selected": "Chosen / why not",
+      "chosen": "Chosen",
+      "yes": "yes",
+      "no": "no",
+      "decision": "Decision",
+      "retrieval": "Search result",
+      "reason": "Reason",
+      "followed": "What followed",
+      "embedMs": "Embedding time",
+      "rankMs": "Ranking time",
+      "none": "No skill scored.",
+      "memory": "Memories matching the question",
+      "memoryNone": "No memory matched.",
+      "choice": "The model's choice",
+      "options": "Options offered to the model",
+      "picked": "The model picked",
+      "arguments": "Arguments the model filled",
+      "retrievals": {
+        "direct": "direct",
+        "choose": "choose",
+        "none": "none"
+      },
+      "noPick": "The model picked nothing: the call failed or its answer was not usable. The rules answered instead."
+    },
+    "panel": {
+      "label": "Question and answer",
+      "tabs": {
+        "label": "The exchange",
+        "chat": "Chat",
+        "request": "Request",
+        "actions": "Actions",
+        "session": "Session"
+      },
+      "thisTurn": "This turn",
+      "asked": "The user's question",
+      "noQuestion": "This turn has no question in words.",
+      "reply": "The assistant answered",
+      "noReply": "The assistant could not answer this turn.",
+      "facts": "Figures",
+      "followups": "Follow-ups",
+      "card": "Card",
+      "askBackOptions": "Options asked back",
+      "request": "Request",
+      "response": "Response",
+      "stubResponse": "No answer from the assistant: {{code}} ({{reason}})",
+      "actions": {
+        "decision": "Decision",
+        "byRules": "Chosen by rules",
+        "bySkill": "Skill {{skill}}",
+        "byModel": "The model picked {{pick}}",
+        "toolCalls": "Tools that ran",
+        "noToolCalls": "No tool ran in this turn.",
+        "results": "Data handed to the answer step",
+        "noResults": "No data was handed to the answer step.",
+        "action": "Confirm card",
+        "noAction": "This turn neither made nor answered a confirm card.",
+        "kind": "Kind",
+        "state": "State",
+        "states": {
+          "proposed": "proposed",
+          "confirmed": "confirmed",
+          "cancelled": "cancelled",
+          "expired": "expired"
+        },
+        "result": "Result",
+        "confirmTrace": "See the trace of the confirm turn",
+        "proposalTrace": "See the trace of the proposal",
+        "routing": "The skill scores are in the find_skills step, Retrieval tab."
+      },
+      "session": {
+        "title": "Turns in the same conversation",
+        "caption": "Turns: {{count}}",
+        "empty": "No other turns.",
+        "current": "the turn you are looking at",
+        "open": "Open the trace from {{time}}",
+        "confirm": "(the answer to a confirm card)"
+      },
+      "node": "this turn"
+    }
+  }
+}

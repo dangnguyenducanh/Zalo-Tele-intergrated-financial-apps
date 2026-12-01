@@ -3,6 +3,7 @@
 # ids and error classes only.
 # POST /v1/turn (T45) runs the question engine of graph.py behind the queue of turn_queue.py; POST /v1/receipt (T71) runs receipt_graph.py behind the same
 # queue; POST /v1/categorize (T74) runs categorize_graph behind it too. All of them inherit the bearer check, the error shape and the log line.
+# Every one of the three leaves one `turnTraces` row when it ends, whatever the answer was (trace.py, docs/02 §2.13.1): a failed insert is logged by class and never changes the answer.
 # The local model (T63): VLLM_BASE_URL makes a ChatModel (llm.py); /health says whether vLLM is up, and nothing here needs it to be.
 # When the service starts (the lifespan below) sync.py copies the skills and tools to MongoDB and embeds the new ones.
 import hashlib
@@ -35,6 +36,7 @@ from .schemas import CategorizeRequest, ReceiptRequest, TurnRequest
 from .skills import load_skills
 from .sync import sync
 from .tools import default_registry
+from .trace import Trace, TraceStore, base64_size, image_note
 from .turn_queue import Busy, TurnQueue
 
 log = logging.getLogger('uvicorn.error')  # the container log; uvicorn's own access log is off (Dockerfile)
@@ -108,6 +110,19 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
     receipt_graph = build_receipt_graph(deps)
     categorize_graph = build_categorize_graph(deps)
     queue = queue or TurnQueue()
+    traces = TraceStore(deps.db, settings.trace_max_mb)
+
+    def record(trace, **ending):
+        """The request ended: write its row. Nothing that goes wrong here reaches the caller; the log has the class only."""
+        try:
+            app.state.traces.write(trace.finish(**ending))
+        except Exception as exc:
+            log.error('request=%s node=trace error=%s', trace.turn_id, type(exc).__name__)
+
+    def refuse(trace, status, code, message, reason):
+        """An error the agent answers itself (busy, a repeat, a limit, a reader that does not answer): the trace says so, then the caller gets Express's error shape."""
+        record(trace, status=code, reason=reason, response={'error': {'code': code, 'message': message}})
+        return error_response(status, code, message)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -120,6 +135,7 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
     app.state.settings, app.state.embedder, app.state.mongo = settings, embedder, mongo
     app.state.deps, app.state.graph, app.state.queue, app.state.receipt_graph = deps, graph, queue, receipt_graph
     app.state.categorize_graph = categorize_graph
+    app.state.traces = traces
     app.state.sync = lambda: sync(deps)  # what the lifespan runs: tests that do not enter it call this
 
     # Added first, so it sits inside the logger below (the last one added is the outermost): a 401 is logged too.
@@ -158,48 +174,69 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
     def turn(body: TurnRequest, request: Request):
         # A plain `def`: FastAPI runs it in a thread, so pymongo and the graph never block the event loop.
         started = time.monotonic()
+        turn_id = request.state.request_id
+        trace = Trace('turn', turn_id, request_id=body.requestId, user_id=ObjectId(body.userId), request=body.model_dump(mode='json'), trigger=body.trigger, channel=body.channel,
+                      thread_key=body.threadKey, language=body.language, action_id=ObjectId(body.actionId) if body.actionId else None, now=deps.now())
         try:
             with queue.slot():
-                state = graph.invoke(new_state(body, request.state.request_id, deps, started))
+                state = graph.invoke(new_state(body, turn_id, deps, started, trace))
         except Busy:
-            return error_response(503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment')
+            return refuse(trace, 503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment', 'Busy')
         except Duplicate:
-            return error_response(409, 'DUPLICATE', 'This request was already answered')
-        except Exception:
+            return refuse(trace, 409, 'DUPLICATE', 'This request was already answered', 'Duplicate')
+        except Exception as crash:
             # A crash after ingress leaves a row with no answer, and the redelivery would then be refused as a duplicate.
             with suppress(Exception):
                 deps.db['agentTurns'].delete_one({'userId': ObjectId(body.userId), 'requestId': body.requestId, 'answer': None})
+            record(trace, status='INTERNAL', reason=type(crash).__name__, response={'error': {'code': 'INTERNAL', 'message': 'Internal server error'}})
             raise
         reply = {'route': state['route'], 'text': state['answer'], 'facts': state['facts'], 'sources': state['sources'],
                  'followups': state['followups'], 'steps': state['steps'], 'timingsMs': state['timingsMs']}
-        return reply | {key: state[key] for key in ('action', 'card') if state[key]}
+        reply |= {key: state[key] for key in ('action', 'card') if state[key]}
+        record(trace, response=reply, state=state)
+        return reply
 
     @app.post('/v1/receipt')
     def receipt(body: ReceiptRequest, request: Request):
         # Decision D29: the gate of a receipt is Express's global one (`allowLlm`) and a model to ask; the user's own switch and the question caps do not apply.
-        # A closed gate is a 503 with no model call and no row, whatever else is wrong with the user.
+        # A closed gate is a 503 with no model call and no row, whatever else is wrong with the user (no receiptReads row: the trace is the only thing it leaves).
+        turn_id = request.state.request_id
+        sent = body.model_dump(mode='json') | {'image': image_note(base64_size(body.image), body.mime)}  # the photo is never stored: its placeholder is
+        trace = Trace('receipt', turn_id, request_id=body.requestId, user_id=ObjectId(body.userId), request=sent, now=deps.now())
         if not body.allowLlm or deps.chat_model is None:
-            return error_response(503, 'AGENT_UNAVAILABLE', 'Receipt reading is not available')
+            return refuse(trace, 503, 'AGENT_UNAVAILABLE', 'Receipt reading is not available', 'ModelOff')
         try:
             with queue.slot():  # the turns' queue: vLLM has 8 sequences for both
-                return receipt_graph.invoke(new_receipt_state(body, request.state.request_id, time.monotonic()))['reply']
+                state = receipt_graph.invoke(new_receipt_state(body, turn_id, time.monotonic(), trace))
         except Busy:
-            return error_response(503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment')
+            return refuse(trace, 503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment', 'Busy')
         except RateLimited:
-            return error_response(429, 'RATE_LIMITED', 'Too many receipts today, try again tomorrow')
+            return refuse(trace, 429, 'RATE_LIMITED', 'Too many receipts today, try again tomorrow', 'RateLimited')
         except ReaderUnavailable:
-            return error_response(503, 'AGENT_UNAVAILABLE', 'The receipt reader is not answering')
+            return refuse(trace, 503, 'AGENT_UNAVAILABLE', 'The receipt reader is not answering', 'ReaderUnavailable')
+        except Exception as crash:
+            record(trace, status='INTERNAL', reason=type(crash).__name__, response={'error': {'code': 'INTERNAL', 'message': 'Internal server error'}})
+            raise
+        record(trace, response=state['reply'], state=state)
+        return state['reply']
 
     @app.post('/v1/categorize')
-    def categorize(body: CategorizeRequest):
+    def categorize(body: CategorizeRequest, request: Request):
         # A suggestion is neither a question nor a receipt: no cap, and its row is `trigger: event`, so it never uses up the question cap. It waits in the same queue as the turns (vLLM has 8 sequences for all).
+        turn_id = request.state.request_id
+        trace = Trace('categorize', turn_id, request_id=body.requestId, user_id=ObjectId(body.userId), request=body.model_dump(mode='json'), now=deps.now())
         try:
             with queue.slot():
-                return categorize_graph.invoke(new_categorize_state(body, time.monotonic()))['reply']
+                state = categorize_graph.invoke(new_categorize_state(body, time.monotonic(), turn_id, trace))
         except Busy:
-            return error_response(503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment')
+            return refuse(trace, 503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment', 'Busy')
         except Unavailable:
-            return error_response(503, 'AGENT_UNAVAILABLE', 'The category suggestion is not available')
+            return refuse(trace, 503, 'AGENT_UNAVAILABLE', 'The category suggestion is not available', 'Unavailable')
+        except Exception as crash:
+            record(trace, status='INTERNAL', reason=type(crash).__name__, response={'error': {'code': 'INTERNAL', 'message': 'Internal server error'}})
+            raise
+        record(trace, response=state['reply'], state=state)
+        return state['reply']
 
     @app.get('/health')
     def health():

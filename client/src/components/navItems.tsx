@@ -1,4 +1,4 @@
-import { Gauge, Inbox, LayoutDashboard, ReceiptText, Settings, ShieldUser, Tags, Wallet, ListTree } from '@/components/icons';
+import { Activity, Gauge, Inbox, LayoutDashboard, ReceiptText, Settings, ShieldUser, Tags, Wallet, ListTree } from '@/components/icons';
 import type { ReactElement } from 'react';
 import type { User } from '@/types/api';
 
@@ -24,6 +24,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/settings', labelKey: 'nav.settings', icon: <Settings {...ICON} /> },
   { to: '/admin/users', labelKey: 'nav.adminUsers', icon: <ShieldUser {...ICON} />, adminOnly: true },
   { to: '/admin/categories', labelKey: 'nav.adminCategories', icon: <ListTree {...ICON} />, adminOnly: true },
+  { to: '/admin/traces', labelKey: 'nav.adminTraces', icon: <Activity {...ICON} />, adminOnly: true },
 ];
 
 export function navItemsFor(user: User | null): NavItem[] {

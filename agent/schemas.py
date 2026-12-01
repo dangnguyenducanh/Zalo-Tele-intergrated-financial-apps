@@ -61,6 +61,7 @@ class ReceiptRequest(BaseModel):
     platform: Literal['web', 'telegram', 'zalo', 'whatsapp']
     fileRef: str = Field(min_length=1, max_length=256)  # the chat platform's reference of the photo, as in transactions.receipt.fileRef: it is never the image
     allowLlm: bool  # required: Express's global model gate (decision D29); false is a 503 with no model call
+    requestId: str | None = Field(default=None, min_length=1, max_length=256)  # the uuid Express makes for this call: the trace stores it so a stub trace and a row can be matched (docs/02 §2.13.1)
 
     @model_validator(mode='after')
     def photo_is_the_type_it_says(self):
@@ -83,3 +84,4 @@ class CategorizeRequest(BaseModel):
     merchant: str | None = Field(default=None, max_length=100)
     items: list[Annotated[str, StringConstraints(max_length=100)]] | None = Field(default=None, max_length=20)  # the receipt's item names
     allowLlm: bool  # required, as on /v1/receipt: a caller that forgets it gets a 422, not a quiet "rules only"
+    requestId: str | None = Field(default=None, min_length=1, max_length=256)  # as on /v1/receipt: the uuid Express makes, kept on the trace

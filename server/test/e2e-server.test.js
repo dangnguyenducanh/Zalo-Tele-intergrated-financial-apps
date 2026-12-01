@@ -195,7 +195,7 @@ test('TC-F14-115 the E2E server answers the drawer from the agent stub: canned a
     const email = 'drawer.stub@example.com';
     const pending = await call('POST', '/auth/register', { name: 'Lan', email, password: 'correct-horse-1', language: 'vi' });
     const code = readFileSync(mailFile(port), 'utf8').trim().split('\n').map((line) => JSON.parse(line)).at(-1).code;
-    const { accessToken } = (await call('POST', '/auth/register/verify', { email, code, signupToken: pending.body.signupToken })).body;
+    const { accessToken, user } = (await call('POST', '/auth/register/verify', { email, code, signupToken: pending.body.signupToken })).body;
     const chat = (message, requestId) => call('POST', '/assistant/chat', { message, requestId }, accessToken);
 
     const first = await chat('tháng 10 thu bao nhiêu', 'r1');
@@ -216,17 +216,16 @@ test('TC-F14-115 the E2E server answers the drawer from the agent stub: canned a
     expect((await call('GET', '/assistant/thread', undefined, accessToken)).body).toEqual({ turns: [], ai: { on: false, remainingToday: 26 } }); // "Xoá" keeps the count
 
     // The switch: the same file a Playwright spec writes. A failed turn leaves no row, so Thử lại with the same requestId works.
-    writeFileSync(agentModeFile(), 'down');
+    writeFileSync(agentModeFile(user.id), 'down');
     expect(await chat('số dư các ví', 'r6')).toMatchObject({ status: 503, body: { error: { code: 'AGENT_UNAVAILABLE' } } });
-    writeFileSync(agentModeFile(), 'busy');
+    writeFileSync(agentModeFile(user.id), 'busy');
     expect(await chat('số dư các ví', 'r6')).toMatchObject({ status: 503, body: { error: { code: 'AGENT_BUSY' } } });
-    rmSync(agentModeFile());
+    rmSync(agentModeFile(user.id));
     expect((await chat('số dư các ví', 'r6')).status).toBe(200);
 
     expect(output).not.toMatch(/blocked outbound request|real-agent\.example\.com/);
     for (const secret of [agent.AGENT_SECRET, 'số dư các ví', 'tháng 10 thu bao nhiêu']) expect(output).not.toContain(secret);
   } finally {
-    rmSync(agentModeFile(), { force: true }); // while PORT is still this server's
     if (previousPort === undefined) delete process.env.PORT;
     else process.env.PORT = previousPort;
     server.kill();

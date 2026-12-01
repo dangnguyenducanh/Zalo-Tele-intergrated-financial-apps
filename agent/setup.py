@@ -29,6 +29,15 @@ INDEXES = {
         IndexModel([('createdAt', 1)], expireAfterSeconds=90 * DAY),
     ],
     'pendingActions': [IndexModel([('expiresAt', 1)], expireAfterSeconds=10 * 60)],
+    # docs/02 §2.13.6: one row per agent request, shared with Express (which inserts the stub traces and reads). No TTL: the size cap TRACE_MAX_MB removes the oldest rows.
+    'turnTraces': [
+        IndexModel([('createdAt', 1)]),
+        IndexModel([('status', 1), ('createdAt', -1)]),
+        IndexModel([('userId', 1), ('createdAt', -1)]),
+        IndexModel([('channel', 1), ('threadKey', 1), ('createdAt', 1)]),
+        IndexModel([('requestId', 1)]),
+        IndexModel([('turnId', 1)]),
+    ],
 }
 
 # D15: the agent never reads password hashes. A role cannot limit the fields of a collection, so it gets no right on

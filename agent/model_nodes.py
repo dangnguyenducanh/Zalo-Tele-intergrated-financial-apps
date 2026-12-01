@@ -87,8 +87,10 @@ def model_open(state, deps):
 def call(state, deps, node, task, schema, user, prompt=None, **options):
     """One model call for `node` with its prompt (`prompt`, else the node's) in the user's language; None when it failed, with the reason (a short word) in the log.
     `options` are the temperature and top_p of the call."""
+    trace = state.get('trace')
+    model = trace.recording(deps.chat_model) if trace is not None else deps.chat_model  # the trace keeps what was sent and what came back (trace.py)
     try:
-        return deps.chat_model.ask(task, schema, prompts.load(prompt or node, state['language']), user, state['deadline'], **options)
+        return model.ask(task, schema, prompts.load(prompt or node, state['language']), user, state['deadline'], **options)
     except Exception as failed:
         log.error('request=%s node=%s error=%s', state['turnId'], node, getattr(failed, 'reason', type(failed).__name__))
         return None
@@ -124,7 +126,7 @@ def add_picked(state, pick):
 
 
 def choose(state, deps, skills):
-    """The model's pick among the top 3 skills of a `choose`, or None. Returns {skill, tokens, state}: `state` is what changes in the turn's state: the linked
+    """The model's pick among the top 3 skills of a `choose`, or None. Returns {skill, tokens, state, pick}: `pick` is what it answered (the trace keeps its arguments), `state` is what changes in the turn's state: the linked
     rows (the model's ids are added to what the words linked, once each, and a tie they settle is no tie), and the period when the words named none.
     The words always win: a period or a row they named is never replaced."""
     language = state['language']
@@ -144,7 +146,7 @@ def choose(state, deps, skills):
     if pick.period != 'unspecified' and not state['periodNamed']:
         period = meaning(*PERIOD_PHRASES[pick.period], state['today'])
         change |= {'period': period, 'periodNamed': True}
-    return {'skill': pick.skill, 'tokens': (answer.prompt_tokens, answer.completion_tokens), 'state': change}
+    return {'skill': pick.skill, 'tokens': (answer.prompt_tokens, answer.completion_tokens), 'state': change, 'pick': pick}
 
 
 def closest_tools(skill, deps, vector, count=OFFERED):
