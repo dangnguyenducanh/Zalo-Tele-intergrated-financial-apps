@@ -1246,9 +1246,9 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
 - **Sub-features:**
   - `Prompts` (`/admin/prompts`): the text of each prompt file per node and language.
   - `Skills & tools` (`/admin/skills`): a skill's `enabled`, `description`, `examples`, `triggers`, `pairs`, `followups`, templates, `maxSteps`; a tool's `enabled` and `timeoutMs`; the rest read-only.
-  - `Versions`: list newest first with version 0 `từ code` / `from code`; `Roll back` and `Đặt lại theo code` / `Reset to code` (each one click, no confirm), compare two versions side by side.
+  - `Versions`: list newest first with version 0 `từ code` / `from code`; the `Đang dùng` / `In use` chip marks the version `activeVersion` names (0 when no saved version is active); `Roll back` and `Đặt lại theo code` / `Reset to code` (each one click, no confirm), compare two versions side by side.
   - `Save dialog` (for an edit of text; turning a skill or tool on or off asks for no note and shows no warning): optional note and the warning `Prompt và kỹ năng thường được kiểm tra bằng bộ eval trước khi đổi (docs/07 §7.9.6); lưu ở đây bỏ qua bước đó.` / `Prompts and skills are normally checked with the skill eval before a change; saving here skips it.` A bad draft → 422 `CONFIG_INVALID` with the reason, nothing saved; agent down → 503 `AGENT_UNAVAILABLE`.
-  - `Going live`: within 60 s the agent reloads active versions; the next trace's `Config used` shows the new version.
+  - `Going live`: within 60 s the agent reloads when its set of active `(kind, key, version)` rows changes (a save, a roll back or a reset); the next trace's `Config used` shows the new version.
 - **User Navigation Path:**
   1. Sign in as an admin → click navigation link `Prompts` or `Skills & tools` (common:nav.adminPrompts, nav.adminSkills), or open `/admin/prompts`, `/admin/skills`
   2. Pick a key (for example `generate_answer.vi`), edit, click the save button → the dialog with the warning → confirm
@@ -1258,8 +1258,8 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - Routes: `/admin/prompts`, `/admin/skills` (`?key=` and `?version=` select one; the `Config used` links of a trace point here)
   - Container: heading level 1 `Prompts`, `Skills & tools`; the editor field labelled (vi: builder; en `Text` for a prompt)
   - Primary actions: buttons `Roll back`, `Đặt lại theo code` / `Reset to code`, the save button; dialog labelled by its title, warning tied by `aria-describedby`
-  - State indicators: `role="alert"` Alert with the `CONFIG_INVALID` reason; snackbar naming the version now live; an `active` chip on one version
-- **Verification / Triage Notes:** Needs the agent up (a save goes through it). Edit `generate_answer.vi`, save: version 1 active, the next trace shows `prompt:generate_answer.vi: 1` within 60 s; roll back: 0. A prompt without its `[[f1]]` placeholder, or a skill with a bad field, is refused with 422 `CONFIG_INVALID`. Turning a skill off removes it from the scored skills of new traces.
+  - State indicators: `role="alert"` Alert with the `CONFIG_INVALID` reason; snackbar naming the version now live; an `Đang dùng` / `In use` chip on one version
+- **Verification / Triage Notes:** Needs the agent up (a save goes through it). Edit `generate_answer.vi`, save: version 1 active, the next trace shows `prompt:generate_answer.vi: 1` within 60 s; roll back: 0 within 60 s, and a reset the same. A prompt without its `[[f1]]` placeholder, or a skill with a bad field, is refused with 422 `CONFIG_INVALID`. Turning a skill off removes it from the scored skills of new traces.
 
 ## Telegram bot
 - **ID:** `bot-telegram`

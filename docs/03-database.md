@@ -564,7 +564,7 @@ Three new collections, not built yet. Design: [§2.13](02-features.md#213-admin-
 | Collection | One row per | Written by | Read by | Indexes | Removed by |
 |---|---|---|---|---|---|
 | `turnTraces` | agent request: every `/v1/turn`, `/v1/receipt` and category suggestion; or a **stub** when Express got no answer from the agent | the agent service when the request ends; Express inserts the stubs | Express (`/api/admin/traces`, `errors`), admins only | `createdAt`; `{ status: 1, createdAt: -1 }`; `{ userId: 1, createdAt: -1 }`; `{ channel: 1, threadKey: 1, createdAt: 1 }`; `requestId`; `turnId` | **no TTL**; the size cap `TRACE_MAX_MB` deletes the oldest rows |
-| `agentConfigVersions` | saved version of a prompt, a skill or a tool | the agent service only, through `POST /v1/config` (save) and `POST /v1/config/activate` (roll back, reset to 0); on start it also writes the `version: 0` row of each prompt file, skill and tool whose text changed | Express (history, compare, and the agent's own 60 s reload) | `{ kind: 1, key: 1 }` **unique, partial** on `active: true` (one active version per key); `{ kind: 1, key: 1, version: 1 }` **unique** | never (a roll back only moves `active`) |
+| `agentConfigVersions` | saved version of a prompt, a skill or a tool | the agent service only, through `POST /v1/config` (save) and `POST /v1/config/activate` (roll back, reset to 0); on start it also writes (or replaces) the `version: 0` row of each prompt file, skill and tool whose text changed | Express (history, compare, and the agent's own 60 s reload) | `{ kind: 1, key: 1 }` **unique, partial** on `active: true` (one active version per key); `{ kind: 1, key: 1, version: 1 }` **unique** | never (a roll back only moves `active`) |
 | `agentHealthChecks` | check of `monitor`, every 60 s | the `monitor` service, with the agent's MongoDB user | Express (`/api/admin/health`) | TTL on `at` | **TTL** 30 days |
 
 **`turnTraces`** (shared like `pendingActions`: the agent inserts, Express inserts stubs and reads; Express writes no `agent*` collection beyond the `clearedAt` it already sets on `agentTurns`, and `turnTraces` has no `agent` prefix). The `sochitieu_agent` role has `find`, `insert` and `remove` on it plus `collStats`; the app user inserts stubs and reads.
@@ -572,16 +572,16 @@ Three new collections, not built yet. Design: [§2.13](02-features.md#213-admin-
 | Field | Type | Notes |
 |---|---|---|
 | `turnId` | String \| null | the agent's own uuid, the id its log lines print; null in a stub trace (Express never saw it) |
-| `requestId` | String | Express's idempotency id, the one `agentTurns` stores (unique per user); the only id a stub trace carries |
+| `requestId` | String \| null | the id Express sends on every agent call: a turn's idempotency id, the one `agentTurns` stores (unique per user), or, for `/v1/receipt` and a category suggestion, a uuid Express makes (an optional field of those requests; null only if a caller sent none). A stub trace carries it too |
 | `kind` | String | `turn` \| `receipt` \| `categorize` |
 | `trigger`, `channel`, `threadKey`, `language` | String \| null | as in `agentTurns`; null for a receipt or a category suggestion, whose requests have none of them |
 | `userId` | ObjectId → User | the admin's session view lists only this user's turns in a thread |
-| `route` | String | `rules` \| `model` |
-| `skillCode` | String \| null | |
-| `retrieval` | String | `direct` \| `choose` \| `none` |
+| `route` | String \| null | `rules` \| `model`; null on a stub |
+| `skillCode` | String \| null | null on a stub |
+| `retrieval` | String \| null | `direct` \| `choose` \| `none`; null on a stub |
 | `model` | String \| null | |
 | `promptTokens`, `completionTokens`, `ms` | Number (int) | `ms` is the total |
-| `status` | String | `ok`, or the error code the request ended with (`AGENT_UNAVAILABLE`, `AGENT_BUSY`, `DUPLICATE`, `RATE_LIMITED`, `VALIDATION_ERROR`, `INTERNAL`, …) |
+| `status` | String | `ok`, or the error code the request ended with (`AGENT_UNAVAILABLE`, `AGENT_BUSY`, `DUPLICATE`, `RATE_LIMITED`, `INTERNAL`, …; never `VALIDATION_ERROR`: a 422 leaves no agent row and the stub carries `AGENT_UNAVAILABLE`) |
 | `reason` | String \| null | the error class or a short word (`TypeError`, `TimeoutError`, `status 502`) |
 | `degraded` | `[{ node, reason }]` | a span failed while the request still answered |
 | `configVersions` | Object | `{ "prompt:generate_answer.vi": 3, "skill:so_du_vi": 0, … }`; 0 = from code. Prompts and skills only: a tool's `enabled` and `timeoutMs` are versioned too but act on the whole service, and `toolCalls` already shows which tools ran |
@@ -597,8 +597,8 @@ Three new collections, not built yet. Design: [§2.13](02-features.md#213-admin-
 
 **`agentConfigVersions`**: `{ kind, key, version, body, active, note, authorId, createdAt }`.
 - `kind` is `prompt` \| `skill` \| `tool`; `key` is the prompt file (`generate_answer.vi`), the skill `code` or the tool name; `version` counts up per `(kind, key)`; `body` is the full text or object; `note` is the admin's note; `authorId` → User.
-- The files in the repo are **version 0, "from code"**, used whenever no saved version is active, so an empty collection behaves as today. So that Express can show it (Express reads Mongo only), the agent writes on start, when the text changed, the `version: 0` row of each prompt file (its text), each skill (its editable fields from the YAML: `enabled`, `description`, `examples`, `triggers`, `pairs`, `followups`, the vi and en templates, `maxSteps`) and each tool (`enabled`, `timeoutMs`, from the registry); a version-0 row is never `active`. `agentSkills` does not hold templates, so this row is where the page reads them from. Each save inserts a row and makes it the active one; roll back or reset to 0 only changes `active` (through `POST /v1/config/activate`). Nothing is deleted.
-- The agent reads the newest `createdAt` every 60 s to know when to reload.
+- The files in the repo are **version 0, "from code"**, used whenever no saved version is active, so an empty collection behaves as today. So that Express can show it (Express reads Mongo only), the agent writes on start, or replaces when the text changed (`(kind, key, version)` is unique, so the row is replaced, not added), the `version: 0` row of each prompt file (its text), each skill (its editable fields from the YAML: `enabled`, `description`, `examples`, `triggers`, `pairs`, `followups`, the vi and en templates, `maxSteps`) and each tool (`enabled`, `timeoutMs`, from the registry); a version-0 row is never `active`, so the API computes `activeVersion` per key (0 when no saved version is active). `agentSkills` does not hold templates, so this row is where the page reads them from. `agentSkills.version` and `agentTools.version` (existing fields) are unrelated to this version number. Each save inserts a row and makes it the active one; roll back or reset to 0 only changes `active` (through `POST /v1/config/activate`). Nothing is deleted.
+- Every 60 s the agent reads the active rows (`find({active: true}, {kind, key, version})`, a few dozen) and reloads when that set of `(kind, key, version)` differs from the one it loaded: a save, a roll back and a reset all change it, so none needs a new row or a timestamp.
 
 **`agentHealthChecks`**: `{ at, parts, ms, healed? }`, with `parts: { agentPublic, agentLocal, express, mongo, vllm, embedder }`, each `ok` \| `down` \| `unknown`: `down` when the check answered with an error, was refused or timed out (2 s); `unknown` when it could not be checked because a part it depends on is down (vLLM and the embedder when the agent is down), or when `/api/health/agent` answers `not_configured` (`agentPublic`). The TTL index is on `at`, 30 days. `healed` is the time the tunnel heal ran: the heal script appends it to a state file, `monitor` (state dir bind-mounted read-only) copies the newest time it has not recorded yet into its next row (§6.13 of [06-deployment.md](06-deployment.md)). No user data.
 
