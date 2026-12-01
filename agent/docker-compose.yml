@@ -1,4 +1,4 @@
-# The agent service, its tunnel and vLLM on the GPU host (runbook: docs/06 §6.13). All three use the host network and listen on
+# The agent service, its tunnel, vLLM and `monitor` on the GPU host (runbook: docs/06 §6.13). All four use the host network and listen on
 # loopback only, so no port is published. The agent does not need vLLM to start or to answer (a stopped model only means the rules answer).
 name: sochitieu-agent
 
@@ -70,6 +70,29 @@ services:
     network_mode: host
     command: ["tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:8310"] # the agent only; vLLM is never exposed
     read_only: true # a quick tunnel keeps no file; /tmp is there in case cloudflared wants one
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  monitor:
+    # docs/02 §2.13.5: every 60 s it checks the agent as users reach it (<PROD_URL>/api/health/agent), Express and MongoDB (<PROD_URL>/api/health) and the agent, vLLM and the
+    # embedder here on loopback, and writes one row to agentHealthChecks. The agent image, so no second build; no GPU, no tunnel URL (it never needs it), no Docker socket and no
+    # AGENT_SECRET: it gets only the variables below, from agent/.env (an unset one makes it stop with a message that names it, and leaves the other services alone).
+    build: .
+    image: sochitieu/agent:local
+    command: ["python", "-m", "agent.monitor"]
+    network_mode: host
+    environment:
+      MONGODB_URI_AGENT: ${MONGODB_URI_AGENT:-}
+      PROD_URL: ${PROD_URL:-}
+      AGENT_LOCAL_PORT: ${AGENT_LOCAL_PORT:-8310}
+      HEAL_STATE_DIR: /state
+    volumes:
+      # The heal script's state directory (tools/heal-agent-tunnel.sh), read-only: monitor copies the newest heal time it has not recorded into its next row. Create it
+      # first (mkdir -p), or Docker makes it as root and the script cannot write there.
+      - ${HEAL_STATE_DIR_ON_HOST:-${HOME}/.local/state/sochitieu-agent}:/state:ro
+    read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
