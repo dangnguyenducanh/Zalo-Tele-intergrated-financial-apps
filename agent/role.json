@@ -9,6 +9,7 @@
       "collections": ["agentSkills", "agentTools", "agentTurns", "agentMemory", "agentCategoryVectors", "receiptReads"]
     },
     { "actions": ["find", "insert", "remove", "collStats"], "collections": ["turnTraces"] },
-    { "actions": ["insert"], "collections": ["agentHealthChecks"] }
+    { "actions": ["insert"], "collections": ["agentHealthChecks"] },
+    { "actions": ["find", "insert", "update"], "collections": ["agentConfigVersions"] }
   ]
 }

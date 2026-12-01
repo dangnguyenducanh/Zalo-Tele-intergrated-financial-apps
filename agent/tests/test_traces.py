@@ -232,14 +232,14 @@ def test_a_part_that_failed_while_the_request_still_answered_is_degraded_and_the
 # ---- TC-F16-08: the header ----
 
 def test_the_header_of_a_turn_row(desk, agent_db):
-    """TC-F16-08 turnId is the id the log lines print (the X-Request-Id), requestId the one Express sent, with kind, route, retrieval, ms, bytes and configVersions (empty until T86); the bearer secret is nowhere in the row"""
+    """TC-F16-08 turnId is the id the log lines print (the X-Request-Id), requestId the one Express sent, with kind, route, retrieval, ms, bytes and configVersions (the skill that answered, 0 = from code: T86); the bearer secret is nowhere in the row"""
     response = ask(desk.client, desk.auth, desk.user, text='tháng này thu bao nhiêu?', requestId='head-1', threadKey='web')
     body = response.json()
     row = trace_of(agent_db, 'head-1')
     assert row['turnId'] == response.headers['X-Request-Id'] and row['requestId'] == 'head-1'
     assert (row['kind'], row['trigger'], row['channel'], row['threadKey'], row['language'], row['userId']) == ('turn', 'chat', 'web', 'web', 'vi', desk.user)
     assert (row['route'], row['skillCode'], row['retrieval'], row['model'], row['status'], row['reason'], row['degraded']) == ('rules', 'thu_chi_ky', 'direct', None, 'ok', None, [])
-    assert (row['promptTokens'], row['completionTokens'], row['configVersions'], row['actionId']) == (0, 0, {}, None)
+    assert (row['promptTokens'], row['completionTokens'], row['configVersions'], row['actionId']) == (0, 0, {'skill:thu_chi_ky': 0}, None)
     assert isinstance(row['ms'], int) and row['ms'] >= 0 and row['createdAt'] == NOW
     assert isinstance(row['bytes'], int) and abs(row['bytes'] - len(bson.encode({key: one for key, one in row.items() if key not in ('_id', 'bytes')}))) < 32  # the size of the row, for the cap
     assert row['request']['text'] == 'tháng này thu bao nhiêu?' and row['request']['requestId'] == 'head-1' and row['response']['text'] == body['text']
