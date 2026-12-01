@@ -1,0 +1,228 @@
+{
+  "retry": "Thử lại",
+  "copy": "Sao chép",
+  "copied": "Đã sao chép",
+  "copyFailed": "Không sao chép được",
+  "traces": {
+    "title": "Trace",
+    "intro": "Mỗi lần trợ lý được gọi để trả lời một câu hỏi, đọc một ảnh hoá đơn hay gợi ý một danh mục đều để lại một trace. Chỉ quản trị viên xem được, kèm nội dung câu hỏi và câu trả lời.",
+    "filters": {
+      "label": "Bộ lọc trace",
+      "from": "Từ ngày",
+      "to": "Đến ngày",
+      "channel": "Kênh",
+      "email": "Email người dùng",
+      "kind": "Loại",
+      "route": "Cách trả lời",
+      "skill": "Kỹ năng",
+      "status": "Trạng thái",
+      "reason": "Lý do lỗi",
+      "node": "Bước bị lỗi",
+      "q": "Chữ trong câu hỏi",
+      "all": "Tất cả",
+      "apply": "Lọc",
+      "clear": "Xoá bộ lọc"
+    },
+    "kinds": {
+      "turn": "Câu hỏi",
+      "receipt": "Ảnh hoá đơn",
+      "categorize": "Gợi ý danh mục"
+    },
+    "routes": {
+      "rules": "Theo quy tắc",
+      "model": "Có dùng mô hình"
+    },
+    "channels": {
+      "web": "Web",
+      "telegram": "Telegram",
+      "zalo": "Zalo",
+      "whatsapp": "WhatsApp"
+    },
+    "storage": "Trace đang dùng {{used}} / {{max}} MB, cũ nhất {{oldest}}",
+    "storageEmpty": "Trace đang dùng {{used}} / {{max}} MB, chưa có trace nào",
+    "caption": "Số trace tìm thấy: {{count}}",
+    "empty": "Không có trace nào khớp với bộ lọc.",
+    "receiptPhoto": "Ảnh hoá đơn",
+    "noQuestion": "(không có chữ)",
+    "columns": {
+      "time": "Thời gian",
+      "question": "Câu hỏi",
+      "user": "Người dùng",
+      "channel": "Kênh",
+      "skill": "Kỹ năng",
+      "status": "Trạng thái",
+      "ms": "Thời gian xử lý",
+      "tokens": "Token"
+    },
+    "status": {
+      "ok": "ok",
+      "partial": "partial"
+    },
+    "slow": "chậm",
+    "ms": "{{ms}} ms",
+    "tokens": "{{prompt}} + {{completion}}",
+    "none": "–",
+    "open": "Mở trace",
+    "back": "Về danh sách",
+    "notFound": "Không tìm thấy trace này.",
+    "loadError": "Không tải được trace.",
+    "pagination": {
+      "page": "Trang {{page}}",
+      "first": "Trang đầu",
+      "last": "Trang cuối",
+      "next": "Trang sau",
+      "previous": "Trang trước"
+    },
+    "detail": {
+      "title": "Chi tiết trace",
+      "header": "Thông tin chung",
+      "time": "Thời gian",
+      "user": "Người dùng",
+      "channel": "Kênh",
+      "thread": "Cuộc trò chuyện",
+      "language": "Ngôn ngữ",
+      "kind": "Loại",
+      "route": "Cách trả lời",
+      "skill": "Kỹ năng",
+      "model": "Mô hình",
+      "latency": "Độ trễ",
+      "tokens": "Token (hỏi + trả lời)",
+      "status": "Trạng thái",
+      "reason": "Lý do",
+      "turnId": "Mã lượt",
+      "requestId": "Mã yêu cầu",
+      "degraded": "Phần bị lỗi nhưng vẫn trả lời được",
+      "noSpans": "Trace này không có bước nào: yêu cầu không tới được trợ lý, hoặc bị từ chối trước khi chạy.",
+      "timeline": "Các bước theo thời gian",
+      "configUsed": "Cấu hình đã dùng",
+      "configNone": "Chưa có phiên bản nào được lưu: dùng bản trong mã.",
+      "fromCode": "từ code",
+      "version": "v{{version}}",
+      "spans": "Các bước",
+      "spanStatus": {
+        "ok": "ok",
+        "degraded": "một phần lỗi",
+        "error": "lỗi"
+      },
+      "emptyTab": "Bước này không ghi lại gì thêm."
+    },
+    "tabs": {
+      "label": "Nội dung của bước {{node}}",
+      "input": "Input",
+      "output": "Output",
+      "prompt": "Prompt",
+      "retrieval": "Retrieval",
+      "tools": "Tools"
+    },
+    "box": {
+      "label": "{{part}} của {{node}}",
+      "copy": "Sao chép {{part}} của {{node}}",
+      "truncated": "đã cắt",
+      "empty": "(trống)"
+    },
+    "prompt": {
+      "call": "Lần hỏi mô hình {{n}}: {{schema}}",
+      "system": "system",
+      "user": "user",
+      "raw": "Mô hình trả lời",
+      "tokens": "{{prompt}} + {{completion}} token",
+      "failed": "Lần này lỗi: {{reason}}"
+    },
+    "tools": {
+      "ok": "xong",
+      "failed": "lỗi",
+      "args": "Tham số",
+      "summary": "Kết quả"
+    },
+    "routing": {
+      "title": "Chọn kỹ năng",
+      "table": "Điểm của từng kỹ năng",
+      "skill": "Kỹ năng",
+      "cosine": "Cosine",
+      "cosineRank": "Hạng cosine",
+      "words": "Từ khớp",
+      "decisive": "Quyết định",
+      "wordRank": "Hạng từ",
+      "score": "Điểm",
+      "rank": "Hạng",
+      "selected": "Chọn / lý do",
+      "chosen": "Đã chọn",
+      "yes": "có",
+      "no": "không",
+      "decision": "Quyết định",
+      "retrieval": "Kết quả tìm",
+      "reason": "Lý do",
+      "followed": "Sau đó",
+      "embedMs": "Thời gian tạo vector",
+      "rankMs": "Thời gian xếp hạng",
+      "none": "Không có kỹ năng nào có điểm.",
+      "memory": "Ghi nhớ khớp với câu hỏi",
+      "memoryNone": "Không có ghi nhớ nào khớp.",
+      "choice": "Mô hình chọn",
+      "options": "Các lựa chọn đưa cho mô hình",
+      "picked": "Mô hình chọn",
+      "arguments": "Tham số mô hình điền",
+      "retrievals": {
+        "direct": "chọn thẳng",
+        "choose": "cần chọn",
+        "none": "không khớp"
+      },
+      "noPick": "Mô hình không chọn được: gọi lỗi, hoặc câu trả lời không dùng được. Quy tắc trả lời thay."
+    },
+    "panel": {
+      "label": "Câu hỏi và câu trả lời",
+      "tabs": {
+        "label": "Lượt hỏi đáp",
+        "chat": "Chat",
+        "request": "Request",
+        "actions": "Actions",
+        "session": "Session"
+      },
+      "thisTurn": "Lượt này",
+      "asked": "Câu hỏi của người dùng",
+      "noQuestion": "Lượt này không có câu hỏi bằng chữ.",
+      "reply": "Trợ lý trả lời",
+      "noReply": "Trợ lý không trả lời được lượt này.",
+      "facts": "Số liệu",
+      "followups": "Gợi ý tiếp",
+      "card": "Thẻ kèm theo",
+      "askBackOptions": "Các lựa chọn hỏi lại",
+      "request": "Request",
+      "response": "Response",
+      "stubResponse": "Không có câu trả lời của trợ lý: {{code}} ({{reason}})",
+      "actions": {
+        "decision": "Quyết định",
+        "byRules": "Chọn bằng quy tắc",
+        "bySkill": "Kỹ năng {{skill}}",
+        "byModel": "Mô hình chọn {{pick}}",
+        "toolCalls": "Công cụ đã chạy",
+        "noToolCalls": "Lượt này không chạy công cụ nào.",
+        "results": "Dữ liệu đưa cho bước trả lời",
+        "noResults": "Không có dữ liệu nào được đưa cho bước trả lời.",
+        "action": "Thẻ xác nhận",
+        "noAction": "Lượt này không tạo hay trả lời thẻ xác nhận nào.",
+        "kind": "Loại",
+        "state": "Trạng thái",
+        "states": {
+          "proposed": "đã đề xuất",
+          "confirmed": "đã đồng ý",
+          "cancelled": "đã huỷ",
+          "expired": "hết hạn"
+        },
+        "result": "Kết quả",
+        "confirmTrace": "Xem trace của lượt xác nhận",
+        "proposalTrace": "Xem trace của lượt đề xuất",
+        "routing": "Bảng điểm kỹ năng nằm ở bước find_skills, thẻ Retrieval."
+      },
+      "session": {
+        "title": "Các lượt trong cùng cuộc trò chuyện",
+        "caption": "Số lượt: {{count}}",
+        "empty": "Không có lượt nào khác.",
+        "current": "lượt đang xem",
+        "open": "Mở trace lúc {{time}}",
+        "confirm": "(trả lời một thẻ xác nhận)"
+      },
+      "node": "lượt này"
+    }
+  }
+}

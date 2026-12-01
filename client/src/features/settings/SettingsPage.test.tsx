@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, expect, test } from 'vitest';
+import i18n from '@/i18n';
 import { fake, LAN, PASSWORD, resetFake, server } from '@/test/fakeApi';
 import { renderApp } from '@/test/renderApp';
 import { describeDevice } from './device';
@@ -345,7 +346,8 @@ test('TC-F14-152 reminder: when the save fails the old choice stays, an error sh
 });
 
 // T64 (docs/05 §5.10.4): the "Trợ lý" switch, `assistantOn` (on by default), saved at once with PATCH /users/me like the reminder choice.
-const PRIVACY_VI = 'Câu hỏi được trả lời trên máy chủ của Sổ chi tiêu, không gửi cho bên thứ ba.';
+const PRIVACY_VI = 'Câu hỏi được trả lời trên máy chủ của Sổ chi tiêu, không gửi cho bên thứ ba. Quản trị viên có thể xem lại câu hỏi và câu trả lời để sửa lỗi.'; // docs/02 §2.13.6
+const PRIVACY_EN = "Questions are answered on Sổ chi tiêu's own server and never sent to a third party. Admins may review questions and answers to fix problems.";
 
 test('TC-F14-227 "Trợ lý": a switch that starts on, is read together with its privacy line, saves at once as { assistantOn } alone, and shows the saved value on the next visit', async () => {
   const user = userEvent.setup();
@@ -374,7 +376,21 @@ test('TC-F14-227 "Trợ lý" in English, and an account that has no assistantOn 
   renderApp('/settings');
   const toggle = await screen.findByRole('switch', { name: 'Assistant' });
   expect(toggle).toBeChecked();
-  expect(toggle).toHaveAccessibleDescription("Questions are answered on Sổ chi tiêu's own server and never sent to a third party.");
+  expect(toggle).toHaveAccessibleDescription(PRIVACY_EN);
+});
+
+test('TC-F16-22 the line under the "Trợ lý" switch says that admins may review questions and answers, in Vietnamese and in English, and stays tied to the switch', async () => {
+  const first = renderApp('/settings');
+  const toggle = await screen.findByRole('switch', { name: 'Trợ lý' });
+  expect(toggle).toHaveAccessibleDescription(PRIVACY_VI);
+  expect(screen.getByText(PRIVACY_VI)).toBeInTheDocument();
+  first.unmount();
+
+  resetFake({ ...LAN, language: 'en' }, true);
+  await i18n.changeLanguage('en');
+  renderApp('/settings');
+  expect(await screen.findByRole('switch', { name: 'Assistant' })).toHaveAccessibleDescription(PRIVACY_EN);
+  expect(screen.getByText(PRIVACY_EN)).toBeInTheDocument();
 });
 
 test('TC-F14-227 "Trợ lý": when the save fails the switch goes back to the saved value with an error, and the next try works', async () => {

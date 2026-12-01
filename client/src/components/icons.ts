@@ -1,5 +1,6 @@
 // The app's line icons (Lucide, ISC), imported one file each so a page loads only the icons it uses
 // (the package root re-exports all ~1,600, which also slows every unit test's first render).
+export { default as Activity } from 'lucide-react/icons/activity';
 export { default as Check } from 'lucide-react/icons/check';
 export { default as ChevronDown } from 'lucide-react/icons/chevron-down';
 export { default as ChevronLeft } from 'lucide-react/icons/chevron-left';

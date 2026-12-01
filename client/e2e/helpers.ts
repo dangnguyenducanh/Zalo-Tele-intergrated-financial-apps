@@ -9,6 +9,9 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
 export const PASSWORD = 'secret123';
 
+// The admin account the E2E server seeds (server/test/helpers/e2e-server.js), for the specs that need /admin/*.
+export const E2E_ADMIN = { email: 'e2e-admin@example.com', password: PASSWORD };
+
 // "YYYY-MM-DD" in Vietnam time, the day the app treats as today.
 export const TODAY = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
 

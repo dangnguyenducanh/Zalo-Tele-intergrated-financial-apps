@@ -47,7 +47,7 @@
     "title": "Trợ lý",
     "intro": "Bật để trợ lý dùng mô hình AI khi trả lời câu hỏi của bạn. Tắt thì trợ lý vẫn trả lời, nhưng chỉ theo mẫu có sẵn.",
     "label": "Trợ lý",
-    "privacy": "Câu hỏi được trả lời trên máy chủ của Sổ chi tiêu, không gửi cho bên thứ ba.",
+    "privacy": "Câu hỏi được trả lời trên máy chủ của Sổ chi tiêu, không gửi cho bên thứ ba. Quản trị viên có thể xem lại câu hỏi và câu trả lời để sửa lỗi.",
     "saved": "Đã lưu cài đặt Trợ lý"
   },
   "password": {
