@@ -132,6 +132,29 @@ async function vllmDown() {
   return down;
 }
 
+// GET <AGENT_URL>/health with a 2 s timeout, read the way the health pages do (docs/02 §2.13.5): the agent is `ok` when /health answers 200 with the agent's JSON (an error status, a
+// refused connection, a timeout, a stale URL and an error page from the tunnel are all `down`), `vllm` and `embedder` are the fields it returns (`ok` | `down`, else `unknown`), and with the
+// agent down they are `unknown`: they could not be checked. With AGENT_URL unset: `not_configured`. No secret is sent (/health is open) and nothing of the answer is kept.
+export async function probeAgent() {
+  if (!env.AGENT_URL) return { agent: 'not_configured', vllm: 'unknown', embedder: 'unknown' };
+  const down = { agent: 'down', vllm: 'unknown', embedder: 'unknown' };
+  try {
+    const res = await fetch(`${env.AGENT_URL.replace(/\/$/, '')}/health`, { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) }); // the signal also covers reading the body
+    const body = res.ok ? await res.json().catch(() => null) : null;
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) return down;
+    const part = (value) => (value === 'ok' || value === 'down' ? value : 'unknown');
+    return { agent: 'ok', vllm: part(body.vllm), embedder: part(body.embedder) };
+  } catch {
+    return down;
+  }
+}
+
+// GET /health/agent (public): only {agent, vllm}, no detail, no URL, no secret; `{agent: 'not_configured'}` with AGENT_URL unset.
+export async function agentHealth() {
+  const { agent, vllm } = await probeAgent();
+  return agent === 'not_configured' ? { agent } : { agent, vllm };
+}
+
 // `ai.on` of GET /assistant/thread: would a question of this user's, asked on the web now, reach the model? The gate as a turn works it out, with an agent
 // service to run it on, and vLLM not known to be down.
 export async function modelOn(userId) {

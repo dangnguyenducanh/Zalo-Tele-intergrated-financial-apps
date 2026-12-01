@@ -31,3 +31,14 @@ export const mailRateLimit = rateLimit({
     next(new AppError(429, 'RATE_LIMITED', 'Too many code emails, please try again later', { retryAfter }));
   },
 });
+
+// GET /api/health/agent is public (docs/04 §4.4): `monitor` on the GPU host calls it once a minute, and each call makes Express call the agent. Its own limit, not authRateLimit
+// (a spent login limit must not blind the monitor, and the other way round): 120 calls a minute per IP, so monitor's one call a minute and any burst of a person always pass.
+// ponytail: in each instance's memory, best-effort like authRateLimit.
+export const agentHealthRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (req, res, next) => next(new AppError(429, 'RATE_LIMITED', 'Too many requests, please try again later')),
+});

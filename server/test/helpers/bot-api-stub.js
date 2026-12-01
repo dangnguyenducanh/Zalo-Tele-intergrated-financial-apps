@@ -13,7 +13,7 @@ import { Category } from '../../src/models/Category.js';
 import { PendingAction } from '../../src/models/PendingAction.js';
 import { Transaction } from '../../src/models/Transaction.js';
 import { TurnTrace } from '../../src/models/TurnTrace.js';
-import { AGENT_SECRET, AGENT_URL } from './agent-stub.js';
+import { AGENT_SECRET, AGENT_URL, healthAnswer } from './agent-stub.js';
 
 // The one admin account of the E2E server (server/test/helpers/e2e-server.js seeds it); the specs for /admin/* log in with it.
 export const E2E_ADMIN = { email: 'e2e-admin@example.com', password: 'secret123' };
@@ -219,6 +219,8 @@ export function stubOutboundHttp() {
     http.post('https://bot-api.zaloplatforms.com/:bot/:method', answer('zalo')),
     http.post('https://graph.facebook.com/:version/:phoneNumberId/messages', answerWhatsApp),
     http.post(`${AGENT_URL}/v1/turn`, answerTurn),
+    // The agent's open /health (docs/02 §2.13.5): the live check of /admin/health and GET /api/health/agent. Up here; the pages' history comes from the rows e2e-server.js writes.
+    http.get(`${AGENT_URL}/health`, () => HttpResponse.json(healthAnswer())),
     // Anything else: this machine passes through (the KIE service runs on 127.0.0.1), any other host fails
     // with a network error, so the caller's fetch throws and the reason is in the server log.
     http.all('*', ({ request }) => {

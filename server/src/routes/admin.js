@@ -6,6 +6,8 @@ import {
   createTemplate,
   deleteTemplate,
   getAssistantSwitch,
+  getErrors,
+  getHealth,
   getTrace,
   getTraceSession,
   listTemplates,
@@ -52,6 +54,10 @@ const tracesQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
 });
 const traceId = z.string().regex(/^[0-9a-f]{24}$/i);
+// GET /admin/errors range (docs/04 §4.4): both optional, a range that ends before it starts is refused.
+const errorsQuery = z
+  .object({ from: z.coerce.date().optional(), to: z.coerce.date().optional() })
+  .refine((range) => !range.from || !range.to || range.from <= range.to, { message: 'from must not be after to', path: ['from'] });
 
 const type = z.enum(['expense', 'income']);
 const name = z.string().trim().min(1).max(40);
@@ -110,6 +116,15 @@ router.get('/traces/:id', async (req, res) => {
 // The other turns of the same user in the same channel and thread (never another user's).
 router.get('/traces/:id/session', async (req, res) => {
   res.json(await getTraceSession(traceId.parse(req.params.id)));
+});
+
+// Failed requests grouped by cause, and the health of every part with its history (docs/02 §2.13.3). Admins only, like every route here.
+router.get('/errors', async (req, res) => {
+  res.json(await getErrors(errorsQuery.parse(req.query)));
+});
+
+router.get('/health', async (req, res) => {
+  res.json(await getHealth());
 });
 
 // "Chạy ngay" (docs/02 §2.11.2): the daily cron's loop, run now. Crons don't fire locally, and the demo needs it. A second press sends nothing again.

@@ -26,4 +26,17 @@ installMailStub((await import('../../src/services/mail.js')).setMailSender);
 // It logs in with E2E_ADMIN (client/e2e/helpers.ts) and, like every account, is made fresh with the in-memory database.
 await (await import('../../src/config/db.js')).connectDb();
 await (await import('../../src/services/users.js')).seedUsers({ SEED_ADMIN_EMAIL: E2E_ADMIN.email, SEED_ADMIN_PASSWORD: E2E_ADMIN.password });
+// What `monitor` on the GPU host would have written (docs/02 §2.13.5), so /admin/health has a history: three hours of one row a minute with a 20-minute dip of the public address an hour ago
+// (the tunnel dying: the agent itself stayed fine), then a row every 20 s while the server runs, so the page shows no "no data" banner. Express never writes this collection.
+const checks = (await import('mongoose')).default.connection.collection('agentHealthChecks');
+const checkRow = (at) => ({ at: new Date(at), parts: { agentPublic: 'ok', agentLocal: 'ok', express: 'ok', mongo: 'ok', vllm: 'ok', embedder: 'ok' }, ms: 90 });
+const startedAt = Date.now();
+await checks.insertMany(
+  Array.from({ length: 180 }, (_, i) => {
+    const at = startedAt - (180 - i) * 60_000;
+    const dipping = at > startedAt - 80 * 60_000 && at < startedAt - 60 * 60_000;
+    return dipping ? { ...checkRow(at), parts: { ...checkRow(at).parts, agentPublic: 'down' } } : checkRow(at);
+  }),
+);
+setInterval(() => checks.insertOne(checkRow(Date.now())).catch(() => {}), 20_000).unref();
 await import('../../src/local.js'); // imported after MONGODB_URI is set, because env.js reads it on import
