@@ -259,7 +259,7 @@ What WhatsApp changes in §3.3. It adds no collection and no index. The enums ab
 Mostly not built yet. It lists what docs/02 §2.11 adds to §3.3; as each part is built, its change moves into §3.3 and is removed here. **Built by T44 (the agent service scaffold):** the command that creates the agent's collections, their indexes and the `usersForAgent` view (`python -m agent.setup`, below), and the agent's MongoDB role (`agent/role.json`); the rows themselves are written by the cards that follow. The questions, receipt reading and category suggestions run in the **agent service** (Python, FastAPI + LangGraph) on the GPU host, next to vLLM serving Qwen3.5-2B (§2.11.4); the backend side is in [04-backend.md §4.11](04-backend.md). Where a shape is not named in §2.11, this section says so or leaves it to the builder.
 
 Two rules shape every row below:
-- **Writes stay in Express.** The agent service writes only its own collections (`agentSkills`, `agentTools`, `agentTurns`, `agentMemory`, `agentCategoryVectors`, `receiptReads`) and inserts proposals into `pendingActions`. Every money write (a confirmed action card, a receipt draft, a category move, an A7 keyword) is done by Express through the same services as the web.
+- **Writes stay in Express.** The agent service writes only its own collections (`agentSkills`, `agentTools`, `agentTurns`, `agentMemory`, `agentCategoryVectors`, `receiptReads`) and inserts proposals into `pendingActions`. *(Planned, §2.13: also `agentConfigVersions` and `agentHealthChecks`, and the shared `turnTraces`; none of them holds money.)* Every money write (a confirmed action card, a receipt draft, a category move, an A7 keyword) is done by Express through the same services as the web.
 - **Every agent query starts with `{ userId }`** from the request context. Express sends the `userId`; the model never sees or sets it.
 
 ### New collections (planned)
@@ -314,7 +314,7 @@ One row per turn of the graph. It replaces the `askTurns` collection of the earl
 - **Short-term memory.** `load_context` reads the last 6 turns of `(userId, channel, threadKey)` with `clearedAt: null`. §2.11 lists no separate thread collection.
 - **Daily caps come from these rows** (§2.11.4): per user and channel, today's (Vietnam day) questions, the rows with `trigger: 'chat'`: 30 on the web, 20 on Telegram, 10 on Zalo, 5 on WhatsApp. Over the cap, `ingress` answers one line saying so, plus the plain commands. "Xoá" only sets `clearedAt`, so it does not reset the count.
 - **Ask-back.** With the model off, `choose` asks back with numbered options (10 minutes, §2.11.3). §2.11.6's field list has no place for the open options (the earlier plan kept them in `pendingAsk`); where they live is left to the builder.
-- It holds questions about money and their answers, so **admins never see it**, the same rule as for transactions.
+- It holds questions about money and their answers, so **admins never see it**, the same rule as for transactions. (Planned, §2.13: admins read the text of a turn only in `turnTraces`, below.)
 
 #### `agentSkills` (planned)
 
@@ -556,6 +556,55 @@ The role is created in Atlas (Database Access → Custom Roles); the steps are i
 | Category median | per category, the median of the last 90 days of confirmed expenses (A3 unusual rows, A6 draft check, which needs ≥ 5 samples) |
 | Recurring bills | 180 days of confirmed expenses grouped by the note's first 2 words (B3, `detectRecurring()` in `services/recurring.js`, built, T62) |
 | Typed query | `query_transactions` compiles a validated typed query (§2.11.3) to the pipeline in our code, never raw MongoDB from the model; `$limit` comes after totals and shares are computed |
+
+### Admin monitoring collections (planned, §2.13)
+
+Three new collections, not built yet. Design: [§2.13](02-features.md#213-admin-monitoring-traces-errors-health-and-versioned-agent-config-planned), architecture: [01-architecture.md §1.9 "Admin monitoring"](01-architecture.md#admin-monitoring-planned-213). None of them holds password hashes, sessions or tokens.
+
+| Collection | One row per | Written by | Read by | Indexes | Removed by |
+|---|---|---|---|---|---|
+| `turnTraces` | agent request: every `/v1/turn`, `/v1/receipt` and category suggestion; or a **stub** when Express got no answer from the agent | the agent service when the request ends; Express inserts the stubs | Express (`/api/admin/traces`, `errors`), admins only | `createdAt`; `{ status: 1, createdAt: -1 }`; `{ userId: 1, createdAt: -1 }`; `{ channel: 1, threadKey: 1, createdAt: 1 }`; `requestId` | **no TTL**; the size cap `TRACE_MAX_MB` deletes the oldest rows |
+| `agentConfigVersions` | saved version of a prompt, a skill or a tool | the agent service only, through `POST /v1/config` (save) and `POST /v1/config/activate` (roll back, reset to 0); on start it also writes the `version: 0` row of each prompt file whose text changed | Express (history, compare, and the agent's own 60 s reload) | `{ kind: 1, key: 1 }` **unique, partial** on `active: true` (one active version per key); `{ kind: 1, key: 1, version: 1 }` **unique** | never (a roll back only moves `active`) |
+| `agentHealthChecks` | check of `monitor`, every 60 s | the `monitor` service, with the agent's MongoDB user | Express (`/api/admin/health`) | TTL on `at` | **TTL** 30 days |
+
+**`turnTraces`** (shared like `pendingActions`: the agent inserts, Express inserts stubs and reads; Express writes no `agent*` collection beyond the `clearedAt` it already sets on `agentTurns`, and `turnTraces` has no `agent` prefix). The `sochitieu_agent` role has `find`, `insert` and `remove` on it plus `collStats`; the app user inserts stubs and reads.
+
+| Field | Type | Notes |
+|---|---|---|
+| `requestId` | String | the turn id the logs already print |
+| `kind` | String | `turn` \| `receipt` \| `categorize` |
+| `trigger`, `channel`, `threadKey`, `language` | String | as in `agentTurns` |
+| `userId` | ObjectId → User | the admin's session view lists only this user's turns in a thread |
+| `route` | String | `rules` \| `model` |
+| `skillCode` | String \| null | |
+| `retrieval` | String | `direct` \| `choose` \| `none` |
+| `model` | String \| null | |
+| `promptTokens`, `completionTokens`, `ms` | Number (int) | `ms` is the total |
+| `status` | String | `ok`, or the error code the request ended with (`AGENT_UNAVAILABLE`, `AGENT_BUSY`, `DUPLICATE`, `RATE_LIMITED`, `VALIDATION_ERROR`, `INTERNAL`, …) |
+| `reason` | String \| null | the error class or a short word (`TypeError`, `TimeoutError`, `status 502`) |
+| `degraded` | `[{ node, reason }]` | a span failed while the request still answered |
+| `configVersions` | Object | `{ "prompt:generate_answer.vi": 3, "skill:so_du_vi": 0, … }`; 0 = from code |
+| `request`, `response` | Object | the body Express sent (never the bearer secret; a receipt's base64 image is replaced by the same `[image, … KB]` placeholder as in `prompt`) and the body the agent sent back, or the error |
+| `actionId` | ObjectId → pendingActions \| null | the card the turn made or answered |
+| `spans` | `[{ node, startMs, ms, status, error?, input, output, prompt?, retrieval?, toolCalls? }]` | one per graph node, in order (§2.13.1). `prompt` is the messages exactly as sent, the schema name, the raw answer, tokens and ms; `retrieval` is the scores of §2.13.2; `toolCalls` is `[{ tool, args, ok, ms, resultSummary, ids?, error? }]` |
+| `bytes` | Number (int) | size of the row, for the cap |
+| `createdAt` | Date | |
+
+- **Full text, admins only.** Unlike `agentTurns`, a trace keeps each node's input, output and prompt as they were. Images are never stored: a receipt image is replaced by `"[image, 412 KB, image/jpeg]"`. A text field over 20 KB is cut there and marked `truncated: true`.
+- **Size rule.** `TRACE_MAX_MB` (agent setting, default 150: the free cluster has 512 MB for everything) is checked **by the agent** after an insert, at most once a minute (it reads the size with `collStats`). While `turnTraces` is bigger, the oldest rows are deleted in batches of 500. The admin list answers with `storage: {usedMb, maxMb, oldestAt}` for the size line.
+- **Stub traces** (Express) are written only when Express got **no answer from the agent** (refused, timeout, a body that is not the agent's JSON, such as the tunnel's error page); an error the agent returned as its own JSON (`AGENT_BUSY`, a 5xx it raised) has the agent's row, so no stub. A stub carries the header with `status` and `reason`, `request` and the error as `response`, and no spans. A failed stub insert is logged (error class only) and never changes the user's answer.
+
+**`agentConfigVersions`**: `{ kind, key, version, body, active, note, authorId, createdAt }`.
+- `kind` is `prompt` \| `skill` \| `tool`; `key` is the prompt file (`generate_answer.vi`), the skill `code` or the tool name; `version` counts up per `(kind, key)`; `body` is the full text or object; `note` is the admin's note; `authorId` → User.
+- The files in the repo are **version 0, "from code"**, used whenever no saved version is active, so an empty collection behaves as today. So that Express can show it (Express reads Mongo only), the agent writes each prompt file's text as the `version: 0` row of its key on start, when that text changed; skills and tools have their version 0 in `agentSkills` and `agentTools`. Each save inserts a row and makes it the active one; roll back or reset to 0 only changes `active` (through `POST /v1/config/activate`). Nothing is deleted.
+- The agent reads the newest `createdAt` every 60 s to know when to reload.
+
+**`agentHealthChecks`**: `{ at, parts, ms, healed? }`, with `parts: { agentPublic, agentLocal, express, mongo, vllm, embedder }`, each `ok` \| `down` \| `unknown`: `down` when the check answered with an error, was refused or timed out (2 s); `unknown` when it could not be checked because a part it depends on is down (vLLM and the embedder when the agent is down). The TTL index is on `at`, 30 days. `healed` is the time the tunnel heal ran (§6.13 of [06-deployment.md](06-deployment.md)). No user data.
+
+**Role and setup.**
+- The `sochitieu_agent` role gains rights on the three collections, in `agent/role.json` and in the Atlas steps of §6.13. As §2.13.6 fixes them: `find`, `insert`, `remove` and `collStats` on `turnTraces` (the size cap reads the size and deletes the oldest rows), `find`, `insert` and `update` (flipping `active`) on `agentConfigVersions`, and `insert` on `agentHealthChecks` for `monitor` (the agent's MongoDB user).
+- `python -m agent.setup` (run with the app user, as above) creates the three collections and their indexes, the TTL index of `agentHealthChecks` included. Run it again after the card that adds them; it then reports ten agent collections instead of seven.
+- Express (the app user) reads all three and inserts the stubs into `turnTraces`; it never writes `agentConfigVersions` or `agentHealthChecks` (and no other `agent*` collection beyond the `clearedAt` it sets on `agentTurns`).
 
 ## 3.8 Email codes (planned, §2.12)
 

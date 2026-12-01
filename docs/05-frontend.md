@@ -32,7 +32,7 @@ client/src/
 │   ├── bot/        # BotInboxPage, LinkCard, LinkedAccounts, DraftList, DraftCard, ReceiptUpload, resizeImage.ts, qrCode.ts
 │   ├── link/       # LinkPage: confirm a link that started in the chat (/link)
 │   ├── settings/   # SettingsPage, ProfileForm, PasswordForm, SessionsList, PreferencesForm
-│   ├── admin/      # AdminUsersPage, AdminCategoriesPage, TemplateDialog
+│   ├── admin/      # AdminUsersPage, AdminCategoriesPage, TemplateDialog; *planned (§5.12):* TracesPage, ErrorsPage, HealthPage, PromptsPage, SkillsPage and their parts
 │   └── notFound/   # NotFoundPage
 ├── types/api.ts           # shared types: User, Language, ThemeMode, AuthResponse, RegisterInput, UpdateMeInput, ClaimPreview, ApiError + isApiError()
 ├── i18n/                  # index.ts, errors.ts, format.ts, {vi,en}/<namespace>.json
@@ -65,6 +65,11 @@ client/src/
   <AdminRoute>
     /admin/users       → AdminUsersPage
     /admin/categories  → AdminCategoriesPage
+    /admin/traces      → TracesPage        (planned, §2.13, §5.12.2)
+    /admin/errors      → ErrorsPage        (planned, §2.13, §5.12.3)
+    /admin/health      → HealthPage        (planned, §2.13, §5.12.4)
+    /admin/prompts     → PromptsPage       (planned, §2.13, §5.12.5)
+    /admin/skills      → SkillsPage        (planned, §2.13, §5.12.5; "Skills & tools")
 *                → NotFoundPage
 ```
 
@@ -90,7 +95,7 @@ Pages are lazy-loaded with the route `lazy` option (each feature's `routes.tsx`)
 | *(planned, §2.12)* Email of a pending sign-up (plus the masked address and the name, for "Change it") | `sessionStorage`, **never the password** | `/verify-email` survives a reload in this tab; the password lives only on the server, as a bcrypt hash (§2.12.2 step 4) |
 | *(planned, §2.11)* Assistant drawer open or closed, the text being typed | Local `useState` where the drawer is mounted | The thread itself is server data: RTK Query, tag `AssistantThread` (§5.10.6) |
 
-**RTK Query tags:** `Wallet`, `Category`, `Transaction`, `Budget`, `Stats`, `Draft`, `Session`, `ChatLink`, `AdminUser`, `AdminCategory`. Example: creating a transaction invalidates `Transaction`, `Stats`, `Budget` and `Wallet`, so the dashboard, budget bars and wallet balances update automatically. *Planned (§5.10.6):* one more tag, `AssistantThread`.
+**RTK Query tags:** `Wallet`, `Category`, `Transaction`, `Budget`, `Stats`, `Draft`, `Session`, `ChatLink`, `AdminUser`, `AdminCategory`. Example: creating a transaction invalidates `Transaction`, `Stats`, `Budget` and `Wallet`, so the dashboard, budget bars and wallet balances update automatically. *Planned (§5.10.6):* one more tag, `AssistantThread`. *Planned (§2.13, §5.12.6):* `Trace`, `AdminError`, `AdminHealth`, `AgentConfig`, `ConfigVersion`.
 
 **Token handling (`baseQueryWithRefresh`):**
 
@@ -118,7 +123,7 @@ Pages are lazy-loaded with the route `lazy` option (each feature's `routes.tsx`)
 ## 5.6 Internationalisation (vi / en)
 
 - `i18next` + `react-i18next` + language detector. Detector order: localStorage → browser; the user's profile language is applied at login and when the session is restored at start-up (`AuthContext`), not on later token refreshes. Fallback `vi`.
-- Files: `i18n/<lang>/<namespace>.json`, one namespace per feature, picked up automatically by `import.meta.glob`. 13 namespaces: `common` (the default), `auth`, `dashboard`, `transactions`, `wallets`, `categories`, `budgets`, `bot`, `link`, `settings`, `admin`, `notFound`, `errors`. Counts use i18next plurals (`key_one` / `key_other`). *Planned:* an `assistant` namespace (§5.10.7); the email-code screens use `auth` (§5.11.5).
+- Files: `i18n/<lang>/<namespace>.json`, one namespace per feature, picked up automatically by `import.meta.glob`. 13 namespaces: `common` (the default), `auth`, `dashboard`, `transactions`, `wallets`, `categories`, `budgets`, `bot`, `link`, `settings`, `admin`, `notFound`, `errors`. Counts use i18next plurals (`key_one` / `key_other`). *Planned:* an `assistant` namespace (§5.10.7); a `monitoring` namespace for the five admin monitoring pages (§5.12.7); the email-code screens use `auth` (§5.11.5).
 - **API errors:** `errorMessage(code)` in `i18n/errors.ts` looks up `errors:<CODE>`, falling back to `errors:GENERIC`.
 - **Money:** `formatMoney()` in `i18n/format.ts` (used by `MoneyText`) uses `new Intl.NumberFormat(lang === 'vi' ? 'vi-VN' : 'en-US', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 })`.
 - **Dates:** `Intl.DateTimeFormat` with `timeZone: 'Asia/Ho_Chi_Minh'`.
@@ -324,7 +329,7 @@ No new route. A button opens an MUI `Drawer` (e.g. `AssistantButton` and `Assist
 
 ### 5.10.4 Settings (planned, §2.11.5)
 
-- **"Trợ lý"** switch = `assistantOn`, on by default *(built, T64, `AssistantForm`: a section of its own between Preferences and Reminders; like the reminder choice it saves at once with a success snackbar, shows the choice being saved, goes back to the saved value with the translated error when the save fails, and shows on when the server sends no value)*. Under it, the line "Câu hỏi được trả lời trên máy chủ của Sổ chi tiêu, không gửi cho bên thứ ba." Off closes the model gate for this user's questions only: the drawer and the bots still answer with the pipeline skills and templates, and the drawer shows "Trợ lý AI đang tắt" (§5.10.1). Receipts are read by Qwen whatever this switch says (the owner's choice of 2026-11-30), and the category chip (no model unless there is a near tie) is still offered. Saved with `PATCH /users/me { assistantOn }`.
+- **"Trợ lý"** switch = `assistantOn`, on by default *(built, T64, `AssistantForm`: a section of its own between Preferences and Reminders; like the reminder choice it saves at once with a success snackbar, shows the choice being saved, goes back to the saved value with the translated error when the save fails, and shows on when the server sends no value)*. Under it, the line "Câu hỏi được trả lời trên máy chủ của Sổ chi tiêu, không gửi cho bên thứ ba." Off closes the model gate for this user's questions only: the drawer and the bots still answer with the pipeline skills and templates, and the drawer shows "Trợ lý AI đang tắt" (§5.10.1). Receipts are read by Qwen whatever this switch says (the owner's choice of 2026-11-30), and the category chip (no model unless there is a near tie) is still offered. Saved with `PATCH /users/me { assistantOn }`. *Planned (§2.13.6, §5.12.7):* the line under the switch changes to the text of §5.12.7, because admins may now review questions and answers.
 - **Reminders** (B1) = `notify`: three radios, **Tắt** (off), **Mỗi tối** (daily) and **Hằng tuần** (weekly), default off. *Built (T54, `ReminderForm`):* a choice saves at once with `PATCH /users/me { notify }` (the body is `{ notify }` only), with a success snackbar; a failed save shows the error and the radios go back to the saved choice. The endpoint and `/nhac toi|tuan|tat` are built (T53); the web and the chat set the same field. **Decision D21** (default taken 2026-11-25; the owner may change it): `daily` = the digest each evening (T61 adds the early over-budget warning to it) plus the later weekly and monthly reports; `weekly` = the weekly and monthly reports but no evening digest and so no early warning; recurring-bill drafts (D25, built, T62) go to daily and weekly users alike. Each option's line says what it sends: Mỗi tối names the evening digest, the reports and the drafts for recurring bills (like rent) the evening before they are due; Hằng tuần names the reports, says there is no evening digest and no early over-budget warning, and says the recurring-bill drafts still come; Tắt says nothing about them. The `/nhac toi` and `/nhac tuan` replies say the same. One line under the title says where it arrives: Telegram directly; Zalo with the next bot reply. The line also says that on the web the message appears as a banner on the Dashboard at the next visit (built, T55). *Not in the text yet:* WhatsApp only within 24 h of the user's last message (T70): each card adds its line.
 - **Proactive banner** *(built, T55, `features/dashboard/NoticeBanner.tsx`; decision D23, the default of 2026-11-25; the owner may change it)*: on the Dashboard, under the quick add and above the drafts banner. `GET /api/notices/latest` (RTK Query `getLatestNotice`) gives the text; the banner is an `Alert` with `role="status"` named "Tin nhắn từ bot" / "Message from the bot", the text in `white-space: pre-line` with long words wrapping (readable at 375 px), a link "Mở hộp thư Bot" / "Open Bot inbox" to `/bot`, and a button "Đã xem, ẩn tin nhắn" / "Seen, dismiss the message". The button sends `POST /api/notices/:id/seen`; only when the server answers does the banner leave (the cache becomes `null`), and the next visit asks again, so the next unseen notice, if any, shows then (the server marked the older ones seen, so a week of digests is not shown one a day). A failed dismiss keeps the banner and shows the translated error in a snackbar. A failed lookup shows nothing and no error (a secondary lookup, §5.7). The text is shown to its owner only: the endpoints read the signed-in user's rows and no admin screen shows it.
 - Built (T54): the reminder choice saves at once, like `ThemeToggle`, with no Save button. The "Trợ lý" switch's choice is still the builder's.
@@ -389,7 +394,7 @@ Keys and wording are left to the builder, in vi and en. Answers, facts, sources 
 3. **Dừng:** the agent service may finish the turn anyway, and the turn counts against the cap. Does the answer then appear the next time the thread loads?
 4. ~~**Proactive banner on the web** (§2.11.6): no endpoint, no design and no dismiss rule yet.~~ **Answered (D23, T55): `GET /api/notices/latest` and `POST /api/notices/:id/seen`, a Dashboard banner, and dismissing marks that notice and the older ones seen** (§5.10.4).
 5. **"Vì sao? ›" under the compare sentence:** §2.11 does not list it, so it is left out here.
-6. **Runtime switch with `ASSISTANT_ENABLED` false or `AGENT_URL` unset:** ~~should the admin switch show as disabled, with the reason?~~ **Answered (T64): with `ASSISTANT_ENABLED` false the switch stays usable and its help line gives the reason** (`envEnabled`, §5.10.5); an unset `AGENT_URL` is not reported on the page. Should the admin page show the agent service's `/health` (model up, GPU free) too?
+6. **Runtime switch with `ASSISTANT_ENABLED` false or `AGENT_URL` unset:** ~~should the admin switch show as disabled, with the reason?~~ **Answered (T64): with `ASSISTANT_ENABLED` false the switch stays usable and its help line gives the reason** (`envEnabled`, §5.10.5); an unset `AGENT_URL` is not reported on the page. ~~Should the admin page show the agent service's `/health` (model up, GPU free) too?~~ **Answered (§2.13.3, planned): yes, on its own page, `/admin/health` (vLLM and the embedder, §5.12.4).**
 7. ~~**Shift+Enter or "Open full form" on a question:** open an empty form, or do nothing?~~ **Answered (D12, T41; closed with the drawer, T51): do nothing**, also now that the drawer exists. The chip is how QuickAdd opens it (§5.10.2).
 8. **`compare_periods` and MonthCompare:** the agent (Python) and the client (TypeScript) each implement the same-days rule. The shared JSON fixture `shared/fixtures/compare-range.json` is read by the client and Express tests (T43); the agent's pytest joins it when that service exists (docs/07 §7.9).
 9. **Category chip and A7:** how the save tells the server that the category came from the suggestion (a field on the request, or a separate call), so A7 learns the keyword only then. Also: should the suggestion be stored on a bot draft, so the Transactions row and the Bot inbox show it without a second call?
@@ -493,3 +498,100 @@ Keys and wording are left to the builder (§2.12.6), in vi and en. The email its
 2. **Pasted codes with spaces** ("123 456") or a leading space: *decided:* the paste handler strips everything but digits before counting to 6.
 3. **Resend on step 2 of `/forgot-password`:** §2.12 has no reset-resend endpoint, so it calls `forgot` again. Confirm that this is meant.
 4. **Sign-up on the way to `/link`:** §5.9.8 item 5 asks whether `RegisterPage` honours `state.from`; the same applies after `/verify-email`.
+
+## 5.12 Admin monitoring: traces, errors, health, prompts and skills (planned, §2.13)
+
+Five admin pages for the agent service: `/admin/traces`, `/admin/errors`, `/admin/health`, `/admin/prompts`, `/admin/skills` ("Skills & tools"). Behaviour is in [02-features.md §2.13.3 and §2.13.4](02-features.md); endpoints in [04-backend.md §4.4](04-backend.md) ("Admin monitoring"). Component, hook and key names below are proposals; wording not given by §2.13 is the builder's, in vi and en. Built in four PRs (§2.13.7): traces, then the message panel and routing, then errors and health, then prompts and skills. Everything in this section is **planned**.
+
+### 5.12.1 Routes, menu and files
+
+- **Routes** (§5.2): five more entries in `adminRoutes` of `client/src/features/admin/routes.tsx`, each `lazy: async () => ({ Component: (await import('./TracesPage')).default })` like the two today, inside `<AdminRoute>` (403 screen for a non-admin; the API answers 403 as well). A page's code loads only when opened.
+- **Menu:** `navItems.tsx` gets five `adminOnly` entries after the two admin ones: Trace · Lỗi · Tình trạng · Prompt · Kỹ năng & công cụ in vi, Traces · Errors · Health · Prompts · Skills & tools in en (`nav.adminTraces`, `nav.adminErrors`, `nav.adminHealth`, `nav.adminPrompts`, `nav.adminSkills` in `common`; Lucide icons from `components/icons.ts`, the builder's choice). Below `md` they appear in the `Thêm` / `More` sheet with the other pages.
+- **Files** in `features/admin/`: `TracesPage`, `TraceFilters`, `TraceList`, `TraceDetail` (with `TraceHeader`, `TraceTimeline`, `ConfigUsed`, `SpanCard`, `JsonBox`, `RoutingView`), `MessagePanel` (`ChatTab`, `RequestTab`, `ActionsTab`, `SessionTab`), `ErrorsPage`, `HealthPage` (`HealthStrip`), `PromptsPage`, `SkillsPage`, shared `ConfigEditor`, `VersionList`, `VersionCompare`, `SaveConfigDialog`. Requests go in `adminApi.ts` (§5.12.6).
+- **Shared with the other admin pages:** `tableSx.ts` (tables become cards when their wrapper is under 600 px, §5.4), `ConfirmDialog`, `AppSnackbar`, the Retry banner on a failed load (§5.7), light and dark themes, vi and en.
+- **URL state:** like the Transactions filters, the traces filters and the open trace are in the query string (`/admin/traces?from=&to=&channel=&email=&kind=&route=&skill=&status=&reason=&node=&q=&page=`, the open trace as `id`; names mirror the API), so "Xem trace / See traces" on `/admin/errors` is a plain link, and a page can be shared with another admin.
+
+### 5.12.2 `/admin/traces`
+
+**List.** Heading level 1 "Traces". A filter bar (a `search` landmark): time range (from, to), channel, user email, kind, route, skill, status (ok or an error code), reason, degraded node and a text box for the question; applied on submit, as the Users page does. Newest first, 20 a page, with MUI Pagination. A row: the question (or "Ảnh hoá đơn" / "Receipt photo" for a photo), user, channel, skill, a status chip (text, not colour alone), total ms (red and bold over 10 s, and the text "chậm / slow" for screen readers) and tokens. Above the list one line: "Traces use 63 / 150 MB, oldest 14/10/2026" (`storage` of the API: `{usedMb, maxMb, oldestAt}`; vi wording the builder's). A click or Enter on a row opens its detail beside the list from `md` up; below `md` the detail replaces the list with a Back link.
+
+**Detail** (`GET /admin/traces/:id`), top to bottom:
+- **Header:** time, user, channel, language, kind, route, skill, model, latency, tokens, status and reason. A stub trace (Express got no answer from the agent) shows its error code and reason here and has no spans.
+- **Timeline bar:** one block per span in run order, its width its ms (a tiny span keeps a minimum width), the node name and ms under it. Colours are the builder's; a failed span is also marked with an icon and text. Each block is a button named "`<node>`, `<ms>` ms, `<status>`" that opens and scrolls to that span's card.
+- **Config used:** each `configVersions` entry (`prompt:generate_answer.vi` → "v3", `skill:so_du_vi` → "v0, từ code / from code") as a link to that version on `/admin/prompts?key=…&version=…` or `/admin/skills?…` (§5.12.5).
+- **Spans:** one collapsible card per node (MUI Accordion: its header is a button with `aria-expanded`) showing the node, ms and status, with the tabs **Input · Output · Prompt · Retrieval · Tools**. A tab exists only when the span has that part. JSON is pretty-printed in `JsonBox`, every box has **Copy** (`navigator.clipboard`; snackbar "Đã sao chép / Copied"); a field the agent cut at 20 KB shows "đã cắt / truncated". `Prompt` shows the system and user messages as sent, the schema name, the raw answer, tokens and ms; `Tools` the tool calls (name, arguments, ok or error, ms, result summary).
+- **Routing view:** the Retrieval tab of `find_skills` (also summed up in Actions): a table of every scored skill (§2.13.2: code and label, cosine and its rank, matched words and whether decisive, word rank, fused score and final rank, selected ✓ or the reason) with the chosen skill highlighted (a ✓ and bold, not colour alone), then the decision: retrieval and its reason, what followed, `embedMs`, `rankMs`. For `recall_memory` it lists each matched memory with its cosine; for a model-choice node (`decide`, `decide_agent`, `decide_propose`, `llm_choose`) the options offered with their cosine, what it picked and the arguments it filled.
+
+**Message panel** (right of the detail; a tab list **Chat · Request · Actions · Session**):
+- **Chat:** the turn as the user saw it: their question, then the reply bubble with facts, sources line, follow-up chips and card (ask-back options, confirm card), reusing the drawer's bubble components (§5.10.1) read-only, marked "Lượt này / This turn".
+- **Request:** `request` and `response`, pretty-printed, each with Copy; for a stub trace, Response shows the error code and reason.
+- **Actions:** the model's decision (skill or tool, with arguments, or "chosen by rules"), every tool call (name, arguments, ok or error, ms, result summary), the action results handed to `generate_answer`, and the confirm card if any (kind, `proposed` → `confirmed` | `cancelled` | `expired`, its result) with a link to the confirm turn's trace.
+- **Session:** `GET /admin/traces/:id/session`: that user's other turns in the same channel and thread, oldest first, this one highlighted (`aria-current="true"`); a click sets `id` in the URL. Only that user's turns appear.
+
+Loading shows a skeleton per area; a failed load shows the Retry banner; an unknown `id` shows "Không tìm thấy trace / Trace not found". Responsive layout of the two panes, the JSON viewer and the colours are the builder's.
+
+### 5.12.3 `/admin/errors`
+
+Heading "Errors". A time range (default last 24 h). Three cards on top: errors in range, error rate (failed ÷ all traces), most frequent group. Two tables: **failed requests** grouped by `status` + `reason`, and **degraded spans** (the request answered but a part failed, such as the model timing out) grouped by `node` + `reason`: count, first and last seen, channels, and a link "Xem trace / See traces" to `/admin/traces` with that group's filter in the URL (a failed group sends `status` and `reason`, a degraded group `node` and `reason`, with the range; the traces list filters by `reason` and degraded `node` too, §2.13.3). Tables turn into cards under 600 px like the other admin tables. An empty range says there are no errors (not an error state).
+
+### 5.12.4 `/admin/health`
+
+Heading "Health". `GET /admin/health` runs a live check each time the page opens (the query refetches on mount); there is no polling in §2.13, and a Refresh button is the builder's.
+- **Now:** five parts, Express, MongoDB, the agent (through its public URL), vLLM and the embedder, each a green, amber or red chip with text (red is `down`: its check answered with an error, was refused or timed out; "unknown" is shown when a part could not be checked because one it depends on is down, vLLM and the embedder when the agent is down) ("Ổn / OK", "Một phần / Partial", "Lỗi / Down", "Không rõ / Unknown" are the builder's wording) and its "last good check" time.
+- **History:** a 24-hour strip per part, one box per 5 minutes (green, amber = some checks failed, red = all failed, grey = no data), and uptime % for 24 h and 7 days.
+- **Banner** (MUI `Alert`, `role="alert"`) at the top when the agent has been unreachable for 5 minutes or more, or no check has arrived for 5 minutes: "Không có dữ liệu từ máy GPU từ 09:12 / No data from the GPU host since 09:12" (and an agent-unreachable text, the builder's).
+- This page answers §5.10.9 item 6 (the admin page showing the agent's `/health`): §2.13.3 decides it.
+
+### 5.12.5 `/admin/prompts` and `/admin/skills`
+
+One editor, two pages. `PromptsPage` lists the prompt files (per node and language: `decide.vi`, `generate_answer.en`, `read_receipt`, …); `SkillsPage` ("Skills & tools") has a Skills list and a Tools list. Pick a key to open `ConfigEditor`; `?key=` and `?version=` in the URL select one (the links of "Config used").
+- **Prompts:** the full text in a monospace multi-line field (label "Nội dung / Text"). **Skills:** a form for `enabled`, `description`, `examples`, `triggers`, `pairs`, `followups`, the vi and en templates and `maxSteps`; `code`, `mode` and the tool list are shown read-only. **Tools:** `enabled` and `timeoutMs`; the handler, its parameters, `sideEffect` and the skills that use the tool are read-only. Fields that §2.13.4 does not make editable are never inputs.
+- **Versions** (`VersionList`, newest first, version 0 "từ code / from code" last): version number, note, author, date, an "active" chip. Per version: **View**, **Roll back** (makes that one active, **one click** with no confirm, then a snackbar saying which version is live; the change reaches the agent within 60 s, a line on the page says so) and, for version 0, **Đặt lại theo code / Reset to code** (also one click, no confirm: history keeps every version, so either is undone the same way). Roll back and reset send `POST /admin/config/:kind/:key/activate`. Nothing is ever deleted.
+- **Compare:** pick any two versions and see them side by side (`VersionCompare`; how the diff is drawn is the builder's).
+- **Save** opens `SaveConfigDialog` with an optional note (200 characters) and the warning "Prompt và kỹ năng thường được kiểm tra bằng bộ eval trước khi đổi (docs/07 §7.9.6); lưu ở đây bỏ qua bước đó. / Prompts and skills are normally checked with the skill eval before a change; saving here skips it." (tied to the dialog with `aria-describedby`). Save sends `POST /admin/config/:kind/:key`; while it runs the button shows its loading state. **422 `CONFIG_INVALID`:** the reason is shown in a `role="alert"` Alert in the dialog, the draft stays and nothing is saved. **503 `AGENT_UNAVAILABLE`:** the translated error, nothing changes. On success the dialog closes, the new version is active and a snackbar says so.
+- Turning a skill or tool `enabled` on or off in the list saves a version at once: it asks for no note and shows no eval warning (editing text does).
+
+### 5.12.6 API types and RTK Query endpoints
+
+All in `features/admin/adminApi.ts` (`api.injectEndpoints`); hook names are the builder's. Paths, queries and errors are in docs/04 §4.4 "Admin monitoring". All are admin-only (403 shows the 403 screen).
+
+| Endpoint | RTK Query | Types | Tags |
+|---|---|---|---|
+| `GET /admin/traces` | query `getTraces`, Arg the filters + `page` | → `{ items: TraceRow[]; total; page; storage: { usedMb; maxMb; oldestAt } }` | Provides `Trace` (`LIST`) |
+| `GET /admin/traces/:id` | query `getTrace` | → `Trace`: `{ id; requestId; kind: 'turn' \| 'receipt' \| 'categorize'; trigger; userId; userEmail; channel; threadKey; language; route: 'rules' \| 'model' \| null; skillCode; retrieval: 'direct' \| 'choose' \| 'none'; model; promptTokens; completionTokens; ms; status: string; reason; degraded: { node; reason }[]; configVersions: Record<string, number>; request; response; actionId; bytes; createdAt; spans: Span[] }`, `Span = { node; startMs; ms; status; error?; input; output; prompt?; retrieval?; toolCalls?: { tool; args; ok; ms; resultSummary; ids?; error? }[] }` | Provides `Trace` (id) |
+| `GET /admin/traces/:id/session` | query `getTraceSession` | → `{ items: { id; createdAt; question; status; ms }[] }` | Provides `Trace` (`SESSION`, id) |
+| `GET /admin/errors` | query `getErrors`, Arg `{ from?; to? }` | → `{ summary; failed: ErrorGroup[]; degraded: ErrorGroup[] }` | Provides `AdminError` |
+| `GET /admin/health` | query `getHealth` (`refetchOnMountOrArgChange`, so opening the page runs the live check) | → `{ now; history; uptime; banner }` | Provides `AdminHealth` |
+| `GET /admin/config/:kind` | query `getConfigList`, Arg `kind` | → `{ items: ConfigItem[] }` | Provides `AgentConfig` |
+| `GET /admin/config/:kind/:key/versions` | query `getConfigVersions` | → `{ items: ConfigVersion[] }` (`version: number`, version 0 from code) | Provides `ConfigVersion` (`kind:key`) |
+| `POST /admin/config/:kind/:key` | mutation `saveConfig`, Arg `{ kind; key; body; note? }` | → the new `ConfigVersion`. 422 `CONFIG_INVALID`, 503 `AGENT_UNAVAILABLE` | Invalidates `ConfigVersion` (`kind:key`) and `AgentConfig`, **on success only** |
+| `POST /admin/config/:kind/:key/activate` | mutation `activateConfig`, Arg `{ kind; key; version }` | → `{ version; active: true }` | Invalidates the same, on success only |
+
+- New tags in `app/api.ts`: `Trace`, `AdminError`, `AdminHealth`, `AgentConfig`, `ConfigVersion`. Traces never change after they are written, so only the config mutations invalidate anything.
+- `errors.ts` maps `CONFIG_INVALID` (and the existing `AGENT_UNAVAILABLE`) like the other codes. The server's `reason` for `CONFIG_INVALID` is shown as the server sent it.
+- The pages show the error banner with **Retry** when their main data fails to load (§5.7).
+
+### 5.12.7 Translations
+
+A new `monitoring` namespace (`import.meta.glob` picks it up; the builder may split it) holds the five pages' text: titles, filter labels, column names, the tab names (Input, Output, Prompt, Retrieval, Tools; Chat, Request, Actions, Session), status and health state words, the storage line, "Lượt này / This turn", "Xem trace / See traces", "Ảnh hoá đơn / Receipt photo", the banner texts, the version-list texts, **Roll back**, "Đặt lại theo code / Reset to code", the save dialog and its warning. `common` gets the five `nav.admin*` labels; `errors` gets `CONFIG_INVALID`. Texts that §2.13 gives in both languages are used as written; the rest are the builder's, in vi and en.
+
+**Settings line (§2.13.6).** `settings:assistant.privacy`, the line under the "Trợ lý" switch, becomes: "Câu hỏi được trả lời trên máy chủ của Sổ chi tiêu, không gửi cho bên thứ ba. Quản trị viên có thể xem lại câu hỏi và câu trả lời để sửa lỗi." / "Questions are answered on Sổ chi tiêu's own server and never sent to a third party. Admins may review questions and answers to fix problems." It stays tied to the switch with `aria-describedby`.
+
+### 5.12.8 Accessibility
+
+- **Headings and landmarks:** each page has one level-1 heading; the filter bar is a `search` landmark; tables are regions named by a caption, as on `/admin/users`.
+- **Status is never colour alone:** every chip, health box, slow total, failed span and highlighted skill has a text, icon or ✓ as well.
+- **Span cards and tabs:** an Accordion header is a button with `aria-expanded`; tabs are `role="tablist"` with arrow keys, and a tab that has nothing is absent, not disabled. The Message panel's tabs the same.
+- **Timeline:** its blocks are buttons with names ("generate_answer, 1.240 ms, ok"); the bar adds nothing a screen reader cannot get from the span cards.
+- **JSON boxes:** a focusable region named by its content ("Input của generate_answer"); **Copy** has a full label ("Sao chép Input của generate_answer / Copy the input of generate_answer") and announces "Đã sao chép / Copied" once (`role="status"`).
+- **Health strip:** each part has a text summary ("Express, 24 giờ qua: 287 ổn, 1 một phần, 0 lỗi, 0 không có dữ liệu"); the boxes are decorative for screen readers or come with the same data as a visually hidden table, and each box shows its time on hover and on focus if it is focusable. The banner is `role="alert"`.
+- **Dialogs and editors:** the save dialog is labelled by its title, its warning tied with `aria-describedby`, focus returns to the **Save** button on close; the `CONFIG_INVALID` reason is announced (`role="alert"`) and focus goes back to the field with the problem when the reason names one. Fields have visible labels.
+- **Keys:** Enter on a list row opens it; Esc closes a dialog. No spinner animation under `prefers-reduced-motion`.
+
+### 5.12.9 Open questions
+
+1. ~~Which filter does "See traces" use for a degraded group?~~ **Answered (§2.13.3): the list filters by `reason` and by degraded `node`.**
+2. ~~Does `enabled` on a skill or tool save at once, and does it show the eval warning?~~ **Answered (§2.13.4): it saves a version at once, with no note and no warning; editing text asks and warns.**
+3. ~~Does Reset to code ask for confirmation?~~ **Answered (§2.13.4): no, roll back and reset are one click.**
+4. Does the health page refresh by itself, or only on open and on a button? (Not in §2.13: it runs one live check on open.)
+5. ~~Where does the page get the version-0 text of a prompt?~~ **Answered (§2.13.4): from `agentConfigVersions`, where the agent writes it on start (docs/04 §4.4).**

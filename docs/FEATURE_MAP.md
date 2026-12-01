@@ -52,6 +52,12 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
 | admin-users | `/admin/users` | heading level 1 `Quản trị người dùng` / `Manage users` (admin:users.title) | `client/src/features/admin/AdminUsersPage.tsx` |
 | admin-categories | `/admin/categories` | heading level 1 `Danh mục mặc định` / `Default categories` (admin:categories.title) | `client/src/features/admin/AdminCategoriesPage.tsx` |
 | admin-template-dialog | `/admin/categories` (dialog) | dialog `Sửa danh mục mặc định` / `Edit default category` | `client/src/features/admin/TemplateDialog.tsx` |
+| admin-traces *(planned, §2.13.3)* | `/admin/traces` (nav link `Traces`; admins only) | heading level 1 `Traces`; `search` landmark of filters; tablist `Input · Output · Prompt · Retrieval · Tools` per span; message-panel tablist `Chat · Request · Actions · Session` | `client/src/features/admin/TracesPage.tsx` *(planned)* |
+| admin-errors *(planned, §2.13.3)* | `/admin/errors` (nav link `Errors`) | heading level 1 `Errors`; per group link `Xem trace` / `See traces` | `client/src/features/admin/ErrorsPage.tsx` *(planned)* |
+| admin-health *(planned, §2.13.3)* | `/admin/health` (nav link `Health`) | heading level 1 `Health`; banner `role="alert"` `Không có dữ liệu từ máy GPU từ …` / `No data from the GPU host since …` | `client/src/features/admin/HealthPage.tsx` *(planned)* |
+| admin-prompts *(planned, §2.13.4)* | `/admin/prompts` (nav link `Prompts`) | heading level 1 `Prompts`; button `Đặt lại theo code` / `Reset to code`; button `Roll back` | `client/src/features/admin/PromptsPage.tsx` *(planned)* |
+| admin-skills *(planned, §2.13.4)* | `/admin/skills` (nav link `Skills & tools`) | heading level 1 `Skills & tools`; same version controls and save dialog as `admin-prompts` | `client/src/features/admin/SkillsPage.tsx` *(planned)* |
+| admin-monitoring-api *(planned, §2.13)* | `GET /api/admin/traces`, `/traces/:id`, `/traces/:id/session`, `/errors`, `/health`, `/config/:kind`, `/config/:kind/:key/versions`; `POST /api/admin/config/:kind/:key` and `…/activate`; public `GET /api/health/agent` | 403 `FORBIDDEN` for a non-admin on every `/api/admin/*` row; 422 `CONFIG_INVALID`; 503 `AGENT_UNAVAILABLE` on a save with the agent down | `server/src/routes/admin.js` *(planned: file split is the builder's)*, `server/src/services/agent.js` |
 | bot-telegram | Telegram bot, webhook `POST /api/webhooks/telegram`; commands `/start CODE`, `/link CODE`, then every command of `bot-reports` and `/hoi`, `/sua` | header `X-Telegram-Bot-Api-Secret-Token`; callback data `c:<id>` / `x:<id>` / `k:<id>:<categoryId>` / `q:<n>` / `ao:` / `an:` / `bc:` / `bs:` / `b:` / `ba:` / `bn` | `server/src/bot/telegram.js` |
 | bot-zalo | Zalo bot, webhook `POST /api/webhooks/zalo`; same commands plus typed `ok` / `huy` / bare amount / category name / `chia N` / `hoàn tác` / `khôi phục` | header `X-Bot-Api-Secret-Token`; events `message.text.received`, `message.image.received` | `server/src/bot/zalo.js` |
 | bot-whatsapp | WhatsApp bot, webhooks `GET` + `POST /api/webhooks/whatsapp`; same commands | `hub.verify_token`; header `X-Hub-Signature-256`; button ids `c:<id>` / `x:<id>` / `e:<id>` | `server/src/bot/whatsapp.js` |
@@ -79,6 +85,7 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - `Side drawer (desktop ≥ md)`: `NavDrawer` has `Brand`, the `nav` list and the user's name and email at the foot.
   - `Bottom nav (phone < md)`: four tabs (Dashboard, Transactions, Bot inbox, Budgets) plus a `More` button that opens a bottom-sheet dialog with the other pages.
   - `Nav items` (path, common key, vi / en): `/` nav.dashboard "Tổng quan" / "Dashboard"; `/transactions` nav.transactions "Giao dịch" / "Transactions"; `/bot` nav.bot "Hộp thư bot" / "Bot inbox"; `/budgets` nav.budgets "Ngân sách" / "Budgets"; `/wallets` nav.wallets "Ví" / "Wallets"; `/categories` nav.categories "Danh mục" / "Categories"; `/settings` nav.settings "Cài đặt" / "Settings"; admin only: `/admin/users` nav.adminUsers "Quản trị người dùng" / "Manage users"; admin only: `/admin/categories` nav.adminCategories "Danh mục mặc định" / "Default categories".
+  - `Planned nav items (§2.13.3, not in the code yet)`: five more admin-only links after the two above, keys `nav.adminTraces`, `nav.adminErrors`, `nav.adminHealth`, `nav.adminPrompts`, `nav.adminSkills`, en `Traces`, `Errors`, `Health`, `Prompts`, `Skills & tools`, vi `Trace`, `Lỗi`, `Tình trạng`, `Prompt`, `Kỹ năng & công cụ`; `/admin/traces`, `/admin/errors`, `/admin/health`, `/admin/prompts`, `/admin/skills` under `AdminRoute`. Below `md` they are in the `Thêm` / `More` sheet.
   - `Theme toggle`: one icon button that switches to the opposite of the current scheme. Picking the OS scheme stores `system`. When logged in it calls `PATCH /users/me {theme}`. On failure it shows a warning snackbar (common:preferenceNotSaved).
   - `Language switch`: toggles vi and en. When logged in it calls `PATCH /users/me {language}`. On failure it shows the same warning snackbar.
   - `Account menu`: shows the user's name and email, a `Settings` item that goes to `/settings`, and `Log out`.
@@ -996,7 +1003,7 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - Bot (if any): none
 - **Sub-features:**
   - `Assistant switch`: one switch `Trợ lý` / `Assistant`, on by default (a user saved before the field existed, or a server that sends none, shows on). Off closes the AI model for this user's questions only: the drawer and the bots still answer from templates. It saves at once; there is no Save button.
-  - `Privacy line`: `Câu hỏi được trả lời trên máy chủ của Sổ chi tiêu, không gửi cho bên thứ ba.` / `Questions are answered on Sổ chi tiêu's own server and never sent to a third party.` (settings:assistant.privacy), tied to the switch with `aria-describedby`.
+  - `Privacy line`: `Câu hỏi được trả lời trên máy chủ của Sổ chi tiêu, không gửi cho bên thứ ba.` / `Questions are answered on Sổ chi tiêu's own server and never sent to a third party.` (settings:assistant.privacy), tied to the switch with `aria-describedby`. *Planned (§2.13.6, not in the code yet):* the line becomes `Câu hỏi được trả lời trên máy chủ của Sổ chi tiêu, không gửi cho bên thứ ba. Quản trị viên có thể xem lại câu hỏi và câu trả lời để sửa lỗi.` / `Questions are answered on Sổ chi tiêu's own server and never sent to a third party. Admins may review questions and answers to fix problems.`
 - **User Navigation Path:**
   1. Open `/settings` (see `settings-page`)
   2. In the region `Trợ lý` / `Assistant`, click the switch → wait for snackbar `Đã lưu cài đặt Trợ lý` / `Assistant setting saved`
@@ -1161,6 +1168,98 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - Inputs: `[name="vi"]` role `textbox`, `Tên tiếng Việt` / `Vietnamese name` (required, auto-focused, max 40); `[name="en"]` role `textbox`, `Tên tiếng Anh` / `English name` (required, max 40); `[name="keywords"]` role `textbox`, `Từ khoá cho bot` / `Bot keywords` (helper admin:categories.keywordsHelp, custom error admin:categories.keywordsTooLong); `[name="icon"]` role `textbox`, `Biểu tượng` / `Icon` (helper: Material icon name, for example `Restaurant`); `[name="color"]` `input[type=color]`, `Màu` / `Colour`, default `#9e9e9e`. Required fields get a `*` in the label, so use a regex or `[name=…]`.
   - State indicators: error Alert with role `alert` showing the `errors` text for the API code (for example `VALIDATION_ERROR`, `NAME_TAKEN`); loading state on the Save button
 - **Verification / Triage Notes:** Requires an admin session. The browser's native validation runs before submit (empty required fields). Changes here don't alter existing users' categories, only new accounts' copies.
+
+## Admin: traces (planned, §2.13.3)
+- **ID:** `admin-traces`. **Status: planned, not built; nothing here is verified. Names marked (vi: builder) have no wording in §2.13.**
+- **Source Entry Points:**
+  - UI: `client/src/features/admin/TracesPage.tsx`, `TraceFilters.tsx`, `TraceList.tsx`, `TraceDetail.tsx` (`TraceHeader`, `TraceTimeline`, `ConfigUsed`, `SpanCard`, `JsonBox`, `RoutingView`), `MessagePanel.tsx` (`ChatTab`, `RequestTab`, `ActionsTab`, `SessionTab`); route in `client/src/features/admin/routes.tsx` under `client/src/auth/AdminRoute.tsx`. File names are proposals (docs/05 §5.12.1).
+  - API / state: `client/src/features/admin/adminApi.ts` (`getTraces`, `getTrace`, `getTraceSession`; tag `Trace`), `server/src/routes/admin.js` (`GET /api/admin/traces`, `GET /api/admin/traces/:id`, `GET /api/admin/traces/:id/session`; `requireAuth` plus `requireRole('admin')`); data `turnTraces` written by `agent/graph.py` (`traced()`) and, for a call that got no answer from the agent, by `server/src/services/agent.js` (stub trace)
+  - Bot (if any): none
+- **Sub-features:**
+  - `List`: newest first, 20 a page, filters from, to, channel, user email, kind, route, skill, status, reason, degraded node, question text (in the URL query); a row shows the question (or `Ảnh hoá đơn` / `Receipt photo`), user, channel, skill, status chip, total ms (red over 10 s), tokens; a line `Traces use 63 / 150 MB, oldest …` (from `storage: {usedMb, maxMb, oldestAt}` in the list answer).
+  - `Detail`: header, timeline bar (one block per span), `Config used` links, one collapsible card per span with tabs `Input`, `Output`, `Prompt`, `Retrieval`, `Tools` (a tab only when the span has it, each JSON box with `Copy`), the Routing view in the Retrieval tab of `find_skills`.
+  - `Message panel`: tabs `Chat` (the turn as the user saw it, marked `Lượt này` / `This turn`), `Request` (request and response), `Actions`, `Session` (only that user's turns of the same channel and thread).
+  - `Stub trace`: an outage call shows its error code and reason (for example `AGENT_UNAVAILABLE`, `TypeError`) and no spans.
+- **User Navigation Path:**
+  1. Open `/login`, sign in as an admin → wait for the app shell
+  2. Click navigation link `Traces` (common:nav.adminTraces), or open `/admin/traces`
+  3. Wait for heading level 1 `Traces`; optionally set filters and submit
+  4. Click a row → the detail opens beside the list (below `md`, in place of it); click a span's header to expand it; click a tab
+- **Shortcuts:** Enter on a row opens it (expected). **Bot commands:** none.
+- **Programmatic Selectors (expected):**
+  - Route: `/admin/traces?…&id=<traceId>`. A non-admin sees the forbidden page and the API answers 403 `FORBIDDEN`.
+  - Container: heading level 1 `Traces`; role `search` (filters); the list as a table region named by its caption; the open trace as a region named by its header
+  - Primary action: row click; button `Copy` with a full label (`Sao chép Input của <node>` / `Copy the input of <node>`, expected)
+  - Tabs: role `tablist` per span card (`Input`, `Output`, `Prompt`, `Retrieval`, `Tools`) and one for the message panel (`Chat`, `Request`, `Actions`, `Session`); role `tab`, `tabpanel`
+  - Span cards: Accordion header button with `aria-expanded`; timeline blocks are buttons named `<node>, <ms> ms, <status>`
+  - State indicators: skeletons while loading; error Alert with button `Thử lại` / `Retry`; `Không tìm thấy trace` / `Trace not found` (vi: builder) for an unknown id
+- **Verification / Triage Notes:** Needs a seeded admin and `turnTraces` rows (ask a question on the web, send a receipt photo, stop the agent and ask for a stub). Acceptance checks are in docs/02 §2.13.8. Never reproduce an image: the prompt shows `[image, … KB, …]` only. The agent stub of the end-to-end server writes no spans, so span tabs need a real agent or a seeded row.
+
+## Admin: errors (planned, §2.13.3)
+- **ID:** `admin-errors`. **Status: planned, not built.**
+- **Source Entry Points:**
+  - UI: `client/src/features/admin/ErrorsPage.tsx` *(proposal)*; guard `client/src/auth/AdminRoute.tsx`
+  - API / state: `client/src/features/admin/adminApi.ts` (`getErrors`; tag `AdminError`), `server/src/routes/admin.js` (`GET /api/admin/errors`): one aggregation over `turnTraces`
+  - Bot (if any): none
+- **Sub-features:**
+  - `Range`: default last 24 h.
+  - `Cards`: errors in range, error rate (failed ÷ all traces), most frequent group.
+  - `Failed requests` table grouped by status + reason, and `Degraded spans` table grouped by node + reason (the request answered, a part failed): count, first and last seen, channels, link `Xem trace` / `See traces` to `/admin/traces` with that filter.
+- **User Navigation Path:**
+  1. Sign in as an admin → click navigation link `Errors` (common:nav.adminErrors), or open `/admin/errors`
+  2. Wait for heading level 1 `Errors`; click `Xem trace` / `See traces` on a row → `/admin/traces` filtered
+- **Shortcuts:** none. **Bot commands:** none.
+- **Programmatic Selectors (expected):**
+  - Route: `/admin/errors`
+  - Container: heading level 1 `Errors`; two table regions named by their captions (failed, degraded)
+  - Primary action: link `Xem trace` / `See traces` per row (needs a row-specific accessible name)
+  - State indicators: empty range says there are no errors; error Alert with `Thử lại` / `Retry`
+- **Verification / Triage Notes:** Stop the agent and ask a question: a stub trace `AGENT_UNAVAILABLE · TypeError` is counted here. `Xem trace` opens the list with the `reason` filter for a failed group and the degraded `node` (and `reason`) filter for a degraded one.
+
+## Admin: health (planned, §2.13.3, §2.13.5)
+- **ID:** `admin-health`. **Status: planned, not built.**
+- **Source Entry Points:**
+  - UI: `client/src/features/admin/HealthPage.tsx` (`HealthStrip`) *(proposal)*; guard `client/src/auth/AdminRoute.tsx`
+  - API / state: `client/src/features/admin/adminApi.ts` (`getHealth`; tag `AdminHealth`), `server/src/routes/admin.js` (`GET /api/admin/health`; runs one live check per call), `server/src/routes/health.js` (`GET /api/health/agent`, public); data `agentHealthChecks` written by the `monitor` service (`agent/monitor`), `tools/heal-agent-tunnel.sh` on the GPU host
+  - Bot (if any): none
+- **Sub-features:**
+  - `Now`: Express, MongoDB, the agent (through its public URL), vLLM, embedder: green, amber or red with the last good check (`down` = the check answered with an error, was refused or timed out at 2 s; `unknown` = not checkable because a part it depends on is down).
+  - `History`: 24-hour strip per part, one box per 5 minutes (green, amber, red, grey = no data); uptime % for 24 h and 7 days.
+  - `Banner`: agent unreachable for 5 minutes or more, or no check for 5 minutes: `Không có dữ liệu từ máy GPU từ 09:12` / `No data from the GPU host since 09:12`.
+  - `Tunnel self-heal`: a health row can carry `healed: <time>`; how the page shows it is the builder's.
+- **User Navigation Path:**
+  1. Sign in as an admin → click navigation link `Health` (common:nav.adminHealth), or open `/admin/health`
+  2. Wait for heading level 1 `Health` (opening it runs one live check)
+- **Shortcuts:** none. **Bot commands:** none.
+- **Programmatic Selectors (expected):**
+  - Route: `/admin/health`; public `GET /api/health/agent` → `{agent: ok|down, vllm: ok|down|unknown}` (`{agent: down, vllm: unknown}` with the agent down, `{agent: "not_configured"}` with `AGENT_URL` unset), its own limit of 120 calls a minute per IP (429 `RATE_LIMITED`)
+  - Container: heading level 1 `Health`; one region per part with a text summary of its 24 h strip
+  - State indicators: banner `role="alert"`; chips carry a text state, not colour only; error Alert with `Thử lại` / `Retry`
+- **Verification / Triage Notes:** Stop the agent: red within 2 minutes. Stop `monitor`: grey boxes and the banner after 5 minutes. Kill the tunnel's quick URL: the heal script finds the new URL, pushes it and redeploys production within 5 minutes (acceptance checks in docs/02 §2.13.8; these need the GPU host and cannot run in the end-to-end server).
+
+## Admin: prompts and skills with versions (planned, §2.13.4)
+- **ID:** `admin-prompts`, `admin-skills`. **Status: planned, not built.**
+- **Source Entry Points:**
+  - UI: `client/src/features/admin/PromptsPage.tsx`, `SkillsPage.tsx`, `ConfigEditor.tsx`, `VersionList.tsx`, `VersionCompare.tsx`, `SaveConfigDialog.tsx` *(proposals)*; guard `client/src/auth/AdminRoute.tsx`
+  - API / state: `client/src/features/admin/adminApi.ts` (`getConfigList`, `getConfigVersions`, `saveConfig`, `activateConfig`; tags `AgentConfig`, `ConfigVersion`), `server/src/routes/admin.js` (`GET /api/admin/config/:kind`, `GET /api/admin/config/:kind/:key/versions`, `POST /api/admin/config/:kind/:key`, `POST /api/admin/config/:kind/:key/activate`; `:kind` is `prompt`, `skill` or `tool`), `server/src/services/agent.js` → agent `POST /v1/config` (check and save a draft) and `POST /v1/config/activate` (roll back, reset to 0); data `agentConfigVersions`
+  - Bot (if any): none
+- **Sub-features:**
+  - `Prompts` (`/admin/prompts`): the text of each prompt file per node and language.
+  - `Skills & tools` (`/admin/skills`): a skill's `enabled`, `description`, `examples`, `triggers`, `pairs`, `followups`, templates, `maxSteps`; a tool's `enabled` and `timeoutMs`; the rest read-only.
+  - `Versions`: list newest first with version 0 `từ code` / `from code`; `Roll back` and `Đặt lại theo code` / `Reset to code` (each one click, no confirm), compare two versions side by side.
+  - `Save dialog` (for an edit of text; turning a skill or tool on or off asks for no note and shows no warning): optional note and the warning `Prompt và kỹ năng thường được kiểm tra bằng bộ eval trước khi đổi (docs/07 §7.9.6); lưu ở đây bỏ qua bước đó.` / `Prompts and skills are normally checked with the skill eval before a change; saving here skips it.` A bad draft → 422 `CONFIG_INVALID` with the reason, nothing saved; agent down → 503 `AGENT_UNAVAILABLE`.
+  - `Going live`: within 60 s the agent reloads active versions; the next trace's `Config used` shows the new version.
+- **User Navigation Path:**
+  1. Sign in as an admin → click navigation link `Prompts` or `Skills & tools` (common:nav.adminPrompts, nav.adminSkills), or open `/admin/prompts`, `/admin/skills`
+  2. Pick a key (for example `generate_answer.vi`), edit, click the save button → the dialog with the warning → confirm
+  3. Click `Roll back` on an older version, or `Đặt lại theo code` / `Reset to code`
+- **Shortcuts:** Esc closes the dialog. **Bot commands:** none.
+- **Programmatic Selectors (expected):**
+  - Routes: `/admin/prompts`, `/admin/skills` (`?key=` and `?version=` select one; the `Config used` links of a trace point here)
+  - Container: heading level 1 `Prompts`, `Skills & tools`; the editor field labelled (vi: builder; en `Text` for a prompt)
+  - Primary actions: buttons `Roll back`, `Đặt lại theo code` / `Reset to code`, the save button; dialog labelled by its title, warning tied by `aria-describedby`
+  - State indicators: `role="alert"` Alert with the `CONFIG_INVALID` reason; snackbar naming the version now live; an `active` chip on one version
+- **Verification / Triage Notes:** Needs the agent up (a save goes through it). Edit `generate_answer.vi`, save: version 1 active, the next trace shows `prompt:generate_answer.vi: 1` within 60 s; roll back: 0. A prompt without its `[[f1]]` placeholder, or a skill with a bad field, is refused with 422 `CONFIG_INVALID`. Turning a skill off removes it from the scored skills of new traces.
 
 ## Telegram bot
 - **ID:** `bot-telegram`

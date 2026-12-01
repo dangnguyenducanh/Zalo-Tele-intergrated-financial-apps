@@ -15,7 +15,7 @@ How we prove that every feature in [02-features.md](02-features.md) works, find 
 | **Receipt service** | pytest with a fake vLLM (`agent/receipts/tests/`, no GPU, no network; synthetic content only) | The payable-total picker on recorded line copies, the printed-total check, the HTTP contract (key, upload errors, 200 shape, model down) | Every commit (CI) | The Qwen reader never takes a subtotal, VAT, ID or invented total, and speaks KIE's contract |
 | **Receipt service, live** | The real Qwen3.5-2B on the GPU host: the service on a free port, 16 test receipts (git-ignored) and the reader contract | Payable totals and speed with the real model | By hand before a switch and after a model or prompt change | No wrong total on any receipt; at least 12 of the 16 photos read; torn receipts give no total; 95 % of reads finish within 15 s |
 | **End-to-end (E2E)** | Playwright (TypeScript), Chromium; **video + trace on** | Full user journeys in a real browser against local stack and the Vercel deployment | Before each deploy, run locally (CI runs only the Vitest suites, see [06-deployment.md](06-deployment.md)) | Frontend + API + DB work together the way a customer uses them |
-| **Manual exploratory** | Claude in Chrome on your browser (recorded GIF, console + network capture), Vercel runtime logs, Atlas Data Explorer, real phones for Telegram/Zalo | Charters MT-01…MT-08 (§7.4); MT-09 *Evening digest* (§7.9.9); planned charters in §7.8.5, §7.9.9 and §7.10.6 | Before demo, after big changes | Real-world use: real chat apps, real receipts, real devices |
+| **Manual exploratory** | Claude in Chrome on your browser (recorded GIF, console + network capture), Vercel runtime logs, Atlas Data Explorer, real phones for Telegram/Zalo | Charters MT-01…MT-08 (§7.4); MT-09 *Evening digest* (§7.9.9); planned charters in §7.8.5, §7.9.9, §7.10.6 and §7.11.3 (admin monitoring, planned, §2.13) | Before demo, after big changes | Real-world use: real chat apps, real receipts, real devices |
 | **Agent service** *(built, §2.11)* | pytest with a fake chat model and a fake embedder (no GPU), the compiled LangGraph graph, FastAPI `TestClient`, a throwaway local `mongod` | The Python agent service: date rules, skill ranking, the guard, `check_total`, the typed query, caps, every graph path, the agent API (§7.9.2, §7.9.3) | Every commit | The agent's rules and paths work without a model or a GPU |
 | **Agent evals and load** *(`skills` and `load` built, T67; `categories` built, T74; a `receipts` runner was dropped, T73)* | `python -m agent.eval skills \| categories \| load` on the GPU host, real Qwen3.5-2B on vLLM and bge-m3. CI tests the built runners (`agent/tests/test_eval.py`, `test_eval_categories.py`), never the real model | The skill set (`agent/eval/skill_cases.yaml`), the categorizer, 8 concurrent questions (§7.9.6, §7.9.7) | By hand before each agent deploy and before changing the model, a prompt or a skill | Skills are found, every number is exact, the guard leaks nothing, and the GPU copes |
 | **Non-functional** | Playwright viewports, axe/Lighthouse, security probes | Responsive, dark mode, accessibility, injection, secrets, deploy smoke | Before demo | Slide requirements on responsiveness, security and deployment |
@@ -63,6 +63,8 @@ The full list (**472 cases**: 459 automated or semi-automated + 13 manual charte
 | Manual charters | 13 | MT-01…MT-08 below, MT-09 *Evening digest*, and MT-10 *Assistant on the web*, MT-11 *Assistant in Telegram*, MT-12 *Agent service stopped* and MT-13 *Receipt read by Qwen* (§7.9.9) |
 
 **Planned for §2.10 (not in the counts above):** the three WhatsApp cases that need the owner's Meta setup (*one-tap on phones*, *real WhatsApp chat*, the WhatsApp charter, §7.8.5). They have no IDs yet: each takes the next free ID in `test-cases.json` at merge time. Linking from the chat (T33) is built and counted: TC-F7-16…23. The WhatsApp bot (T34) is built and in the catalogue: TC-F8-26…43 (TC-F8-24 is left free: it may be taken by another card in flight), TC-F4-14 and TC-F9-07. The counts in this table are as of T33 and are brought up to date by the next docs refresh, with the cases of T34, T77 and T78.
+
+**Planned for §2.13 (admin monitoring; not in the counts above).** Feature **F16** with cases TC-F16-01…70 and two manual charters, written in §7.11 and not yet in `test-cases.json`; each build step adds its own cases to the catalogue and to these counts.
 
 **§2.11 and §2.12 (built; part of them is not in the counts above yet).** The email-code cases of the sign-up screens (T37 #82), **TC-F1-35…42**, *register 201 or 202* and *verify screen* of §7.10.4, are in `test-cases.json` and in the F1 row above. Test code also carries IDs that are **not in the catalogue yet** and so not in the counts: **TC-F1-43…52** (verified sign-up on the API, T38 #83; `server/test/emailCodes.test.js`, and TC-F1-52, the sign-up end to end, in `client/e2e/auth.spec.ts`), **TC-F1-53…60** (password reset on the API, T39 #84; `server/test/passwordReset.test.js`), **TC-F1-61…66** (the `/forgot-password` screen and its end-to-end, T40 #85; `client/src/features/auth/ForgotPassword.test.tsx`, `client/e2e/forgot-password.spec.ts`), **TC-NF-25…27** (the end-to-end server's mail stub, the `emailCodes` indexes and the mailer reset in every test file; T38) and **TC-F14-28…56** and **TC-F14-60…89** (the agent service's own cases, T45 to T47 and T57; in `server/test/`, `client/src/` and `agent/tests/`). The next docs refresh brings them into the catalogue and the counts. The assistant cases built so far are in the counts above (feature row F14 Assistant): **TC-F14-01…03**, the one comparison rule (T43 #88), **TC-F14-04…17**, the agent service scaffold (T44 #89), **TC-F14-18…23**, the Zalo send counter and quota guard (T49 #94), and **TC-F14-24…27** with the web cases **TC-F13-08, 09, 10**, questions never become drafts (T41 #86).
 
@@ -846,3 +848,150 @@ These read the tester's real mailbox (the student's own Gmail; an Outlook addres
 - **Google stopping the account** (the escape hatch in §2.12.4) can't be tested without abusing Gmail. *no mail configured* proves only that production without the secrets still signs people up.
 - **`mailRateLimit` is in memory per instance**, so on Vercel it is best-effort, like `authRateLimit`. The API test proves one instance.
 - **Verify answering 409** (registered meanwhile): §2.12.2 doesn't say whether the `emailCodes` row is then deleted. The TTL removes it either way.
+
+## 7.11 Admin monitoring: traces, errors, health and versioned agent config (planned, §2.13)
+
+> **Planned, not built (2026-12-01).** It turns every acceptance check in [02-features.md §2.13.8](02-features.md#2138-acceptance-checks) and the unit-level rules of §2.13.1 to §2.13.6 into cases, grouped by the four build steps of §2.13.7. The new feature is **F16 Admin monitoring** (§2.13.6: §2.2 gains F16 when it is built), so its cases are **TC-F16-01…70**, reserved here by name; they enter `test-cases.json` in the PR that builds each part (the file lists built cases only, as for §7.9 and §7.10). The two manual charters take the next free MT IDs (MT-14 and MT-15 at the time of writing). Levels and tools as in §7.9 (Py unit, Graph and Agent API are pytest; API, Component and E2E are Vitest and Playwright), plus **Script**: Vitest running a shell script with fake `docker`, `vercel` and `curl` on the `PATH` in a temporary git repo, as `secret-tools.test.js` does (§7.10).
+
+**Hermetic or live.** *Needs* says what a case needs. **Hermetic** cases run in CI: a fake chat model and fake embedder, a throwaway `mongod`, MSW or the E2E agent stub for the agent, fake HTTP and clocks for `monitor`, fake commands for the heal script. No hermetic test starts Docker, reaches the tunnel, Vercel or a real GPU, or sends a real `vercel redeploy`. **GPU host** and **Real tunnel** cases are the reviewer's live run (the "L5" run of §7.9.6) and the owner's: the real agent, vLLM and bge-m3 on the GPU host, or production with its real `cloudflared` tunnel, `monitor` and cron. They are never part of CI.
+
+### 7.11.1 What changes in today's cases
+
+| Case today | What it checks now | When §2.13 lands |
+|---|---|---|
+| TC-F14-13, TC-F14-14 (the agent's role) | The role cannot change app data, create indexes or read `users`, sessions or link tokens | Also `find`/`insert`/`remove` and `collStats` on `turnTraces`, `find`/`insert`/`update` on `agentConfigVersions` and `insert` on `agentHealthChecks`; nothing else widens (TC-F16-14). Express also inserts into `turnTraces` (stubs only) and writes no `agent*` collection beyond the `clearedAt` it already sets on `agentTurns` |
+| The *skill ranking* rows (§7.9.2) | `find_skills` picks the skill or says it is unsure | Same decisions, same fused score; `routing.rank` also returns the fields of §2.13.2 (TC-F16-23, TC-F16-25) |
+| *private logs* (TC-F14-97, TC-F14-237, TC-F14-268, TC-F14-279) | Logs carry the request id, node, timings and the error class, never text | Unchanged: only `turnTraces` holds text. TC-F16-69 extends the rule to `monitor` and `heal.log` |
+| TC-F11-01 | A non-admin gets 403 on admin routes | Also the new `traces`, `errors`, `health` and `config` routes (TC-F16-16). §2.1's "Admin ❌ to read other users' transactions" stays true for every page except the traces (TC-F16-70) |
+| Prompt and skill tests (§7.9.2, §7.9.3) | They read the files under `agent/prompts` and the YAML | Unchanged with `agentConfigVersions` empty (TC-F16-62): the files are version 0 |
+| TC-NF-11 | The E2E server stubs the bot and agent APIs and blocks every other host | The agent stub also answers `POST /v1/config`, `POST /v1/config/activate` and the health routes, so the new pages can be driven without the GPU host |
+
+### 7.11.2 Cases
+
+
+**Traces (build step 1)**
+
+| ID | Level | Needs | Proves |
+|---|---|---|---|
+| TC-F16-01 | Py unit | Hermetic | `traced()` records one span per node, in run order, with `node`, `startMs`, `ms`, `status`, `input` (the fields the node reads) and `output` (the fields it returned); the node names equal `steps` |
+| TC-F16-02 | Py unit | Hermetic | A node that raises gets a span with `status` error and the class and message in `error` |
+| TC-F16-03 | Py unit | Hermetic | A node that asked vLLM keeps the system and user messages exactly as sent, the JSON schema name, the raw answer text, its tokens and ms |
+| TC-F16-04 | Py unit | Hermetic | A receipt image in a prompt and in `request` is stored as `"[image, 412 KB, image/jpeg]"`; no image bytes in any field of the row |
+| TC-F16-05 | Py unit | Hermetic | A text field over 20 KB is cut at 20 KB and marked `truncated: true`; one at or under 20 KB is untouched |
+| TC-F16-06 | Py unit | Hermetic | `toolCalls` entries are `{tool, args, ok, ms, resultSummary, ids?, error?}`; a failed call has `ok: false` and its `error` |
+| TC-F16-07 | Py unit | Hermetic | A span that failed while the request still answered (model timeout, rules answered; a tool that raised) adds `degraded: [{node, reason}]` and the `status` stays `ok` |
+| TC-F16-08 | Py unit | Hermetic | The header has `requestId` equal to the turn id the logs print, `kind`, `route`, `retrieval`, `ms`, `bytes`, `configVersions`; `request` never holds the bearer secret |
+| TC-F16-09 | Py unit | Hermetic | `TRACE_MAX_MB`: the agent (not `monitor`) reads the size with `collStats` after an insert, at most once a minute (fake clock); while `turnTraces` is bigger the oldest rows go in batches of 500; it stops when under the cap (§2.13.8, the size check) |
+| TC-F16-10 | Graph | Hermetic | Each trigger (chat, confirm, schedule, event) writes exactly one `turnTraces` row, when the request ends, and its spans match `steps` in order |
+| TC-F16-11 | Graph | Hermetic | A turn that used the model has `prompt` and the raw answer on that node; a rules-only turn (model stopped, `route: rules`) has none |
+| TC-F16-12 | Graph | Hermetic | `/v1/receipt` writes a `kind: receipt` row and `/v1/categorize` a `kind: categorize` row, each with its own spans, and no image bytes |
+| TC-F16-13 | Agent API | Hermetic | `python -m agent.setup` creates `turnTraces` (indexes `createdAt`, `(status, createdAt)`, `(userId, createdAt)`, `(channel, threadKey, createdAt)`, `requestId`; no TTL), `agentConfigVersions` (unique partial index: one `active: true` per `(kind, key)`) and `agentHealthChecks` (TTL 30 days), and adds them to the `sochitieu_agent` role |
+| TC-F16-14 | Agent API | Hermetic | With the new grants the agent's role can `find`, `insert` and `remove` on `turnTraces` (and `collStats` it), `find`, `insert` and `update` `agentConfigVersions`, and `insert` `agentHealthChecks`, and still cannot change `transactions`, `budgets` or `categories`, nor read `users`, sessions or link tokens (TC-F14-13, TC-F14-14 stay true) |
+| TC-F16-15 | API | Hermetic | An agent call that got no answer (refused, timeout, a body that is not the agent's JSON such as an error page from the tunnel; stub agent) leaves one stub trace `AGENT_UNAVAILABLE` with the class as `reason`; an error the agent returned as its own JSON (`AGENT_BUSY`, a 5xx it raised) leaves no stub; a stub insert that fails is logged by class only and the user's answer is unchanged; Express writes to no other `agent*` collection |
+| TC-F16-16 | API | Hermetic | A normal user gets 403 and no token 401 on every `/api/admin/traces`, `traces/:id`, `traces/:id/session`, `errors`, `health` and `config` route, both `GET` and `POST` |
+| TC-F16-17 | API | Hermetic | `GET /api/admin/traces`: newest first, 20 a page; each filter (time range, channel, user email, kind, route, skill, status, `reason`, degraded `node`, text in the question) alone and combined; the answer carries `storage: {usedMb, maxMb, oldestAt}` for the size line |
+| TC-F16-18 | API | Hermetic | `GET /api/admin/traces/:id` returns the whole row; an unknown id is 404 |
+| TC-F16-19 | API | Hermetic | `GET /api/admin/traces/:id/session` lists only that user's turns in the same `channel` + `threadKey`, oldest first; another user in a thread with the same key never appears |
+| TC-F16-20 | Component | Hermetic | List rows (question or "Ảnh hoá đơn" / "Receipt photo", status chip, ms red over 10 s), filters, detail header, timeline bar, one card per span with only the tabs the span has, pretty JSON with Copy |
+| TC-F16-21 | Component | Hermetic | The five admin pages and menu entries (vi: Trace · Lỗi · Tình trạng · Prompt · Kỹ năng & công cụ; en: Traces · Errors · Health · Prompts · Skills & tools) show for an admin; a normal user gets the 403 screen; vi/en, light/dark, 375 px, axe |
+| TC-F16-22 | Component | Hermetic | The Settings line under "Trợ lý" shows the new text in vi and en (§2.13.6) |
+
+**Message panel and routing (build step 2)**
+
+| ID | Level | Needs | Proves |
+|---|---|---|---|
+| TC-F16-23 | Py unit | Hermetic | `routing.rank` returns, for every enabled skill that scored, `code`, `label`, `cosine`, `cosineRank`, `words`, `decisive`, `wordRank`, `score`, `rank`, `selected`, `why` |
+| TC-F16-24 | Py unit | Hermetic | A skill that was not chosen has a `why`: "gap to #1 below 0.15" or "below the threshold"; a disabled skill is not ranked, so it has no row and no reason |
+| TC-F16-25 | Py unit | Hermetic | The extra fields change no decision: the *skill ranking* rows of §7.9.2 pass unchanged (RRF k = 60, same fused score and rank) |
+| TC-F16-26 | Py unit | Hermetic | The decision keeps `retrieval` and its reason (`anchor`, `gap`, `single`, `bare category + period`, `change verb → de_xuat_thao_tac`, `no match → agent mode`, `no match → help text`), what followed, and `embedMs` and `rankMs` |
+| TC-F16-27 | Py unit | Hermetic | `recall_memory` keeps each memory row it matched with its cosine (used at ≥ 0.6, at most 5) |
+| TC-F16-28 | Graph | Hermetic | `decide`, `decide_agent`, `decide_propose` and `llm_choose` keep the options they were offered with their cosine, what they picked and the arguments they filled |
+| TC-F16-29 | Graph | Hermetic | "momo còn bao nhiêu": every scored skill with cosine, words and fused score; `so_du_vi` selected with its reason (fake embedder) |
+| TC-F16-30 | Live | GPU host | The same question with the real bge-m3: `so_du_vi` selected; cosines are between 0 and 1 and ranked; no fixed numbers asserted |
+| TC-F16-31 | Component | Hermetic | Message panel: Chat ("Lượt này / This turn" with facts, sources, follow-up chips, card), Request (request and response with Copy; a stub trace shows the error code and reason) |
+| TC-F16-32 | Component | Hermetic | Actions tab: the decision (skill or tool with arguments, or "chosen by rules"), each tool call, the action results given to `generate_answer`, the confirm card (`proposed` → `confirmed` / `cancelled` / `expired`) linked to the confirm turn's trace |
+| TC-F16-33 | Component | Hermetic | Routing view: the §2.13.2 table and decision, the chosen skill highlighted |
+| TC-F16-34 | E2E | Hermetic | Session tab lists only that user's turns in the thread with this one highlighted; a click opens the other trace (§2.13.8, the Session check) |
+
+**Errors, health and self-heal (build step 3)**
+
+| ID | Level | Needs | Proves |
+|---|---|---|---|
+| TC-F16-35 | API | Hermetic | `GET /api/admin/errors`: failed traces grouped by `status` + `reason`, degraded spans by `node` + `reason`, default range 24 h; count, first and last seen, channels; the three cards (errors, rate = failed ÷ all traces, most frequent group); no collection of its own |
+| TC-F16-36 | API | Hermetic | `GET /api/health/agent` needs no login and answers only `{agent, vllm}` (`ok` / `down` / `unknown`): no detail, no secret, no URL; a stub agent that answers 200 gives `agent: ok` and its `vllm` field; one that answers an error, refuses or is slower than 2 s gives `{agent: down, vllm: unknown}`; with `AGENT_URL` unset it gives `{agent: "not_configured"}` |
+| TC-F16-37 | API | Hermetic | `GET /api/health/agent` has its own limit of 120 calls a minute per IP, not `authRateLimit` (429 past it; `monitor`'s one call a minute and a burst of 10 pass; reset between tests) |
+| TC-F16-38 | API | Hermetic | `GET /api/admin/health`: a live check (own database ping, `GET <AGENT_URL>/health` with a 2 s timeout), each part's last good check (a part is `down` when its check answered with an error, was refused or timed out at 2 s, `unknown` when a part it depends on is down: vLLM and the embedder when the agent is down), the 24 h strip of 5-minute boxes (green, amber = some failed, red = all failed, grey = no data) and uptime % for 24 h and 7 days, from seeded rows |
+| TC-F16-39 | API | Hermetic | The banner flag is set when the agent has been unreachable for 5 minutes or more, or when no check has arrived for 5 minutes, with the time of the last row |
+| TC-F16-40 | Py unit | Hermetic | `monitor` makes one `agentHealthChecks` row per 60 s cycle `{at, parts: {agentPublic, agentLocal, express, mongo, vllm, embedder}, ms, healed?}`: `agentPublic` from `<PROD_URL>/api/health/agent`, `express` and `mongo` from `<PROD_URL>/api/health`, `agentLocal` (`ok` when `/health` answers 200), `vllm` and `embedder` (the fields it returns) from the local `/health` (fake HTTP, fake clock) |
+| TC-F16-41 | Py unit | Hermetic | A check that answered with an error, was refused or timed out (2 s) is recorded `down`; a part that could not be checked because one it depends on is down is `unknown` (vLLM and the embedder when the agent is down); one failing check never stops the loop |
+| TC-F16-42 | Py unit | Hermetic | `agent/docker-compose.yml`: the `monitor` service uses the agent image with `python -m agent.monitor`, no GPU, read-only, `cap_drop: ALL`, no Docker socket; it needs no tunnel URL |
+| TC-F16-43 | Component | Hermetic | `/admin/errors` and `/admin/health`: cards, both tables, "Xem trace / See traces" opens the list filtered, for a failed group (`status` + `reason`) and a degraded group (`node` + `reason`); strip colours with grey; the banner text in vi and en |
+| TC-F16-44 | Script | Hermetic | `tools/heal-agent-tunnel.sh` (fake `docker`, `vercel`, `curl` on the `PATH`, a temporary `server/.env` and state directory) heals when `agentPublic` is down and `agentLocal` ok on 2 rows in a row; one such row, or a streak broken by an `ok`, does nothing |
+| TC-F16-45 | Script | Hermetic | With `agentLocal` down it runs nothing (no `docker compose restart`, no `vercel`): the container's `restart: unless-stopped` owns that (§2.13.8, the agent-stopped check) |
+| TC-F16-46 | Script | Hermetic | The heal runs in order: restart `tunnel`, read the new `https://*.trycloudflare.com` line, check `<new URL>/health`, write `AGENT_PUBLIC_URL` in `server/.env`, `tools/vercel-env-push.sh production AGENT_URL`, `vercel redeploy <production URL>`; it never runs a deploy of the checkout; the next row has `healed`. It reads the compose project, the compose files (a host's override file included) and the agent's local port from `agent/.env` (`AGENT_COMPOSE_FILES`, `AGENT_LOCAL_PORT`), so no host path is in the script; it needs the repo's `tools/`, `server/.env` with `AGENT_PUBLIC_URL` and the Vercel ids, and a logged-in Vercel CLI |
+| TC-F16-47 | Script | Hermetic | A step that fails (no URL line, `/health` of the new URL fails, the push fails) stops there: no later step runs, the row stays red, and the attempt still counts toward the limits |
+| TC-F16-48 | Script | Hermetic | At most one heal per 10 minutes and 6 per day (an injected clock); a second attempt inside 10 minutes and a 7th in a day do nothing; the next day it works again |
+| TC-F16-49 | Script | Hermetic | Staging is never touched: no call carries a staging target, whatever the environment (decision D19) |
+| TC-F16-50 | Script | Hermetic | `heal.log` has times and outcomes; a URL with a secret path and a token fed through the fakes appear nowhere in it |
+| TC-F16-51 | Live | Real tunnel | Stop the agent and ask: a stub trace `AGENT_UNAVAILABLE · TypeError`, `/admin/errors` counts it, `/admin/health` turns the agent red within 2 minutes (production, real tunnel) |
+| TC-F16-52 | Live | Real tunnel | Stop `monitor`: grey boxes and the "no data since" banner after 5 minutes (production) |
+| TC-F16-53 | Live | Real tunnel | Restart `cloudflared` by hand so production's `AGENT_URL` is stale: within 5 minutes the script pushes the new URL and redeploys production, a question answers again, the health row shows `healed` (charter *Tunnel self-heal drill*) |
+| TC-F16-54 | Live | Real tunnel | Stop the agent container: no heal is tried and the page stays red until it is back (production, with `heal.log` checked) |
+
+**Versioned config (build step 4)**
+
+| ID | Level | Needs | Proves |
+|---|---|---|---|
+| TC-F16-55 | Py unit | Hermetic | A prompt draft missing a placeholder its version 0 has (such as `[[f1]]`) fails the check with the placeholder named in the reason |
+| TC-F16-56 | Py unit | Hermetic | A skill draft with a bad field fails the skill schema; only `enabled`, `description`, `examples`, `triggers`, `pairs`, `followups`, the vi/en templates and `maxSteps` can change (`code`, `mode` and the tool list stay as in the YAML: a draft that changes any of them is refused, 422 `CONFIG_INVALID`, nothing saved) |
+| TC-F16-57 | Py unit | Hermetic | A tool's `timeoutMs` is accepted at 100 and 25,000 and refused at 99 and 25,001; only `enabled` and `timeoutMs` can change |
+| TC-F16-58 | Agent API | Hermetic | `POST /v1/config` (check and save a draft) and `POST /v1/config/activate` (roll back, or reset to 0) need the bearer secret (401 without); a good draft writes a version, makes it active and returns it; a bad one is 422 `CONFIG_INVALID` with the reason and saves nothing; the check is the code that loads the files; activate only flips `active` |
+| TC-F16-59 | API | Hermetic | `POST /api/admin/config/:kind/:key` calls the agent; a 422 comes back as `CONFIG_INVALID`; with the agent down it is `AGENT_UNAVAILABLE` and nothing changes; Express writes `agentConfigVersions` never; no `agent*` collection beyond `clearedAt` |
+| TC-F16-60 | API | Hermetic | Each save adds a version and makes it active; one active per `(kind, key)` (the unique partial index refuses a second); nothing is deleted; `GET /api/admin/config/:kind` and `/:kind/:key/versions` return the list, so any two can be compared |
+| TC-F16-61 | API | Hermetic | `…/activate` calls the agent's `POST /v1/config/activate`, rolls back to an older version, and resets to version 0 ("from code"); after a reset no saved version is active; Express writes nothing |
+| TC-F16-62 | Py unit | Hermetic | With `agentConfigVersions` empty, prompts and skills equal today's files (the existing prompt and skill tests pass unchanged); an active version overrides its file, and a reset puts the file back; on start the agent writes each prompt file's text as the `version: 0` row of its key only when that text changed (a second start adds nothing), and Express reads that row, `agentSkills` and `agentTools` without opening the files |
+| TC-F16-63 | Py unit | Hermetic | Every 60 s (fake clock) the agent reads the newest `createdAt`; unchanged → no reload; changed → the active versions replace the `agent/prompts` `load()` cache and `sync.py`'s skill and tool rows; a skill is embedded again only when its description, examples or labels changed |
+| TC-F16-64 | Graph | Hermetic | After a save, the next trace within 60 s has `configVersions: {"prompt:generate_answer.vi": 1}`; after a roll back it is 0; skills and prompts never edited show 0 |
+| TC-F16-65 | Graph | Hermetic | A skill turned off is absent from the scored skills of new traces after the reload; a tool with `enabled: false` is not run; a new `timeoutMs` applies |
+| TC-F16-66 | Component | Hermetic | Prompts and Skills & tools pages: editors, note, the save dialog's eval warning (vi and en) when text is edited, and no note field and no warning when a skill or tool is turned on or off; version list, side-by-side compare, Roll back and "Đặt lại theo code / Reset to code" each one click with no confirm; the 422 reason shown; a tool's handler, parameters and `sideEffect` read-only with the skills that use it |
+| TC-F16-67 | E2E | Hermetic | Against the E2E agent stub: edit `generate_answer.vi`, save, see version 1 active, roll back to 0; a bad draft shows `CONFIG_INVALID` and the list is unchanged |
+| TC-F16-68 | Live | GPU host | Real agent and model: edit `generate_answer.vi`, ask, the trace shows `prompt:generate_answer.vi: 1` within 60 s and the answer still passes the guard; roll back, the next trace shows 0 |
+
+**Across all four**
+
+| ID | Level | Needs | Proves |
+|---|---|---|---|
+| TC-F16-69 | API + Py unit | Hermetic | Run an ok turn, a model failure, an agent error and a receipt with a sentinel question, amount and tool argument; the agent's stdout and stderr, Express's log, `monitor`'s output and `heal.log` hold none of them (TC-F14-237, TC-F14-97, TC-F14-268, TC-F14-279 still hold) |
+| TC-F16-70 | API | Hermetic | No admin route returns another user's transactions, wallets or budgets: the only user text an admin reads is in `turnTraces` (TC-F11-01 and the ownership cases still pass) |
+
+**Left to the builder** (§2.13.8): the timeline colours, the JSON viewer component, page sizes and how the diff of two versions is drawn (TC-F16-66 checks only that both are shown side by side); none is tested beyond what TC-F16-20 lists. The size check (TC-F16-09) runs in the agent, a disabled skill is not ranked (TC-F16-24, TC-F16-65) and a skill draft that edits `code`, `mode` or the tool list is refused (TC-F16-56): §2.13 decides all three.
+
+### 7.11.3 Manual charters (planned, recorded)
+
+Run like MT-01…MT-08 (§7.4) and recorded. The traces pages show users' questions and answers, so the recordings go to the git-ignored `charter-runs/<VN date>/` folder, like §7.9.9, and not to `docs/testing/recordings/`. Both run on **production**, with the agent service, `monitor` and the cron on the GPU host (staging has no `AGENT_URL`, decision D19, and is never healed).
+
+| ID | Charter | Checkpoints | Proves |
+|---|---|---|---|
+| *Admin monitoring pages* (planned; next free MT ID) | Production, the admin: ask one pipeline question and send one receipt photo as userA; open `/admin/traces`, filter by user and by skill, open each trace; walk the span tabs, the Chat · Request · Actions · Session panel and the Routing view; stop the agent service, ask once, then open `/admin/errors` and `/admin/health`; start it again; as userB open `/admin/traces`; on the Prompts page save `generate_answer.vi`, ask, then roll back | The spans match the node names; the receipt shows `[image, … KB]` and no photo; the routing table names the chosen skill and why; the stub trace `AGENT_UNAVAILABLE` is counted and the agent shows red within 2 minutes, green again after the start; userB gets the 403 screen; the next trace shows the new version within 60 s, then 0; no console errors; the Vercel and agent logs show no question text | An admin can answer "why this answer" and "is it up" without reading a log, and a normal user sees none of it |
+| *Tunnel self-heal drill* (planned; next free MT ID) | Production, on the GPU host, with the heal cron installed: restart `cloudflared` by hand (`docker compose … restart tunnel`) so production's `AGENT_URL` is stale; note the time; ask a question on the web, watch `/admin/health` and `heal.log`; then stop the agent container and watch for 10 minutes | Within 5 minutes the page goes red, then the script pushes the new URL and redeploys the current production build, a question answers again and the health row shows `healed`; with the agent container stopped nothing is restarted and the page stays red; `heal.log` has times and outcomes only, no URL secret or token; `vercel env` for staging is unchanged | The 2026-12-01 outage cannot repeat unnoticed, and the script only fixes what a restart can |
+
+### 7.11.4 Acceptance checks → cases
+
+Each row of [02-features.md §2.13.8](02-features.md#2138-acceptance-checks) is named by its check, in the table's order (14 rows).
+
+| §2.13.8 check | Cases |
+|---|---|
+| A question on the web → one `turnTraces` row whose spans match `steps`, with input, output and, for a model node, the prompt and the raw answer | TC-F16-01, TC-F16-03, TC-F16-10, TC-F16-11, TC-F16-20 |
+| A receipt photo → a `receipt` trace with `[image, … KB]` and no image bytes | TC-F16-04, TC-F16-12 |
+| A normal user → 403 on every admin route; the pages show the 403 screen | TC-F16-16, TC-F16-21 |
+| Stop the agent and ask → a stub trace, `/admin/errors` counts it, `/admin/health` red within 2 minutes | TC-F16-15, TC-F16-35, TC-F16-36, TC-F16-38, TC-F16-51; *Admin monitoring pages* (MT-14) |
+| Stop `monitor` → grey boxes and the "no data since" banner after 5 minutes | TC-F16-38, TC-F16-39, TC-F16-43, TC-F16-52 |
+| Kill the tunnel's quick URL → the heal script finds the new URL, pushes it, redeploys; the health row shows `healed` | TC-F16-44, TC-F16-46, TC-F16-47, TC-F16-48, TC-F16-49, TC-F16-50, TC-F16-53; *Tunnel self-heal drill* (MT-15) |
+| Stop the agent container → no heal is tried; the page stays red | TC-F16-45, TC-F16-54 |
+| A field over 20 KB is cut and marked; with `TRACE_MAX_MB=1` the oldest rows are deleted until under 1 MB | TC-F16-05, TC-F16-09, TC-F16-17 (the `storage` size line) |
+| `find_skills` on "momo còn bao nhiêu" → every scored skill with cosine, words, fused score; `so_du_vi` selected with its reason | TC-F16-23, TC-F16-24, TC-F16-26, TC-F16-29, TC-F16-30, TC-F16-33 |
+| The Session tab lists only that user's turns in that thread; a click opens the other trace | TC-F16-19, TC-F16-34 |
+| Edit `generate_answer.vi`, save → version 1 active; the next trace shows `prompt:generate_answer.vi: 1` within 60 s; roll back → 0 | TC-F16-58, TC-F16-60, TC-F16-61, TC-F16-62, TC-F16-63, TC-F16-64, TC-F16-66, TC-F16-67, TC-F16-68 |
+| A prompt without its `[[f1]]`, a skill with a bad field → 422 `CONFIG_INVALID`, nothing saved | TC-F16-55, TC-F16-56, TC-F16-57, TC-F16-58, TC-F16-59 |
+| Turn off a skill → it no longer appears among the scored skills of new traces | TC-F16-65 |
+| Logs still hold no question, figure or tool argument | TC-F16-69 |
