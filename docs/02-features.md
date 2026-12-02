@@ -40,7 +40,8 @@ Each feature is a complete slice (screen → API → collection), and most have 
 | F13 | **Web quick add**: a text box on the Dashboard and Transactions pages. You type `phở 45k` (same syntax as the bot), see a live preview (amount, category, wallet, date), and press Enter to save. A line with no amount, or past the 10th, is named inline and nothing is saved until it is fixed. The full form is one click away | C | Dashboard, Transactions |
 | F14 | **Assistant** (§2.11; held: the assistant on WhatsApp, T70, and the category suggestion in chat and web, T75): questions about your own money in chat and in the Dashboard drawer (rules first, then a local model on our own GPU), budget pace, why-did-I-spend-more, fix/undo/split from chat; the model may propose a change that you confirm | R (C U D only through confirm) | Dashboard drawer, (chat) |
 | F16 | **Admin monitoring** (§2.13; built, T83 to T86: the traces of every agent request, the message panel and the routing scores, errors, health with the tunnel self-heal, and prompts, skills and tools with versions): an admin opens one agent turn and sees what each node read, wrote and asked the model, how the skills scored and which tools ran | C (traces, by the agent and Express) R | Admin traces (`/admin/traces`) |
-| F17 | **Assistant languages, models and small talk** (§2.14; built, T88 to T90): the answer follows the language of the question, not the app setting; a user picks Qwen, Tự động (Qwen first) or Haiku 5.5 in the chat bar or with `/model`, behind an admin switch and a monthly limit; the assistant also answers greetings, thanks, questions about itself and spending advice from the user's own figures | U (the user's model choice and consent; the admin switch) R | Dashboard drawer, Settings, Admin users and health, (chat) |
+| F17 | **Assistant languages, models and small talk** (§2.14; built, T88 to T90): the answer follows the language of the question, not the app setting; a user picks Qwen, Tự động (Qwen first) or Haiku 5.5 in the chat bar or with `/model`, behind an admin switch and a monthly limit *(superseded by F18: Haiku is the only model)*; the assistant also answers greetings, thanks, questions about itself and spending advice from the user's own figures | U (the user's model choice and consent; the admin switch) R | Dashboard drawer, Settings, Admin users and health, (chat) |
+| F18 | **Claude Haiku 5.5 only** (§2.15; built, T91): one model for every answer, language check, small talk, category tie and receipt photo; Qwen, vLLM, the model picker, `/model`, the per-user model setting, the second admin switch and the monthly cap are gone; the agent needs no GPU; Settings and the drawer say the answers are made by Claude (Anthropic); the admin Health page shows the month's spend | R (the month's spend) | Dashboard drawer, Settings, Admin health |
 | F15 | **Proactive notices** (§2.11): opt-in evening digest, early budget warning, weekly/monthly report, recurring bills prepared as drafts | C (drafts, notices) | (chat), Settings |
 
 > **The web app works without the bots.** Customers who don't use Telegram or Zalo record everything on the website, with the quick-add box (F13) or the full add/edit form (F4). The bots are an extra way in, not the only one.
@@ -147,6 +148,8 @@ Examples:
 | `chi tiêu 7 ngày qua` | no draft: the 7 is a day count, so the line has no amount (help text in chat, `NO_AMOUNT_FOUND` on the web quick add) |
 
 ## 2.6 Receipt photos (Qwen on our GPU host)
+
+> **Superseded by [§2.15](#215-claude-haiku-55-only-qwen-vllm-the-model-picker-and-the-monthly-cap-leave-built-t91) (2026-12-03):** Claude Haiku 5.5 reads every receipt photo; Qwen, vLLM and the standalone service `agent/receipts/` are gone, and the photo goes to Anthropic. The picker rules below are unchanged and now live in `agent/receipt_picker.py`.
 
 A local model, **Qwen3.5-2B** on vLLM on our own GPU host, reads receipts (no photo goes to a third party). Express sends every photo to the **agent service**, `POST /v1/receipt` ([04-backend.md §4.11](04-backend.md#411-assistant-agent-service-and-daily-cron-planned-211)), which answers the total, merchant, date and items; the model is asked once and a code step (`check_total`) shows a total only when it passes the rules below. **Qwen always reads receipts** (the owner's choice of 2026-11-30, which replaced decision D29 and the `RECEIPT_READER` switch): no setting picks the reader, the model gate of §2.11.4 does not apply to a photo, and there is no KIE fallback. The KIE reader's client code (`analyzeReceipt` and `receiptToDraft` in `services/receipts.js`, with `KIE_URL` and `KIE_API_KEY`) and the standalone Qwen service `agent/receipts/` that answers KIE's contract ([04-backend.md §4.8](04-backend.md#48-receipt-reader-client-servicesreceiptsjs-and-the-qwen-service), [06-deployment.md §6.6](06-deployment.md#66-receipt-service-qwen-kie-kept-as-the-rollback)) stay in the repository, but nothing calls them.
 
@@ -312,6 +315,8 @@ Link a chat app                                  code ABC123 · 9:41 left
 **Left to the builder:** component and file layout, i18n keys and the exact wording of the instruction lines (vi + en), how the button ids are encoded within WhatsApp's 256-character id limit, and the Graph API version pinned at build time.
 
 ## 2.11 Assistant and agent features
+
+> **Superseded by [§2.15](#215-claude-haiku-55-only-qwen-vllm-the-model-picker-and-the-monthly-cap-leave-built-t91) (2026-12-03):** the model is Claude Haiku 5.5 only (not Qwen on vLLM), the model gate no longer asks vLLM, there is no monthly cap and no model picker; "nothing goes to a third-party model" no longer holds.
 
 > **Status (2026-11-30).** Built: Stage R and Stage AI, that is the question rules, the agent service with its skills, the web drawer, the evening digest and the weekly and monthly reports, the early budget warning, recurring bills as drafts, the model layer behind `ASSISTANT_ENABLED` (default `false`) and the admin runtime switch, the typed query tool, the confirm cards (C3), and Qwen reading receipts through the agent service. Held: the assistant on WhatsApp (T70) and the category suggestion in chat and web (T75). Dropped by the owner on 2026-11-30: the receipt eval runner (T73), because Qwen always reads receipts and there is no Qwen-against-KIE comparison to run, and retiring KIE (T76), because the KIE code stays in the repository, unused. The text below is the design the cards were built from.
 
@@ -520,6 +525,8 @@ The streak is the run of Vietnam days, each with at least one confirmed row (a d
 - Every `agentTurns` read (follow-ups, ask-back replies, Telegram `q:` buttons) filters by `userId` too, and carried slots are validated again.
 
 ### 2.11.4 Local model layer (Qwen3.5-2B on vLLM)
+
+> **Superseded by [§2.15](#215-claude-haiku-55-only-qwen-vllm-the-model-picker-and-the-monthly-cap-leave-built-t91) (2026-12-03):** the model is Claude Haiku 5.5 through Anthropic's Messages API; the serving table below, the temperatures, `--max-num-seqs` and the GPU memory no longer apply, and the agent runs on the CPU (bge-m3 only). The gate, the guard, the schemas, C3, the category suggestion, the caps and the embedding space stand.
 
 The LLM runs only inside the agent service, in these places: `decide` (for `choose` and agent-mode skills), `rewrite_question` (follow-ups only), the wording in `generate_answer` (agent mode only), `read_receipt` and `llm_choose`. It is called only when the **model gate** is open: `ASSISTANT_ENABLED=true` and the admin runtime switch on (`appSettings`, no redeploy); the user's "Trợ lý" switch on; the channel in `ASSISTANT_CHANNELS`; the user under the daily cap; and vLLM healthy. Otherwise pipeline skills and templates answer, exactly as in Stage R. ⚑ **Receipts (the owner's choice of 2026-11-30, which replaced decision D29):** the model gate does not apply to a receipt photo. Express always sends it to `/v1/receipt` with `allowLlm: true`, whatever `ASSISTANT_ENABLED`, the admin runtime switch, the user's "Trợ lý" switch, the channel list and the question caps say, so switching the assistant off stops the model answering questions but not Qwen reading receipts. A receipt needs the agent service and a model that answers; the agent's refusal of `allowLlm: false` (503 `AGENT_UNAVAILABLE`, no model call, no `receiptReads` row) stays as its own safety net, which Express never trips.
 
@@ -881,6 +888,8 @@ Two bundles, one branch and one PR each, through the reviewer and the merger (do
 
 ## 2.14 English prompts with the reply language from the model, Haiku 5.5 as a second model, and small talk (built)
 
+> **Superseded by [§2.15](#215-claude-haiku-55-only-qwen-vllm-the-model-picker-and-the-monthly-cap-leave-built-t91) (2026-12-03):** §2.14.2 (Haiku next to Qwen, the picker, the consent dialog, the monthly limit, the admin Haiku switch, `/model`), the `assistantModel`, `haikuConsentAt` and `haikuEnabled` fields of §2.14.4 and the acceptance checks about Qwen, the picker and the limit. §2.14.1 (one English prompt, `lang`) and §2.14.3 (small talk) stand.
+
 > **Status (2026-12-02): built (T88, T89 and T90, one bundle).** Asked by the owner on 2026-12-02. Decided in that conversation: the model detects the language of each question; the model is chosen in the chat bar; Haiku also reads receipts for a user who chose it; small talk covers greetings and money, not every topic; the assistant is Chi Tiêu Bot in Vietnamese and Financial Bot in English; the proposal's defaults were accepted (a separate `detect_language` call, the $5 monthly limit with the admin switch off by default, rule 7b, the picker in the chat bar and `/model` only). The ⚑ items are defaults taken while writing this section; change them here before the build if you want otherwise. Before it was built, §2.11 and §2.13 described what ran; they now describe it with the changes of this section.
 
 **Why.** Three things the assistant does badly today:
@@ -908,6 +917,8 @@ Two bundles, one branch and one PR each, through the reviewer and the merger (do
 **Versions (§2.13.4).** Prompt keys lose their language: `prompt:generate_answer`, not `prompt:generate_answer.vi`. On the first start of the new code, `version: 0` rows are written for the new keys; saved versions of the old `.vi` and `.en` keys stay in `agentConfigVersions` as history, are made inactive, and are no longer loaded or shown in the Prompts page's list (an admin who wants an old edit copies its text into the new key). Traces made before keep their old keys.
 
 ### 2.14.2 Haiku 5.5 next to Qwen; the user picks in the chat bar
+
+> **Superseded by [§2.15](#215-claude-haiku-55-only-qwen-vllm-the-model-picker-and-the-monthly-cap-leave-built-t91) (2026-12-03):** Haiku is the only model; there is no choice, no order, no limit and no switch of its own. "How Haiku is called" below still describes the client.
 
 **The choice.** Each user has `assistantModel`, one of:
 
@@ -968,6 +979,8 @@ A `tro_chuyen` answer is an assistant answer: it counts against the daily questi
 
 ### 2.14.4 Data, settings, setup and the key script
 
+> **Superseded by [§2.15](#215-claude-haiku-55-only-qwen-vllm-the-model-picker-and-the-monthly-cap-leave-built-t91) (2026-12-03):** `assistantModel`, `haikuConsentAt`, `haikuEnabled`, `MODEL_UNAVAILABLE`, `GET /api/assistant/models`, `HAIKU_MONTHLY_USD` and the `off` state of `/health` are gone. `modelUsage`, `ANTHROPIC_API_KEY`, `HAIKU_MODEL`, the key script and the other lines stand.
+
 - `users` gains `assistantModel` (`qwen` | `auto` | `haiku`, default `qwen`) and `haikuConsentAt` (date, unset until the first switch away from Qwen), set by `PATCH /api/users/me` (zod enum) and by `/model`. `usersForAgent` does not change: Express sends `assistantModel` on each request (§2.14.2).
 - `/v1/turn`, `/v1/receipt` and the category suggestion's request gain `assistantModel` (optional, default `qwen`). New Express routes: `GET /api/assistant/models`; `PATCH /api/admin/assistant` gains `haikuEnabled` next to `assistantEnabled`. New error code `MODEL_UNAVAILABLE` (409).
 - `agentTurns` gains `lang` and `provider` (`model` is there already and now may also hold `claude-haiku-5-5`); `pendingActions` gains `lang`; `receiptReads.reader` may also be `haiku` (⚑). `turnTraces` gains `lang`, `provider`, `assistantModel` (§2.14.2).
@@ -1005,3 +1018,82 @@ Three cards, one bundle, **B-LANG = T88 → T89 → T90** (they share `agent/llm
 | `tools/set-agent-secret.sh ANTHROPIC_API_KEY` with a wrong key → "rejected by Anthropic", nothing saved; with a good key → saved in `agent/.env`, not in `server/.env`, no Vercel call; the value never appears in the output or `ps` | The key script |
 
 **Left to the builder:** the prompts' wording, the exact trigger lists of `tro_chuyen`, the picker's look on phones, the `modelUsage` price table's place in the code (Haiku 5.5: $0.10 input and $0.50 output per million tokens for prompts up to 100K tokens).
+
+## 2.15 Claude Haiku 5.5 only: Qwen, vLLM, the model picker and the monthly cap leave (built, T91)
+
+> **Status (2026-12-03): built (T91, card #176, one PR).** Decided by the owner on 2026-12-03; the ⚑ items are defaults taken by the orchestrator because the owner had no preference. It **supersedes** the Qwen parts of §2.6, §2.11 (decided list, §2.11.4) and §2.14 (§2.14.2, the data of §2.14.4 and its acceptance checks about Qwen, the picker and the limit). Those sections are left as they were written (they record why the system looked the way it did); each carries a one-line pointer to this one, and where they disagree, **this section wins**.
+
+**Why.** §2.14 built Claude Haiku 5.5 next to Qwen, with a picker, a consent dialog, an admin switch and a monthly limit. Running both is two models to keep alive (a GPU host with vLLM, a model picker, a fallback order), a model that answers worse than Haiku, and a per-user choice nobody needs to make. The owner chose one model for everything.
+
+**Success looks like:** every model call of the assistant goes to one client, Claude Haiku 5.5 (`claude-haiku-5-5`): questions, the language of each question, small talk, the category tie and **receipt photos**; there is no Qwen, no vLLM, no GPU in the agent, no picker, no `/model`, no per-user model setting, no second admin switch and no monthly cap; with no key or with Anthropic failing, the rules and templates answer exactly as they did with the model off, and a receipt photo makes the bot ask for the amount; the admin Health page shows the month's spend.
+
+### 2.15.1 Decisions
+
+Decided by the owner (2026-12-03):
+- **One model.** Every model call of the assistant goes to Claude Haiku 5.5 (`claude-haiku-5-5`): the graph nodes (`classify`'s question path: `decide`, `generate_answer`, `rewrite_question`, `detect_language`, small talk `tro_chuyen`), the category tie (`llm_choose`) and receipt photos (Haiku reads them, with image input).
+- **Qwen is removed:** the vLLM service, its settings (`VLLM_BASE_URL`, `LLM_MODEL`), the Qwen chat client, `fake_vllm`, the unused standalone receipt service `agent/receipts/` and its CI step.
+- **The model choice goes away:** no picker in the chat bar, no `/model` command, no `assistantModel` field (the user model, `PATCH /users/me`, the agent's request bodies, the traces), no 409 `MODEL_UNAVAILABLE`.
+- **No monthly spend cap.** `HAIKU_MONTHLY_USD` and the limit logic are gone. `modelUsage` keeps counting the month's tokens and dollars so the admin Health page shows the spend. The only backstops are the everyday per-user caps of §2.11.4 (30 web questions, 20 Telegram, 10 Zalo, 5 WhatsApp, 30 receipt reads a day), which stay, and **a spend limit set in the Anthropic Console** (docs/06 §6.13 says to set one: the app has no limit of its own).
+- **When Haiku cannot answer** (no key, an Anthropic error or timeout, a refusal, the agent down) the rules and templates answer as today, and a receipt photo makes the bot ask for the amount.
+
+Defaults taken (⚑, the owner had no preference):
+- ⚑ **bge-m3 moves to the CPU.** It is an embedder, not a chat model; the agent service reserves no GPU in `agent/docker-compose.yml`, loads the embedder with `device="cpu"` and needs no CUDA at all. The host stops needing a GPU for this app.
+- ⚑ **One switch.** The admin assistant switch (`appSettings.assistantEnabled`, with `ASSISTANT_ENABLED`) decides whether the AI is on. The separate "Cho phép Haiku 5.5" switch (`appSettings.haikuEnabled`), the consent dialog and `users.haikuConsentAt` go. Where a user turns the assistant on (Settings, "Trợ lý"), one line says the answers are made by Claude (Anthropic); the drawer says it in its header.
+- ⚑ **The Health page** drops the vLLM line and keeps the Haiku line, now with two states (`ok`, `not_configured`) and the month's spend.
+- ⚑ **A receipt Haiku cannot read** is the same answer as before: `NO_TOTAL` or `UNREADABLE` (422 `RECEIPT_UNREADABLE` on the web, the bot asks for the amount) and, for no answer at all (Anthropic down, slow, an error status, a refusal), 503 `AGENT_UNAVAILABLE` (the bot says the reader is not answering and asks for the amount). There is no second reader and no re-read by another model.
+- ⚑ **A photo of more than about 5 MB** is not read: Anthropic refuses an image that large, which is a failed call, so the user is asked for the amount (the web upload is 4.5 MB at most and Telegram compresses photos, so this is rare).
+
+### 2.15.2 What changes
+
+**One client.** `agent/llm.py` keeps `HaikuModel` (Messages API, `output_config.format` with the node's JSON schema, `effort: "low"`, no `temperature` or `top_p` (Haiku 5.5 refuses them), adaptive thinking left at its default (no `budget_tokens`), `max_retries=0`, `DefaultHttpxClient(trust_env=False)`, the fixed `https://api.anthropic.com` base address, a `refusal` stop reason is a failure) and the single exception `ModelFailed` (down, timeout, status, refusal, not_json, deadline). `ChatModel`, `Models`, `Ordered` and the model order are deleted. A request's model is one small object (`HaikuTurn`): the gate's last question is "is there a key?", and it records every call into the trace. Every node asks it exactly as before (`decide`, `generate_answer`, `rewrite_question`, `detect_language`, the `decide` choice of `hoi_tu_do` or `tro_chuyen`, `llm_choose`, the four asks of a receipt), with the same prompts and schemas: nothing a user sees of the question engine changes except who words the text.
+
+**The gate.** `allowLlm` is what it was (§2.11.4: `ASSISTANT_ENABLED`, the admin switch, the user's "Trợ lý" switch, the channel list, Zalo's quota; the daily cap), and the agent adds one condition that Express cannot know: it has `ANTHROPIC_API_KEY`. The user's Haiku-specific settings are gone, so nothing else decides.
+
+**Receipts.** `POST /v1/receipt` makes the same four asks at once (direct read, line copy, verbatim transcript, printed numbers) with the photo as a base64 `image` content block (`{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg" | "image/png", "data": …}}`) next to the prompt, and `check_total` and the picker (plain code, §2.6) decide the total exactly as before: a total is shown only when a printed line names an amount to pay and a re-read prints it. The reply shape is unchanged (`total`, `merchant`, `date`, `items`, `currency`, `confidence`, `reconciliation`, `model`, `ms`, or `{error}`), `receiptReads.reader` is `haiku`. The picker's code and tests move from `agent/receipts/` into the agent package (`agent/receipt_picker.py`, `agent/tests/test_picker*.py`); the standalone service, its Dockerfile, compose file and CI step are deleted. §2.6's "Qwen reads every photo" now reads "Haiku reads every photo", and its sentence that no photo goes to a third party is no longer true (see "Privacy" below).
+
+**Privacy (changes §2.11 and §2.14).** The assistant is no longer local. For every model call of the user's turns the minimized input of §2.11.4 goes to Anthropic: the standalone question, facts, notes cut to 60 characters, long digit runs and emails masked, the user's own category and wallet names and ids as enums; **never** a name, email, phone, chat name or chat id, and never the user id; for a receipt, the photo. The key is read only by the agent service, never logged, never sent by Express. Anthropic's address is fixed in code (`ANTHROPIC_BASE_URL` and proxy variables are not read). The Settings line and the drawer header say so (below).
+
+**Health.** The agent's `GET /health` is `{embedder, model, haiku}`: `haiku` is `ok` with a key and `not_configured` without one (it makes no call to Anthropic and does not test the key); `vllm`, `gpuFreeMb` and `off` are gone. `GET /api/health/agent` (Express, public) is `{agent}` or `{agent: "not_configured"}`. `monitor` checks `agentPublic`, `agentLocal`, `express`, `mongo` and `embedder` (no `vllm`); older `agentHealthChecks` rows that still have a `vllm` part age out with their 30-day TTL and the page ignores that part. `GET /api/admin/health` has the parts without `vllm`, and its `haiku` line is `{ state: "ok" | "not_configured", month, usd, inputTokens, outputTokens }`. The drawer's `ai.on` (`GET /api/assistant/thread`) is false when the gate is closed, or the agent says `haiku: "not_configured"`; an agent that does not answer its `/health` says nothing about the key and does not turn it off (a turn that then fails gives the help text, as before).
+
+**Removed from Express and the web:** the model picker and its consent dialog (chat bar), `GET /api/assistant/models`, `assistantModel` and `haikuConsentAt` on the user (the model, `PATCH /api/users/me`, the agent bodies, the traces), `appSettings.haikuEnabled` and the second admin switch, `MODEL_UNAVAILABLE`, the `/model` bot command (and its place in `/help`), the badge "AI · Qwen" (a row answered by Qwen before this change shows the plain "AI" badge). **Kept:** the model badge "AI · Haiku", `model` and `lang` on answers and thread rows, `modelUsage`, the admin assistant switch, the "Trợ lý" setting.
+
+**The Claude line.** One line where the assistant is turned on, in Vietnamese and English: Settings → "Trợ lý": "Câu trả lời của trợ lý do Claude (Anthropic) tạo ra. Câu hỏi, các con số cần để trả lời và ảnh hoá đơn của bạn được gửi tới Anthropic; tên, email và số điện thoại thì không bao giờ. / The assistant's answers are made by Claude (Anthropic). Your question, the figures needed to answer it and your receipt photos are sent to Anthropic; your name, email and phone number never are." The drawer shows the first part under its title ("Câu trả lời do Claude (Anthropic) tạo ra." / "Answers are made by Claude (Anthropic)."), and not while the model is off (those answers are templates).
+
+**Tests that move.** The tests of the Qwen client, the order of two models, the picker, `/model`, the cap and the second switch are deleted on purpose (the new cases below cover the one-model behaviour); the other agent tests keep their assertions and run against the fake Anthropic instead of the fake vLLM (§7.13). The end-to-end waits of the Playwright config are raised (below).
+
+### 2.15.3 Data, settings and setup
+
+- `users` loses `assistantModel` and `haikuConsentAt`. **No migration:** stored values stay in old documents and are ignored (Mongoose reads only the fields it declares, and nothing returns the raw document).
+- `appSettings` loses `haikuEnabled` (a stored value is ignored). `turnTraces` loses `assistantModel` (older rows keep theirs; the pages ignore it).
+- `modelUsage {month, provider, inputTokens, outputTokens, usd, calls}`, unique `(month, provider)`: unchanged except for one new counter, `calls` (the number of calls that answered), which the skill eval reads in place of vLLM's request counter. The agent still writes it with one `$inc` upsert per call that returned `usage`; a count that cannot be written is logged by class and never costs the answer; **nothing reads it to refuse a call**. Prices (Haiku 5.5, per million tokens, prompts up to 100K tokens): $0.10 in, $0.50 out.
+- **Settings.** `agent/.env` loses `VLLM_BASE_URL`, `LLM_MODEL` and `HAIKU_MONTHLY_USD` (a leftover value is ignored, the service still starts); it keeps `ANTHROPIC_API_KEY` (unset: the model is off), `HAIKU_MODEL`, `EMBED_MODEL`, `HF_HOME`, `TRACE_MAX_MB`, `AGENT_SECRET`, `MONGODB_URI_AGENT`, `PROD_URL`. `agent/models.lock` loses the Qwen line. `requirements.txt` loses `openai`. `.github/workflows/ci.yml` loses the receipts step.
+- **Request bodies.** `/v1/turn`, `/v1/receipt` and `/v1/categorize` no longer carry `assistantModel`. **Deploy order:** the agent first, then Express. The new agent **accepts and ignores** an incoming `assistantModel` (a staging build of T89 sends it) and **works with the Express that is in production now** (the release before T89 sends none and gates by `allowLlm` alone). The agent's other request schemas stay strict.
+- **bge-m3** is loaded with `device="cpu"`; the image installs the CPU build of torch; `agent/docker-compose.yml` has the services `agent`, `tunnel` and `monitor` and no GPU reservation anywhere.
+- **End-to-end timeouts.** The release verification of 2026-12-02 failed only on 15 s heading waits that timed out while the shared host ran at load 40 to 550. The Playwright config raises the `expect` timeout from 15 s to 30 s and the test timeout to match; no assertion changes.
+
+### 2.15.4 Build order
+
+One card, one branch, one PR (T91, #176), through the reviewer and the merger (docs/08 §8.7.5). Feature **F18 Claude Haiku 5.5 only**, cases TC-F18-01…60 in docs/07 §7.13:
+1. This section; the new cases written red.
+2. The agent: one client, one request model object, receipts on Haiku, the picker moved, CPU embedder, `/health`, `monitor`, `modelUsage.calls`, the compose file, CI, the eval.
+3. Express: the gate, the bodies, `ai.on`, Health, the removed routes, fields, switch and `/model`.
+4. The web: no picker, no dialog, no second switch, the Claude line, the Health page.
+5. The docs, the feature map, `.env.example`, the Playwright timeouts, the old tests updated or deleted on purpose.
+
+### 2.15.5 Acceptance checks
+
+| Check | Proves |
+|---|---|
+| With a key, every model call of a turn (language, decide, the question-asking graph, small talk) and of a categorization tie reaches the fake Anthropic as `claude-haiku-5-5` with `output_config.format` JSON, `effort: low`, no `temperature` or `top_p`; no other host is touched | One client for everything |
+| A receipt photo is read by Haiku through an `image` block with the four asks, the reply keeps its shape, the row's reader is `haiku`, the trace holds `[image, … KB]`; a photo whose total is not printed gives `NO_TOTAL`; a failed call gives 503 `AGENT_UNAVAILABLE` and no row | Receipts on Haiku |
+| No key: no request at all; pipeline skills and templates answer; a receipt is 503 and the bot asks for the amount; `/health` says `haiku: not_configured`; the drawer's `ai.on` is false | Model off is the rules |
+| Anthropic answering 500, 401, 429, a timeout, a refusal, text that is not JSON or JSON of another shape → the template or help answer, route `rules` or `fallback`, a 200, one degraded entry in the trace; no second model is tried | Failure never breaks a turn |
+| A month whose `modelUsage.usd` is far above the old $5 limit still gets Haiku answers; `HAIKU_MONTHLY_USD=1` in the environment changes nothing and does not stop the start; the Health page shows the spend | No cap |
+| `/v1/turn`, `/v1/receipt` and `/v1/categorize` accept a body with no `assistantModel` (the production Express) and one with `assistantModel: "auto"` (a staging build), answer the same, and keep it out of the trace | Both Expresses work with the new agent |
+| `git grep -i vllm` finds nothing outside the docs history; no `openai` in the requirements; no `agent/receipts/`; the CI file has no receipts step; the compose file has no `vllm` service and no GPU reservation; the embedder is created with `device="cpu"` | Qwen and the GPU are gone |
+| The chat bar of the drawer has no model select and no consent dialog; `/model` is not a command and is not in `/help`; `GET /api/assistant/models` is 404; `PATCH /api/users/me` with `assistantModel` changes nothing; the admin page has the one assistant switch; the user model has no `assistantModel` | The choice is gone |
+| Settings → "Trợ lý" and the drawer say the answers are made by Claude (Anthropic), in Vietnamese and English | The Claude line |
+| The admin Health page has no vLLM row, shows the Haiku line with `ok` or `not_configured` and the month's spend in dollars and tokens, and an older row with a `vllm` part does not show it | Health |
+| The PR carries screenshots of the drawer without the picker, the Claude line and the Health page with Haiku and spend | The owner can see it |
+
+**Left to the builder:** the exact wording of the Claude line (above is the default), how the Health page lays out the spend, the file layout of the one request model object, and the number the Playwright waits are raised to (30 s is the default here).
