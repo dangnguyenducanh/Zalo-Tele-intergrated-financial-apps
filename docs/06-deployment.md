@@ -383,7 +383,7 @@ A Meta app has one callback URL, so, like the Telegram and Zalo bots, the WhatsA
 - An NVIDIA GPU with **≥ 12 GB free** for vLLM plus about 2.3 GB for bge-m3. The team's host has an RTX 5880 Ada (48 GB), of which other services already use about 30 GB, so vLLM is held to `--gpu-memory-utilization 0.25`.
 - Docker with Compose v2 and the NVIDIA Container Toolkit (`docker run --rm --gpus all <any CUDA image> nvidia-smi` works).
 - About **10 GB of disk** for the model cache (`HF_HOME`): Qwen3.5-2B ≈ 4.5 GB and bge-m3 ≈ 2.3 GB, downloaded once.
-- Outbound HTTPS to Hugging Face (first start), Cloudflare (the tunnel) and Atlas (port 27017). Nothing inbound: the tunnel dials out.
+- Outbound HTTPS to Hugging Face (first start), Cloudflare (the tunnel) and Atlas (port 27017). Nothing inbound: the tunnel dials out. *Planned (§2.14): also outbound HTTPS (port 443) to `api.anthropic.com`, from the `agent` container only (it is on the host network, so the host's own firewall decides; no proxy setting is read). If that destination is blocked, Haiku calls fail like any `ModelFailed` and every user is answered as on Qwen.*
 
 ### The vLLM command and model pinning
 
@@ -428,8 +428,9 @@ The agent service never uses the app's `finance_app` user. In Atlas → the proj
 | `find`, `insert`, `remove`, `collStats` | `turnTraces` *(built, T83: one row per agent request; the size cap deletes the oldest rows and reads the size)* |
 | `insert` | `agentHealthChecks` *(built, T85: `monitor`'s row every 60 s; Express reads it)* |
 | `find`, `insert`, `update` | `agentConfigVersions` *(built, T86: the saved versions of prompts, skills and tools, `update` only flips `active`; nothing is ever removed)* |
+| `find`, `insert`, `update` | `modelUsage` *(planned, §2.14: the month's Haiku spend, one row per month; Express reads it with the app user)* |
 
-   **Nothing on `users`** (decision D15, default taken 2026-11-25): a role cannot limit the fields of a collection, so `find` on `users` would let the agent read every password hash. `usersForAgent` is a view on `users` that shows only `_id`, `language` and `assistantOn`; step 2 creates it, and the role can list it before it exists. No database or global actions, no index or drop right (D14). Free clusters support custom roles and views; a change can take up to 30 s to apply. For another database (staging, `finance_staging`) repeat the three rows for that database.
+   **Nothing on `users`** (decision D15, default taken 2026-11-25): a role cannot limit the fields of a collection, so `find` on `users` would let the agent read every password hash. `usersForAgent` is a view on `users` that shows only `_id`, `language` and `assistantOn`; step 2 creates it, and the role can list it before it exists. No database or global actions, no index or drop right (D14). Free clusters support custom roles and views; a change can take up to 30 s to apply. For another database (staging, `finance_staging`) repeat the three rows for that database. *(Planned, §2.14: add the `modelUsage` row to the custom role in the Atlas UI (Database & Network Access → Custom Roles → `sochitieuAgent` → Edit) and to `agent/role.json`, then run `python -m agent.setup` again with the app user: it creates the collection and its unique index and prints `finance: 11 agent collections with their indexes, view usersForAgent`. Do both before the agent that uses it is deployed. An agent started before the role has the right still starts and answers; Haiku then counts as unavailable, because the month's spend cannot be read.)*
 2. **Collections, indexes and the view** (the TTL and unique indexes of [03-database.md](03-database.md) §3.7, and `usersForAgent`) are created with the **app user**, because `sochitieu_agent` has no right to create them (decision D14, default taken 2026-11-25) and the service creates nothing when it starts. From the repository, with Python 3.12 and `pip install -r agent/requirements.txt`, and the app user's string read from `server/.env` without typing it:
 
 ```bash
@@ -452,8 +453,41 @@ Git-ignored, on the GPU host only, never on Vercel. Create it empty with mode 60
 | `LLM_MODEL` | `qwen3.5-2b` |
 | `EMBED_MODEL` | `BAAI/bge-m3` |
 | `HF_HOME` | the model cache directory on the host, e.g. `/srv/hf-cache`. The container runs as uid 10001, so make it writable by that user before the first start (`sudo install -d -o 10001 -g 10001 -m 700 /srv/hf-cache`) |
+| `ANTHROPIC_API_KEY` *(planned, §2.14)* | optional. The key for Claude Haiku 5.5, from the Anthropic Console (a key made for this project alone, with a spend limit set in the Console too). Paste it with `tools/set-agent-secret.sh --restart ANTHROPIC_API_KEY` (the paragraph below), never on a command line. Unset: Haiku is not available and `/health` says `haiku: not_configured`. **Never on Vercel** and never in `server/.env` |
+| `HAIKU_MODEL` *(planned, §2.14)* | optional, default `claude-haiku-5-5`; the script of the next paragraph also uses it to check the key |
+| `HAIKU_MONTHLY_USD` *(planned, §2.14)* | optional, default `5`: from the month's Haiku spend reaching it, Haiku is off until the month ends (Vietnam month). A value that is not a number above 0 stops the agent's start and the message names the variable |
 
 The agent service refuses to start without `AGENT_SECRET` (at least 32 characters) or `MONGODB_URI_AGENT` (it exits with a message that names the variable, never its value), so it never runs open or with a guessable secret. The app user's `MONGODB_URI` is **not** put in this file: it is only for `python -m agent.setup`, which you run elsewhere.
+
+**Pasting a secret into `agent/.env`:** `tools/set-agent-secret.sh [--restart] KEY…` is the agent's `tools/set-secret.sh`. Run it from the main checkout on the GPU host. For each key it asks for the value hidden and saves it in `agent/.env` (it creates the file with mode 600 when it is missing), never in `server/.env` and never on Vercel. It refuses a multi-line paste, a `#` and a leading quote. `--restart` then recreates the `agent` container with the compose project and files `agent/.env` names (`AGENT_COMPOSE_PROJECT`, `AGENT_COMPOSE_FILES`), so the value is loaded; `--remove KEY…` deletes the lines; `--help` prints the usage. **The Anthropic key for Haiku 5.5** (docs/02 §2.14, planned): create a key in the Anthropic Console, then `tools/set-agent-secret.sh --restart ANTHROPIC_API_KEY`. The script first asks Anthropic whether the key works (`GET /v1/models/claude-haiku-5-5`, the key sent through curl's stdin) and saves nothing when it is rejected (401 or 403); when Anthropic cannot be reached it saves the key unchecked and says so. Until §2.14 is built, the agent does not read the key.
+
+### Haiku 5.5 as a second model (planned, §2.14)
+
+Not built yet. [§2.14](02-features.md#214-english-prompts-with-the-reply-language-from-the-model-haiku-55-as-a-second-model-and-small-talk-planned) lets a user choose **Tự động** (Qwen first, Haiku 5.5 when Qwen fails) or **Haiku 5.5** (Haiku first). Everything below is a step on the GPU host or in Atlas and the app's admin page; **nothing is set on Vercel**. Users on Qwen, the default, send nothing to Anthropic whatever is set here.
+
+- **The SDK.** `agent/requirements.txt` gains the `anthropic` package, pinned exactly like the others (the version is chosen by the card that adds it, T89, and written in [01-architecture.md §1.4](01-architecture.md#14-tech-stack)); the agent image has it after `docker compose -p sochitieu-agent up -d --build agent`. CI installs the same file and never calls Anthropic: the tests use a fake client (docs/07 §7.12).
+- **Outbound HTTPS** to `api.anthropic.com` from the `agent` container (above). The `tunnel` and `monitor` containers do not reach it, and `monitor` does not even get the key (its environment lists only the variables it needs).
+- **The key and the limit** are in `agent/.env` (the table above). A key is billed by Anthropic, so keep a spend limit in the Console as well: `HAIKU_MONTHLY_USD` is the agent's own cap (default 5) and stops Haiku by itself when `modelUsage` reaches it, but it counts what the agent measured, not what Anthropic billed.
+- **Atlas.** The `modelUsage` right on the role and `python -m agent.setup` (above), before the agent is deployed.
+
+**Rollout order** (the agent's request schemas refuse unknown fields, so a field Express sends that the agent does not know is a 422):
+1. **Atlas:** the `modelUsage` row on the role, `python -m agent.setup` with the app user.
+2. **The agent first:** deploy the card's agent code (`docker compose -p sochitieu-agent up -d --build agent`). With no key set it answers `haiku: not_configured` on `/health`, Qwen works as before, and nothing else changes: the old Express still sends no `assistantModel`, which the agent reads as `qwen`.
+3. **Then Express** (`tools/deploy.sh staging`, then `production`, as every card): it starts sending `assistantModel`, `GET /api/assistant/models` answers and the picker appears. With `haikuEnabled` off (the default) Express sends `qwen` for everyone, so still nothing reaches Anthropic.
+4. **The key:** `tools/set-agent-secret.sh --restart ANTHROPIC_API_KEY` on the GPU host. The script asks Anthropic whether the key works and saves nothing when it is rejected (401 or 403). Check `curl -s http://127.0.0.1:8310/health` → `"haiku":"ok"`.
+5. **Last, the admin switch:** Admin · Users → "Cho phép Haiku 5.5". Only now can a user's choice of Tự động or Haiku 5.5 reach Anthropic; `GET /api/assistant/models` says `haiku: ok` within a minute. Try it with a test account on **production** (D19: staging has no agent): pick Haiku 5.5, accept the dialog, ask one question, and check that its trace says `provider: anthropic` and that `modelUsage` has this month's row.
+
+A rollback goes the other way round: switch off in the admin page, then roll back Express, then the agent.
+
+**Turn Haiku off fast.**
+- **At once, no redeploy:** the admin switch "Cho phép Haiku 5.5" off. The next request sends `qwen`, so no call goes out; users keep their saved choice and are answered as on Qwen; turn it on again and they are back on it.
+- **On the GPU host:** `tools/set-agent-secret.sh --restart --remove ANTHROPIC_API_KEY` removes the key and recreates the agent; revoke the key in the Anthropic Console as well when it may have leaked.
+- **By itself:** from `HAIKU_MONTHLY_USD` the agent stops using Haiku until the next Vietnam month; `/admin/health` says so.
+
+**Checks and cost.**
+- `/admin/health` shows the Haiku line (state, this month's dollars and tokens). A state of `not_configured` is not an alarm unless you meant to use Haiku.
+- The traces say which model answered; a Qwen failure that Haiku covered is a `degraded` entry `ModelFailed: … → haiku` on `/admin/errors`, so a Qwen outage shows as Haiku traffic and as spend.
+- A receipt photo of a user on Tự động or Haiku 5.5 may go to Anthropic (`[image, … KB]` is all a trace keeps). The limit counts these reads too.
 
 ### Vercel variables (Express)
 
@@ -466,6 +500,8 @@ All optional; a missing one turns its feature off (§2.11.6):
 | `ASSISTANT_ENABLED` *(built, T64)* | Hard on/off for the **local model**: the model gate's ceiling. The admin runtime switch (Admin · Users) works only below it; changing this one needs a redeploy. It does not stop questions: pipeline skills and templates answer either way (decision D26), it does not cover Qwen receipt reading: a photo is read whatever it says (the owner's choice of 2026-11-30, which replaced decision D29). To switch the assistant off completely, unset `AGENT_URL` and redeploy | `true` or `false` | `false`: the model is off and a question gets its template answer (or, for one only the model could answer, the numbered ask-back or the help text) |
 | `ASSISTANT_CHANNELS` *(built, T64)* | Where the **model** may be used; templates answer on every assistant channel | `web,telegram,zalo,whatsapp` (any of the four, comma-separated) | all four; the per-channel daily caps (30 web, 20 Telegram, 10 Zalo, 5 WhatsApp) still apply |
 | `CRON_SECRET` *(built, T53)* | Vercel sends it as `Authorization: Bearer …` on every cron call; the route checks it with `sameSecret()` | `openssl rand -hex 32`, set with `tools/set-secret.sh CRON_SECRET` (it pushes to both projects: see Daily cron below) | `sameSecret()` refuses an unset secret, so the scheduled call gets 401 and no proactive message goes out on a schedule: deploying without it is safe |
+
+*Planned (§2.14): nothing is added here.* The Anthropic key, the model name and the monthly limit are read by the agent only, from `agent/.env`; Express and Vercel never hold them (a stolen Vercel project cannot spend the key), and `tools/vercel-env-push.sh` and `tools/set-secret.sh` never see them. Whether Haiku may be used is the admin switch in the app (Admin · Users), not a variable.
 
 `AGENT_PUBLIC_URL` stays local (like `KIE_PUBLIC_URL`) and is pushed as `AGENT_URL`. Built (T48): `tools/vercel-env-push.sh` keeps `AGENT_URL` and `AGENT_PUBLIC_URL` in its local-only list and maps `AGENT_PUBLIC_URL` to Vercel's `AGENT_URL` on **production**: on a full push, or when the key list names `AGENT_PUBLIC_URL` or `AGENT_URL`. On **staging** a full push and `AGENT_PUBLIC_URL` skip it and say so; only `tools/vercel-env-push.sh staging AGENT_URL` sets it (decision D19, Staging below). The names, without values, are in `.env.example`.
 
@@ -509,6 +545,7 @@ tools/set-secret.sh AGENT_PUBLIC_URL AGENT_SECRET ASSISTANT_ENABLED CRON_SECRET
 - **A Vercel variable unset:** see the "When unset" column above. Typed capture, drafts, `ok`/`huy`, buttons and the plain commands never depend on the agent service.
 - **The agent service down, slow or busy:** questions get the help text and the plain commands (web: 503 `AGENT_UNAVAILABLE`, or `AGENT_BUSY` past 8 running + 16 queued); photos fall back to KIE when `KIE_URL` is set, else "type the amount"; categories stay Khác/Other; the cron skips that night's agent messages.
 - **vLLM down but the agent up:** `/health` shows `vllm: down` (it is asked at most every 5 seconds, and a call that failed marks it down for the same time). Pipeline skills still answer (they need no LLM); a question that several skills fit asks back with numbered options and a follow-up ("còn tuần trước?") is read as typed (built, T63); agent-mode questions, receipts and ties in the categorizer fall back as above.
+- **Anthropic not reachable, the key rejected, or the month's limit reached (planned, §2.14):** a call to Haiku fails as `ModelFailed` (or is not tried at the limit), so a user on Tự động or Haiku 5.5 is answered by Qwen, as a user on Qwen is; with Qwen down too, by templates. `/health` says `haiku: not_configured` without a key and `off` at the limit; a rejected key shows as degraded `ModelFailed: status` entries on `/admin/errors`.
 
 ### Check that vLLM logs no prompts
 
@@ -533,11 +570,14 @@ The KIE lesson: a dead tunnel silently broke receipts. So before a demo (also in
 - `curl -s https://<agent tunnel>/health` → `vllm: ok`, and the URL equals the pushed `AGENT_PUBLIC_URL`.
 - `nvidia-smi`: GPU memory headroom (nothing else has grabbed the 12 GB).
 - One receipt read in under 10 s.
+- *(Planned, §2.14)* `curl -s https://<agent tunnel>/health` also shows `haiku`: `ok` when Haiku is set up and under its limit, `not_configured` when you chose not to use it.
 - *(Planned, §2.13)* `docker compose -p sochitieu-agent ps` also lists `monitor`; `/admin/health` is green; the heal cron job is installed (see "Monitoring" below).
 
 ### Staging
 
 ⚑ **Decision D19 (default of 2026-11-25; the owner may change it): `AGENT_URL` stays unset on staging.** Questions there get the help text, photos go to KIE, and the web and chat features of the assistant are checked on production (the *Assistant on the web* charter runs there, or on staging only once a staging agent exists). The push tool enforces it: a full push to staging and `AGENT_PUBLIC_URL` (what `tools/set-secret.sh` passes) leave `AGENT_URL` unset and print why; only the explicit `tools/vercel-env-push.sh staging AGENT_URL` sets it. **What that explicit push means:** the agent service reads one database (the one in `MONGODB_URI_AGENT`, `finance`), so pointing staging at it finds none of the staging users' data in `finance_staging` and writes their `agentTurns` into `finance`. The alternative: if staging needs the agent, run a second `agent` service in the same compose project with its own port, its own `MONGODB_URI_AGENT` (database `finance_staging`, the role granted on that database too) and its own tunnel; it can share the one `vllm`.
+
+*(Planned, §2.14)* With `AGENT_URL` unset on staging, `GET /api/assistant/models` answers `haiku: not_configured` there, the picker greys Tự động and Haiku 5.5 out, and Haiku is tried on production only, like the rest of the assistant.
 
 ### Daily cron
 
