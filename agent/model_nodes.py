@@ -25,6 +25,7 @@ MAX_IDS = 5  # categories or wallets one answer may name
 MAX_ROWS = 60  # categories or wallets the model is shown; ponytail: a user with more has the first 60 in the enum, the rules link the rest
 MAX_QUESTION = 200
 OFFERED = 6  # the tools of agent mode shown to the model: the closest to the question (docs/02 §2.11.4 "Embedding space")
+SMALL_TALK = 'tro_chuyen'  # the skill of greetings, "who are you" and advice (T90): its wording has its own prompt
 ANSWER = 'answer'  # the `tool` of a step that says the facts are enough
 FLOWS = ('expense', 'income', 'both')
 MEASURES = ('sum', 'count', 'avg', 'max', 'net', 'avg_per_day')  # the typed query's (query_transactions); the model names them, our code builds the query
@@ -77,29 +78,34 @@ def step_model(tools, category_ids, wallet_ids, transaction_ids=None):
 
 
 def model_open(state, deps):
-    """The model gate as the agent service sees it (docs/02 §2.11.4): Express allowed the model (`allowLlm` already holds ASSISTANT_ENABLED, the admin switch, the
-    user's "Trợ lý" switch and the channel), the turn is not blocked (the daily cap), the user's own switch is on here too, the turn has time left, and vLLM
-    answers its health check. Cheapest first, the health check last, so a closed gate never touches the model. Closed or broken: the rules answer."""
-    if deps.chat_model is None or not state['allowLlm'] or state['blocked'] or not (state['user'] or {}).get('assistantOn', True):
+    """The model gate as the agent service sees it (docs/02 §2.11.4, §2.14.2): Express allowed the model (`allowLlm` already holds ASSISTANT_ENABLED, the admin switch, the
+    user's "Trợ lý" switch and the channel), the turn is not blocked (the daily cap), the user's own switch is on here too, the turn has time left, and at least one model of the
+    user's order answers (vLLM's health check, or Haiku when the user chose it and it is available). Cheapest first, the health check last, so a closed gate never touches a model.
+    Closed or broken: the rules answer."""
+    models = state.get('models')
+    if models is None or not state['allowLlm'] or state['blocked'] or not (state['user'] or {}).get('assistantOn', True):
         return False
     if state['deadline'] - time.monotonic() < llm.MIN_LEFT:
         return False
     try:
-        return bool(deps.chat_model.healthy())
+        return bool(models.open())
     except Exception:
         return False
 
 
 def call(state, deps, node, task, schema, user, prompt=None, **options):
-    """One model call for `node` with its prompt (`prompt`, else the node's: one English text for both languages); None when it failed, with the reason (a short word) in the log.
-    `options` are the temperature and top_p of the call."""
-    trace = state.get('trace')
-    model = trace.recording(deps.chat_model) if trace is not None else deps.chat_model  # the trace keeps what was sent and what came back (trace.py)
+    """One model call for `node` with its prompt (`prompt`, else the node's: one English text for both languages), through the user's model order; None when every model of it failed, with the
+    reason (a short word) in the log. The trace keeps what was sent and what came back of each attempt (llm.Ordered). `options` are the temperature and top_p of the call."""
     try:
-        return model.ask(task, schema, prompts.load(prompt or node), user, state['deadline'], **options)
+        return state['models'].ask(task, schema, prompts.load(prompt or node), user, state['deadline'], **options)
     except Exception as failed:
         log.error('request=%s node=%s error=%s', state['turnId'], node, getattr(failed, 'reason', type(failed).__name__))
         return None
+
+
+def who(state):
+    """What a turn's row keeps of the model that answered last: its served name and provider."""
+    return {'model': state['models'].model, 'provider': state['models'].provider}
 
 
 def rewrite(state, deps, carried, sampled=False):
@@ -188,7 +194,7 @@ def word(state, deps):
     """(text, tokens): the model's wording of this turn's facts, with [[factId]] where a figure goes, and the tokens the call used; (None, None) when it failed.
     Nothing here checks the text: guard.check does, before any of it is sent."""
     user = model_input.to_model(question=state['standalone'], reply_language=state['lang'], facts=state['facts'])
-    answer = call(state, deps, 'generate_answer', 'word', Wording, user, temperature=llm.WORDING_TEMPERATURE, top_p=llm.WORDING_TOP_P)
+    answer = call(state, deps, 'generate_answer', 'word', Wording, user, prompt=SMALL_TALK if state['skillCode'] == SMALL_TALK else None, temperature=llm.WORDING_TEMPERATURE, top_p=llm.WORDING_TOP_P)
     return (None, None) if answer is None else (answer.value.text, (answer.prompt_tokens, answer.completion_tokens))
 
 
@@ -197,3 +203,18 @@ def detect(state, deps):
     anything else (the caller then keeps the app's language). A message too short to tell is handed back as `fallbackLanguage` by the model."""
     answer = call(state, deps, 'detect_language', 'language', Language, model_input.to_model(message=state['text'], fallback_language=state['language']), temperature=0, max_tokens=16)
     return None if answer is None else answer.value.lang
+
+
+def pick_agent_skill(state, deps, codes):
+    """`retrieval: none` with the gate open (docs/02 §2.14.3): which agent skill answers, `hoi_tu_do` (a question about the user's data) or `tro_chuyen` (anything else)? One guided-JSON call over
+    exactly those two codes (the same schema and prompt as `choose`: the model's other fields are not used). {skill, tokens, options} or None when the model failed or answered outside the two."""
+    language = state['lang']
+    categories, wallets = state['categories'][:MAX_ROWS], state['wallets'][:MAX_ROWS]
+    schema = choice_model(codes, [str(row['_id']) for row in categories], [str(row['_id']) for row in wallets])
+    label = lambda code: deps.skills[code].label_vi if language == 'vi' else deps.skills[code].label_en
+    user = model_input.to_model(question=state['standalone'], skills=[{'code': code, 'label': label(code), 'description': deps.skills[code].description} for code in codes],
+                                categories=[{'id': str(row['_id']), 'name': category_name(row, language)} for row in categories], wallets=[{'id': str(row['_id']), 'name': row['name']} for row in wallets])
+    answer = call(state, deps, 'decide', 'choose', schema, user)
+    if answer is None:
+        return None
+    return {'skill': answer.value.skill, 'tokens': (answer.prompt_tokens, answer.completion_tokens), 'options': [{'id': code, 'label': label(code)} for code in codes]}

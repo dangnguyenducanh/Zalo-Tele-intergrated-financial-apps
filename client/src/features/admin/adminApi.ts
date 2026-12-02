@@ -35,7 +35,7 @@ export type CronCounts = { users: number; sent: number; pending: number; stored:
 
 // GET and PATCH /admin/assistant (docs/04 §4.4): the runtime switch for the local model, and ASSISTANT_ENABLED beside it. With `envEnabled` false the model
 // stays off whatever the switch says.
-export type AssistantSwitch = { assistantEnabled: boolean; envEnabled: boolean };
+export type AssistantSwitch = { assistantEnabled: boolean; haikuEnabled?: boolean; envEnabled: boolean }; // `haikuEnabled` (T89): the second switch, "Cho phép Haiku 5.5"
 
 // ---- traces (docs/04 §4.4 "Admin monitoring", docs/02 §2.13.1): one row per agent request, admins only ----
 
@@ -162,6 +162,7 @@ export type HealthResult = {
   uptime: Record<HealthPartKey, { h24: number | null; d7: number | null }>;
   banner: { kind: 'agent_down' | 'no_data'; since: string | null } | null;
   healed: string[]; // the times the tunnel was healed in the last 24 hours, oldest first
+  haiku?: { state: 'ok' | 'off' | 'not_configured'; month: string; usd: number; inputTokens: number; outputTokens: number }; // T89: the Haiku line; an older server sends none
 };
 
 // ---- prompts, skills and tools with versions (docs/04 §4.4, docs/02 §2.13.4) ----
@@ -220,8 +221,10 @@ export const adminApi = api.injectEndpoints({
     getAssistantSwitch: builder.query<AssistantSwitch, void>({
       query: () => '/admin/assistant',
     }),
-    setAssistantSwitch: builder.mutation<AssistantSwitch, { assistantEnabled: boolean }>({
+    setAssistantSwitch: builder.mutation<AssistantSwitch, { assistantEnabled?: boolean; haikuEnabled?: boolean }>({
       query: (body) => ({ url: '/admin/assistant', method: 'PATCH', body }),
+      // The Haiku switch changes what the picker may offer and what the health page says (T89): both read again.
+      invalidatesTags: (_result, error, arg) => (!error && arg.haikuEnabled !== undefined ? ['AssistantModels', 'AdminHealth'] : []),
       async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
         try {
           const { data } = await queryFulfilled;

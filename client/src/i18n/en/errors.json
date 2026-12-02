@@ -37,5 +37,6 @@
   "FEATURE_NOT_CONFIGURED": "This feature is not set up on the server yet.",
   "INTERNAL": "The server ran into a problem. Please try again later.",
   "ACTION_DONE": "This action was already answered.",
-  "ACTION_FAILED": "It could not be done: the category or the transaction in this action is gone."
+  "ACTION_FAILED": "It could not be done: the category or the transaction in this action is gone.",
+  "MODEL_UNAVAILABLE": "This model is not enabled yet. Choose Qwen."
 }

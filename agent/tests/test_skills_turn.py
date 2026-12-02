@@ -18,7 +18,7 @@ from agent.tools import default_registry
 from turn_helpers import (NOW, STATS, FakeChatModel, ask, en_money, fixture_balance, make_user, make_wallet, seed_stats, seed_wallets, turn_row,
                           vi_money)
 
-SKILLS = {code: skill for code, skill in load_skills(default_registry()).items() if skill.searchable}  # the skills a question can find: the evening digest (T52) is run by name only
+SKILLS = {code: skill for code, skill in load_skills(default_registry()).items() if skill.searchable and skill.mode == 'pipeline'}  # the skills a question can find and rules answer: the evening digest (T52) is run by name only, and small talk (T90, tro_chuyen) is an agent skill with its own tests (test_small_talk.py)
 FIND = ['ingress', 'load_context', 'detect_language', 'rewrite_question', 'recall_memory', 'find_skills']
 PIPELINE = [*FIND, 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
 ASK_BACK = [*FIND, 'decide', 'generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
@@ -261,7 +261,7 @@ def test_the_options_carry_the_linked_rows_and_a_tie_makes_no_link(rich, world, 
 
 def test_a_question_nothing_fits_gets_the_help_text_with_three_examples_one_per_skill(rich, agent_db):
     """TC-F14-64 `none` answers the help text with 3 example questions, each from a different skill, then the plain commands; no card, no askBack, no tool"""
-    body = say(rich, 'xin chào bạn', requestId='none-1')
+    body = say(rich, 'cho mình xem tình hình chung nhé', requestId='none-1')  # T90: "xin chào bạn" is small talk now (TC-F17-77)
     lines = body['text'].splitlines()
     examples = [line[2:] for line in lines if line.startswith('- ')]
     assert body['route'] == 'rules' and body['steps'] == [*FIND, *HELP_TAIL] and 'card' not in body and body['facts'] == []
@@ -269,7 +269,7 @@ def test_a_question_nothing_fits_gets_the_help_text_with_three_examples_one_per_
     assert lines[-1].startswith('Lệnh: /today')
     row = turn_row(agent_db, rich.user, 'none-1')
     assert (row['retrieval'], row['skill'], row['toolCalls'], row['askBack'], row['card']) == ('none', None, [], None, None)
-    assert 'Commands' in say(rich, 'hello there', language='en')['text']
+    assert 'Commands' in say(rich, 'show me the overall picture', language='en')['text']
 
 
 # ---- the reply: 1-3 within ten minutes ----

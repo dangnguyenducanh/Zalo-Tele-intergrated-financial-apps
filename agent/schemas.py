@@ -37,6 +37,7 @@ class TurnRequest(BaseModel):
     month: str | None = Field(default=None, pattern=r'^[0-9]{4}-(0[1-9]|1[0-2])$')  # the period when the question names none
     event: CategoryTap | None = None  # what happened, for a `trigger: event` turn (and only for it)
     allowLlm: bool = False
+    assistantModel: Literal['qwen', 'auto', 'haiku'] = 'qwen'  # the user's choice (docs/02 §2.14.2); Express sends `qwen` while the admin switch is off, and an older Express sends none
 
     @field_validator('userId', 'actionId')
     @classmethod
@@ -62,6 +63,7 @@ class ReceiptRequest(BaseModel):
     fileRef: str = Field(min_length=1, max_length=256)  # the chat platform's reference of the photo, as in transactions.receipt.fileRef: it is never the image
     allowLlm: bool  # required: Express's global model gate (decision D29); false is a 503 with no model call
     requestId: str | None = Field(default=None, min_length=1, max_length=256)  # the uuid Express makes for this call: the trace stores it so a stub trace and a row can be matched (docs/02 §2.13.1)
+    assistantModel: Literal['qwen', 'auto', 'haiku'] = 'qwen'  # as on /v1/turn: which model reads the photo first, and whether Haiku may read it at all
 
     @model_validator(mode='after')
     def photo_is_the_type_it_says(self):
@@ -85,3 +87,4 @@ class CategorizeRequest(BaseModel):
     items: list[Annotated[str, StringConstraints(max_length=100)]] | None = Field(default=None, max_length=20)  # the receipt's item names
     allowLlm: bool  # required, as on /v1/receipt: a caller that forgets it gets a 422, not a quiet "rules only"
     requestId: str | None = Field(default=None, min_length=1, max_length=256)  # as on /v1/receipt: the uuid Express makes, kept on the trace
+    assistantModel: Literal['qwen', 'auto', 'haiku'] = 'qwen'  # as on /v1/turn

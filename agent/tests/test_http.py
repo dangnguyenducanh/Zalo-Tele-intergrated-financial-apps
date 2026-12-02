@@ -13,11 +13,11 @@ import agent.app
 
 
 def test_health_needs_no_secret_and_shows_nothing_else(make_app, monkeypatch):
-    """TC-F14-04 GET /health answers without a secret with only vllm, embedder, model and gpuFreeMb"""
+    """TC-F14-04 GET /health answers without a secret with only vllm, embedder, model, gpuFreeMb and (T89) haiku"""
     client = TestClient(make_app())
     response = client.get('/health')
     assert response.status_code == 200
-    assert response.json() == {'vllm': 'down', 'embedder': 'ok', 'model': 'qwen3.5-2b', 'gpuFreeMb': None}
+    assert response.json() == {'vllm': 'down', 'embedder': 'ok', 'model': 'qwen3.5-2b', 'gpuFreeMb': None, 'haiku': 'not_configured'}
     assert client.get('/health', headers={'Authorization': 'Bearer wrong'}).json() == response.json()
     # On the GPU host torch is loaded and reports the free memory; a broken torch means "unknown", not a 500.
     torch = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: True, mem_get_info=lambda: (5 * 2**30, 48 * 2**30)))

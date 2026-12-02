@@ -15,6 +15,7 @@ export const AGENT_SECRET = 'test-agent-secret';
 
 export const turnAnswer = (extra = {}) => ({
   route: 'rules',
+  lang: 'vi', // the language the answer is in (docs/02 §2.14.1); a test that wants another says so
   text: 'Chi tiêu tháng này: 1.000.000 ₫',
   facts: [{ id: 'f1', label: 'Chi tiêu 11/2026', display: '1.000.000 ₫' }],
   sources: ['Nguồn: Tổng thu chi 11/2026'],
@@ -38,7 +39,8 @@ export const receiptAnswer = (extra = {}) => ({
   ...extra,
 });
 
-export const healthAnswer = (extra = {}) => ({ vllm: 'ok', embedder: 'ok', model: 'qwen3.5-2b', gpuFreeMb: 20000, ...extra });
+// `haiku` (docs/02 §2.14.4): ok | off | not_configured; a stack with no key says not_configured, which is what a test gets unless it sets another.
+export const healthAnswer = (extra = {}) => ({ vllm: 'ok', embedder: 'ok', model: 'qwen3.5-2b', gpuFreeMb: 20000, haiku: 'not_configured', ...extra });
 
 const error = (status, code) => HttpResponse.json({ error: { code, message: code } }, { status });
 

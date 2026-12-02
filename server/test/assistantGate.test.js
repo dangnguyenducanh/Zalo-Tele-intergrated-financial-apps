@@ -250,20 +250,20 @@ test('TC-F14-225 GET and PATCH /admin/assistant: no row reads as the value of AS
   const admin = await newAdmin();
   const who = await newUser();
 
-  expect((await admin.get('/admin/assistant')).body).toEqual({ assistantEnabled: false, envEnabled: false }); // the defaults
+  expect((await admin.get('/admin/assistant')).body).toEqual({ assistantEnabled: false, haikuEnabled: false, envEnabled: false }); // the defaults (haikuEnabled: T89)
   env.ASSISTANT_ENABLED = true;
-  expect((await admin.get('/admin/assistant')).body).toEqual({ assistantEnabled: true, envEnabled: true }); // no row: the environment's value
+  expect((await admin.get('/admin/assistant')).body).toEqual({ assistantEnabled: true, haikuEnabled: false, envEnabled: true }); // no row: the environment's value
   await ask(who);
   expect(allowed()).toBe(true);
 
   const off = await admin.patch('/admin/assistant', { assistantEnabled: false });
-  expect([off.status, off.body]).toEqual([200, { assistantEnabled: false, envEnabled: true }]);
+  expect([off.status, off.body]).toEqual([200, { assistantEnabled: false, haikuEnabled: false, envEnabled: true }]);
   await ask(who);
   expect(allowed()).toBe(false); // the very next question
   expect((await admin.get('/admin/assistant')).body.assistantEnabled).toBe(false);
 
   const on = await admin.patch('/admin/assistant', { assistantEnabled: true });
-  expect(on.body).toEqual({ assistantEnabled: true, envEnabled: true });
+  expect(on.body).toEqual({ assistantEnabled: true, haikuEnabled: false, envEnabled: true });
   await ask(who);
   expect(allowed()).toBe(true);
   expect(await AppSetting.find().lean()).toEqual([expect.objectContaining({ _id: 'global', assistantEnabled: true })]);
@@ -273,7 +273,7 @@ test('TC-F14-225 with ASSISTANT_ENABLED false the admin can set the switch on, G
   const admin = await newAdmin();
   const who = await newUser();
   const res = await admin.patch('/admin/assistant', { assistantEnabled: true });
-  expect(res.body).toEqual({ assistantEnabled: true, envEnabled: false });
+  expect(res.body).toEqual({ assistantEnabled: true, haikuEnabled: false, envEnabled: false });
   await ask(who);
   expect(allowed()).toBe(false);
 });

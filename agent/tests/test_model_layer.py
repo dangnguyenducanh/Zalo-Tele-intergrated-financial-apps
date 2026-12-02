@@ -335,7 +335,7 @@ def test_a_closed_gate_never_calls_the_model_and_the_rules_answer_as_in_stage_r(
     desk.vllm.up = False
     assert asked_back(closed('down'))
     desk.vllm.up, desk.vllm.listed = True, ['another-model']
-    assert asked_back(closed('wrong-model')) and desk.vllm.checks == 2  # the language call's gate and the choice's: each asks
+    assert asked_back(closed('wrong-model')) and desk.vllm.checks == 1  # asked once for the whole request: the language call's gate and the choice's share the answer
     desk.vllm.listed = [MODEL]
     monkeypatch.setitem(graph.BUDGET_SECONDS, 'web', 1)  # a turn with a second left is no time for a model
     assert asked_back(closed('late'))
@@ -344,10 +344,10 @@ def test_a_closed_gate_never_calls_the_model_and_the_rules_answer_as_in_stage_r(
     capped = say(desk, CHOOSE, requestId='capped')
     assert desk.vllm.requests == [] and capped['route'] == 'capped' and 'câu hỏi hôm nay' in capped['text'] and capped['facts'] == [] and not asked_back(capped)  # the cap line, no tool, no model
     monkeypatch.setitem(graph.CAPS, 'web', 30)
-    unknown = say(desk, 'xin chào bạn', requestId='unknown', allowLlm=False)  # nothing fits and the gate is shut: the help text, no call (open, it is agent mode: T66, TC-F14-232)
+    unknown = say(desk, 'cho mình xem tình hình chung nhé', requestId='unknown', allowLlm=False)  # nothing fits and the gate is shut: the help text, no call (open, it is agent mode: T66, TC-F14-232); T90: a greeting is small talk now and gets its template
     assert desk.vllm.requests == [] and 'Mình trả lời được' in unknown['text'] and unknown['route'] == 'rules'
     pipeline = say(desk, 'tháng này thu bao nhiêu', requestId='pipeline')
-    assert pipeline['route'] == 'rules' and pipeline['facts'] and desk.vllm.requests == [] and desk.vllm.checks == 3  # a question the rules read asks the model only its language (T88): one more health check, no other call
+    assert pipeline['route'] == 'rules' and pipeline['facts'] and desk.vllm.requests == [] and desk.vllm.checks == 2  # a question the rules read asks the model only its language (T88): one more health check, no other call
     desk.vllm.script['choose'] = {'skill': 'thu_chi_ky', 'categoryIds': [], 'walletIds': [], 'period': 'unspecified'}
     assert say(desk, CHOOSE, requestId='open')['route'] == 'agent' and len(desk.vllm.requests) == 1
 
@@ -564,20 +564,20 @@ def test_the_service_builds_its_model_client_from_the_settings(settings):
 
 
 def test_health_reports_vllm_ok_or_down_and_the_agent_answers_with_vllm_stopped(turn_app, world, auth):
-    """TC-F14-219 /health says vllm ok while the model is served and down when it is stopped, not listed or not configured; no secret needed, only the four fields; a pipeline question is still answered with vLLM stopped"""
+    """TC-F14-219 /health says vllm ok while the model is served and down when it is stopped, not listed or not configured; no secret needed, only the four fields and (T89) haiku; a pipeline question is still answered with vLLM stopped"""
     vllm = FakeVllm()
     client = TestClient(turn_app(chat_model=vllm.chat_model()))
     user = make_user(world)
     seed_stats(world, user)
     health = client.get('/health')
-    assert health.status_code == 200 and health.json() == {'vllm': 'ok', 'embedder': 'ok', 'model': MODEL, 'gpuFreeMb': None}
+    assert health.status_code == 200 and health.json() == {'vllm': 'ok', 'embedder': 'ok', 'model': MODEL, 'gpuFreeMb': None, 'haiku': 'not_configured'}
     vllm.up = False
     assert client.get('/health').json()['vllm'] == 'down'
     answer = ask(client, auth, user, text='tháng này thu bao nhiêu', allowLlm=True).json()
     assert answer['route'] == 'rules' and answer['facts'] and vllm.requests == []
     vllm.up, vllm.listed = True, []
     assert client.get('/health').json()['vllm'] == 'down'
-    assert set(client.get('/health').json()) == {'vllm', 'embedder', 'model', 'gpuFreeMb'}
+    assert set(client.get('/health').json()) == {'vllm', 'embedder', 'model', 'gpuFreeMb', 'haiku'}
     assert TestClient(turn_app()).get('/health').json()['vllm'] == 'down'  # the default test app has a model object that must not be touched, and "down" is what it shows
 
 

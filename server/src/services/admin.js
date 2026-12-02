@@ -3,13 +3,15 @@ import { env } from '../config/env.js';
 import { AppSetting } from '../models/AppSetting.js';
 import { Category } from '../models/Category.js';
 import { ChatLink } from '../models/ChatLink.js';
+import { ModelUsage } from '../models/ModelUsage.js';
 import { PendingAction } from '../models/PendingAction.js';
 import { Session } from '../models/Session.js';
 import { Transaction } from '../models/Transaction.js';
 import { TurnTrace } from '../models/TurnTrace.js';
 import { User } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
-import { activateConfig, probeAgent, runtimeSwitch, saveConfig } from './agent.js';
+import { monthKey } from '../utils/vnTime.js';
+import { activateConfig, haikuState, haikuSwitch, probeAgent, runtimeSwitch, saveConfig } from './agent.js';
 import { seedCategoryTemplates } from './categories.js';
 import { revokeAllSessions } from './sessions.js';
 
@@ -119,14 +121,15 @@ export async function systemStats() {
 }
 
 // GET /admin/assistant (docs/04 §4.4): the runtime switch for the local model (`appSettings`), and ASSISTANT_ENABLED beside it, the ceiling the switch
-// cannot lift: with `envEnabled` false the model stays off whatever the switch says, so the page can tell the admin.
+// cannot lift: with `envEnabled` false the model stays off whatever the switch says, so the page can tell the admin. `haikuEnabled` (T89, docs/02 §2.14.2) is the second switch,
+// "Cho phép Haiku 5.5": off until an admin turns it on.
 export async function getAssistantSwitch() {
-  return { assistantEnabled: await runtimeSwitch(), envEnabled: env.ASSISTANT_ENABLED };
+  return { assistantEnabled: await runtimeSwitch(), haikuEnabled: await haikuSwitch(), envEnabled: env.ASSISTANT_ENABLED };
 }
 
-// PATCH /admin/assistant { assistantEnabled }: the next question sees it, with no redeploy. One document, made by the first change.
-export async function setAssistantSwitch(assistantEnabled) {
-  await AppSetting.updateOne({ _id: 'global' }, { assistantEnabled }, { upsert: true });
+// PATCH /admin/assistant { assistantEnabled?, haikuEnabled? }: each flag is saved alone or together; the next question sees it, with no redeploy. One document, made by the first change.
+export async function setAssistantSwitch(changes) {
+  await AppSetting.updateOne({ _id: 'global' }, changes, { upsert: true });
   return getAssistantSwitch();
 }
 
@@ -302,7 +305,14 @@ function bannerOf(rows, newest, nowMs) {
   return since && nowMs - since.getTime() >= BANNER_MS ? { kind: 'agent_down', since } : null;
 }
 
-// GET /admin/health: { now, history, uptime, banner, healed }. A dead agent is 200 with red parts, never an error.
+// The Haiku line of the health page (docs/02 §2.14.2): the state the picker shows and this month's spend from `modelUsage` (zeros with no row; Express reads the row and never writes it).
+async function haikuLine() {
+  const month = monthKey(new Date());
+  const row = await ModelUsage.findOne({ month, provider: 'anthropic' }).lean().catch(() => null);
+  return { state: await haikuState(), month, usd: row?.usd ?? 0, inputTokens: row?.inputTokens ?? 0, outputTokens: row?.outputTokens ?? 0 };
+}
+
+// GET /admin/health: { now, history, uptime, banner, healed, haiku }. A dead agent is 200 with red parts, never an error.
 export async function getHealth() {
   const nowMs = Date.now();
   const [probe, ping] = await Promise.all([probeAgent(), mongoose.connection.db.admin().ping().then(() => 'ok', () => 'down')]);
@@ -340,7 +350,7 @@ export async function getHealth() {
   }
   // The times the tunnel was healed in these 24 hours (the heal script's `healed`, copied into a row by `monitor`), oldest first: the drill and the page show that the script acted.
   const healed = rows.filter((row) => row.healed && row.healed.getTime() >= dayAgo).map((row) => row.healed); // `monitor` copies the time of a heal into a row, which can be a row of today for a heal of days ago: only a heal of the last 24 hours counts
-  return { now, history, uptime, banner: bannerOf(rows, newest, nowMs), healed };
+  return { now, history, uptime, banner: bannerOf(rows, newest, nowMs), healed, haiku: await haikuLine() };
 }
 
 // ---- versioned config (docs/02 §2.13.4, docs/04 §4.4): read here, written only by the agent ----

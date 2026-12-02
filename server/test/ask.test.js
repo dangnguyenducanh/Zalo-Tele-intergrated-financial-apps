@@ -83,11 +83,26 @@ describe('TC-F14-24 classify: a row per rule of docs/02 §2.11.1, in order', () 
     row('còn 3 tháng trước', 'capture', '8'),
     row('cà phê không đường 25', 'capture', '8'),
     row('ăn tối tháng 10 50', 'capture', '8'),
-    row('hello bot', 'capture', '8'),
-    row('chi tiêu 7 ngày qua', 'capture', '8'), // drafts nothing: the 7 is no amount, so the parser finds none
-    row('đã chi gì tháng 9', 'capture', '8'),
-    row('chi tiêu năm 2025', 'capture', '8'),
-    row('đã mua gì ở Circle K tháng này', 'capture', '8'), // still needs "?" or /hoi (docs/07 §7.9.11)
+    // Rule 7b (T90, docs/02 §2.14.3): a single line with a letter and no number at all, once the time phrases and counts are out, is a question: it reaches the assistant instead of the help text.
+    row('hello bot', 'question', '7b'),
+    row('xin chào', 'question', '7b'),
+    row('cảm ơn nhé', 'question', '7b'),
+    row('how are you', 'question', '7b'),
+    row('làm sao để tiết kiệm', 'question', '7b'),
+    row('bạn là ai', 'question', '7b'),
+    row('phở', 'question', '7b'), // the assistant answers "to record it, add an amount, e.g. phở 45k"
+    row('chi tiêu 7 ngày qua', 'question', '7b'), // the 7 is a count of rule 5, so no number is left (before 7b: a capture that drafted nothing)
+    row('đã chi gì tháng 9', 'question', '7b'),
+    row('chi tiêu năm 2025', 'question', '7b'),
+    row('đã mua gì ở Circle K tháng này', 'question', '7b'),
+    row('tiền nhà tháng 10', 'question', '7b'),
+    row('phở 45', 'capture', '8'), // a number is left: rule 8 as before
+    row('chào 2', 'capture', '8'),
+    row('...', 'capture', '8'), // no letter
+    row('+', 'capture', '8'),
+    row('😀', 'capture', '8'),
+    row('năm 2025', 'capture', '8'), // the time phrase leaves nothing, no letter either
+    row('phở\ngrab 32k', 'capture', '2'), // two lines are a capture by rule 2
     row('trả 500 ngay', 'capture', '8'),
     row('', 'capture', '8'),
   ])('TC-F14-24 "%s" (followUp %s) → %s by rule %s', (text, followUp, answer, rule) => {
@@ -112,7 +127,7 @@ describe('TC-F14-24 classify: a row per rule of docs/02 §2.11.1, in order', () 
     expect(classify('tìm phở')).toBe('question');
     expect(classify('tìm phở')).toBe('question'); // "tìm" typed as i + combining grave
     expect(classify('tuần này tiêu mấy lần')).toBe('question'); // "mấy" in NFD
-    expect(classify('tim phở')).toBe('capture');
+    expect(classify('tim phở')).toBe('question'); // 7b: no number, a letter (it was a capture before T90)
   });
 });
 
@@ -132,7 +147,7 @@ describe('TC-F14-57 classify: a text whose first word is the /hoi command is a q
     ['/hoi_phở 45k', 'capture'],
     ['hoi phở 45k', 'capture'], // no slash
     ['phở 45k /hoi', 'capture'], // not the first word
-    ['/today', 'capture'], // another command is not a question
+    ['/today', 'question'], // another command is no /hoi; as typed text with a letter and no number it is rule 7b (a chat reads it as a command before classify)
   ])('TC-F14-57 "%s" → %s', (text, answer) => {
     expect(classify(text)).toBe(answer);
     if (answer === 'question') expect(classifyWithRule(text, { followUp: true }).answer).toBe('question');
@@ -195,8 +210,7 @@ describe('TC-F14-24 classify: every text the parser reads as an expense or incom
     'thuê nhà năm 2.026',
     'học phí năm 1899',
     'học phí năm 2100',
-    'tiền nhà tháng 10', // no amount: still a capture, and the parser answers with the help text
-    'năm 2025',
+    'năm 2025', // nothing but a time phrase: no letter is left, so rule 8 and the parser's help text
     'phở 45k, grab 32k',
     'trả 500 ngay',
     'tim heo 50',
@@ -206,5 +220,22 @@ describe('TC-F14-24 classify: every text the parser reads as an expense or incom
     'sửa xe 150k',
   ])('TC-F14-24 "%s" is a capture', (text) => {
     expect(classify(text, { followUp: false })).toBe('capture');
+  });
+});
+
+// ---- T90 (docs/07 §7.12.2 TC-F17-70): rule 7b ----
+
+describe('TC-F17-70 classify rule 7b: a single line with a letter and no number at all is a question', () => {
+  test('TC-F17-70 "xin chào", "cảm ơn nhé", "how are you", "làm sao để tiết kiệm", "bạn là ai" and "phở" are questions by 7b, never a follow-up; a number left, no letter, or two lines is not 7b; the time phrase is taken out first', () => {
+    for (const text of ['xin chào', 'cảm ơn nhé', 'how are you', 'làm sao để tiết kiệm', 'bạn là ai', 'phở', 'chi tiêu 7 ngày qua', 'đã chi gì tháng 9']) {
+      expect([text, classifyWithRule(text, { followUp: false })]).toEqual([text, { answer: 'question', rule: '7b' }]);
+    }
+    for (const [text, rule] of [['phở 45', '8'], ['chào 2', '8'], ['...', '8'], ['+', '8'], ['😀', '8'], ['phở\ngrab 32k', '2']]) {
+      expect([text, classifyWithRule(text, { followUp: false })]).toEqual([text, { answer: 'capture', rule }]);
+    }
+    // Rules 1 to 7 keep their place: every row of TC-F14-24 above still decides as before, and a follow-up is rule 7, which comes first.
+    expect(classifyWithRule('xin chào', { followUp: true })).toEqual({ answer: 'question', rule: '7' });
+    expect(classifyWithRule('phở 45k', { followUp: false })).toEqual({ answer: 'capture', rule: '5' });
+    expect(classifyWithRule('hôm nay ăn gì?', { followUp: false }).rule).toBe('3');
   });
 });

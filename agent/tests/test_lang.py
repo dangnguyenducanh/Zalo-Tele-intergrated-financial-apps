@@ -4,7 +4,7 @@ import inspect
 import json
 import re
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -29,7 +29,7 @@ REGISTRY = default_registry()
 SKILLS = load_skills(REGISTRY)
 VIETNAMESE_ONLY = re.compile('[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]')  # letters that only Vietnamese uses (the ₫ sign is not a letter); text is lower-cased first
 NODES = ['decide', 'decide_agent', 'decide_propose', 'detect_language', 'generate_answer', 'llm_choose', 'read_receipt', 'read_receipt_lines', 'read_receipt_numbers', 'read_receipt_transcript',
-         'rewrite_question']
+         'rewrite_question', 'tro_chuyen']
 QUESTION = 'tháng này thu bao nhiêu'
 HELP_FIRST = 'Mình trả lời được'
 
@@ -57,7 +57,7 @@ def says(desk, lang):
 # ---- the prompt files ----
 
 def test_the_prompts_are_one_english_file_per_node_and_load_takes_no_language():
-    """TC-F17-01 prompts.keys() is exactly the eleven nodes, no file ends .vi.txt or .en.txt, load(node) takes no language, and the files are the version-0 text"""
+    """TC-F17-01 prompts.keys() is exactly the twelve nodes, no file ends .vi.txt or .en.txt, load(node) takes no language, and the files are the version-0 text"""
     assert prompts.keys() == tuple(NODES)
     assert not [path.name for path in prompts.FOLDER.glob('*.txt') if re.search(r'\.(vi|en)\.txt$', path.name)]
     assert list(inspect.signature(prompts.load).parameters) == ['node']
@@ -196,7 +196,7 @@ def test_the_ask_back_and_the_confirm_card_are_in_lang_and_a_confirm_follows_the
     assert card['lang'] == 'en' and card['action']['summary'].startswith('Set the ') and card['text'].startswith('I suggest:')
     pending = agent_db['pendingActions'].find_one({'_id': ObjectId(card['action']['id'])})
     assert pending['lang'] == 'en'
-    agent_db['pendingActions'].update_one({'_id': pending['_id']}, {'$set': {'status': 'done', 'expiresAt': NOW + timedelta(days=1)}})
+    agent_db['pendingActions'].update_one({'_id': pending['_id']}, {'$set': {'status': 'done', 'expiresAt': datetime(2100, 1, 1, tzinfo=timezone.utc)}})  # far ahead of the real clock too: mongod's TTL sweep (10 minutes after expiresAt) would delete a card dated near the fixed NOW
     done = ask(desk.client, desk.auth, desk.user, trigger='confirm', actionId=str(pending['_id']), text=None, language='vi', requestId='confirm').json()  # the request says vi, the card en
     assert done['lang'] == 'en' and done['text'].startswith('Done:') and 'Source:' in done['text'] and turn_row(agent_db, desk.user, 'confirm')['lang'] == 'en'
     agent_db['pendingActions'].update_one({'_id': pending['_id']}, {'$unset': {'lang': ''}})  # a card made before the field

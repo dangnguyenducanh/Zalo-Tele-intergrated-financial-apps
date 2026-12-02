@@ -35,7 +35,7 @@ from .categorize_graph import Unavailable, build_categorize_graph, new_categoriz
 from .config import Settings
 from .embedder import load_embedder
 from .graph import Deps, Duplicate, build_graph, new_state
-from .llm import ChatModel
+from .llm import ChatModel, HaikuModel, Models
 from .receipt_graph import RateLimited, ReaderUnavailable, build_receipt_graph, new_receipt_state
 from .schemas import CategorizeRequest, ReceiptRequest, TurnRequest
 from .skills import load_skills
@@ -43,6 +43,7 @@ from .sync import sync
 from .tools import default_registry
 from .trace import Trace, TraceStore, base64_size, image_note
 from .turn_queue import Busy, TurnQueue
+from .usage import Usage
 from .versions import ConfigInvalid, ConfigStore, NotFound, public
 
 log = logging.getLogger('uvicorn.error')  # the container log; uvicorn's own access log is off (Dockerfile)
@@ -118,8 +119,9 @@ def gpu_free_mb():
         return None
 
 
-def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skills=None, queue=None, config_clock=None):
-    """The service. The keyword arguments are for tests: a fixed clock, a fake chat model, other skills, a smaller queue, the clock of the 60 s config reload."""
+def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skills=None, queue=None, config_clock=None, anthropic_http_client=None):
+    """The service. The keyword arguments are for tests: a fixed clock, a fake chat model, other skills, a smaller queue, the clock of the 60 s config reload, an `httpx2` client whose transport
+    stands in for api.anthropic.com (the real Haiku client runs against it)."""
     settings = settings or Settings.from_env()  # raises ConfigError: the service refuses to start
     embedder = embedder or load_embedder(settings)  # the real one loads bge-m3 here, so it is loaded when we answer
     # pymongo's own DEBUG log writes every command and reply (the user's question, the ids, the amounts): keep it off even
@@ -132,6 +134,9 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
     mongo = MongoClient(settings.mongodb_uri_agent, tz_aware=True)  # aware datetimes: no host time zone can move a day
     deps = Deps(db=mongo.get_default_database(), skills=skills, registry=registry, now=now or (lambda: datetime.now(timezone.utc)),
                 embedder=embedder, chat_model=chat_model)
+    if settings.anthropic_api_key:  # no key: no client is even built, so nothing can reach Anthropic (docs/02 §2.14.2)
+        deps.usage = Usage(deps.db, settings.haiku_monthly_usd, deps.now, settings.haiku_model)
+        deps.haiku = HaikuModel(settings.anthropic_api_key, settings.haiku_model, deps.usage, http_client=anthropic_http_client)
     graph = build_graph(deps)
     receipt_graph = build_receipt_graph(deps)
     categorize_graph = build_categorize_graph(deps)
@@ -216,7 +221,8 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
         started = time.monotonic()
         turn_id = request.state.request_id
         trace = Trace('turn', turn_id, request_id=body.requestId, user_id=ObjectId(body.userId), request=body.model_dump(mode='json'), trigger=body.trigger, channel=body.channel,
-                      thread_key=body.threadKey, language=body.language, action_id=ObjectId(body.actionId) if body.actionId else None, now=deps.now(), versions=config.version)
+                      thread_key=body.threadKey, language=body.language, action_id=ObjectId(body.actionId) if body.actionId else None, now=deps.now(), versions=config.version,
+                      assistant_model=body.assistantModel)
         try:
             with queue.slot():
                 state = graph.invoke(new_state(body, turn_id, deps, started, trace))
@@ -242,12 +248,13 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
         # A closed gate is a 503 with no model call and no row, whatever else is wrong with the user (no receiptReads row: the trace is the only thing it leaves).
         turn_id = request.state.request_id
         sent = body.model_dump(mode='json') | {'image': image_note(base64_size(body.image), body.mime)}  # the photo is never stored: its placeholder is
-        trace = Trace('receipt', turn_id, request_id=body.requestId, user_id=ObjectId(body.userId), request=sent, now=deps.now(), versions=config.version)
-        if not body.allowLlm or deps.chat_model is None:
+        trace = Trace('receipt', turn_id, request_id=body.requestId, user_id=ObjectId(body.userId), request=sent, now=deps.now(), versions=config.version, assistant_model=body.assistantModel)
+        models = Models(deps.chat_model, deps.haiku).turn(body.assistantModel, trace)
+        if not body.allowLlm or not models.names():  # no model of the user's order to read the photo (Qwen is not configured, and Haiku is not the user's choice or not available)
             return refuse(trace, 503, 'AGENT_UNAVAILABLE', 'Receipt reading is not available', 'ModelOff')
         try:
             with queue.slot():  # the turns' queue: vLLM has 8 sequences for both
-                state = receipt_graph.invoke(new_receipt_state(body, turn_id, time.monotonic(), trace))
+                state = receipt_graph.invoke(new_receipt_state(body, turn_id, time.monotonic(), trace, models))
         except Busy:
             return refuse(trace, 503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment', 'Busy')
         except RateLimited:
@@ -264,10 +271,11 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
     def categorize(body: CategorizeRequest, request: Request):
         # A suggestion is neither a question nor a receipt: no cap, and its row is `trigger: event`, so it never uses up the question cap. It waits in the same queue as the turns (vLLM has 8 sequences for all).
         turn_id = request.state.request_id
-        trace = Trace('categorize', turn_id, request_id=body.requestId, user_id=ObjectId(body.userId), request=body.model_dump(mode='json'), now=deps.now(), versions=config.version)
+        trace = Trace('categorize', turn_id, request_id=body.requestId, user_id=ObjectId(body.userId), request=body.model_dump(mode='json'), now=deps.now(), versions=config.version,
+                      assistant_model=body.assistantModel)
         try:
             with queue.slot():
-                state = categorize_graph.invoke(new_categorize_state(body, time.monotonic(), turn_id, trace))
+                state = categorize_graph.invoke(new_categorize_state(body, time.monotonic(), turn_id, trace, Models(deps.chat_model, deps.haiku).turn(body.assistantModel, trace)))
         except Busy:
             return refuse(trace, 503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment', 'Busy')
         except Unavailable:
@@ -305,6 +313,8 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
             vllm = 'ok' if deps.chat_model is not None and deps.chat_model.healthy() else 'down'
         except Exception:
             vllm = 'down'
-        return {'vllm': vllm, 'embedder': 'ok', 'model': settings.llm_model, 'gpuFreeMb': gpu_free_mb()}
+        # `haiku` (docs/02 §2.14.4): not_configured without a key, off when this month's spend has reached the limit (or cannot be read), else ok. It makes no call to Anthropic and does not test the key.
+        haiku = 'not_configured' if deps.haiku is None else 'ok' if deps.haiku.available() else 'off'
+        return {'vllm': vllm, 'embedder': 'ok', 'model': settings.llm_model, 'gpuFreeMb': gpu_free_mb(), 'haiku': haiku}
 
     return app

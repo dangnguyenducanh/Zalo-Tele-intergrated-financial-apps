@@ -8,6 +8,7 @@ import ConfirmDialog from '@/components/ConfirmDialog';
 import { errorMessage } from '@/i18n/errors';
 import type { User } from '@/types/api';
 import { errorCodeOf, useGetAdminStatsQuery, useGetAdminUsersQuery, useRunDailyCronMutation, useUpdateAdminUserMutation, type UserFilters } from './adminApi';
+import HaikuSwitch from './HaikuSwitch';
 import ModelSwitch from './ModelSwitch';
 import { tableWrapperSx } from './tableSx';
 
@@ -76,6 +77,7 @@ export default function AdminUsersPage() {
         <Stack spacing={2} sx={{ maxWidth: { sm: 360 } }}>
           <RunDailyCron />
           <ModelSwitch />
+          <HaikuSwitch />
         </Stack>
       </Stack>
       <StatsCards />

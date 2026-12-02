@@ -35,6 +35,7 @@ test('TC-NF-05 tracked files hold no credentials: no bot token, database passwor
     telegramBotToken: /\b\d{8,10}:[A-Za-z0-9_-]{35}\b/,
     mongoUriWithPassword: /mongodb(\+srv)?:\/\/[^\s:@/<>]+:(?!PASTE_)[^\s@<>]+@/, // <db_password> and PASTE_ placeholders are fine
     privateKey: /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+    anthropicKey: /sk-ant-[A-Za-z0-9_-]{20,}/, // T89 (TC-F17-62): the key of Claude Haiku 5.5 is the agent's alone and is never in a file of the tree
   };
   // The real values in server/.env, when this machine has one (CI does not). They are compared, never printed.
   const localSecrets = existsSync(join(ROOT, 'server/.env'))
@@ -55,3 +56,15 @@ test('TC-NF-05 tracked files hold no credentials: no bot token, database passwor
   }
   expect(leaks).toEqual([]);
 }, 60_000); // it reads every tracked file: the same reason
+
+test('TC-F17-62 the Anthropic key lives only in the agent: ANTHROPIC_API_KEY is in no file Express or the web ships and in neither Vercel tool, and agent/.env.example names the three settings with no value', async () => {
+  const tracked = await trackedFiles();
+  const shipped = tracked.filter((path) => /^(server\/(src|\.env\.example)|client\/(src|index\.html|public)|\.env\.example|api\/|vercel\.json$|tools\/(vercel-env-push|set-secret)\.sh$)/.test(path) && existsSync(join(ROOT, path)));
+  expect(shipped).toContain('server/src/services/agent.js');
+  expect(shipped).toContain('tools/set-secret.sh');
+  const holders = shipped.filter((path) => /ANTHROPIC_API_KEY|api\.anthropic\.com/.test(readFileSync(join(ROOT, path), 'utf8')));
+  expect(holders).toEqual([]);
+  const example = readFileSync(join(ROOT, 'agent/.env.example'), 'utf8');
+  for (const name of ['ANTHROPIC_API_KEY', 'HAIKU_MODEL', 'HAIKU_MONTHLY_USD']) expect(example).toMatch(new RegExp(`^${name}=$`, 'm'));
+  expect(example).not.toMatch(/sk-ant-/);
+});

@@ -37,5 +37,6 @@
   "FEATURE_NOT_CONFIGURED": "Tính năng này chưa được cấu hình trên máy chủ.",
   "INTERNAL": "Máy chủ gặp sự cố. Vui lòng thử lại sau.",
   "ACTION_DONE": "Thao tác này đã được xử lý rồi.",
-  "ACTION_FAILED": "Chưa thực hiện được: danh mục hoặc giao dịch trong thao tác này không còn nữa."
+  "ACTION_FAILED": "Chưa thực hiện được: danh mục hoặc giao dịch trong thao tác này không còn nữa.",
+  "MODEL_UNAVAILABLE": "Mô hình này chưa được bật. Hãy chọn Qwen."
 }

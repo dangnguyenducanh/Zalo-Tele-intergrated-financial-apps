@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { User } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
+import { haikuState } from './agent.js';
 import { checkPassword, hashPassword, onUserRegistered } from './auth.js';
 import { revokeOtherSessions } from './sessions.js';
 
@@ -12,10 +13,18 @@ export async function getUser(userId) {
   return user;
 }
 
-// PATCH /users/me, and the bot's /lang and /nhac. `changes` was already filtered by zod to name, language, theme, notify, assistantOn and defaultWalletId.
+// PATCH /users/me, and the bot's /lang, /nhac and /model. `changes` was already filtered by zod to name, language, theme, notify, assistantOn, assistantModel and defaultWalletId.
+// `qwen` is always accepted. `auto` or `haiku` only while Haiku is available (docs/02 §2.14.2): else 409 MODEL_UNAVAILABLE and nothing changes. The first switch away from Qwen sets
+// `haikuConsentAt` (the web asked in a dialog first; `/model` says it in its reply); it is never moved by a later change.
 export async function updateMe(userId, changes) {
   if (changes.defaultWalletId) await assertOwnWallet(userId, changes.defaultWalletId);
-  const user = await User.findByIdAndUpdate(userId, changes, { returnDocument: 'after', runValidators: true });
+  const update = { ...changes };
+  if (changes.assistantModel && changes.assistantModel !== 'qwen') {
+    if ((await haikuState()) !== 'ok') throw new AppError(409, 'MODEL_UNAVAILABLE', 'This model is not available now');
+    const filter = { _id: userId, haikuConsentAt: null };
+    await User.updateOne(filter, { haikuConsentAt: new Date() }, { runValidators: true }); // only while unset, in one conditional write
+  }
+  const user = await User.findByIdAndUpdate(userId, update, { returnDocument: 'after', runValidators: true });
   if (!user) throw userNotFound();
   return user;
 }

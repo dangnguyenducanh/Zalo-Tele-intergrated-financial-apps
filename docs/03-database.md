@@ -35,7 +35,7 @@ A `linkCodes` row belongs to one user (a code made on the website) or to none (a
 
 *Planned (§2.12, see §3.8):* one new collection, `emailCodes`, with no relation: a sign-up row is for an email that has no user yet, and a reset row finds its user by email.
 
-*Planned (§2.14, see §3.7):* one new collection, `modelUsage`, with no relation: one row per month and provider, the agent's count of the Haiku spend. The new fields `users.assistantModel` and `users.haikuConsentAt` add no relation.
+*Built (T88–T90, §2.14, see §3.7):* one new collection, `modelUsage`, with no relation: one row per month and provider, the agent's count of the Haiku spend. The new fields `users.assistantModel` and `users.haikuConsentAt` add no relation.
 
 ## 3.3 Collections
 
@@ -57,7 +57,7 @@ A `linkCodes` row belongs to one user (a code made on the website) or to none (a
 
 Indexes: `{ email: 1 }` unique.
 
-*Built (§2.11, see §3.7):* `notify` (T53) and `assistantOn` (T64). *Planned (§2.12, see §3.8):* no change. *Planned (§2.14, see §3.7):* `assistantModel` and `haikuConsentAt`.
+*Built (§2.11, see §3.7):* `notify` (T53) and `assistantOn` (T64). *Planned (§2.12, see §3.8):* no change. *Built (T88–T90, §2.14, see §3.7):* `assistantModel` and `haikuConsentAt`.
 
 ### `sessions` (refresh tokens)
 
@@ -261,7 +261,7 @@ What WhatsApp changes in §3.3. It adds no collection and no index. The enums ab
 Mostly not built yet. It lists what docs/02 §2.11 adds to §3.3; as each part is built, its change moves into §3.3 and is removed here. **Built by T44 (the agent service scaffold):** the command that creates the agent's collections, their indexes and the `usersForAgent` view (`python -m agent.setup`, below), and the agent's MongoDB role (`agent/role.json`); the rows themselves are written by the cards that follow. The questions, receipt reading and category suggestions run in the **agent service** (Python, FastAPI + LangGraph) on the GPU host, next to vLLM serving Qwen3.5-2B (§2.11.4); the backend side is in [04-backend.md §4.11](04-backend.md). Where a shape is not named in §2.11, this section says so or leaves it to the builder.
 
 Two rules shape every row below:
-- **Writes stay in Express.** The agent service writes only its own collections (`agentSkills`, `agentTools`, `agentTurns`, `agentMemory`, `agentCategoryVectors`, `receiptReads`) and inserts proposals into `pendingActions`. *(Built, T83: also the shared `turnTraces`; built, T85 and T86: `agentConfigVersions` and `agentHealthChecks`; planned, §2.14: `modelUsage`; none of them holds money.)* Every money write (a confirmed action card, a receipt draft, a category move, an A7 keyword) is done by Express through the same services as the web.
+- **Writes stay in Express.** The agent service writes only its own collections (`agentSkills`, `agentTools`, `agentTurns`, `agentMemory`, `agentCategoryVectors`, `receiptReads`) and inserts proposals into `pendingActions`. *(Built, T83: also the shared `turnTraces`; built, T85 and T86: `agentConfigVersions` and `agentHealthChecks`; built, T88–T90, §2.14: `modelUsage`; none of them holds money.)* Every money write (a confirmed action card, a receipt draft, a category move, an A7 keyword) is done by Express through the same services as the web.
 - **Every agent query starts with `{ userId }`** from the request context. Express sends the `userId`; the model never sees or sets it.
 
 ### New collections (planned)
@@ -278,9 +278,9 @@ Two rules shape every row below:
 | `notices` | proactive message sent (B tier, §2.11.2) | Express | `{ userId: 1, kind: 1, key: 1 }` **unique** | not stated |
 | `channelUsage` (built, T49) | platform and month | Express | `{ platform: 1, month: 1 }` **unique** | never (one row per platform per month) |
 | `appSettings` | — (a single row) | Express (admin) | `_id` only | never |
-| `modelUsage` *(planned, §2.14)* | month and provider (`anthropic`) | agent service (one `$inc` upsert per Haiku call); read by Express for `/admin/health` | `{ month: 1, provider: 1 }` **unique** | never (one row per month) |
+| `modelUsage` *(built, T88–T90, §2.14)* | month and provider (`anthropic`) | agent service (one `$inc` upsert per Haiku call); read by Express for `/admin/health` | `{ month: 1, provider: 1 }` **unique** | never (one row per month) |
 
-**Who creates them.** Not the agent service: its role has no index, collection or drop right (decision D14, default taken 2026-11-25), and it creates nothing when it starts. `python -m agent.setup`, run with the **app user's** `MONGODB_URI` (§6.13 of [06-deployment.md](06-deployment.md)), creates the seven collections of this table that the agent writes (`agentSkills`, `agentTools`, `agentTurns`, `agentMemory`, `agentCategoryVectors`, `receiptReads`, `pendingActions`), every index above, the TTL indexes (`agentTurns` and `receiptReads` on their own `{ createdAt: 1 }`, since a TTL index covers one field; `pendingActions` on `{ expiresAt: 1 }`) and the `usersForAgent` view below. Running it again is safe. After any card that changes an agent index or that view, run setup again with the app user. `notices`, `channelUsage` and `appSettings` are Express's and not part of it. *(Planned, §2.14: `modelUsage` is the agent's and is created by setup too, with its unique index; the count of collections it prints goes up by one.)*
+**Who creates them.** Not the agent service: its role has no index, collection or drop right (decision D14, default taken 2026-11-25), and it creates nothing when it starts. `python -m agent.setup`, run with the **app user's** `MONGODB_URI` (§6.13 of [06-deployment.md](06-deployment.md)), creates the seven collections of this table that the agent writes (`agentSkills`, `agentTools`, `agentTurns`, `agentMemory`, `agentCategoryVectors`, `receiptReads`, `pendingActions`), every index above, the TTL indexes (`agentTurns` and `receiptReads` on their own `{ createdAt: 1 }`, since a TTL index covers one field; `pendingActions` on `{ expiresAt: 1 }`) and the `usersForAgent` view below. Running it again is safe. After any card that changes an agent index or that view, run setup again with the app user. `notices`, `channelUsage` and `appSettings` are Express's and not part of it. *(Built, T88–T90, §2.14: `modelUsage` is the agent's and is created by setup too, with its unique index; the count of collections it prints goes up by one.)*
 
 #### `usersForAgent` (view, built by T44)
 
@@ -307,10 +307,10 @@ One row per turn of the graph. It replaces the `askTurns` collection of the earl
 | `answer` | String | the reply that was sent |
 | `route` | String | `rules` (pipeline skill, no model) \| `agent` (the model chose or worded) |
 | `guard` | String | `pass` \| `fail` (`guard_output`; a fail sent the template answer) |
-| `model` | String \| null | `qwen3.5-2b` when the model ran. *Planned (§2.14): `claude-haiku-5-5` when Haiku answered* |
-| `provider` *(planned, §2.14)* | String \| null | `local` (Qwen) \| `anthropic` (Haiku): the provider of the model that answered; `null` when no model ran, and on a row written before the field. Express maps it to the `model` field of the chat and thread answers (`qwen`, `haiku`, `null`) |
-| `lang` *(planned, §2.14)* | String \| null | `vi` \| `en`: the reply language of the turn (`detect_language`, else the request's `language`); `null` on a row written before the field. A `confirm` turn takes it from the card's `pendingActions` row |
-| `promptTokens`, `completionTokens` | Number (int) | vLLM's usage for the turn (*planned, §2.14: Anthropic's `usage` when Haiku answered*); 0 for a `rules` turn |
+| `model` | String \| null | `qwen3.5-2b` when the model ran. *Built (T88–T90, §2.14): `claude-haiku-5-5` when Haiku answered* |
+| `provider` *(built, T88–T90, §2.14)* | String \| null | `local` (Qwen) \| `anthropic` (Haiku): the provider of the model that answered; `null` when no model ran, and on a row written before the field. Express maps it to the `model` field of the chat and thread answers (`qwen`, `haiku`, `null`) |
+| `lang` *(built, T88–T90, §2.14)* | String \| null | `vi` \| `en`: the reply language of the turn (`detect_language`, else the request's `language`); `null` on a row written before the field. A `confirm` turn takes it from the card's `pendingActions` row |
+| `promptTokens`, `completionTokens` | Number (int) | vLLM's usage for the turn (*built, T88–T90, §2.14: Anthropic's `usage` when Haiku answered*); 0 for a `rules` turn |
 | `steps` | [String] | the nodes the turn passed, in order |
 | `timingsMs` | [Object] | time per node |
 | `clearedAt` | Date \| null | set by "Xoá" in the drawer; the thread hides the row, it is never deleted |
@@ -380,7 +380,7 @@ The candidate list always comes from the user's live `categories` of type expens
 | `userId` | ObjectId → User | required |
 | `platform` | String | `web` \| `telegram` \| `zalo` \| `whatsapp` |
 | `fileRef` | String | the same reference as `transactions.receipt.fileRef`; **never the image** |
-| `reader` | String | `qwen` \| `kie` *(planned, §2.14: ⚑ also `haiku` for a read that Haiku made; the row's `reader` names who produced the result)* |
+| `reader` | String | `qwen` \| `kie` *(built, T88–T90, §2.14: ⚑ also `haiku` for a read that Haiku made; the row's `reader` names who produced the result)* |
 | `total`, `merchant`, `date`, `itemsCount` | Number, String, String, Number | what was read: `total` an integer in VND (null when there is none), `merchant` as printed (cut to 100 characters), `date` as `dd/mm/yyyy` or `""`, `itemsCount` the items left after the foot lines are dropped |
 | `reconciliation`, `confidence` | Object, Number | `{isConsistent: Boolean}`: whether the items add up to the total within 1.000 ₫ (false when there is no total); the model's confidence from 0 to 1 (null when the reply was not readable) |
 | `ms` | Number (int) | read time |
@@ -401,7 +401,7 @@ The candidate list always comes from the user's live `categories` of type expens
 | `summary` | String | the card text, rendered by our code in the language of the request, never by the model |
 | `status` | String | `pending` → `done` (the user confirmed; Express flips it) or `cancelled` (built, T69: the user said no, or Express would not show the card, which then also has `refused: true`). T68's word `declined` for "the user said no" is not written by Express: Thôi is `cancelled`, its reply is a fixed line from our templates, and the agent's confirm turn is not asked, so the agent's `declined` branch is never reached (it reads anything but `done` as expired; a card Express would not show is never answered by a confirm turn). Express reads an old `declined` as `cancelled` |
 | `refused` | Boolean | built, T69; Express writes it, absent otherwise. `true`: the proposal did not match the user's own words (docs/02 §2.11.4), so no card was shown and the row can never be confirmed (404). Closed with `status: cancelled` in the same write |
-| `lang` *(planned, §2.14)* | String | `vi` \| `en`: the reply language of the turn that made the card, so the confirm turn answers in it. A card with no `lang` (made before the field) uses the request's `language` |
+| `lang` *(built, T88–T90, §2.14)* | String | `vi` \| `en`: the reply language of the turn that made the card, so the confirm turn answers in it. A card with no `lang` (made before the field) uses the request's `language` |
 | `expiresAt` | Date | now + 10 minutes |
 | `createdAt` | Date | when the card was proposed |
 
@@ -441,9 +441,9 @@ The candidate list always comes from the user's live `categories` of type expens
 
 One document, `{ _id: 'global', assistantEnabled: Boolean }`: the admin's runtime switch for the local model (`models/AppSetting.js`; `PATCH /api/admin/assistant` creates it on the first change). Express reads it on every turn that could use the model (only when `ASSISTANT_ENABLED` is true: with it false the collection is not read), so turning the model off needs no redeploy. A missing document means the value of `ASSISTANT_ENABLED` ([04-backend.md §4.2](04-backend.md)); the switch can only close the gate below `ASSISTANT_ENABLED`, never open it. The agent service never reads it: Express sends the result of the gate with each turn.
 
-*Planned (§2.14):* the document gains `haikuEnabled: Boolean`, default `false` (a missing document or field reads as `false`): the admin's switch "Cho phép Haiku 5.5", set by `PATCH /api/admin/assistant { haikuEnabled }`. Unlike `assistantEnabled` it has no environment variable above it. While it is off, Express sends `assistantModel: qwen` on every agent request whatever the user chose, so the agent, which cannot read this collection, never calls Anthropic. The user's stored `users.assistantModel` is not changed by the switch.
+*Built (T88–T90, §2.14):* the document gains `haikuEnabled: Boolean`, default `false` (a missing document or field reads as `false`): the admin's switch "Cho phép Haiku 5.5", set by `PATCH /api/admin/assistant { haikuEnabled }`. Unlike `assistantEnabled` it has no environment variable above it. While it is off, Express sends `assistantModel: qwen` on every agent request whatever the user chose, so the agent, which cannot read this collection, never calls Anthropic. The user's stored `users.assistantModel` is not changed by the switch.
 
-#### `modelUsage` (planned, §2.14)
+#### `modelUsage` (built, T88–T90, §2.14)
 
 One row per month and provider: the agent's count of what Haiku 5.5 has cost this month.
 
@@ -497,7 +497,7 @@ Every turn passes the same graph, so every skill also reads `users` (through the
 | `de_xuat_thao_tac` | R | R | R | R | P |
 | `ban_tin_toi` | R | | | R | |
 | `ghi_nho` (built, T74) | | R | | | |
-| `tro_chuyen` *(planned, §2.14)* | R | R | | R | |
+| `tro_chuyen` *(built, T88–T90, §2.14)* | R | R | | R | |
 
 **By tool:**
 
@@ -537,8 +537,8 @@ Every turn passes the same graph, so every skill also reads `users` (through the
 | `decide` | `agentTools` (in memory) | — |
 | `act` | what its tools read (above) | what its tools write: `pendingActions` (`propose_action`), `agentMemory` (`remember`) |
 | `generate_answer`, `guard_output`, `suggest_followups` | — (the turn's state) | — |
-| `detect_language` *(planned, §2.14)* | — (the request and the state) | — |
-| every model call *(planned, §2.14)* | `modelUsage` (this month's spend, before Haiku is tried) | `modelUsage` (`$inc` after a Haiku call) |
+| `detect_language` *(built, T88–T90, §2.14)* | — (the request and the state) | — |
+| every model call *(built, T88–T90, §2.14)* | `modelUsage` (this month's spend, before Haiku is tried) | `modelUsage` (`$inc` after a Haiku call) |
 | `save_turn` | — | `agentTurns` (completes the row) |
 | `receipt_graph` | `receiptReads` (cap count) | `receiptReads` |
 | `categorize_graph` (built, T74) | `usersForAgent` (the user's switch, only when the model may be asked), `categories`, `agentCategoryVectors`, `agentMemory` | `agentCategoryVectors` (re-embeds), `agentMemory.lastUsedAt`, `agentTurns` (one `trigger: event` row, written last) |
@@ -552,7 +552,7 @@ Every turn passes the same graph, so every skill also reads `users` (through the
 | `categories`, `wallets`, `transactions`, `budgets` | `find` | `load_context` and the read tools |
 | `pendingActions` | `find`, `insert`, `update` | `propose_action` inserts; `load_context` reads; Express flips the status |
 | `agentSkills`, `agentTools`, `agentTurns`, `agentMemory`, `agentCategoryVectors`, `receiptReads` | `find`, `insert`, `update`, `remove` | the agent service only. No `createIndex`: `python -m agent.setup` makes the indexes (D14) |
-| `modelUsage` *(planned, §2.14)* | `find`, `insert`, `update` | the agent counts the Haiku spend; Express reads it |
+| `modelUsage` *(built, T88–T90, §2.14)* | `find`, `insert`, `update` | the agent counts the Haiku spend; Express reads it |
 | anything else (`users` itself, `sessions`, `chatLinks`, `linkCodes`, `emailCodes`, `notices`, `channelUsage`, `appSettings`) | none | Express only |
 
 The role is created in Atlas (Database Access → Custom Roles); the steps are in [06-deployment.md](06-deployment.md), and **`agent/role.json` is the one committed definition** of it: the pytest suite builds the role from that file on a `mongod` with authentication and checks every row of this table (TC-F14-13 … TC-F14-15). With the role scoped like this, a bug or a prompt injection in the agent service cannot change money data, read password hashes, sessions or tokens, or write outside its own collections, and it cannot create or drop an index or a collection.
@@ -563,8 +563,8 @@ The role is created in Atlas (Database Access → Custom Roles); the steps are i
 |---|---|---|---|
 | `users` | `assistantOn` | — | **new, built (T64)** Boolean, default `true`; the user's "Trợ lý" switch in Settings (`PATCH /users/me { assistantOn }`). Off: the local model never runs for this user's questions; pipeline skills and templates still answer. It covers questions only; a receipt photo follows `RECEIPT_READER`. It replaces the opt-in and admin-grant fields of the earlier plan |
 | `users` | `notify` | — | **new, built (T53)** `off` \| `daily` \| `weekly`, default `off`; the B1 reminder choice (`/nhac toi\|tuan\|tat` in chat, `PATCH /users/me` on the web). The cron loops over active users whose `notify` is `daily` or `weekly` (a user saved before the field existed has none in the database and counts as `off`: the query names the two values instead of excluding `off`); `daily` gets the evening digest, `weekly` the weekly and monthly reports only (D21) |
-| `users` | `assistantModel` | — | **new (planned, §2.14)** `qwen` \| `auto` \| `haiku`, default `qwen` (a user saved before the field has none and counts as `qwen`): the model the user chose for the assistant's answers and receipts, set by `PATCH /users/me { assistantModel }` (zod enum) and by `/model` in a chat. `auto` or `haiku` while Haiku is not available is refused with 409 `MODEL_UNAVAILABLE` and changes nothing. Express sends it on every agent request (`qwen` while `appSettings.haikuEnabled` is off); `usersForAgent` does **not** change, so the agent never reads it from here |
-| `users` | `haikuConsentAt` | — | **new (planned, §2.14)** Date \| null, unset until the first switch away from `qwen`; set (⚑ by the same `PATCH` or `/model` that makes the switch, when it is still unset) after the user agreed in the dialog or typed `/model`, so the dialog shows once per user. Returned with the user (`GET /auth/me`, `PATCH /users/me`) so the browser knows |
+| `users` | `assistantModel` | — | **new (built, T88–T90, §2.14)** `qwen` \| `auto` \| `haiku`, default `qwen` (a user saved before the field has none and counts as `qwen`): the model the user chose for the assistant's answers and receipts, set by `PATCH /users/me { assistantModel }` (zod enum) and by `/model` in a chat. `auto` or `haiku` while Haiku is not available is refused with 409 `MODEL_UNAVAILABLE` and changes nothing. Express sends it on every agent request (`qwen` while `appSettings.haikuEnabled` is off); `usersForAgent` does **not** change, so the agent never reads it from here |
+| `users` | `haikuConsentAt` | — | **new (built, T88–T90, §2.14)** Date \| null, unset until the first switch away from `qwen`; set (⚑ by the same `PATCH` or `/model` that makes the switch, when it is still unset) after the user agreed in the dialog or typed `/model`, so the dialog shows once per user. Returned with the user (`GET /auth/me`, `PATCH /users/me`) so the browser knows |
 | `chatLinks` | `lastConfirmedId` | — | **new** ObjectId → Transaction \| null; the last transaction this chat confirmed. `/sua` edits it within 15 minutes of the confirm (when no draft waits), and `hoàn tác` deletes it |
 | `categories` | `keywords` | edited on the Categories page | also grows from chat (A7): when a draft fell back to Khác/Other and the user taps a category, `$addToSet` adds the note's first word, stored the same way as today (lower-case, no diacritics). Skipped if another of the user's categories already has that word. Express writes it; the agent service then re-embeds that category (its `embedHash` changed) and `remember` stores the fact in `agentMemory` |
 | `transactions` | `note`, `receipt.merchant` | saved as typed | saved **NFC-normalized** |
@@ -604,19 +604,19 @@ Three new collections: `turnTraces` is built (T83, with its indexes in `python -
 | `requestId` | String \| null | the id Express sends on every agent call: a turn's idempotency id, the one `agentTurns` stores (unique per user), or, for `/v1/receipt` and a category suggestion, a uuid Express makes (an optional field of those requests; null only if a caller sent none). A stub trace carries it too |
 | `kind` | String | `turn` \| `receipt` \| `categorize` |
 | `trigger`, `channel`, `threadKey`, `language` | String \| null | as in `agentTurns`; null for a receipt or a category suggestion, whose requests have none of them. `language` is the request's value |
-| `lang` *(planned, §2.14)* | String \| null | `vi` \| `en`: the reply language the turn used (the same as on its `agentTurns` row); null for a receipt, a category suggestion and a stub |
+| `lang` *(built, T88–T90, §2.14)* | String \| null | `vi` \| `en`: the reply language the turn used (the same as on its `agentTurns` row); null for a receipt, a category suggestion and a stub |
 | `userId` | ObjectId → User | the admin's session view lists only this user's turns in a thread |
 | `route` | String \| null | `rules` \| `model`; null on a stub |
 | `skillCode` | String \| null | null on a stub |
 | `retrieval` | String \| null | `direct` \| `choose` \| `none`; null on a stub |
-| `model` | String \| null | the served name of the model that answered (*planned, §2.14: `qwen3.5-2b` or `claude-haiku-5-5`*) |
-| `provider` *(planned, §2.14)* | String \| null | `local` \| `anthropic`: the provider of that model; null when no model answered and on a stub |
-| `assistantModel` *(planned, §2.14)* | String \| null | `qwen` \| `auto` \| `haiku`: the user's choice at that time as the request carried it (`qwen` while the admin switch was off); null on a stub from before the field and for a request that carried none |
+| `model` | String \| null | the served name of the model that answered (*built, T88–T90, §2.14: `qwen3.5-2b` or `claude-haiku-5-5`*) |
+| `provider` *(built, T88–T90, §2.14)* | String \| null | `local` \| `anthropic`: the provider of that model; null when no model answered and on a stub |
+| `assistantModel` *(built, T88–T90, §2.14)* | String \| null | `qwen` \| `auto` \| `haiku`: the user's choice at that time as the request carried it (`qwen` while the admin switch was off); null on a stub from before the field and for a request that carried none |
 | `promptTokens`, `completionTokens`, `ms` | Number (int) | `ms` is the total |
 | `status` | String | `ok`, or the error code the request ended with (`AGENT_UNAVAILABLE`, `AGENT_BUSY`, `DUPLICATE`, `RATE_LIMITED`, `INTERNAL`, …; never `VALIDATION_ERROR`: a 422 leaves no agent row and the stub carries `AGENT_UNAVAILABLE`) |
 | `reason` | String \| null | the error class or a short word (`TypeError`, `TimeoutError`, `status 502`) |
-| `degraded` | `[{ node, reason }]` | a span failed while the request still answered (*planned, §2.14: a Qwen failure that Haiku covered is `{node, reason: "ModelFailed: timeout → haiku"}`; the model span's `prompt` keeps what was sent to the model that answered*) |
-| `configVersions` | Object | `{ "prompt:generate_answer.vi": 3, "skill:so_du_vi": 0, … }` (*planned, §2.14: prompt keys have no language: `"prompt:generate_answer": 3`; traces written before keep their old keys*); 0 = from code. Prompts and skills only: a tool's `enabled` and `timeoutMs` are versioned too but act on the whole service, and `toolCalls` already shows which tools ran |
+| `degraded` | `[{ node, reason }]` | a span failed while the request still answered (*built, T88–T90, §2.14: a Qwen failure that Haiku covered is `{node, reason: "ModelFailed: timeout → haiku"}`; the model span's `prompt` keeps what was sent to the model that answered*) |
+| `configVersions` | Object | `{ "prompt:generate_answer.vi": 3, "skill:so_du_vi": 0, … }` (*built, T88–T90, §2.14: prompt keys have no language: `"prompt:generate_answer": 3`; traces written before keep their old keys*); 0 = from code. Prompts and skills only: a tool's `enabled` and `timeoutMs` are versioned too but act on the whole service, and `toolCalls` already shows which tools ran |
 | `request`, `response` | Object | the body Express sent (never the bearer secret; a receipt's base64 image is replaced by the same `[image, … KB]` placeholder as in `prompt`) and the body the agent sent back, or the error |
 | `actionId` | ObjectId → pendingActions \| null | the card the turn made or answered |
 | `spans` | `[{ node, startMs, ms, status, error?, input, output, prompt?, retrieval?, toolCalls? }]` | one per graph node, in order (§2.13.1). `prompt` is the messages exactly as sent, the schema name, the raw answer, tokens and ms; `retrieval` is the scores of §2.13.2; `toolCalls` is `[{ tool, args, ok, ms, resultSummary, ids?, error? }]` |
@@ -628,16 +628,16 @@ Three new collections: `turnTraces` is built (T83, with its indexes in `python -
 - **Stub traces** (Express) are written when Express got **no answer from the agent** (refused, timeout, a body that is not the agent's JSON, such as the tunnel's error page) **or the agent refused the call before handling it** (401 for a wrong secret, 422 for a failed body validation: the agent writes no row then); an error from a request the agent did handle (`AGENT_BUSY`, a 5xx it raised) has the agent's row, so no stub. A stub carries the header with `status` and `reason`, `request` and the error as `response`, and no spans. A failed stub insert is logged (error class only) and never changes the user's answer.
 
 **`agentConfigVersions`** *(built, T86)*: `{ kind, key, version, body, active, note, authorId, createdAt }`.
-- `kind` is `prompt` \| `skill` \| `tool`; `key` is the prompt file (`generate_answer.vi`; *planned, §2.14: `generate_answer`, one English prompt per node*), the skill `code` or the tool name; `version` counts up per `(kind, key)`; `body` is the full text or object; `note` is the admin's note; `authorId` → User.
+- `kind` is `prompt` \| `skill` \| `tool`; `key` is the prompt file (`generate_answer.vi`; *built, T88–T90, §2.14: `generate_answer`, one English prompt per node*), the skill `code` or the tool name; `version` counts up per `(kind, key)`; `body` is the full text or object; `note` is the admin's note; `authorId` → User.
 - The files in the repo are **version 0, "from code"**, used whenever no saved version is active, so an empty collection behaves as today. So that Express can show it (Express reads Mongo only), the agent writes on start, or replaces when the text changed (`(kind, key, version)` is unique, so the row is replaced, not added), the `version: 0` row of each prompt file (its text), each skill (its editable fields from the YAML: `enabled`, `description`, `examples`, `triggers`, `pairs`, `followups`, the vi and en templates, `maxSteps`) and each tool (`enabled`, `timeoutMs`, from the registry); a version-0 row is never `active`, so the API computes `activeVersion` per key (0 when no saved version is active). `agentSkills` does not hold templates, so this row is where the page reads them from. `agentSkills.version` and `agentTools.version` (existing fields) are unrelated to this version number. Each save inserts a row and makes it the active one; roll back or reset to 0 only changes `active` (through `POST /v1/config/activate`). Nothing is deleted.
 - Every 60 s the agent reads the active rows (`find({active: true}, {kind, key, version})`, a few dozen) and reloads when that set of `(kind, key, version)` differs from the one it loaded: a save, a roll back and a reset all change it, so none needs a new row or a timestamp.
-- *Planned (§2.14.1): the prompt keys lose their language.* On the first start of the new code the agent writes `version: 0` rows for the new keys (`decide`, `decide_agent`, `decide_propose`, `generate_answer`, `rewrite_question`, `detect_language`, `tro_chuyen`; `llm_choose` and the four `read_receipt*` keys are unchanged). The rows of the old keys (`decide.vi`, `decide.en`, `generate_answer.vi`, …) stay as history: ⚑ the agent sets `active: false` and `retired: true` on every row of an old key (it has `update` on this collection), no longer loads them, and Express's prompt list skips a key whose rows are retired. An admin who wants an old edit copies its text into the new key. A trace written before keeps its old keys in `configVersions`.
+- *Built (T88, §2.14.1): the prompt keys lose their language.* On the first start of the new code the agent writes `version: 0` rows for the new keys (`decide`, `decide_agent`, `decide_propose`, `generate_answer`, `rewrite_question`, `detect_language`, `tro_chuyen`; `llm_choose` and the four `read_receipt*` keys are unchanged). The rows of the old keys (`decide.vi`, `decide.en`, `generate_answer.vi`, …) stay as history: ⚑ the agent sets `active: false` and `retired: true` on every row of an old key (it has `update` on this collection), no longer loads them, and Express's prompt list skips a key whose rows are retired. An admin who wants an old edit copies its text into the new key. A trace written before keeps its old keys in `configVersions`.
 
 **`agentHealthChecks`** *(built, T85)*: `{ at, parts, ms, healed? }`, with `parts: { agentPublic, agentLocal, express, mongo, vllm, embedder }`, each `ok` \| `down` \| `unknown`: `down` when the check answered with an error, was refused or timed out (2 s); `unknown` when it could not be checked because a part it depends on is down (vLLM and the embedder when the agent is down), or when `/api/health/agent` answers `not_configured` (`agentPublic`). The TTL index is on `at`, 30 days. `healed` is the time the tunnel heal ran: the heal script appends it to a state file, `monitor` (state dir bind-mounted read-only) copies the newest time it has not recorded yet into its next row (§6.13 of [06-deployment.md](06-deployment.md)). No user data.
 
 **Role and setup.**
-- The `sochitieu_agent` role gains rights on the three collections, in `agent/role.json` and in the Atlas steps of §6.13. As §2.13.6 fixes them: `find`, `insert`, `remove` and `collStats` on `turnTraces` (the size cap reads the size and deletes the oldest rows), `find`, `insert` and `update` (flipping `active`) on `agentConfigVersions`, and `insert` on `agentHealthChecks` for `monitor` (the agent's MongoDB user). *Planned (§2.14):* `find`, `insert` and `update` on `modelUsage`, which is not one of the three.
-- `python -m agent.setup` (run with the app user, as above) creates the three collections and their indexes, the TTL index of `agentHealthChecks` included. Run it again after the card that adds them; it then reports ten agent collections instead of seven (*planned, §2.14: eleven, with `modelUsage`*).
+- The `sochitieu_agent` role gains rights on the three collections, in `agent/role.json` and in the Atlas steps of §6.13. As §2.13.6 fixes them: `find`, `insert`, `remove` and `collStats` on `turnTraces` (the size cap reads the size and deletes the oldest rows), `find`, `insert` and `update` (flipping `active`) on `agentConfigVersions`, and `insert` on `agentHealthChecks` for `monitor` (the agent's MongoDB user). *Built (T88–T90, §2.14):* `find`, `insert` and `update` on `modelUsage`, which is not one of the three.
+- `python -m agent.setup` (run with the app user, as above) creates the three collections and their indexes, the TTL index of `agentHealthChecks` included. Run it again after the card that adds them; it then reports ten agent collections instead of seven (*built, T88–T90, §2.14: eleven, with `modelUsage`*).
 - Express (the app user) reads all three and inserts the stubs into `turnTraces`; it never writes `agentConfigVersions` or `agentHealthChecks` (and no other `agent*` collection beyond the `clearedAt` it sets on `agentTurns`).
 
 ## 3.8 Email codes (planned, §2.12)

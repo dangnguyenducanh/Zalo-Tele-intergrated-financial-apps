@@ -581,9 +581,9 @@ def test_setup_creates_agent_config_versions_with_its_two_unique_indexes(mongo, 
 
 
 def test_setup_reports_ten_agent_collections(mongo, capsys):
-    """TC-F16-13 agent.setup reports ten agent collections with their indexes (the seven of before, turnTraces, agentHealthChecks and agentConfigVersions)"""
+    """TC-F16-13 agent.setup reports eleven agent collections with their indexes (T89 added modelUsage) (the seven of before, turnTraces, agentHealthChecks and agentConfigVersions)"""
     assert setup_main([], {'MONGODB_URI': mongo.app_uri}) == 0
-    assert ': 10 agent collections with their indexes' in capsys.readouterr().out
+    assert ': 11 agent collections with their indexes' in capsys.readouterr().out
 
 
 def test_the_agents_role_can_find_insert_and_update_the_config_versions_and_not_remove_them(mongo, world, agent_db):

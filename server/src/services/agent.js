@@ -101,35 +101,73 @@ export async function globalGateOpen() {
   }
 }
 
-// May the model be used for this user's turn on this channel? Cheapest check first. `maySend` is Zalo's quota guard: from 2,400 messages a month no
-// assistant answer goes out at all, so the model is off there too.
-export async function allowLlm({ userId, channel }) {
-  if (!env.ASSISTANT_CHANNELS.includes(channel) || !(await globalGateOpen())) return false;
+// The admin's switch "Cho phép Haiku 5.5" (docs/02 §2.14.2): off unless the settings document says true. A check that cannot be made counts as off.
+export async function haikuSwitch() {
   try {
-    const user = await User.findById(userId, 'assistantOn').lean();
-    return Boolean(user) && user.assistantOn !== false && (await maySend(channel, 'assistant')); // a row from before the field has none: on
+    return (await AppSetting.findById('global', 'haikuEnabled').lean())?.haikuEnabled === true;
   } catch (err) {
-    console.warn(`[agent] model gate: user not read: ${err.name}`);
+    console.warn(`[agent] haiku switch not read: ${err.name}`);
     return false;
   }
 }
 
-// "Is vLLM down?", from the agent's /health, asked at most once a minute (this instance's memory; a cold start asks again). Only an answer that says
-// `vllm: "down"` counts: a timeout, an error page or a refusal says nothing, and the settings alone decide. The failure is kept for the minute too, so a
-// dead agent costs the drawer one short wait a minute, not one a load.
+// The agent's /health, asked at most once a minute (this instance's memory; a cold start asks again) and shared by the two things the web asks of it: is vLLM down (`ai.on`), and what does the agent say
+// about Haiku (`haiku`: ok | off | not_configured). Only an answer that says `vllm: "down"` counts as down: a timeout, an error page or a refusal says nothing about vLLM and the settings alone decide;
+// but it says Haiku is `not_configured` for the minute (an agent that does not answer cannot be asked for Haiku either). The failure is kept for the minute too, so a dead agent costs the drawer
+// one short wait a minute, not one a load.
 // ponytail: one instance's memory, so each serverless instance asks for itself; a shared cache if /health ever gets slow or busy.
-let health = { at: 0, down: false };
-async function vllmDown() {
-  if (Date.now() - health.at < HEALTH_TTL_MS) return health.down;
-  let down = false;
+let health = { at: 0, down: false, haiku: 'not_configured' };
+async function healthSeen() {
+  if (Date.now() - health.at < HEALTH_TTL_MS) return health;
+  let seen = { down: false, haiku: 'not_configured' };
   try {
     const res = await fetch(`${env.AGENT_URL.replace(/\/$/, '')}/health`, { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) });
-    down = res.ok && (await res.json()).vllm === 'down';
+    const body = res.ok ? await res.json() : null;
+    if (body && typeof body === 'object') seen = { down: body.vllm === 'down', haiku: ['ok', 'off'].includes(body.haiku) ? body.haiku : 'not_configured' };
   } catch {
-    // unknown: not down
+    // unknown: not down, and no Haiku
   }
-  health = { at: Date.now(), down };
-  return down;
+  health = { at: Date.now(), ...seen };
+  return health;
+}
+const vllmDown = async () => (await healthSeen()).down;
+
+// Can Claude Haiku 5.5 be used now (docs/02 §2.14.2)? ok: the admin switch is on and the agent says it has a key and is under its monthly limit. off: the admin switch is off, or the agent says the limit
+// is reached. not_configured: no AGENT_URL, or the agent says it has no key or does not answer.
+export async function haikuState() {
+  if (!agentConfigured()) return 'not_configured';
+  const { haiku } = await healthSeen();
+  if (haiku === 'not_configured') return 'not_configured';
+  return (await haikuSwitch()) ? haiku : 'off';
+}
+
+// The model gate of a turn and the model the user chose (docs/02 §2.14.2): `allow` is the gate as before (the channel, ASSISTANT_ENABLED and the admin switch, the user's own "Trợ lý" switch, Zalo's
+// quota); `assistantModel` is what the agent is sent: the user's choice, or `qwen` for a user with none, while the admin switch for Haiku is off, or when it cannot be read. The agent applies the rest
+// (the key, the monthly limit). Cheapest check first; the user is read once for both.
+export async function gateFor({ userId, channel }) {
+  if (!env.ASSISTANT_CHANNELS.includes(channel) || !(await globalGateOpen())) return { allow: false, assistantModel: 'qwen' };
+  try {
+    const user = await User.findById(userId, 'assistantOn assistantModel').lean();
+    const allow = Boolean(user) && user.assistantOn !== false && (await maySend(channel, 'assistant')); // a row from before the field has none: on
+    return { allow, assistantModel: allow && user.assistantModel !== undefined && (await haikuSwitch()) ? user.assistantModel : 'qwen' };
+  } catch (err) {
+    console.warn(`[agent] model gate: user not read: ${err.name}`);
+    return { allow: false, assistantModel: 'qwen' };
+  }
+}
+
+// May the model be used for this user's turn on this channel? `maySend` is Zalo's quota guard: from 2,400 messages a month no assistant answer goes out at all, so the model is off there too.
+export const allowLlm = async (who) => (await gateFor(who)).allow;
+
+// The model a receipt photo of this user goes to first (docs/02 §2.14.2). Receipts do not ask the model gate: only the choice, and `qwen` while the admin switch is off.
+async function receiptModel(userId) {
+  try {
+    const user = await User.findById(userId, 'assistantModel').lean();
+    return user?.assistantModel && (await haikuSwitch()) ? user.assistantModel : 'qwen';
+  } catch (err) {
+    console.warn(`[agent] receipt model: user not read: ${err.name}`);
+    return 'qwen';
+  }
 }
 
 // GET <AGENT_URL>/health with a 2 s timeout, read the way the health pages do (docs/02 §2.13.5): the agent is `ok` when /health answers 200 with the agent's JSON (an error status, a
@@ -155,10 +193,13 @@ export async function agentHealth() {
   return agent === 'not_configured' ? { agent } : { agent, vllm };
 }
 
-// `ai.on` of GET /assistant/thread: would a question of this user's, asked on the web now, reach the model? The gate as a turn works it out, with an agent
-// service to run it on, and vLLM not known to be down.
+// `ai.on` of GET /assistant/thread: would a question of this user's, asked on the web now, reach a model? The gate as a turn works it out, with an agent service to run it on, and either vLLM not known
+// to be down or (docs/02 §2.14.2) a user on `auto` or `haiku` while Haiku is available.
 export async function modelOn(userId) {
-  return agentConfigured() && (await allowLlm({ userId, channel: 'web' })) && !(await vllmDown());
+  if (!agentConfigured()) return false;
+  const { allow, assistantModel } = await gateFor({ userId, channel: 'web' });
+  if (!allow) return false;
+  return !(await vllmDown()) || (assistantModel !== 'qwen' && (await haikuState()) === 'ok');
 }
 
 // → the agent's answer { route, text, facts, sources, followups, card?, steps, timingsMs }, as it sent it.
@@ -167,8 +208,8 @@ export async function modelOn(userId) {
 export async function turn({ trigger = 'chat', userId, channel, threadKey, requestId, text, actionId, skill, language, month }) {
   if (!agentConfigured()) throw new AppError(503, 'FEATURE_NOT_CONFIGURED', 'The assistant is not configured (AGENT_URL, AGENT_SECRET)');
 
-  const allow = await allowLlm({ userId, channel });
-  const sent = { trigger, userId: String(userId), channel, threadKey, requestId, text, actionId, skill, language, month, today: vietnamToday(), allowLlm: allow };
+  const { allow, assistantModel } = await gateFor({ userId, channel });
+  const sent = { trigger, userId: String(userId), channel, threadKey, requestId, text, actionId, skill, language, month, today: vietnamToday(), allowLlm: allow, assistantModel };
   const stub = (startedAt, reason) => writeStub({ kind: 'turn', requestId, userId, trigger, channel, threadKey, language, actionId, request: sent, startedAt, reason });
   const startedAt = new Date();
   let res;
@@ -231,7 +272,7 @@ export async function readReceipt({ userId, image, mime, platform, fileRef }) {
 
   // A uuid for this call: the agent keeps it on its trace, and a stub carries it too, so the two can be matched (docs/02 §2.13.1).
   const requestId = randomUUID();
-  const sent = { userId: String(userId), image: image.toString('base64'), mime, platform, fileRef: String(fileRef || 'upload').slice(0, 256), allowLlm: true, requestId };
+  const sent = { userId: String(userId), image: image.toString('base64'), mime, platform, fileRef: String(fileRef || 'upload').slice(0, 256), allowLlm: true, requestId, assistantModel: await receiptModel(userId) };
   // A trace never keeps the photo: its placeholder, as the agent writes it.
   const stub = (startedAt, reason) =>
     writeStub({ kind: 'receipt', requestId, userId, request: { ...sent, image: `[image, ${Math.max(1, Math.round(image.length / 1024))} KB, ${mime}]` }, startedAt, reason });

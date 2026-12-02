@@ -176,6 +176,7 @@ async function routeText(adapter, link, user, message, command, arg) {
   if (command === 'visao') return askAgent(adapter, link, user.language, message, `/visao ${arg}`.trim(), { skill: EXPLAIN_SKILL });
   if (command === 'ngansach') return budgetCommand(adapter, message.chatId, link.userId, user.language, arg);
   if (command === 'nhac') return setNotify(adapter, link, user.language, message.chatId, arg);
+  if (command === 'model') return setModel(adapter, link, user, message.chatId, arg);
   if (command === 'dongy' || command === 'thoi') return answerNewestCard(adapter, link, user.language, message.chatId, command === 'dongy'); // Zalo's way to tap ✅ / ✖️ under a card (C3); "ok" and "huy" stay for drafts
   if (command === 'sua') return fixLast(adapter, link, user.language, message.chatId, arg);
   if (command) return reply(adapter, message.chatId, await runCommand(link, user, command, arg));
@@ -485,6 +486,25 @@ async function setNotify(adapter, link, language, chatId, arg) {
   const chosen = { daily: m.notifyDaily, weekly: m.notifyWeekly, off: m.notifyOff }[notify];
   const where = notify !== 'off' && { telegram: m.notifyHowTelegram, zalo: m.notifyHowZalo }[adapter.platform];
   return reply(adapter, chatId, [chosen, where].filter(Boolean).join('\n'));
+}
+
+// /model [qwen|tudong|auto|haiku] (docs/02 §2.14.2): the same setting as the picker in the web chat bar (PATCH /users/me { assistantModel }). Without a word: the current choice and how to change it. `tudong`
+// and `haiku` carry the sentence about Anthropic (the first switch away from Qwen stores the time, as the dialog does on the web); while Haiku is not available they change nothing and say so.
+// An `other` reply, so Zalo's quota counts it; it never calls the agent.
+const MODEL_WORDS = new Map([['qwen', 'qwen'], ['tudong', 'auto'], ['auto', 'auto'], ['haiku', 'haiku']]);
+async function setModel(adapter, link, user, chatId, arg) {
+  const m = messagesFor(user.language);
+  const word = normalize(arg);
+  if (!word) return reply(adapter, chatId, [m.modelCurrent(m.modelNames[user.assistantModel ?? 'qwen']), m.modelUsage].join('\n'));
+  const choice = MODEL_WORDS.get(word);
+  if (!choice) return reply(adapter, chatId, m.modelUsage);
+  try {
+    await updateMe(link.userId, { assistantModel: choice });
+  } catch (err) {
+    if (err.code === 'MODEL_UNAVAILABLE') return reply(adapter, chatId, m.modelNotEnabled);
+    throw err;
+  }
+  return reply(adapter, chatId, [m.modelSet(m.modelNames[choice]), choice === 'qwen' ? null : m.modelAnthropic].filter(Boolean).join('\n'));
 }
 
 // A bare 1, 2 or 3 (typed, or Telegram's q:<n> button) answers the chat's last ask-back (docs/02 §2.11.3). While it is live (10 minutes) the digit

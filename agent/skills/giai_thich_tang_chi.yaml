@@ -10,7 +10,7 @@ examples:
   - sao tháng này tiêu nhiều vậy?
   - vì sao tuần này chi nhiều hơn
   - khoản nào bất thường tháng này
-triggers: [/visao, vì sao, tại sao, sao tháng, sao tuần, sao hôm, sao tiêu, sao chi, tiêu nhiều vậy, chi nhiều vậy, chi nhiều hơn, tiêu nhiều hơn, giải thích, bất thường, why, explain, unusual]
+triggers: [/visao, vì sao, tại sao, sao tháng, sao tuần, sao hôm, sao tiêu, sao chi, tiêu nhiều vậy, chi nhiều vậy, chi nhiều hơn, tiêu nhiều hơn, giải thích, bất thường, tăng nhiều nhất, why, explain, unusual, rose the most, increased the most]
 anchored: true
 mode: pipeline
 tools:

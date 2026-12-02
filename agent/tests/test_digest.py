@@ -177,7 +177,7 @@ def test_the_digest_skill_runs_its_four_tools_in_order_and_is_run_by_name_never_
     for n, text in enumerate(('bản tin tối', 'evening digest', 'bản tin tối hôm nay thế nào', 'digest')):
         body = ask(desk.client, desk.auth, user, text=text, requestId=f'q-{n}').json()
         assert body['route'] == 'rules' and turn_row(agent_db, user, f'q-{n}')['skill'] != 'ban_tin_toi' and not body['text'].startswith('Bản tin tối'), text
-    assert ask(desk.client, desk.auth, user, text='xin chào', requestId='hi').json()['text'].count('bản tin tối') == 0  # the help text offers 3 questions, none of them the digest
+    assert ask(desk.client, desk.auth, user, text='cho mình xem tình hình chung nhé', requestId='hi').json()['text'].count('bản tin tối') == 0  # the help text offers 3 questions, none of them the digest
     assert turn_row(agent_db, user, 'hi')['skill'] is None
     assert desk.model.calls == 0
 

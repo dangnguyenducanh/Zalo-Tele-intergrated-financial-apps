@@ -136,7 +136,7 @@ def test_the_cases_cover_every_shipped_skill_and_every_kind_of_question_the_spec
     assert sum(wanted(case) == 'hoi_tu_do' for case in every) >= 3 and all(CASES[one].get('budget_ms') == 8000 for one in REAL if wanted(CASES[one]) == 'hoi_tu_do')
     assert sum(case['expect'].get('retrieval') == {'decision': 'none'} for case in every) >= 3  # captures and requests to change something
     assert sum(case['user'] == 'other' and case['expect']['answer'].get('not_numbers') is not None for case in every) >= 3
-    assert REAL and all(CASES[one].get('turns') or wanted(CASES[one]) in ('hoi_tu_do', 'chi_theo_danh_muc', 'de_xuat_thao_tac') or one.startswith('L') for one in REAL)  # T88: the language rows L01… need the model to detect the language
+    assert REAL and all(CASES[one].get('turns') or wanted(CASES[one]) in ('hoi_tu_do', 'chi_theo_danh_muc', 'de_xuat_thao_tac') or one.startswith(('L', 'T')) for one in REAL)  # T88: the language rows L01… need the model to detect the language; T90: so do the small-talk rows T10… (advice, the redirect, the refusal)
     assert sum(wanted(case) == 'de_xuat_thao_tac' for case in every) >= 4 and {(case['expect'].get('action') or {}).get('kind') for case in every} >= {'set_budget', 'copy_budgets', 'delete_transaction'}  # C3 (T68)
     assert all(case.get('real') and case.get('budget_ms') == 8000 for case in every if wanted(case) == 'de_xuat_thao_tac')  # a card needs the model
     assert len(cases.load(only={'S01', 'S02'})) == 2

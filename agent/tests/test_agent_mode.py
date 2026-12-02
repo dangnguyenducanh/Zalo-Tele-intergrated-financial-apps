@@ -478,10 +478,10 @@ def test_only_an_open_gate_sends_a_question_no_skill_fits_to_the_model(desk, age
     monkeypatch.setitem(graph.BUDGET_SECONDS, 'web', 1)
     closed('late')
     monkeypatch.setitem(graph.BUDGET_SECONDS, 'web', 40)
-    off = desk.make(chat_model=desk.vllm.chat_model(), skills={**SKILLS, 'hoi_tu_do': replace(SKILLS['hoi_tu_do'], enabled=False)})
+    off = desk.make(chat_model=desk.vllm.chat_model(), skills={**SKILLS, **{code: replace(SKILLS[code], enabled=False) for code in ('hoi_tu_do', 'tro_chuyen')}})  # T90: tro_chuyen answers a `none` too, so "no agent skill on" means both are off
     desk.client = TestClient(off)
     closed('disabled')
-    desk.client = TestClient(desk.make(chat_model=desk.vllm.chat_model(), skills={code: skill for code, skill in SKILLS.items() if code != 'hoi_tu_do'}))
+    desk.client = TestClient(desk.make(chat_model=desk.vllm.chat_model(), skills={code: skill for code, skill in SKILLS.items() if code not in ('hoi_tu_do', 'tro_chuyen')}))
     closed('missing')
     desk.start()
     pipeline = say(desk, 'tháng này thu bao nhiêu', requestId='pipeline')

@@ -37,6 +37,16 @@ def asks_for_change(text):
     return bool(words & (CHANGE_VERBS | PLAIN_CHANGE_VERBS))
 
 
+ADVICE = ('tiet kiem', 'nen chi', 'loi khuyen', 'giam chi', 'chi it', 'cach tiet', 'save', 'saving', 'advice', 'tips', 'cut back', 'reduce')  # whole words and phrases, folded
+
+
+def asks_for_advice(text):
+    """True when the words ask for spending or saving advice ("làm sao để tiết kiệm?", "how can I save on food?") rather than greet: tro_chuyen then reads the user's own figures first, and with the model off
+    answers that advice needs the AI model. A greeting runs no tool, so it never gets here."""
+    folded = fold(find_period(words_of(text)).rest)
+    return any(f' {phrase} ' in folded for phrase in ADVICE)
+
+
 LATEST = ('cuoi cung', 'gan nhat', 'moi nhat', 'latest', 'most recent', 'newest', 'last one', 'last expense', 'last transaction')  # "xoá khoản chi cuối cùng": the newest row
 
 

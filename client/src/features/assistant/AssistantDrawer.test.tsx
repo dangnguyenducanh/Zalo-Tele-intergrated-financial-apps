@@ -863,3 +863,18 @@ test('TC-F14-269 the card is in English for an English user: label, buttons with
   await seen(dialog, 'Done.');
   expect(within(await within(dialog).findByRole('group', { name: "Assistant's suggestion" })).queryByRole('button')).not.toBeInTheDocument();
 });
+
+test('TC-F17-89 the drawer shows a small-talk answer with its badge, no facts list for a greeting, its two follow-up chips, and "Còn N câu hỏi hôm nay" goes down by one', async () => {
+  reply = () => answer({ text: 'Chào bạn, mình là Chi Tiêu Bot. Bạn có thể hỏi: tháng này tôi chi bao nhiêu.', facts: [], sources: [], followups: ['Tháng này tôi chi bao nhiêu?', 'Khoản nào tăng nhiều nhất?'], route: 'rules', model: null, lang: 'vi', remainingToday: 28 });
+  const { user, dialog } = await openDrawer();
+  expect(within(dialog).getByText('Còn 30 câu hỏi hôm nay')).toBeInTheDocument();
+  await user.type(question(), 'xin chào{Enter}');
+  expect(await within(dialog).findByText('Chào bạn, mình là Chi Tiêu Bot. Bạn có thể hỏi: tháng này tôi chi bao nhiêu.')).toBeInTheDocument();
+  const log = within(dialog).getByRole('log', { name: 'Cuộc trò chuyện' });
+  expect(within(log).getByText('Theo mẫu')).toBeInTheDocument(); // a template answer keeps its badge
+  expect(within(log).queryByRole('button', { name: 'Số liệu' })).not.toBeInTheDocument(); // a greeting has no figures to fold
+  const chips = within(within(dialog).getByRole('group', { name: 'Hỏi tiếp' })).getAllByRole('button');
+  expect(chips.map((chip) => chip.textContent)).toEqual(['Tháng này tôi chi bao nhiêu?', 'Khoản nào tăng nhiều nhất?']);
+  expect(within(dialog).getByText('Còn 28 câu hỏi hôm nay')).toBeInTheDocument();
+  expect(chats.map((body) => body.message)).toEqual(['xin chào']);
+});

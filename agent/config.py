@@ -21,6 +21,9 @@ class Settings:
     llm_model: str = 'qwen3.5-2b'  # vLLM's served name; /health reports it
     embed_model: str = 'BAAI/bge-m3'  # must have a revision in models.lock
     vllm_base_url: str | None = None  # vLLM's OpenAI-compatible API on this machine; unset = no model, the rules answer (docs/02 §2.11.4)
+    anthropic_api_key: str | None = field(default=None, repr=False)  # Claude Haiku 5.5 (docs/02 §2.14.4); unset = Haiku is not available. repr=False: a settings object in a log shows no key
+    haiku_model: str = 'claude-haiku-5-5'
+    haiku_monthly_usd: float = 5  # from this month's Haiku spend reaching it, Haiku is off until the Vietnam month ends
     trace_max_mb: float = 150  # `turnTraces` is cut back to this size, oldest rows first (docs/02 §2.13.1: the free cluster has 512 MB for everything)
 
     @classmethod
@@ -43,12 +46,21 @@ class Settings:
             trace_max = 0
         if not trace_max > 0:  # also NaN
             raise ConfigError('TRACE_MAX_MB must be a number above 0 (megabytes)')
+        try:
+            monthly = float(env.get('HAIKU_MONTHLY_USD', '').strip() or cls.haiku_monthly_usd)
+        except ValueError:
+            monthly = 0
+        if not monthly > 0:  # also NaN
+            raise ConfigError('HAIKU_MONTHLY_USD must be a number above 0 (dollars a month)')
         return cls(
             agent_secret=env['AGENT_SECRET'],
             mongodb_uri_agent=env['MONGODB_URI_AGENT'],
             llm_model=env.get('LLM_MODEL') or cls.llm_model,
             embed_model=env.get('EMBED_MODEL') or cls.embed_model,
             vllm_base_url=vllm,
+            anthropic_api_key=env.get('ANTHROPIC_API_KEY', '').strip() or None,
+            haiku_model=env.get('HAIKU_MODEL', '').strip() or cls.haiku_model,
+            haiku_monthly_usd=monthly,
             trace_max_mb=trace_max,
         )
 

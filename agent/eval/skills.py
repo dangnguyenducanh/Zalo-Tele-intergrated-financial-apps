@@ -30,12 +30,16 @@ class Link:
     categorize: Callable | None = None  # (body) → (status, json) of POST /v1/categorize: the categorizer eval's (T74)
 
 
-MARKERS = {'vi': ('Mình đề xuất:',), 'en': ('I suggest:',)}  # what only a proposal says (it has no sources line)
+MARKERS = {'vi': ('Mình đề xuất:', 'Chi Tiêu Bot', 'Lời khuyên về chi tiêu'), 'en': ('I suggest:', 'Financial Bot', 'Spending advice needs')}  # what only a proposal or a small-talk template says (no sources line)
+VIETNAMESE_ONLY = re.compile('[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]')
 
 
 def in_language(text, language):
-    """True when the answer is in `language` as the user reads it: it ends with that language's sources line or its commands line, or it is a proposal in that language."""
-    return texts.COMMANDS[language] in text or f'{texts.SOURCE[language]}:' in text or any(marker in text for marker in MARKERS[language])
+    """True when the answer is in `language` as the user reads it: it ends with that language's sources line or its commands line, it is a proposal or a small-talk template of that language, or (a model's
+    own words, which have none of these) it has Vietnamese-only letters for `vi` and none for `en`."""
+    if texts.COMMANDS[language] in text or f'{texts.SOURCE[language]}:' in text or any(marker in text for marker in MARKERS[language]):
+        return True
+    return bool(VIETNAMESE_ONLY.search(text.lower())) == (language == 'vi') and not any(texts.SOURCE[other] + ':' in text or texts.COMMANDS[other] in text for other in texts.SOURCE if other != language)
 
 
 def money_in(answer, amount, language):

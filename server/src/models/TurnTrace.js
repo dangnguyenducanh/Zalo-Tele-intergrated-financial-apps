@@ -21,7 +21,9 @@ const turnTraceSchema = new mongoose.Schema(
     route: String, // rules | model; null on a stub
     skillCode: String,
     retrieval: String, // direct | choose | none
-    model: String,
+    model: String, // the served name of the model that answered (qwen3.5-2b or claude-haiku-5-5)
+    provider: String, // local | anthropic: the provider of that model; null on a stub and a trace from before the field
+    assistantModel: String, // qwen | auto | haiku: the user's choice at that time as the request carried it
     promptTokens: Number,
     completionTokens: Number,
     ms: Number,

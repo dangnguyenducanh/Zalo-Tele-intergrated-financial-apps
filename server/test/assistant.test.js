@@ -138,6 +138,8 @@ describe('TC-F14-93 POST /assistant/chat: the contract', () => {
       sources: ['Nguồn: Tổng thu chi 11/2026'],
       followups: ['Còn tháng trước?'],
       card, // passed through unchanged
+      lang: 'vi', // T88
+      model: null, // T89: a template answer
       remainingToday: 30,
     });
     expect(stub.calls).toHaveLength(1);
@@ -416,6 +418,8 @@ describe('TC-F14-96 the thread, "Xoá" and the daily count', () => {
       facts,
       sources: ['Nguồn: x'],
       followups: ['Còn tháng trước?'],
+      lang: null, // a row from before the field
+      model: null, // no provider on the row
       createdAt: rows[2].createdAt.toISOString(),
     });
     expect(res.body.turns[1].card).toEqual(card); // the card is passed through unchanged
@@ -521,5 +525,23 @@ test('TC-F17-21 POST /assistant/chat sends the agent the profile language and no
   expect(asked.body.text).toMatch(/^You spent ₫1,000,000/);
   const [sent] = stub.calls;
   expect(sent.body.language).toBe('vi');
-  expect(Object.keys(sent.body).sort()).toEqual(['allowLlm', 'channel', 'language', 'requestId', 'text', 'threadKey', 'today', 'trigger', 'userId']); // no lang, no detected language, no hint
+  expect(Object.keys(sent.body).sort()).toEqual(['allowLlm', 'assistantModel', 'channel', 'language', 'requestId', 'text', 'threadKey', 'today', 'trigger', 'userId']); // no lang, no detected language, no hint
+});
+
+test('TC-F17-97 after a reload GET /assistant/thread returns the small-talk turn with model (null for a template) and lang; "Xoá" hides it and the daily count does not go back', async () => {
+  const me = await newUser();
+  stub.handler = async (body) => {
+    await AgentTurn.create({ userId: body.userId, channel: 'web', threadKey: 'web', requestId: body.requestId, trigger: 'chat', command: false, question: body.text, answer: 'Chào bạn, mình là Chi Tiêu Bot.', route: 'rules', provider: null, lang: 'vi', facts: [], sources: [], followups: ['Tháng này tôi chi bao nhiêu?', 'Khoản nào tăng nhiều nhất?'], clearedAt: null, createdAt: new Date() });
+    return turnAnswer({ text: 'Chào bạn, mình là Chi Tiêu Bot.', facts: [], sources: [], followups: ['Tháng này tôi chi bao nhiêu?', 'Khoản nào tăng nhiều nhất?'] });
+  };
+  const hello = (await me.chat(ask('xin chào'))).body;
+  expect(hello).toMatchObject({ route: 'rules', model: null, lang: 'vi', remainingToday: 29, facts: [] });
+  const thread = (await me.thread()).body;
+  expect(thread.turns).toHaveLength(1);
+  expect(thread.turns[0]).toMatchObject({ question: 'xin chào', text: 'Chào bạn, mình là Chi Tiêu Bot.', model: null, lang: 'vi', followups: ['Tháng này tôi chi bao nhiêu?', 'Khoản nào tăng nhiều nhất?'] });
+  expect(thread.ai.remainingToday).toBe(29);
+  expect((await me.clear()).status).toBe(204);
+  const after = (await me.thread()).body;
+  expect(after.turns).toEqual([]);
+  expect(after.ai.remainingToday).toBe(29); // "Xoá" gives no question back
 });

@@ -17,6 +17,7 @@ from typing import Any, TypedDict
 from bson import ObjectId
 from langgraph.graph import END, START, StateGraph
 
+from . import llm
 from .graph import day_start, traced
 from .receipts.picker import choose_total, fold, goods_subtotal_only, is_foot_line, is_money, printed_amounts, receipt_date
 from .tools.period import VN
@@ -48,6 +49,10 @@ class ReceiptState(TypedDict, total=False):
     started: float
     deadline: float
     trace: Any  # the request's trace (trace.py)
+    assistantModel: str  # the user's choice (qwen | auto | haiku)
+    models: Any  # llm.Ordered: Qwen and Haiku in the user's order (docs/02 §2.14.2)
+    reader: str  # qwen | haiku: the model whose read the reply is made from
+    model: str | None  # its served name
     reading: Any  # tools.read_receipt.Reading (the direct read); None when the model's reply was not the asked JSON
     lines: list  # the copy of the printed money lines: [{label, amount}]
     transcript: list  # the verbatim re-read, one text per printed line
@@ -93,11 +98,13 @@ def clean_items(items):
     return cleaned
 
 
-def new_receipt_state(request, turn_id, started=None, trace=None):
-    """The first state of a read, from a ReceiptRequest. `started` is when the request arrived: its 60 seconds run from there. `trace` is the request's trace (trace.py)."""
+def new_receipt_state(request, turn_id, started=None, trace=None, models=None):
+    """The first state of a read, from a ReceiptRequest. `started` is when the request arrived: its 60 seconds run from there. `trace` is the request's trace (trace.py). `models` is the
+    request's llm.Ordered (the user's choice of Qwen and Haiku)."""
     started = started if started is not None else time.monotonic()
     return ReceiptState(turnId=turn_id, userId=ObjectId(request.userId), platform=request.platform, fileRef=request.fileRef,
-                        image=f'data:{request.mime};base64,{request.image}', started=started, deadline=started + RECEIPT_SECONDS, reading=None, error=None,
+                        image=f'data:{request.mime};base64,{request.image}', started=started, deadline=started + RECEIPT_SECONDS, assistantModel=request.assistantModel, models=models, reader='qwen', model=None,
+                        reading=None, error=None,
                         lines=[], transcript=[], numbers=[], total=None, items=[], consistent=False, reply=None, steps=[], timingsMs=[], trace=trace)
 
 
@@ -113,21 +120,39 @@ def ingress(state, deps):
 
 
 def read_receipt(state, deps):
-    """Run the tool: the photo and the model go in the tool's context, not in its arguments. An answer that is not the asked JSON is UNREADABLE; no answer is
-    ReaderUnavailable."""
-    trace = state.get('trace')
-    model = trace.recording(deps.chat_model) if trace is not None else deps.chat_model  # the four asks, with the photo as its placeholder, go in the trace
-    context = ToolContext(user_id=state['userId'], today=deps.now().astimezone(VN).date(), language='vi', deadline=state['deadline'], db=deps.db, now=deps.now(),
-                          image=state['image'], model=model)
-    result = deps.registry.call('read_receipt', {}, {}, context)
-    reason = result.error or result.data.get('failed')  # the registry's failure is an error class, the tool's own a reason word
-    attach(state, toolCalls=[{'tool': 'read_receipt', 'args': {}, 'ok': not reason, 'ms': result.ms, 'resultSummary': '' if reason else 'photo read', **({'error': reason} if reason else {})}])
-    if reason:
-        log.error('request=%s node=read_receipt error=%s', state['turnId'], reason)
-        if reason != 'not_json':
-            raise ReaderUnavailable
+    """Run the tool for each model of the user's order until one gives a total (docs/02 §2.14.2): the photo and the model go in the tool's context, not in its arguments. A model that gives no
+    answer at all (down, too slow, an error status, a refusal) or whose reply is not the asked JSON, and a read that ends with no payable total (check_total: the same rules for both models,
+    code and never the model's say), makes the next model of the order read the photo again from the start, with the same four asks, when 3 s of the 60 are left. Qwen alone is the order
+    of a user on `qwen`. The result is the last read that answered; no read at all is UNREADABLE when a model answered with no JSON, else ReaderUnavailable."""
+    models = state.get('models') or llm.Models(deps.chat_model, deps.haiku).turn(state['assistantModel'], state.get('trace'))  # a state made without them (a test): the user's order from the request
+    calls, kept, unreadable = [], None, False
+    names = models.names()
+    for place, name in enumerate(names):
+        if place and state['deadline'] - time.monotonic() < llm.FALLBACK_LEFT:
+            break
+        client = models.client(name)  # the four asks, with the photo as its placeholder, go in the trace
+        context = ToolContext(user_id=state['userId'], today=deps.now().astimezone(VN).date(), language='vi', deadline=state['deadline'], db=deps.db, now=deps.now(),
+                              image=state['image'], model=client)
+        result = deps.registry.call('read_receipt', {}, {}, context)
+        reason = result.error or result.data.get('failed')  # the registry's failure is an error class, the tool's own a reason word
+        calls.append({'tool': 'read_receipt', 'args': {}, 'ok': not reason, 'ms': result.ms, 'resultSummary': '' if reason else 'photo read', **({'error': f'{reason} ({name})' if len(names) > 1 else reason} if reason else {})})
+        later = names[place + 1] if place + 1 < len(names) else None
+        if reason:
+            log.error('request=%s node=read_receipt error=%s', state['turnId'], reason)
+            unreadable = unreadable or reason == 'not_json'
+            continue
+        read = {key: result.data[key] for key in ('reading', 'lines', 'transcript', 'numbers')}
+        kept = {**read, 'reader': name, 'model': client.model}
+        if check_total(read['reading'], read['lines'], read['transcript'], read['numbers']) or later is None:
+            break
+        if state.get('trace') is not None:
+            state['trace'].degraded.append({'node': 'read_receipt', 'reason': f'NO_TOTAL → {later}'})  # this read showed no payable total: the next model reads it again
+    attach(state, toolCalls=calls)
+    if kept:
+        return kept
+    if unreadable:
         return {'error': 'UNREADABLE'}
-    return {key: result.data[key] for key in ('reading', 'lines', 'transcript', 'numbers')}
+    raise ReaderUnavailable
 
 
 def pick_total(state, deps):
@@ -153,11 +178,11 @@ def save_turn(state, deps):
     merchant, date = ((reading.merchant or '').strip(), receipt_date(reading.date)) if reading else (None, None)
     confidence = reading.confidence if reading else None
     deps.db['receiptReads'].insert_one({
-        'userId': state['userId'], 'platform': state['platform'], 'fileRef': state['fileRef'], 'reader': 'qwen', 'total': total, 'merchant': merchant, 'date': date,
+        'userId': state['userId'], 'platform': state['platform'], 'fileRef': state['fileRef'], 'reader': state['reader'], 'total': total, 'merchant': merchant, 'date': date,
         'itemsCount': len(state['items']), 'reconciliation': {'isConsistent': state['consistent']}, 'confidence': confidence, 'ms': ms, 'error': error, 'createdAt': deps.now()})
     reply = {'error': error} if error else {
         'total': total, 'merchant': merchant, 'date': date, 'items': state['items'], 'currency': 'VND', 'confidence': confidence,
-        'reconciliation': {'isConsistent': state['consistent']}, 'model': deps.chat_model.model, 'ms': ms}
+        'reconciliation': {'isConsistent': state['consistent']}, 'model': state['model'], 'ms': ms}
     return {'reply': reply}
 
 

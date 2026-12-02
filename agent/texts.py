@@ -150,3 +150,17 @@ def tie_label(entities, language):
     """Words that name more than one row: "danh mục Momo / ví Momo (trùng tên, không đoán)"."""
     names = ' / '.join(entity_label(entity, language) for entity in entities)
     return f'{names} ({"trùng tên, không đoán" if language == "vi" else "same name, not guessing"})'
+
+
+# ---- small talk (T90, docs/02 §2.14.3) ----
+
+BOT = {'vi': 'Chi Tiêu Bot', 'en': 'Financial Bot'}  # what the assistant calls itself, by the language of the answer (`lang`), not of the app: screen titles do not change
+AMOUNT_LINE = {'vi': 'Để ghi chi tiêu, thêm số tiền, ví dụ: {text} 45k', 'en': 'To record it, add an amount, e.g. {text} 45k'}
+LINE_TEXT = 40  # characters of what the user typed that the "add an amount" line repeats
+
+
+def amount_line(text, language):
+    """The line under an answer to a text with no amount ("phở"): how to record it. The example is what the user typed, cut at a word."""
+    typed = ' '.join(str(text or '').split())
+    typed = typed if len(typed) <= LINE_TEXT else typed[:LINE_TEXT].rsplit(' ', 1)[0]
+    return AMOUNT_LINE[language].format(text=typed)
