@@ -1,7 +1,6 @@
-# read_receipt (docs/02 §2.11.3 "Tools", §2.6): the one place a receipt photo is shown to the model. The tool has no argument the model could fill: the photo
-# comes from the request (the context's `image`), so the model can neither pick another image nor ask for it. It reads the photo the way the Qwen receipt service
-# (receipts/reader.py) does, because one question about everything on a 2B model puts the cash or the change in `total` and garbles the labels: four focused asks at
-# temperature 0 at once, each with one job: the direct read (the shop, the date, the items and the amount to pay as `Reading`), a copy of the printed money lines
+# read_receipt (docs/02 §2.11.3 "Tools", §2.6): the one place a receipt photo is shown to the model (Claude Haiku 5.5, as an `image` block, docs/02 §2.15.2). The tool has no argument the model could fill: the photo
+# comes from the request (the context's `image`), so the model can neither pick another image nor ask for it. It keeps the four-ask method the 2B model needed, because one question about everything puts the
+# cash or the change in `total` and garbles the labels, and the picker's checks were built against it: four focused asks at once, each with one job: the direct read (the shop, the date, the items and the amount to pay as `Reading`), a copy of the printed money lines
 # with their labels, a verbatim transcript and a list of the printed numbers. They are only what the model read: which total that gives, and whether the paper really
 # prints it, is code's call (receipt_graph.check_total with the picker), never the model's.
 # A model that fails is not a crash and not an error class: the reason (down, timeout, status, not_json, deadline) comes back as data, because the graph answers
@@ -29,9 +28,8 @@ class ReadItem(BaseModel):
 
 
 class Reading(BaseModel):
-    """The direct read of one photo. Every field is required, so the guided JSON always has every key. The order and the names are those of the Qwen receipt service's
-    schema, which the 2B model reads the right amount from (it put the cash in the total once `total` came before the items): the total comes after the items, and
-    the currency and the confidence after it. A reply cut at the token limit is not JSON at all:
+    """The direct read of one photo. Every field is required, so the guided JSON always has every key. The order and the names are those of the receipt schema of the earlier Qwen service
+    (it put the cash in the total once `total` came before the items): the total comes after the items, and the currency and the confidence after it. A reply cut at the token limit is not JSON at all:
     ponytail: 3000 tokens hold about 60 items, which is why that is the cap; a longer receipt is UNREADABLE, and the receipt eval says if that happens."""
     model_config = ConfigDict(extra='forbid')
     merchant: str | None = Field(max_length=100)
@@ -77,7 +75,7 @@ def handle(ctx, args):
         schema, prompt, tokens = ASKS[task]
         user = [{'type': 'image_url', 'image_url': {'url': ctx.image}}, {'type': 'text', 'text': prompts.load(prompt)}]  # the instructions next to the image, no system message
         try:
-            return ctx.model.ask(task, schema, '', user, ctx.deadline, temperature=0.0, max_tokens=tokens, call_seconds=llm.RECEIPT_CALL_SECONDS)
+            return ctx.model.ask(task, schema, '', user, ctx.deadline, max_tokens=tokens, call_seconds=llm.RECEIPT_CALL_SECONDS)
         except ModelFailed as failed:
             return failed
 

@@ -8,7 +8,7 @@ import uuid
 
 import pytest
 
-LIVE = pytest.mark.skipif(not os.environ.get('GPU_HOST_LIVE'), reason='needs the real agent, vLLM and bge-m3 on the GPU host: set GPU_HOST_LIVE=1 there (docs/07 §7.12.3)')
+LIVE = pytest.mark.skipif(not os.environ.get('GPU_HOST_LIVE'), reason='needs the real agent (with a key) and bge-m3 on the agent host: set GPU_HOST_LIVE=1 there (docs/07 §7.12.3)')
 SET = [('how much did I spend on food this month', 'en'), ('how much is left in my wallets', 'en'), ('tháng này thu bao nhiêu', 'vi'), ('thang nay an uong het bao nhieu', 'vi'),
        ('xin chao ban', 'vi'), ('tháng này spend bao nhiêu on food', 'vi')]
 SHORT = ['ok', '55k', '?', '👍']  # too short to tell: the app's language (vi here)

@@ -1,5 +1,4 @@
 # The Hugging Face commit hash of each model (40 hex characters). Record them at go-live (docs/06 §6.13) and change
 # one only together with a run of the skill and receipt evals. The agent refuses to load a model whose line is still
-# a placeholder; the Qwen hash is also passed to vLLM as --revision (T63).
+# a placeholder.
 BAAI/bge-m3=5617a9f61b028005a4858fdac845db406aefb181
-Qwen/Qwen3.5-2B=15852e8c16360a2fea060d615a32b45270f8a8fc

@@ -20,12 +20,12 @@ BUDGET_MS = 3500  # a pipeline skill's answer (docs/02 §2.11.4); agent mode has
 
 @dataclass
 class Link:
-    """What the eval needs of the service and its database. On the GPU host: HTTP with the bearer secret, MongoDB as the app user, the real clock, vLLM's request counter.
+    """What the eval needs of the service and its database. On the agent host: HTTP with the bearer secret, MongoDB as the app user, the real clock, the model-call counter (`modelUsage.calls`).
     In CI: the TestClient of the same app, the test mongod and a fake clock."""
     post: Callable  # (body) → (status, json)
     db: Any
     now: Callable  # the clock the service uses
-    model_calls: Callable | None = None  # () → how many chat completions the model has answered so far; None: not known
+    model_calls: Callable | None = None  # () → how many calls Haiku has answered so far; None: not known
     health: Callable | None = None  # () → the service's /health body
     categorize: Callable | None = None  # (body) → (status, json) of POST /v1/categorize: the categorizer eval's (T74)
 

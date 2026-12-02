@@ -15,7 +15,8 @@ from agent import graph
 from agent.embedder import FakeEmbedder
 from agent.skills import load_skills
 from agent.tools import default_registry
-from turn_helpers import (NOW, STATS, FakeChatModel, ask, en_money, fixture_balance, make_user, make_wallet, seed_stats, seed_wallets, turn_row,
+from fake_anthropic import FakeAnthropic
+from turn_helpers import (NOW, STATS, ask, en_money, fixture_balance, make_user, make_wallet, seed_stats, seed_wallets, turn_row,
                           vi_money)
 
 SKILLS = {code: skill for code, skill in load_skills(default_registry()).items() if skill.searchable and skill.mode == 'pipeline'}  # the skills a question can find and rules answer: the evening digest (T52) is run by name only, and small talk (T90, tro_chuyen) is an agent skill with its own tests (test_small_talk.py)
@@ -32,8 +33,8 @@ def rich(turn_app, world, auth):
     user = make_user(world)
     seed_stats(world, user)
     wallets = seed_wallets(world, user)
-    clock, model = {'now': NOW}, FakeChatModel()
-    app = turn_app(chat_model=model, now=lambda: clock['now'])
+    clock, model = {'now': NOW}, FakeAnthropic()
+    app = turn_app(model=model, now=lambda: clock['now'])
     return SimpleNamespace(user=user, wallets=wallets, app=app, client=TestClient(app), model=model, auth=auth, clock=clock, make=turn_app)
 
 

@@ -1,4 +1,4 @@
-# T90: small talk and advice, the skill tro_chuyen (docs/02 §2.14.3; docs/07 §7.12 TC-F17-74…99). The real ChatModel runs against fake_vllm.FakeVllm and the real Haiku client against fake_anthropic.FakeAnthropic;
+# T90: small talk and advice, the skill tro_chuyen (docs/02 §2.14.3; docs/07 §7.12 TC-F17-74…99). The real HaikuModel runs against fake_anthropic.FakeAnthropic and the real Haiku client against fake_anthropic.FakeAnthropic;
 # nothing here has a GPU, a key or a socket.
 import json
 import re
@@ -12,7 +12,7 @@ from agent import graph, guard, prompts, routing
 from agent.eval import cases
 from agent.skills import FOLDER, load_skills
 from agent.tools import default_registry
-from fake_vllm import FakeVllm
+from fake_anthropic import FakeAnthropic
 from test_agent_mode import DONE, FREE, Near, step
 from test_haiku import lab as haiku_lab, request_of, say as haiku_say, tasks  # noqa: F401  (the fixture is used by name)
 from turn_helpers import NOW, ask, make_user, seed_stats, seed_wallets, turn_row
@@ -28,15 +28,15 @@ DATA = ['tháng này ăn uống hết bao nhiêu?', 'momo còn bao nhiêu?', 'so
 
 @pytest.fixture
 def desk(turn_app, world, auth, agent_db):
-    """A user with the fixture's November and two wallets, an app on the fake vLLM whose embedder puts FREE next to get_period_summary, and a clock a test can move."""
+    """A user with the fixture's November and two wallets, an app on the fake Anthropic whose embedder puts FREE next to get_period_summary, and a clock a test can move."""
     user = make_user(world)
     seed_stats(world, user)
     seed_wallets(world, user)
-    vllm, clock = FakeVllm(), {'now': NOW}
-    desk = SimpleNamespace(user=user, vllm=vllm, auth=auth, world=world, db=agent_db, clock=clock, make=turn_app)
+    claude, clock = FakeAnthropic(), {'now': NOW}
+    desk = SimpleNamespace(user=user, claude=claude, auth=auth, world=world, db=agent_db, clock=clock, make=turn_app)
 
     def start(**overrides):
-        desk.app = turn_app(chat_model=vllm.chat_model(), embedder=Near(FREE, 'get_period_summary'), now=lambda: clock['now'], **overrides)
+        desk.app = turn_app(model=claude, embedder=Near(FREE, 'get_period_summary'), now=lambda: clock['now'], **overrides)
         desk.client = TestClient(desk.app)
         return desk
 
@@ -49,7 +49,7 @@ def say(desk, text, **fields):
 
 
 def vietnamese(desk, lang):
-    desk.vllm.script['language'] = {'lang': lang}
+    desk.claude.script['language'] = {'lang': lang}
 
 
 # ---- the skill file and the ranking: TC-F17-74, 75, 86 ----
@@ -162,7 +162,7 @@ def test_with_the_model_off_a_direct_hit_answers_from_the_templates_in_the_langu
     assert say(desk, 'how can I save on food?', allowLlm=False, language='en', requestId='a2')['text'] == SMALL.templates['en']['advice']
     none = say(desk, FREE, allowLlm=False, requestId='n1')
     assert none['text'].startswith('Mình trả lời được') and 'Chi Tiêu Bot' not in none['text']  # a `none` keeps the help text with its three examples
-    assert desk.vllm.requests == [] and desk.vllm.language_requests == [] and desk.vllm.checks == 0
+    assert desk.claude.requests == [] and desk.claude.language_requests == []
     row = turn_row(desk.db, desk.user, 'g1')
     assert (row['skill'], row['retrieval'], row['route'], row['toolCalls'], row['trigger']) == ('tro_chuyen', 'direct', 'rules', [], 'chat')
 
@@ -170,7 +170,7 @@ def test_with_the_model_off_a_direct_hit_answers_from_the_templates_in_the_langu
 def test_the_assistant_name_follows_the_language_of_the_answer_not_the_apps(desk):
     """TC-F17-84 "xin chào" in a Vietnamese app is answered as Chi Tiêu Bot, "hello" in a Vietnamese app as Financial Bot (the model names English), in the template and in the wording; screen titles are not changed"""
     vietnamese(desk, 'en')
-    desk.vllm.fail, desk.vllm.fail_on = 'status', {'word', 'step'}  # the model names the language and then cannot word it: the template of that language answers
+    desk.claude.fail, desk.claude.fail_on = 'status', {'word', 'step'}  # the model names the language and then cannot word it: the template of that language answers
     hello = say(desk, 'hello', requestId='h')
     assert hello['lang'] == 'en' and 'Financial Bot' in hello['text'] and 'Chi Tiêu Bot' not in hello['text']
     vietnamese(desk, 'vi')
@@ -189,9 +189,9 @@ def test_a_text_with_no_amount_ends_with_the_line_about_the_amount(desk):
     assert linked['text'].endswith('Để ghi chi tiêu, thêm số tiền, ví dụ: ăn uống với bạn bè 45k')  # it links the category Ăn uống
     for text in ('hello', 'cảm ơn', 'hôm nay trời đẹp quá', 'tháng này thu bao nhiêu'):  # a direct small-talk hit, a text of several words with no category, a skill's own answer
         assert 'Để ghi chi tiêu' not in say(desk, text, allowLlm=False, requestId=f'no-{text}')['text'], text
-    desk.vllm.agent_choice = 'tro_chuyen'  # the gate open: the model's own line ends with it too
-    desk.vllm.script['step'] = DONE
-    desk.vllm.script['word'] = {'text': 'Mình ghi chi tiêu khi có số tiền nhé.'}
+    desk.claude.agent_choice = 'tro_chuyen'  # the gate open: the model's own line ends with it too
+    desk.claude.script['step'] = DONE
+    desk.claude.script['word'] = {'text': 'Mình ghi chi tiêu khi có số tiền nhé.'}
     worded = say(desk, 'phở', requestId='p4')
     assert worded['route'] == 'agent' and worded['text'] == 'Mình ghi chi tiêu khi có số tiền nhé.\nĐể ghi chi tiêu, thêm số tiền, ví dụ: phở 45k'
 
@@ -201,40 +201,40 @@ def test_a_text_with_no_amount_ends_with_the_line_about_the_amount(desk):
 def test_a_none_with_the_gate_open_picks_between_the_two_agent_skills_with_one_call(desk):
     """TC-F17-76 for retrieval none with the gate open decide makes one guided-JSON call whose enum is exactly hoi_tu_do and tro_chuyen: tro_chuyen runs it, hoi_tu_do runs agent mode as before, a failed or out-of-enum answer ends in the help text; with the gate closed there is no call"""
     pick = lambda skill: {'skill': skill, 'categoryIds': [], 'walletIds': [], 'period': 'unspecified'}
-    desk.vllm.agent_choice = 'tro_chuyen'
-    desk.vllm.script['step'] = DONE
-    desk.vllm.script['word'] = {'text': 'Mình chỉ giúp về tiền của bạn thôi nhé.'}
+    desk.claude.agent_choice = 'tro_chuyen'
+    desk.claude.script['step'] = DONE
+    desk.claude.script['word'] = {'text': 'Mình chỉ giúp về tiền của bạn thôi nhé.'}
     talk = say(desk, FREE, requestId='t')
-    [choice] = desk.vllm.agent_choice_requests
+    [choice] = desk.claude.agent_choice_requests
     assert choice['response_format']['json_schema']['schema']['properties']['skill']['enum'] == ['hoi_tu_do', 'tro_chuyen']
     assert talk['route'] == 'agent' and turn_row(desk.db, desk.user, 't')['skill'] == 'tro_chuyen' and turn_row(desk.db, desk.user, 't')['retrieval'] == 'none'
-    desk.vllm.agent_choice = 'hoi_tu_do'
-    desk.vllm.script['step'] = [step('get_period_summary'), DONE]
-    desk.vllm.script['word'] = {'text': 'Đây là số liệu: [[f1]]'}
+    desk.claude.agent_choice = 'hoi_tu_do'
+    desk.claude.script['step'] = [step('get_period_summary'), DONE]
+    desk.claude.script['word'] = {'text': 'Đây là số liệu: [[f1]]'}
     data = say(desk, FREE, requestId='d')
     assert turn_row(desk.db, desk.user, 'd')['skill'] == 'hoi_tu_do' and data['route'] == 'agent' and data['facts']
-    desk.vllm.fail, desk.vllm.fail_on = 'not_json', {'choose'}  # not the schema (out of the two codes comes to the same): a failed choice
+    desk.claude.fail, desk.claude.fail_on = 'not_json', {'choose'}  # not the schema (out of the two codes comes to the same): a failed choice
     lost = say(desk, FREE, requestId='x')
-    desk.vllm.fail, desk.vllm.fail_on = None, None
+    desk.claude.fail, desk.claude.fail_on = None, None
     assert lost['text'].startswith('Mình trả lời được') and lost['route'] == 'fallback' and turn_row(desk.db, desk.user, 'x')['skill'] == 'hoi_tu_do' and lost['facts'] == []  # the help text, as agent mode's own failure always ended
-    desk.vllm.agent_choice_requests.clear()
+    desk.claude.agent_choice_requests.clear()
     closed = say(desk, FREE, allowLlm=False, requestId='c')
-    assert closed['text'].startswith('Mình trả lời được') and desk.vllm.agent_choice_requests == [] and desk.vllm.requests == desk.vllm.requests[:len(desk.vllm.requests)]
+    assert closed['text'].startswith('Mình trả lời được') and desk.claude.agent_choice_requests == [] and desk.claude.requests == desk.claude.requests[:len(desk.claude.requests)]
     span = next(one for one in desk.db['turnTraces'].find_one({'requestId': 'd'})['spans'] if one['node'] == 'decide')
     assert span['prompt'][0]['schema'] == 'choose' and span['retrieval']['arguments']['skill'] == 'hoi_tu_do' and span['retrieval']['arguments']['skillOptions'] == ['hoi_tu_do', 'tro_chuyen']
 
 
 def test_a_greeting_runs_no_tool_and_advice_reads_this_month_and_last_in_at_most_two_rounds(desk):
     """TC-F17-78 with a fake model a greeting runs no tool (toolCalls empty) and makes one call for its wording; advice reads this month and, when it helps, last month, at most 2 rounds; the text is in lang, every figure a [[factId]] our code fills, verdict words allowed; the row has skill tro_chuyen and route agent"""
-    desk.vllm.script['word'] = {'text': 'Chào bạn, mình là Chi Tiêu Bot. Bạn thử hỏi: tháng này tôi chi bao nhiêu nhé.'}
+    desk.claude.script['word'] = {'text': 'Chào bạn, mình là Chi Tiêu Bot. Bạn thử hỏi: tháng này tôi chi bao nhiêu nhé.'}
     hello = say(desk, 'xin chào', requestId='hi')
     row = turn_row(desk.db, desk.user, 'hi')
     assert (hello['route'], row['skill'], row['toolCalls'], row['route'], row['guard']) == ('agent', 'tro_chuyen', [], 'agent', 'pass') and hello['text'].startswith('Chào bạn, mình là Chi Tiêu Bot')
-    assert [body['response_format']['json_schema']['name'] for body in desk.vllm.requests] == ['word'] and hello['followups'] == [chip['vi'] for chip in SMALL.followups]
-    assert desk.vllm.requests[0]['messages'][0]['content'] == prompts.load('tro_chuyen') and json.loads(desk.vllm.requests[0]['messages'][1]['content'])['replyLanguage'] == 'vi'
-    desk.vllm.requests.clear()
-    desk.vllm.script['step'] = [step('get_period_summary', 'this_month'), step('get_period_summary', 'last_month'), step('get_budgets', 'this_month')]  # the third is never asked: two rounds at most
-    desk.vllm.script['word'] = {'text': 'Chi tiêu của bạn là [[f1]]; hãy giảm chi ăn ngoài, và so với tháng trước còn [[f4]].'}
+    assert [body['response_format']['json_schema']['name'] for body in desk.claude.requests] == ['word'] and hello['followups'] == [chip['vi'] for chip in SMALL.followups]
+    assert desk.claude.requests[0]['messages'][0]['content'] == prompts.load('tro_chuyen') and json.loads(desk.claude.requests[0]['messages'][1]['content'])['replyLanguage'] == 'vi'
+    desk.claude.requests.clear()
+    desk.claude.script['step'] = [step('get_period_summary', 'this_month'), step('get_period_summary', 'last_month'), step('get_budgets', 'this_month')]  # the third is never asked: two rounds at most
+    desk.claude.script['word'] = {'text': 'Chi tiêu của bạn là [[f1]]; hãy giảm chi ăn ngoài, và so với tháng trước còn [[f4]].'}
     advice = say(desk, 'làm sao để tiết kiệm tiền ăn?', requestId='adv')
     row = turn_row(desk.db, desk.user, 'adv')
     assert advice['route'] == 'agent' and [call['tool'] for call in row['toolCalls']] == ['get_period_summary', 'get_period_summary'] and row['steps'].count('decide') == 2
@@ -289,10 +289,9 @@ def test_a_small_talk_turn_counts_against_the_daily_cap_and_a_command_never_does
     assert command['route'] == 'rules' and turn_row(desk.db, desk.user, 'cmd')['command'] is True
 
 
-def test_on_auto_with_qwen_failing_haiku_words_the_small_talk_with_the_same_prompt_and_the_same_guard(haiku_lab):
-    """TC-F17-85 on auto with Qwen failing, tro_chuyen is worded by Haiku with the same prompt and schema; the guard and its exception judge Haiku's text exactly as Qwen's and a refused text gives the template; the input holds facts only, no identity"""
+def test_haiku_words_the_small_talk_with_its_prompt_and_the_guard_and_its_exception_judge_the_text(haiku_lab):
+    """TC-F17-85 tro_chuyen is worded by Haiku with its own prompt and schema; the guard and its exception judge the text and a refused text gives the template; the input holds facts only, no identity"""
     lab = haiku_lab
-    lab.vllm.fail = 'status'
     lab.fx.script['word'] = {'text': 'Chào bạn, mình là Chi Tiêu Bot! Mình giúp bạn về chi tiêu của chính bạn.'}
     body = haiku_say(lab, 'xin chào', requestId='hello')
     assert body['route'] == 'agent' and body['text'].startswith('Chào bạn, mình là Chi Tiêu Bot') and tasks(lab.fx) == ['language', 'word']
@@ -306,14 +305,14 @@ def test_on_auto_with_qwen_failing_haiku_words_the_small_talk_with_the_same_prom
 
 def test_a_small_talk_trace_shows_the_decisive_words_the_two_options_and_the_versions(desk):
     """TC-F17-87 a tro_chuyen trace: the find_skills span shows direct and the exact trigger or only word hit; the decide span for a none shows the two options and what it picked; configVersions has prompt:tro_chuyen and skill:tro_chuyen at 0"""
-    desk.vllm.script['word'] = {'text': 'Chào bạn, mình là Chi Tiêu Bot.'}
+    desk.claude.script['word'] = {'text': 'Chào bạn, mình là Chi Tiêu Bot.'}
     say(desk, 'xin chào', requestId='direct')
     trace = desk.db['turnTraces'].find_one({'requestId': 'direct'})
     find = next(span for span in trace['spans'] if span['node'] == 'find_skills')
     assert find['retrieval']['decision']['retrieval'] == 'direct' and find['retrieval']['skills'][0]['code'] == 'tro_chuyen' and 'xin chào' in find['retrieval']['skills'][0]['words']
     assert trace['configVersions'] == {'prompt:detect_language': 0, 'prompt:tro_chuyen': 0, 'skill:tro_chuyen': 0}
-    desk.vllm.agent_choice = 'tro_chuyen'
-    desk.vllm.script['step'] = DONE
+    desk.claude.agent_choice = 'tro_chuyen'
+    desk.claude.script['step'] = DONE
     say(desk, FREE, requestId='none')
     span = next(one for one in desk.db['turnTraces'].find_one({'requestId': 'none'})['spans'] if one['node'] == 'decide')
     assert span['retrieval']['arguments']['skillOptions'] == ['hoi_tu_do', 'tro_chuyen'] and span['retrieval']['arguments']['skill'] == 'tro_chuyen'
@@ -324,7 +323,7 @@ def test_a_small_talk_trace_shows_the_decisive_words_the_two_options_and_the_ver
 def test_an_admin_turning_the_skill_off_removes_it_from_the_ranking_and_from_the_choice(desk):
     """TC-F17-95 an admin turns tro_chuyen off (a saved version with enabled false): it is no longer ranked, decide offers only hoi_tu_do, and with the gate closed a greeting gets the help text; turning it on again restores it within 60 s"""
     clock = {'t': 1000.0}
-    app = desk.make(chat_model=desk.vllm.chat_model(), embedder=Near(FREE, 'get_period_summary'), now=lambda: NOW, config_clock=lambda: clock['t'])
+    app = desk.make(model=desk.claude, embedder=Near(FREE, 'get_period_summary'), now=lambda: NOW, config_clock=lambda: clock['t'])
     client = TestClient(app)
     saved = client.post('/v1/config', json={'kind': 'skill', 'key': 'tro_chuyen', 'body': {'enabled': False}, 'authorId': None}, headers=desk.auth)
     assert saved.status_code == 200
@@ -332,10 +331,10 @@ def test_an_admin_turning_the_skill_off_removes_it_from_the_ranking_and_from_the
     app.state.config.tick()
     off = ask(client, desk.auth, desk.user, text='xin chào', allowLlm=False, requestId='off').json()
     assert off['text'].startswith('Mình trả lời được') and turn_row(desk.db, desk.user, 'off')['skill'] is None
-    desk.vllm.script['step'] = [step('get_period_summary'), DONE]
-    desk.vllm.script['word'] = {'text': 'Đây là số liệu: [[f1]]'}
+    desk.claude.script['step'] = [step('get_period_summary'), DONE]
+    desk.claude.script['word'] = {'text': 'Đây là số liệu: [[f1]]'}
     ask(client, desk.auth, desk.user, text=FREE, allowLlm=True, requestId='only')
-    assert not [body for body in desk.vllm.requests if body['response_format']['json_schema']['name'] == 'choose']  # one skill on: nothing to choose
+    assert not [body for body in desk.claude.requests if body['response_format']['json_schema']['name'] == 'choose']  # one skill on: nothing to choose
     assert turn_row(desk.db, desk.user, 'only')['skill'] == 'hoi_tu_do'
     assert client.post('/v1/config/activate', json={'kind': 'skill', 'key': 'tro_chuyen', 'version': 0}, headers=desk.auth).status_code == 200
     clock['t'] += 61
@@ -347,9 +346,9 @@ def test_an_admin_turning_the_skill_off_removes_it_from_the_ranking_and_from_the
 def test_a_saved_prompt_and_templates_go_live_within_a_minute_for_both_languages_and_roll_back(desk):
     """TC-F17-96 a saved version of prompt:tro_chuyen and of the skill's templates goes live within 60 s (fake clock), is used for both languages, and rolling back shows 0 in the next trace"""
     clock = {'t': 1000.0}
-    app = desk.make(chat_model=desk.vllm.chat_model(), embedder=Near(FREE, 'get_period_summary'), now=lambda: NOW, config_clock=lambda: clock['t'])
+    app = desk.make(model=desk.claude, embedder=Near(FREE, 'get_period_summary'), now=lambda: NOW, config_clock=lambda: clock['t'])
     client = TestClient(app)
-    desk.vllm.script['word'] = {'text': 'Chào bạn, mình là Chi Tiêu Bot.'}
+    desk.claude.script['word'] = {'text': 'Chào bạn, mình là Chi Tiêu Bot.'}
     edited = prompts.read_file('tro_chuyen') + '\nKeep it short.'
     assert client.post('/v1/config', json={'kind': 'prompt', 'key': 'tro_chuyen', 'body': edited, 'authorId': None}, headers=desk.auth).status_code == 200
     templates = {lang: {**SMALL.templates[lang], 'greeting': f'EDITED {lang}'} for lang in ('vi', 'en')}
@@ -359,7 +358,7 @@ def test_a_saved_prompt_and_templates_go_live_within_a_minute_for_both_languages
     app.state.config.tick()
     for lang, request in (('vi', 'v'), ('en', 'e')):
         assert ask(client, desk.auth, desk.user, text='hello' if lang == 'en' else 'xin chào', allowLlm=False, language=lang, requestId=request).json()['text'] == f'EDITED {lang}'
-    desk.vllm.script['language'] = {'lang': 'vi'}
+    desk.claude.script['language'] = {'lang': 'vi'}
     ask(client, desk.auth, desk.user, text='xin chào', allowLlm=True, requestId='live')
     assert desk.db['turnTraces'].find_one({'requestId': 'live'})['configVersions']['prompt:tro_chuyen'] == 1
     for kind in ('prompt', 'skill'):

@@ -1,8 +1,8 @@
-# python -m agent.monitor: the health checks of docs/02 §2.13.5, run from the GPU host as its own service of the compose project (docs/06 §6.13 "Monitoring").
-# Every 60 s it checks the agent THE WAY EXPRESS REACHES IT (`GET <PROD_URL>/api/health/agent`), Express and MongoDB (`GET <PROD_URL>/api/health`) and the agent, vLLM and the
+# python -m agent.monitor: the health checks of docs/02 §2.13.5, run from the agent host as its own service of the compose project (docs/06 §6.13 "Monitoring").
+# Every 60 s it checks the agent THE WAY EXPRESS REACHES IT (`GET <PROD_URL>/api/health/agent`), Express and MongoDB (`GET <PROD_URL>/api/health`) and the agent and the
 # embedder LOCALLY (`GET http://127.0.0.1:<port>/health`), and inserts one row into `agentHealthChecks` with the agent's MongoDB user (30-day TTL, no user data):
-#   { at, parts: { agentPublic, agentLocal, express, mongo, vllm, embedder }: ok | down | unknown, ms, healed? }
-# `down`: the check answered with an error, was refused or timed out (2 s). `unknown`: it could not be checked because a part it depends on is down (vLLM and the embedder when the agent
+#   { at, parts: { agentPublic, agentLocal, express, mongo, embedder }: ok | down | unknown, ms, healed? }   (an older row may hold a part this version no longer checks; it ages out with the TTL)
+# `down`: the check answered with an error, was refused or timed out (2 s). `unknown`: it could not be checked because a part it depends on is down (the embedder when the agent
 # is down, MongoDB when Express is), or the public route answered `not_configured`. It never needs the tunnel URL and holds no secret (not even AGENT_SECRET: compose passes it three variables).
 # `healed` is the time of the newest tunnel heal in the state directory the heal script writes (tools/heal-agent-tunnel.sh, mounted read-only here) that happened since this process started and that no earlier row has recorded: the file keeps every heal, so a restart must not bring an old one back.
 # Output is the §2.11.6 rule: times and states, never a URL's path, a question or a figure. One check that fails never stops the loop; a row that cannot be inserted is logged by class.
@@ -29,7 +29,7 @@ from .config import ConfigError
 log = logging.getLogger('uvicorn.error')  # the container log, like the agent's
 CHECK_SECONDS = 60
 TIMEOUT_SECONDS = 2  # one check; a slower answer is `down`
-PARTS = ('agentPublic', 'agentLocal', 'express', 'mongo', 'vllm', 'embedder')
+PARTS = ('agentPublic', 'agentLocal', 'express', 'mongo', 'embedder')
 
 
 @dataclass(frozen=True)
@@ -102,12 +102,12 @@ class Monitor:
             parts['express'], parts['mongo'] = 'ok', 'down'
         else:
             parts['express'], parts['mongo'] = 'down', 'unknown'  # Express did not answer: MongoDB could not be checked
-        status, body = self.probe(local)  # the agent on the GPU host itself
+        status, body = self.probe(local)  # the agent on its host itself
         if status == 200:
             parts['agentLocal'] = 'ok'
-            parts['vllm'], parts['embedder'] = (body.get(name) if body and body.get(name) in ('ok', 'down') else 'unknown' for name in ('vllm', 'embedder'))
+            parts['embedder'] = body.get('embedder') if body and body.get('embedder') in ('ok', 'down') else 'unknown'
         else:
-            parts['agentLocal'], parts['vllm'], parts['embedder'] = 'down', 'unknown', 'unknown'
+            parts['agentLocal'], parts['embedder'] = 'down', 'unknown'
         return {name: parts[name] for name in PARTS}
 
     def healed(self):
@@ -169,7 +169,7 @@ def idle():
 def main(argv=None, env=os.environ, wait=None):
     parser = argparse.ArgumentParser(
         prog='python -m agent.monitor',
-        description='Check the agent as Express reaches it, Express and MongoDB, and the agent, vLLM and the embedder locally, every 60 seconds, and write one row to agentHealthChecks. '
+        description='Check the agent as Express reaches it, Express and MongoDB, and the agent and the embedder locally, every 60 seconds, and write one row to agentHealthChecks. '
         'Reads MONGODB_URI_AGENT, PROD_URL, AGENT_LOCAL_PORT (default 8310) and HEAL_STATE_DIR (default /state) from the environment.',
     )
     parser.add_argument('--once', action='store_true', help='run one check, print the states and exit (nothing is written to the database)')

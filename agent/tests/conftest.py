@@ -19,7 +19,8 @@ from agent.app import create_app
 from agent.config import Settings
 from agent.embedder import FakeEmbedder
 from agent.setup import main as setup_main
-from turn_helpers import NOW, FakeChatModel
+from fake_anthropic import KEY, FakeAnthropic
+from turn_helpers import NOW
 
 ROOT = Path(__file__).resolve().parents[2]
 SECRET = 'test-agent-secret-' + 'a' * 32
@@ -49,9 +50,9 @@ def is_local(host):
 
 @pytest.fixture(autouse=True)
 def hermetic(monkeypatch):
-    """No weights downloaded, no vLLM, no other machine (docs/07 §7.9.8, BUG-002): a test that tries fails."""
+    """No weights downloaded, no real key, no other machine (docs/07 §7.9.8, BUG-002): a test that tries fails."""
     monkeypatch.setenv('HF_HUB_OFFLINE', '1')
-    monkeypatch.delenv('VLLM_BASE_URL', raising=False)
+    monkeypatch.delenv('ANTHROPIC_API_KEY', raising=False)
     connect, getaddrinfo = socket.socket.connect, socket.getaddrinfo
 
     def local_connect(self, address):
@@ -187,13 +188,21 @@ def world(mongo, db):
 @pytest.fixture
 def turn_app(mongo, world):
     """create_app on the throwaway mongod as sochitieu_agent, with a fixed clock and started (skills synced); returns make(**overrides) → app.
-    `embedder=` replaces the fake one."""
-    made = []
+    `embedder=` replaces the fake one. `model=` is the FakeAnthropic the app's one Haiku client talks to (the app has the dummy key); `model=None` leaves the app with no key. Without `model=` the app has
+    a key and a FakeAnthropic that no test may use for anything but a language detection: a turn that should answer by rules and asks Haiku to decide or word anyway fails the test when it ends. `settings=` adds Settings fields, a key of its own too."""
+    made, guards = [], []
 
     def make(**overrides):
-        settings = Settings(agent_secret=SECRET, mongodb_uri_agent=mongo.agent_uri, **overrides.pop('settings', {}))  # `settings={'anthropic_api_key': ...}`: the key of a Haiku test
+        settings = dict(overrides.pop('settings', {}))
+        fake = overrides.pop('model', False)
+        if fake is False and 'anthropic_http_client' not in overrides and 'anthropic_api_key' not in settings:  # the guard: a key, and a Haiku that must stay unasked
+            fake = FakeAnthropic()
+            guards.append(fake)
+        if fake:
+            settings.setdefault('anthropic_api_key', KEY)
+            overrides['anthropic_http_client'] = fake.client
+        settings = Settings(agent_secret=SECRET, mongodb_uri_agent=mongo.agent_uri, **settings)
         overrides.setdefault('now', lambda: NOW)
-        overrides.setdefault('chat_model', FakeChatModel())
         app = create_app(settings, overrides.pop('embedder', None) or FakeEmbedder(), **overrides)
         made.append(app)
         app.state.sync()  # what uvicorn does when the service starts (the lifespan): skills and tools to MongoDB, vectors in memory
@@ -202,3 +211,5 @@ def turn_app(mongo, world):
     yield make
     for app in made:
         app.state.mongo.close()
+    for guard in guards:
+        assert guard.calls == 0, 'a turn that was to answer without the model asked Haiku'  # its language, which an open gate asks for every question, is not a decision

@@ -13,18 +13,12 @@ import agent.app
 
 
 def test_health_needs_no_secret_and_shows_nothing_else(make_app, monkeypatch):
-    """TC-F14-04 GET /health answers without a secret with only vllm, embedder, model, gpuFreeMb and (T89) haiku"""
+    """TC-F14-04 GET /health answers without a secret with only embedder, model and haiku (no vllm, no gpuFreeMb: the agent has no GPU and no local model)"""
     client = TestClient(make_app())
     response = client.get('/health')
     assert response.status_code == 200
-    assert response.json() == {'vllm': 'down', 'embedder': 'ok', 'model': 'qwen3.5-2b', 'gpuFreeMb': None, 'haiku': 'not_configured'}
+    assert response.json() == {'embedder': 'ok', 'model': 'claude-haiku-5-5', 'haiku': 'not_configured'}
     assert client.get('/health', headers={'Authorization': 'Bearer wrong'}).json() == response.json()
-    # On the GPU host torch is loaded and reports the free memory; a broken torch means "unknown", not a 500.
-    torch = SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: True, mem_get_info=lambda: (5 * 2**30, 48 * 2**30)))
-    monkeypatch.setitem(sys.modules, 'torch', torch)
-    assert client.get('/health').json()['gpuFreeMb'] == 5120
-    torch.cuda.mem_get_info = lambda: 1 / 0
-    assert client.get('/health').json()['gpuFreeMb'] is None
 
 
 def bad_headers(secret):

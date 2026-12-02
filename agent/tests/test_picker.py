@@ -2,7 +2,7 @@
 # model copied from our synthetic test receipts (spike 2026-11-25), shortened to the lines that matter.
 import pytest
 
-from picker import MAX_MONEY, choose_total, goods_subtotal_only, is_foot_line, is_money, printed_amounts, receipt_date
+from agent.receipt_picker import MAX_MONEY, choose_total, goods_subtotal_only, is_foot_line, is_money, printed_amounts, receipt_date
 
 
 def lines(*pairs):

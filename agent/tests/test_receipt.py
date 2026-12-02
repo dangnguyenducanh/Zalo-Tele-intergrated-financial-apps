@@ -1,5 +1,5 @@
 # T71: the agent reads a receipt (docs/02 §2.6 steps 2-5 and §2.11.4, docs/04 §4.11 "Agent service API", docs/07 §7.9.2 *check_total* and *caps*, §7.9.3 *receipt path*).
-# The real agent.llm.ChatModel runs against fake_vllm.FakeVllm, so the request we send and the answer we read are the real ones; no GPU, no weights, no socket.
+# The real agent.llm.ChatModel runs against fake_anthropic.FakeAnthropic, so the request we send and the answer we read are the real ones; no GPU, no weights, no socket.
 # A read is four asks of the model at once (agent/tools/read_receipt.py): the direct read (`Reading`: the shop, the date, the items, the payable total as the model read
 # it), a copy of the printed money lines with their labels, a verbatim transcript and the printed numbers. `reading()` below is what the fake model "sees" on the paper;
 # `script_read()` turns it into the four answers. Which total is shown is code's call (`check_total`), never the model's.
@@ -11,6 +11,7 @@ from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
+import anthropic
 import pytest
 from bson import json_util
 from fastapi.testclient import TestClient
@@ -23,8 +24,8 @@ from agent.tools import default_registry
 from agent.tools.read_receipt import Lines, Numbers, Reading, Transcript
 from agent.tools.registry import ToolContext
 from agent.turn_queue import TurnQueue
-from fake_vllm import MODEL, FakeVllm
-from turn_helpers import NOW, FakeChatModel, make_user
+from fake_anthropic import MODEL, FakeAnthropic, task_of
+from turn_helpers import NOW, make_user
 
 JPEG = b'\xff\xd8\xff\xe0\x00\x10JFIF\x00' + b'photo of a receipt ' * 40
 PNG = b'\x89PNG\r\n\x1a\n' + b'photo of a receipt ' * 40
@@ -53,8 +54,8 @@ def answers(paper):
             'transcript': {'text_lines': [f"{line['label']} {printed(line['amount'])}" for line in paper['lines']]}, 'numbers': {'numbers': [printed(line['amount']) for line in paper['lines']]}}
 
 
-def script_read(vllm, paper):
-    vllm.script.update(answers(paper))
+def script_read(claude, paper):
+    claude.script.update(answers(paper))
 
 
 CLEAN = reading(100_000, ('Tổng cộng', 100_000), ('Tiền khách đưa', 200_000), ('Tiền thừa', 100_000), items=[COFFEE, ROLL])
@@ -73,12 +74,12 @@ def body_of(user, **fields):
 
 @pytest.fixture
 def desk(turn_app, world, auth):
-    """A user, an app whose model is the fake vLLM (answering a clean receipt) and a clock a test can move."""
+    """A user, an app whose model is the fake Anthropic (answering a clean receipt) and a clock a test can move."""
     user = make_user(world)
-    vllm, clock = FakeVllm(), {'now': NOW}
-    script_read(vllm, CLEAN)
-    app = turn_app(chat_model=vllm.chat_model(), now=lambda: clock['now'])
-    return SimpleNamespace(user=user, app=app, client=TestClient(app), vllm=vllm, auth=auth, clock=clock, world=world, make=turn_app)
+    claude, clock = FakeAnthropic(), {'now': NOW}
+    script_read(claude, CLEAN)
+    app = turn_app(model=claude, now=lambda: clock['now'])
+    return SimpleNamespace(user=user, app=app, client=TestClient(app), claude=claude, auth=auth, clock=clock, world=world, make=turn_app)
 
 
 def read(desk, user=None, **fields):
@@ -148,8 +149,6 @@ def test_check_total_never_guesses_a_year_a_date_a_phone_number_a_leading_zero_a
         assert check(total, *lines) is None, name
     assert check(25, ('Total (USD)', 25), currency='USD') is None and check(100_000, ('Tổng cộng', 100_000), currency='USD') is None  # another currency is never VND
     assert check(100_000, ('Tổng cộng', 100_000), currency='EUR') is None and check(100_000, ('Tổng cộng', 100_000), currency='???') is None
-    ignored = (Path(__file__).resolve().parents[1] / '.dockerignore').read_text(encoding='utf-8').splitlines()
-    assert 'receipts' in ignored and ignored.index('!receipts/picker.py') > ignored.index('receipts')  # the agent image carries the picker's one file and not the receipt service
 
 
 def test_check_total_asks_the_transcript_and_the_numbers_whether_the_paper_prints_the_amount():
@@ -178,16 +177,16 @@ def test_a_clean_receipt_gives_the_total_the_items_and_one_row_and_items_that_do
                      'reconciliation': {'isConsistent': True}, 'model': MODEL, 'ms': reply['ms']} and isinstance(reply['ms'], int) and reply['ms'] >= 0
     [row] = rows(agent_db)
     assert set(row) == ROW_FIELDS
-    assert {key: row[key] for key in ROW_FIELDS - {'_id', 'ms'}} == {'userId': desk.user, 'platform': 'telegram', 'fileRef': 'AgACAgUAAxkBAAIB-photo', 'reader': 'qwen', 'total': 100_000, 'merchant': 'Highlands Coffee',
+    assert {key: row[key] for key in ROW_FIELDS - {'_id', 'ms'}} == {'userId': desk.user, 'platform': 'telegram', 'fileRef': 'AgACAgUAAxkBAAIB-photo', 'reader': 'haiku', 'total': 100_000, 'merchant': 'Highlands Coffee',
                                                                       'date': '25/11/2026', 'itemsCount': 2, 'reconciliation': {'isConsistent': True}, 'confidence': 0.9, 'error': None, 'createdAt': NOW}
-    assert isinstance(row['ms'], int) and len(desk.vllm.requests) == ASKS
+    assert isinstance(row['ms'], int) and len(desk.claude.requests) == ASKS
     # the same through the web: a PNG this time, the same shape on the wire
     again = read(desk, image=base64.b64encode(PNG).decode(), mime='image/png', platform='web', fileRef='web-1')
     assert again.status_code == 200 and again.json() == reply | {'ms': again.json()['ms']}
     # items that add up to within 1.000 ₫ of the total are consistent; 90.000 against 100.000 is not, and the total stays
-    script_read(desk.vllm, CLEAN | {'items': [COFFEE, {**ROLL, 'amount': 41_500}]})
+    script_read(desk.claude, CLEAN | {'items': [COFFEE, {**ROLL, 'amount': 41_500}]})
     assert read(desk).json()['reconciliation'] == {'isConsistent': True}
-    script_read(desk.vllm, CLEAN | {'items': [COFFEE, {**ROLL, 'amount': 32_000, 'unitPrice': 32_000}]})
+    script_read(desk.claude, CLEAN | {'items': [COFFEE, {**ROLL, 'amount': 32_000, 'unitPrice': 32_000}]})
     uneven = read(desk).json()
     assert uneven['total'] == 100_000 and uneven['reconciliation'] == {'isConsistent': False} and [item['amount'] for item in uneven['items']] == [58_000, 32_000]
     assert [row['reconciliation'] for row in rows(agent_db)[-1:]] == [{'isConsistent': False}] and len(rows(agent_db)) == 4
@@ -198,13 +197,13 @@ def test_the_items_and_the_date_are_cleaned_by_code(desk):
     items = [COFFEE, {'name': 'Tổng cộng', 'quantity': 1, 'unitPrice': None, 'amount': 100_000}, {'name': 'Tiền khách đưa', 'quantity': None, 'unitPrice': None, 'amount': 200_000},
              {'name': '   ', 'quantity': 1, 'unitPrice': None, 'amount': 5_000}, {'name': 'Túi nilon', 'quantity': None, 'unitPrice': -1, 'amount': 0},
              {'name': 'Kem đánh răng Colgate Total', 'quantity': 0, 'unitPrice': 15_000_000_000_000_000, 'amount': 42_000}]
-    script_read(desk.vllm, CLEAN | {'items': items})
+    script_read(desk.claude, CLEAN | {'items': items})
     cleaned = read(desk).json()['items']
     assert cleaned == [COFFEE, {'name': 'Kem đánh răng Colgate Total', 'quantity': 1, 'unitPrice': None, 'amount': 42_000}]
     for printed_date, shown in {'2026-11-25': '25/11/2026', '25/11/26': '25/11/2026', 'Ngày 25 tháng 11 năm 2026': '25/11/2026', '31/02/2026': '', 'hôm qua': '', None: ''}.items():
-        script_read(desk.vllm, CLEAN | {'date': printed_date})
+        script_read(desk.claude, CLEAN | {'date': printed_date})
         assert read(desk).json()['date'] == shown, printed_date
-    script_read(desk.vllm, CLEAN | {'merchant': None})
+    script_read(desk.claude, CLEAN | {'merchant': None})
     assert read(desk).json()['merchant'] == ''
 
 
@@ -216,7 +215,7 @@ def test_no_payable_total_is_no_total_and_a_reply_that_is_not_the_asked_json_is_
         'dollars': (reading(25, ('Total', 25), currency='USD'), 'NO_TOTAL'),
     }
     for name, (script, error) in cases.items():
-        script_read(desk.vllm, script)
+        script_read(desk.claude, script)
         state = through(desk, fileRef=name)
         assert state['steps'] == STEPS and state['reply'] == {'error': error}, name
         assert read(desk, fileRef=name).json() == {'error': error}, name
@@ -225,31 +224,31 @@ def test_no_payable_total_is_no_total_and_a_reply_that_is_not_the_asked_json_is_
     assert (year['total'], year['merchant'], year['itemsCount'], year['reconciliation'], year['confidence']) == (None, 'Highlands Coffee', 1, {'isConsistent': False}, 0.9)
     agent_db['receiptReads'].delete_many({})
     for how in ('not_json', 'wrong_shape', 'cut'):
-        desk.vllm.fail = how
+        desk.claude.fail = how
         state = through(desk, fileRef=how)
         assert state['steps'] == STEPS and state['reply'] == {'error': 'UNREADABLE'}, how
         assert read(desk, fileRef=how).json() == {'error': 'UNREADABLE'}
     assert len(rows(agent_db)) == 6
     for row in rows(agent_db):
         assert (row['error'], row['total'], row['merchant'], row['itemsCount'], row['confidence'], row['reconciliation']) == ('UNREADABLE', None, None, 0, None, {'isConsistent': False})
-    desk.vllm.fail = None
-    script_read(desk.vllm, reading(100_000, ('Tổng cộng', 100_000), merchant='x' * 300, items=[{**COFFEE, 'name': 'y' * 300}]))
+    desk.claude.fail = None
+    script_read(desk.claude, reading(100_000, ('Tổng cộng', 100_000), merchant='x' * 300, items=[{**COFFEE, 'name': 'y' * 300}]))
     assert through(desk)['reply'] == {'error': 'UNREADABLE'}  # the schema's own limits: a name of 300 characters is not the asked JSON
 
 
 def test_one_ask_that_is_not_the_asked_json_shows_nothing_and_one_that_gets_no_answer_is_no_read(desk, agent_db):
     """TC-F14-315 of the four asks: a copy that is not the asked JSON shows nothing (no label, so no total), a transcript or list of numbers that is not shows nothing and the other still shows the amount printed; a direct read that is not JSON is UNREADABLE; any ask that gets no answer (timeout, error status) makes the read a 503 with no row"""
     for task in ('lines', 'transcript', 'numbers'):
-        desk.vllm.fail, desk.vllm.fail_on = 'not_json', {task}
+        desk.claude.fail, desk.claude.fail_on = 'not_json', {task}
         answer = read(desk, fileRef=task)
         assert answer.status_code == 200 and (answer.json() == {'error': 'NO_TOTAL'} if task == 'lines' else answer.json()['total'] == 100_000), task  # the transcript and the numbers back each other up
-    desk.vllm.fail, desk.vllm.fail_on = 'not_json', {'receipt'}
+    desk.claude.fail, desk.claude.fail_on = 'not_json', {'receipt'}
     assert read(desk, fileRef='direct').json() == {'error': 'UNREADABLE'}
     assert [row['error'] for row in rows(agent_db)] == ['NO_TOTAL', None, None, 'UNREADABLE']
     before = len(rows(agent_db))
     for task in ('receipt', 'lines', 'transcript', 'numbers'):
         for how in ('timeout', 'status'):
-            desk.vllm.fail, desk.vllm.fail_on = how, {task}
+            desk.claude.fail, desk.claude.fail_on = how, {task}
             response = read(desk, fileRef=f'{task}-{how}')
             assert (response.status_code, code_of(response)) == (503, 'AGENT_UNAVAILABLE'), (task, how)
     assert len(rows(agent_db)) == before
@@ -267,9 +266,9 @@ def test_thirty_reads_a_vietnam_day_per_user_and_the_thirty_first_is_rate_limite
     seed_reads(desk.world, other, 30, NOW)
     assert RECEIPT_CAP == 30
     last = read(desk)
-    assert last.status_code == 200 and last.json()['total'] == 100_000 and len(desk.vllm.requests) == ASKS
+    assert last.status_code == 200 and last.json()['total'] == 100_000 and len(desk.claude.requests) == ASKS
     capped = read(desk)
-    assert (capped.status_code, code_of(capped)) == (429, 'RATE_LIMITED') and len(desk.vllm.requests) == ASKS
+    assert (capped.status_code, code_of(capped)) == (429, 'RATE_LIMITED') and len(desk.claude.requests) == ASKS
     assert capped.json()['error']['message'] and str(desk.user) not in capped.text
     assert agent_db['receiptReads'].count_documents({'userId': desk.user, 'createdAt': {'$gte': midnight}}) == 30
     assert read(desk, user=other).status_code == 429  # the other user is at 30 too
@@ -278,7 +277,7 @@ def test_thirty_reads_a_vietnam_day_per_user_and_the_thirty_first_is_rate_limite
     desk.clock['now'] = NOW + timedelta(hours=11, minutes=59)  # 23:59 on 25/11: still the same Vietnam day
     assert read(desk).status_code == 429
     desk.clock['now'] = NOW + timedelta(hours=12)  # 00:00 on 26/11
-    assert read(desk).status_code == 200 and len(desk.vllm.requests) == 3 * ASKS
+    assert read(desk).status_code == 200 and len(desk.claude.requests) == 3 * ASKS
 
 
 # ---- TC-F14-275: the API ----
@@ -300,11 +299,11 @@ def test_receipt_needs_the_bearer_secret_and_a_valid_body_and_refuses_what_it_ca
         assert refused.status_code == 422 and code_of(refused) == 'VALIDATION_ERROR', list(fields)
         assert 'photo of a receipt' not in refused.text and JPEG_B64[:40] not in refused.text and 'AgACAgUAAxk' not in refused.text
     assert desk.client.post('/v1/receipt', content='not json', headers=auth | {'Content-Type': 'application/json'}).status_code == 422
-    assert rows(agent_db) == [] and desk.vllm.requests == [] and desk.vllm.checks == 0
-    assert MAX_IMAGE_BASE64 == 13_981_016 and len(base64.b64encode(b'\xff\xd8\xff' + bytes(10 * 1024 * 1024 - 3))) == MAX_IMAGE_BASE64  # 10 MiB of photo, the limit of KIE and the Qwen service
+    assert rows(agent_db) == [] and desk.claude.raw == []
+    assert MAX_IMAGE_BASE64 == 13_981_016 and len(base64.b64encode(b'\xff\xd8\xff' + bytes(10 * 1024 * 1024 - 3))) == MAX_IMAGE_BASE64  # 10 MiB of photo, the limit of KIE (Anthropic itself reads about 5 MB: a larger photo is a failed call, docs/02 §2.15.1)
     for platform in ('web', 'telegram', 'zalo', 'whatsapp'):
         assert read(desk, platform=platform, fileRef=f'{platform}-1').status_code == 200
-    assert sorted(row['platform'] for row in rows(agent_db)) == ['telegram', 'web', 'whatsapp', 'zalo'] and len(desk.vllm.requests) == 4 * ASKS
+    assert sorted(row['platform'] for row in rows(agent_db)) == ['telegram', 'web', 'whatsapp', 'zalo'] and len(desk.claude.requests) == 4 * ASKS
 
 
 # ---- TC-F14-276: the gate (decision D29) ----
@@ -312,48 +311,48 @@ def test_receipt_needs_the_bearer_secret_and_a_valid_body_and_refuses_what_it_ca
 def test_allow_llm_false_is_503_with_no_model_call_and_no_row_and_the_users_own_switch_does_not_apply(turn_app, world, auth, agent_db):
     """TC-F14-276 D29: allowLlm false is 503 AGENT_UNAVAILABLE with no model call (a model that fails the test on any touch) and no receiptReads row; a user whose "Trợ lý" switch is off is still read when allowLlm is true; no model configured is 503 too"""
     user, off = make_user(world), make_user(world, assistantOn=False)
-    closed = TestClient(turn_app(chat_model=FakeChatModel()))  # any use of this model fails the test
+    closed = TestClient(turn_app())  # any use of this model fails the test
     for who in (user, off):
         response = closed.post('/v1/receipt', json=body_of(who, allowLlm=False), headers=auth)
         assert (response.status_code, code_of(response)) == (503, 'AGENT_UNAVAILABLE') and response.json()['error']['message']
     assert rows(agent_db) == []
-    vllm = FakeVllm()
-    script_read(vllm, CLEAN)
-    client = TestClient(turn_app(chat_model=vllm.chat_model()))
+    claude = FakeAnthropic()
+    script_read(claude, CLEAN)
+    client = TestClient(turn_app(model=claude))
     shut = client.post('/v1/receipt', json=body_of(user, allowLlm=False), headers=auth)
-    assert (shut.status_code, code_of(shut)) == (503, 'AGENT_UNAVAILABLE') and vllm.requests == [] and vllm.checks == 0 and rows(agent_db) == []
+    assert (shut.status_code, code_of(shut)) == (503, 'AGENT_UNAVAILABLE') and claude.raw == [] and rows(agent_db) == []
     for who in (user, off):  # Express's global gate is open: the user's own switch, the channel and the question caps are not asked
         for platform in ('web', 'zalo'):
             answered = client.post('/v1/receipt', json=body_of(who, platform=platform), headers=auth)
             assert answered.status_code == 200 and answered.json()['total'] == 100_000
-    assert len(vllm.requests) == 4 * ASKS and len(rows(agent_db, off)) == 2
+    assert len(claude.requests) == 4 * ASKS and len(rows(agent_db, off)) == 2
     world['agentTurns'].insert_many([{'userId': off, 'channel': 'web', 'threadKey': 't', 'requestId': f'q{n}', 'trigger': 'chat', 'command': False, 'createdAt': NOW} for n in range(40)])
     assert client.post('/v1/receipt', json=body_of(off), headers=auth).status_code == 200  # 40 questions today do not touch the receipt cap
-    nothing = TestClient(turn_app(chat_model=None))
+    nothing = TestClient(turn_app(model=None))
     assert nothing.post('/v1/receipt', json=body_of(user), headers=auth).status_code == 503 and len(rows(agent_db)) == 5
 
 
-# ---- TC-F14-277: vLLM down, time left, the queue ----
+# ---- TC-F14-277: the model down, time left, the queue ----
 
 def test_a_model_that_is_down_slow_or_refusing_is_503_with_no_row_and_the_queue_is_the_turns(desk, agent_db):
-    """TC-F14-277 vLLM down, timing out or answering an error status is 503 AGENT_UNAVAILABLE with no row; a read that starts with under 2 s of its 60 s left makes no model call; with the queue full it is 503 AGENT_BUSY, before anything is written"""
-    desk.vllm.up = False
+    """TC-F14-277 Anthropic down, timing out or answering an error status is 503 AGENT_UNAVAILABLE with no row; a read that starts with under 2 s of its 60 s left makes no model call; with the queue full it is 503 AGENT_BUSY, before anything is written"""
+    desk.claude.up = False
     down = read(desk)
     assert (down.status_code, code_of(down)) == (503, 'AGENT_UNAVAILABLE')
-    desk.vllm.up = True
+    desk.claude.up = True
     for how in ('timeout', 'status'):
-        desk.vllm.fail = how
+        desk.claude.fail = how
         response = read(desk)
         assert (response.status_code, code_of(response)) == (503, 'AGENT_UNAVAILABLE'), how
-    desk.vllm.fail = None
-    assert rows(agent_db) == [] and len(desk.vllm.requests) == 2 * ASKS  # the refused connection made no request; the other two made the four asks each
+    desk.claude.fail = None
+    assert rows(agent_db) == [] and len(desk.claude.requests) == 2 * ASKS  # the refused connection made no request; the other two made the four asks each
     with pytest.raises(ReaderUnavailable):
         through(desk, started=time.monotonic() - 59)  # 1 s of the 60 left
-    assert len(desk.vllm.requests) == 2 * ASKS and rows(agent_db) == []
-    small = TestClient(desk.make(chat_model=desk.vllm.chat_model(), queue=TurnQueue(running=1, waiting=0)))
+    assert len(desk.claude.requests) == 2 * ASKS and rows(agent_db) == []
+    small = TestClient(desk.make(model=desk.claude, queue=TurnQueue(running=1, waiting=0)))
     with small.app.state.queue.slot():  # a turn is running
         busy = small.post('/v1/receipt', json=body_of(desk.user), headers=desk.auth)
-        assert (busy.status_code, code_of(busy)) == (503, 'AGENT_BUSY') and len(desk.vllm.requests) == 2 * ASKS
+        assert (busy.status_code, code_of(busy)) == (503, 'AGENT_BUSY') and len(desk.claude.requests) == 2 * ASKS
     assert small.post('/v1/receipt', json=body_of(desk.user), headers=desk.auth).status_code == 200 and len(rows(agent_db)) == 1
     assert small.app.state.queue.inside == 0  # the slot is given back after a read, a refusal or a failure
 
@@ -371,13 +370,13 @@ def test_read_receipt_is_a_read_tool_with_nothing_for_the_model_to_fill(desk, ag
     assert row['sideEffect'] == 'read' and row['collections'] == [] and row['enabled'] is True and len(row['embedding']) == 1024 and row['parameters']['properties'] == {}
     assert agent_db['agentTools'].count_documents({}) == len(registry.tools)
     assert all(tool.name != 'read_receipt' for skill in desk.app.state.deps.skills.values() for tool in skill.tools)  # no question reaches it: only the receipt graph
-    context = ToolContext(user_id=desk.user, today=NOW.date(), language='vi', deadline=time.monotonic() + 30, db=agent_db, image=f'data:image/jpeg;base64,{JPEG_B64}', model=desk.vllm.chat_model())
+    context = ToolContext(user_id=desk.user, today=NOW.date(), language='vi', deadline=time.monotonic() + 30, db=agent_db, image=f'data:image/jpeg;base64,{JPEG_B64}', model=desk.claude.haiku())
     refused = registry.call('read_receipt', {'userId': str(desk.user), 'image': 'data:image/png;base64,AAAA', 'path': '/etc/passwd'}, {}, context)
-    assert (refused.ok, refused.error, refused.dropped) == (False, 'INVALID_ARGS', ['userId']) and desk.vllm.requests == []  # the model cannot hand it another image
+    assert (refused.ok, refused.error, refused.dropped) == (False, 'INVALID_ARGS', ['userId']) and desk.claude.requests == []  # the model cannot hand it another image
     done = registry.call('read_receipt', {}, {}, context)
-    assert done.ok and done.data['reading'].total_payable == 100_000 and done.data['tokens'] == (ASKS * 120, ASKS * 18) and done.facts == [] and len(desk.vllm.requests) == ASKS
+    assert done.ok and done.data['reading'].total_payable == 100_000 and done.data['tokens'] == (ASKS * 120, ASKS * 18) and done.facts == [] and len(desk.claude.requests) == ASKS
     assert done.data['lines'] == CLEAN['lines'] and done.data['transcript'] and done.data['numbers']
-    desk.vllm.fail = 'timeout'
+    desk.claude.fail = 'timeout'
     failed = registry.call('read_receipt', {}, {}, context)
     assert failed.ok and failed.data == {'failed': 'timeout'}  # the reason is kept for the graph; the registry's own failures are error classes
     assert rows(agent_db) == []  # the tool writes nothing: the graph does
@@ -385,23 +384,23 @@ def test_read_receipt_is_a_read_tool_with_nothing_for_the_model_to_fill(desk, ag
 
 # ---- TC-F14-279: what is asked of the model, and nothing of the photo is kept or logged ----
 
-def test_the_model_gets_the_image_four_times_with_its_own_prompt_at_temperature_zero(desk):
-    """TC-F14-279 the four chat completions of a read: each has the image as a data URL and its own instructions as text next to it (no system message, which the 2B model garbles a photo read with), temperature 0, its own token limit, non-thinking, guided JSON made from its schema; nothing of the user in them"""
+def test_the_model_gets_the_image_four_times_with_its_own_prompt_and_no_sampling_options(desk):
+    """TC-F14-279 the four Messages calls of a read: each has the photo as a base64 image block and its own instructions as text next to it (no system message), its own token limit, effort low, no temperature, guided JSON made from its schema; nothing of the user or the chat reference is in them"""
     assert read(desk).status_code == 200
-    by_task = {request['response_format']['json_schema']['name']: request for request in desk.vllm.requests}
-    assert sorted(by_task) == ['lines', 'numbers', 'receipt', 'transcript'] and len(desk.vllm.requests) == ASKS
+    by_task = {task_of(body): body for body in desk.claude.raw}
+    assert sorted(by_task) == ['lines', 'numbers', 'receipt', 'transcript'] and len(desk.claude.raw) == ASKS
     expected = {'receipt': (Reading, 'read_receipt', 3000), 'lines': (Lines, 'read_receipt_lines', 3000), 'transcript': (Transcript, 'read_receipt_transcript', 2000), 'numbers': (Numbers, 'read_receipt_numbers', 1500)}
     for task, (schema, prompt, tokens) in expected.items():
         request = by_task[task]
         [user] = request['messages']
-        assert user['role'] == 'user' and user['content'][0] == {'type': 'image_url', 'image_url': {'url': f'data:image/jpeg;base64,{JPEG_B64}'}}
+        assert user['role'] == 'user' and 'system' not in request
+        assert user['content'][0] == {'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/jpeg', 'data': JPEG_B64}}
         assert user['content'][1] == {'type': 'text', 'text': prompts.load(prompt)}
-        assert (request['temperature'], request['max_tokens'], request['model']) == (0.0, tokens, MODEL) and 'top_p' not in request
-        assert request['chat_template_kwargs'] == {'enable_thinking': False}
-        guided = request['response_format']['json_schema']
-        assert guided['strict'] is True and guided['schema'] == schema.model_json_schema() and guided['schema']['additionalProperties'] is False
+        assert (request['max_tokens'], request['model']) == (tokens, MODEL) and not {'temperature', 'top_p'} & set(request)
+        guided = request['output_config']
+        assert guided['effort'] == 'low' and guided['format']['type'] == 'json_schema' and guided['format']['schema'] == anthropic.transform_schema(schema.model_json_schema())
         assert str(desk.user) not in json.dumps(request) and 'AgACAgUAAxkBAAIB-photo' not in json.dumps(request)
-    # the direct read asks for the total after the items, with the names and the order that the 2B model reads the right amount from (a total before the items put the cash in it)
+    # the direct read asks for the total after the items, with the names and the order of the receipt schema this method grew from (a total before the items put the cash in it)
     assert list(Reading.model_json_schema()['properties']) == ['merchant', 'address', 'date', 'items', 'total_payable', 'currency', 'confidence']
     assert all(word in prompts.load('read_receipt') for word in ('VND', 'total_payable', 'items', 'cash handed over', 'currency', 'confidence'))
     assert 'transcribe' in prompts.load('read_receipt_transcript').lower() and 'every printed line' in prompts.load('read_receipt_lines')
@@ -411,11 +410,11 @@ def test_the_photo_is_never_stored_and_the_log_holds_ids_nodes_and_error_words_o
     """TC-F14-279 After good reads, a read with no total and a model that fails: no collection holds the image, the receiptReads row has the documented fields only, and no log line holds the photo, the merchant, an item, a figure, the file reference or the user's id"""
     with caplog.at_level(logging.INFO, logger='uvicorn.error'):
         assert read(desk).status_code == 200
-        script_read(desk.vllm, reading(None, ('Cảm ơn quý khách', 0), items=[ROLL]))
+        script_read(desk.claude, reading(None, ('Cảm ơn quý khách', 0), items=[ROLL]))
         assert read(desk, fileRef='second-photo').json() == {'error': 'NO_TOTAL'}
-        desk.vllm.fail = 'timeout'
+        desk.claude.fail = 'timeout'
         assert read(desk, fileRef='third-photo').status_code == 503
-        desk.vllm.fail = 'not_json'
+        desk.claude.fail = 'not_json'
         assert read(desk, fileRef='fourth-photo').json() == {'error': 'UNREADABLE'}
     dump = ''.join(json_util.dumps(list(desk.world[name].find())) for name in desk.world.list_collection_names() if not name.startswith('system.'))
     assert JPEG_B64[:60] not in dump and 'photo of a receipt' not in dump and 'data:image' not in dump

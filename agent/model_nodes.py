@@ -78,11 +78,10 @@ def step_model(tools, category_ids, wallet_ids, transaction_ids=None):
 
 
 def model_open(state, deps):
-    """The model gate as the agent service sees it (docs/02 §2.11.4, §2.14.2): Express allowed the model (`allowLlm` already holds ASSISTANT_ENABLED, the admin switch, the
-    user's "Trợ lý" switch and the channel), the turn is not blocked (the daily cap), the user's own switch is on here too, the turn has time left, and at least one model of the
-    user's order answers (vLLM's health check, or Haiku when the user chose it and it is available). Cheapest first, the health check last, so a closed gate never touches a model.
-    Closed or broken: the rules answer."""
-    models = state.get('models')
+    """The model gate as the agent service sees it (docs/02 §2.11.4, §2.15.2): Express allowed the model (`allowLlm` already holds ASSISTANT_ENABLED, the admin switch, the
+    user's "Trợ lý" switch and the channel), the turn is not blocked (the daily cap), the user's own switch is on here too, the turn has time left, and there is a key to ask Haiku with.
+    Cheapest first, so a closed gate never touches the model. Closed or broken: the rules answer."""
+    models = state.get('haiku')
     if models is None or not state['allowLlm'] or state['blocked'] or not (state['user'] or {}).get('assistantOn', True):
         return False
     if state['deadline'] - time.monotonic() < llm.MIN_LEFT:
@@ -94,10 +93,10 @@ def model_open(state, deps):
 
 
 def call(state, deps, node, task, schema, user, prompt=None, **options):
-    """One model call for `node` with its prompt (`prompt`, else the node's: one English text for both languages), through the user's model order; None when every model of it failed, with the
-    reason (a short word) in the log. The trace keeps what was sent and what came back of each attempt (llm.Ordered). `options` are the temperature and top_p of the call."""
+    """One model call for `node` with its prompt (`prompt`, else the node's: one English text for both languages); None when Haiku failed, with the reason (a short word) in the log. The trace
+    keeps what was sent and what came back (llm.HaikuTurn). `options` are the `max_tokens` and `call_seconds` of the call."""
     try:
-        return state['models'].ask(task, schema, prompts.load(prompt or node), user, state['deadline'], **options)
+        return state['haiku'].ask(task, schema, prompts.load(prompt or node), user, state['deadline'], **options)
     except Exception as failed:
         log.error('request=%s node=%s error=%s', state['turnId'], node, getattr(failed, 'reason', type(failed).__name__))
         return None
@@ -105,19 +104,18 @@ def call(state, deps, node, task, schema, user, prompt=None, **options):
 
 def who(state):
     """What a turn's row keeps of the model that answered last: its served name and provider."""
-    return {'model': state['models'].model, 'provider': state['models'].provider}
+    return {'model': state['haiku'].model, 'provider': state['haiku'].provider}
 
 
-def rewrite(state, deps, carried, sampled=False):
+def rewrite(state, deps, carried):
     """(question, tokens): the follow-up as a question that stands alone, from what the previous turn carried, and the (prompt, completion) tokens the call
     used. `question` is None when the model failed, or when it wrote a number the user never wrote (a period or a count is read from the question by
-    the rules, so a number of its own would change the answer); `tokens` is None when it failed. `sampled`: the second ask at a follow-up, a little hotter."""
+    the rules, so a number of its own would change the answer); `tokens` is None when it failed."""
     language = state['lang']
     previous = {'question': carried['question'], 'skill': carried['skill'].label_vi if language == 'vi' else carried['skill'].label_en,
                 'categories': [category_name(row, language) for row in carried['categories']], 'wallets': [row['name'] for row in carried['wallets']]}
     period = [{'id': 'period', 'label': PREVIOUS_PERIOD[language], 'display': texts.span(carried['period'])}] if carried['period'] else []
-    answer = call(state, deps, 'rewrite_question', 'rewrite', Rewrite, model_input.to_model(question=state['text'], reply_language=language, previous=previous, facts=period),
-                  **({'temperature': llm.WORDING_TEMPERATURE, 'top_p': llm.WORDING_TOP_P} if sampled else {}))
+    answer = call(state, deps, 'rewrite_question', 'rewrite', Rewrite, model_input.to_model(question=state['text'], reply_language=language, previous=previous, facts=period))
     if answer is None:
         return None, None
     question = model_input.clean(answer.value.question)
@@ -194,14 +192,14 @@ def word(state, deps):
     """(text, tokens): the model's wording of this turn's facts, with [[factId]] where a figure goes, and the tokens the call used; (None, None) when it failed.
     Nothing here checks the text: guard.check does, before any of it is sent."""
     user = model_input.to_model(question=state['standalone'], reply_language=state['lang'], facts=state['facts'])
-    answer = call(state, deps, 'generate_answer', 'word', Wording, user, prompt=SMALL_TALK if state['skillCode'] == SMALL_TALK else None, temperature=llm.WORDING_TEMPERATURE, top_p=llm.WORDING_TOP_P)
+    answer = call(state, deps, 'generate_answer', 'word', Wording, user, prompt=SMALL_TALK if state['skillCode'] == SMALL_TALK else None)
     return (None, None) if answer is None else (answer.value.text, (answer.prompt_tokens, answer.completion_tokens))
 
 
 def detect(state, deps):
-    """The language of the user's message (docs/02 §2.14.1): one guided-JSON call at temperature 0 and 16 tokens whose answer is `vi` or `en`; None when the model failed or answered
+    """The language of the user's message (docs/02 §2.14.1): one guided-JSON call of 16 tokens whose answer is `vi` or `en`; None when the model failed or answered
     anything else (the caller then keeps the app's language). A message too short to tell is handed back as `fallbackLanguage` by the model."""
-    answer = call(state, deps, 'detect_language', 'language', Language, model_input.to_model(message=state['text'], fallback_language=state['language']), temperature=0, max_tokens=16)
+    answer = call(state, deps, 'detect_language', 'language', Language, model_input.to_model(message=state['text'], fallback_language=state['language']), max_tokens=16)
     return None if answer is None else answer.value.lang
 
 

@@ -4,11 +4,11 @@
 #
 # `ingress` counts today's reads (30 a user a Vietnam day); `read_receipt` runs the tool of that name, the only place the photo is shown to the model, and gets
 # its four reads (tools/read_receipt.py: the direct read, a copy of the printed money lines, a transcript and the printed numbers); `check_total` is CODE: the
-# amount to pay is shown only when §2.6's rules say so (the picker of the Qwen receipt service, which this reuses as it is, and its check that the paper prints
+# amount to pay is shown only when §2.6's rules say so (the picker, receipt_picker.py, and its check that the paper prints
 # the amount), never because the model said so; `reconcile` cleans the items and says whether they add up to the total; `save_turn`
 # writes the one receiptReads row (never the image) and builds the reply: the receipt, or {error: NO_TOTAL | UNREADABLE}. A model that gives no answer at all
-# (down, too slow, an error status, no time left) is not a read: ReaderUnavailable, a 503, no row. Decision D29: the gate of a receipt is Express's global
-# one (`allowLlm`) and a model to ask; the user's own "Trợ lý" switch, the channel and the question caps do not apply.
+# (down, too slow, an error status, a refusal, no time left) is not a read: ReaderUnavailable, a 503, no row. Claude Haiku 5.5 reads every photo (docs/02 §2.15.2): the gate of a receipt is
+# Express's global one (`allowLlm`) and a key to ask with; the user's own "Trợ lý" switch, the channel and the question caps do not apply.
 # Logs: the turn id, the node, the time and an error word, as everywhere in this service; never the photo, a name, an item or a figure.
 import logging
 import time
@@ -17,9 +17,9 @@ from typing import Any, TypedDict
 from bson import ObjectId
 from langgraph.graph import END, START, StateGraph
 
-from . import llm
 from .graph import day_start, traced
-from .receipts.picker import choose_total, fold, goods_subtotal_only, is_foot_line, is_money, printed_amounts, receipt_date
+from .llm import HaikuTurn
+from .receipt_picker import choose_total, fold, goods_subtotal_only, is_foot_line, is_money, printed_amounts, receipt_date
 from .tools.period import VN
 from .tools.registry import ToolContext
 from .tools.scope import MAX_TIME_MS
@@ -28,7 +28,7 @@ from .trace import attach
 log = logging.getLogger('uvicorn.error')
 RECEIPT_CAP = 30  # reads per user per Vietnam day (docs/02 §2.11.4), counted from receiptReads
 RECEIPT_SECONDS = 60  # the time a read has: Express waits 60 s for it
-TOLERANCE = 1000  # VND: line items that add up to the total within this "match" (KIE's tolerance, the same as the Qwen receipt service)
+TOLERANCE = 1000  # VND: line items that add up to the total within this "match" (KIE's tolerance)
 DONG = {'', 'vnd', 'd', 'dong'}  # `currency` as it is printed, folded (fold): VND, VNĐ, đ, đồng; nothing printed is the dong too
 
 
@@ -49,9 +49,8 @@ class ReceiptState(TypedDict, total=False):
     started: float
     deadline: float
     trace: Any  # the request's trace (trace.py)
-    assistantModel: str  # the user's choice (qwen | auto | haiku)
-    models: Any  # llm.Ordered: Qwen and Haiku in the user's order (docs/02 §2.14.2)
-    reader: str  # qwen | haiku: the model whose read the reply is made from
+    haiku: Any  # llm.HaikuTurn: the model that reads the photo (docs/02 §2.15.2)
+    reader: str  # haiku: the model whose read the reply is made from
     model: str | None  # its served name
     reading: Any  # tools.read_receipt.Reading (the direct read); None when the model's reply was not the asked JSON
     lines: list  # the copy of the printed money lines: [{label, amount}]
@@ -98,12 +97,12 @@ def clean_items(items):
     return cleaned
 
 
-def new_receipt_state(request, turn_id, started=None, trace=None, models=None):
-    """The first state of a read, from a ReceiptRequest. `started` is when the request arrived: its 60 seconds run from there. `trace` is the request's trace (trace.py). `models` is the
-    request's llm.Ordered (the user's choice of Qwen and Haiku)."""
+def new_receipt_state(request, turn_id, started=None, trace=None, haiku=None):
+    """The first state of a read, from a ReceiptRequest. `started` is when the request arrived: its 60 seconds run from there. `trace` is the request's trace (trace.py). `haiku` is the
+    request's llm.HaikuTurn."""
     started = started if started is not None else time.monotonic()
     return ReceiptState(turnId=turn_id, userId=ObjectId(request.userId), platform=request.platform, fileRef=request.fileRef,
-                        image=f'data:{request.mime};base64,{request.image}', started=started, deadline=started + RECEIPT_SECONDS, assistantModel=request.assistantModel, models=models, reader='qwen', model=None,
+                        image=f'data:{request.mime};base64,{request.image}', started=started, deadline=started + RECEIPT_SECONDS, haiku=haiku, reader='haiku', model=None,
                         reading=None, error=None,
                         lines=[], transcript=[], numbers=[], total=None, items=[], consistent=False, reply=None, steps=[], timingsMs=[], trace=trace)
 
@@ -113,46 +112,31 @@ def new_receipt_state(request, turn_id, started=None, trace=None, models=None):
 def ingress(state, deps):
     """The daily cap: 30 reads a user a Vietnam day. A refused or a failed read is no read and leaves no row, so it does not count."""
     used = deps.db['receiptReads'].count_documents({'userId': state['userId'], 'createdAt': {'$gte': day_start(deps.now())}}, maxTimeMS=MAX_TIME_MS)
-    # ponytail: the row is written when the read ends, so reads that start together at 29 can all pass (the queue holds 24 at most); fine for a GPU guard
+    # ponytail: the row is written when the read ends, so reads that start together at 29 can all pass (the queue holds 24 at most); fine for a rate guard
     if used >= RECEIPT_CAP:
         raise RateLimited
     return {}
 
 
 def read_receipt(state, deps):
-    """Run the tool for each model of the user's order until one gives a total (docs/02 §2.14.2): the photo and the model go in the tool's context, not in its arguments. A model that gives no
-    answer at all (down, too slow, an error status, a refusal) or whose reply is not the asked JSON, and a read that ends with no payable total (check_total: the same rules for both models,
-    code and never the model's say), makes the next model of the order read the photo again from the start, with the same four asks, when 3 s of the 60 are left. Qwen alone is the order
-    of a user on `qwen`. The result is the last read that answered; no read at all is UNREADABLE when a model answered with no JSON, else ReaderUnavailable."""
-    models = state.get('models') or llm.Models(deps.chat_model, deps.haiku).turn(state['assistantModel'], state.get('trace'))  # a state made without them (a test): the user's order from the request
-    calls, kept, unreadable = [], None, False
-    names = models.names()
-    for place, name in enumerate(names):
-        if place and state['deadline'] - time.monotonic() < llm.FALLBACK_LEFT:
-            break
-        client = models.client(name)  # the four asks, with the photo as its placeholder, go in the trace
-        context = ToolContext(user_id=state['userId'], today=deps.now().astimezone(VN).date(), language='vi', deadline=state['deadline'], db=deps.db, now=deps.now(),
-                              image=state['image'], model=client)
-        result = deps.registry.call('read_receipt', {}, {}, context)
-        reason = result.error or result.data.get('failed')  # the registry's failure is an error class, the tool's own a reason word
-        calls.append({'tool': 'read_receipt', 'args': {}, 'ok': not reason, 'ms': result.ms, 'resultSummary': '' if reason else 'photo read', **({'error': f'{reason} ({name})' if len(names) > 1 else reason} if reason else {})})
-        later = names[place + 1] if place + 1 < len(names) else None
-        if reason:
-            log.error('request=%s node=read_receipt error=%s', state['turnId'], reason)
-            unreadable = unreadable or reason == 'not_json'
-            continue
-        read = {key: result.data[key] for key in ('reading', 'lines', 'transcript', 'numbers')}
-        kept = {**read, 'reader': name, 'model': client.model}
-        if check_total(read['reading'], read['lines'], read['transcript'], read['numbers']) or later is None:
-            break
-        if state.get('trace') is not None:
-            state['trace'].degraded.append({'node': 'read_receipt', 'reason': f'NO_TOTAL → {later}'})  # this read showed no payable total: the next model reads it again
-    attach(state, toolCalls=calls)
-    if kept:
-        return kept
-    if unreadable:
-        return {'error': 'UNREADABLE'}
-    raise ReaderUnavailable
+    """Run the tool once with Haiku (docs/02 §2.15.2): the photo and the model go in the tool's context, not in its arguments. A call that gives no answer at all (down, too slow, an error
+    status, a refusal) is ReaderUnavailable; one whose reply is not the asked JSON is UNREADABLE; a read that ends with no payable total is NO_TOTAL at the next node (check_total: code, never the
+    model's say). There is no second model to read it again."""
+    haiku = state.get('haiku') or HaikuTurn(deps.haiku, state.get('trace'))  # a state made without one (a test): the request's own
+    if not haiku.open():
+        raise ReaderUnavailable
+    client = haiku.client  # the four asks, with the photo as its placeholder, go in the trace
+    context = ToolContext(user_id=state['userId'], today=deps.now().astimezone(VN).date(), language='vi', deadline=state['deadline'], db=deps.db, now=deps.now(),
+                          image=state['image'], model=client)
+    result = deps.registry.call('read_receipt', {}, {}, context)
+    reason = result.error or result.data.get('failed')  # the registry's failure is an error class, the tool's own a reason word
+    attach(state, toolCalls=[{'tool': 'read_receipt', 'args': {}, 'ok': not reason, 'ms': result.ms, 'resultSummary': '' if reason else 'photo read', **({'error': reason} if reason else {})}])
+    if reason:
+        log.error('request=%s node=read_receipt error=%s', state['turnId'], reason)
+        if reason == 'not_json':
+            return {'error': 'UNREADABLE'}
+        raise ReaderUnavailable
+    return {**{key: result.data[key] for key in ('reading', 'lines', 'transcript', 'numbers')}, 'reader': 'haiku', 'model': client.model}
 
 
 def pick_total(state, deps):

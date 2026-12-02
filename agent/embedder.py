@@ -50,7 +50,7 @@ class BgeM3Embedder:
         # Imported here, not at the top: CI and the tests never install sentence-transformers or torch.
         from sentence_transformers import SentenceTransformer
 
-        self._model = SentenceTransformer(model, revision=revision)
+        self._model = SentenceTransformer(model, revision=revision, device='cpu')  # the agent needs no GPU (docs/02 §2.15.1): bge-m3 runs on the CPU
 
     def encode(self, texts):
         return self._model.encode(texts, normalize_embeddings=True).tolist()

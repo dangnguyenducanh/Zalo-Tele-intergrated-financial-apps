@@ -1,7 +1,7 @@
 # T74: the agent suggests one of the user's own categories and remembers what the user confirmed (docs/02 §2.11.4 "Category suggestion", docs/03 §3.7 `agentMemory` and
 # `agentCategoryVectors`, docs/04 §4.11 "Agent service API" and "Receipts and categories", docs/07 §7.9.2 *categorizer choice*, *re-embedding* and §7.9.3 *memory write*).
 # POST /v1/categorize ranks the user's expense categories by embedding and asks the model only for a near tie; an A7 tap arrives as a `trigger: event` turn whose skill `ghi_nho`
-# runs `remember`. A real mongod with auth holds the rows, the real ChatModel runs against fake_vllm.FakeVllm (no GPU, no socket), and the embedder places chosen texts at chosen cosines.
+# runs `remember`. A real mongod with auth holds the rows, the real ChatModel runs against fake_anthropic.FakeAnthropic (no GPU, no socket), and the embedder places chosen texts at chosen cosines.
 import json
 import logging
 import math
@@ -22,7 +22,7 @@ from agent.skills import FOLDER, load_skills, read_skill
 from agent.tools import default_registry
 from agent.tools.suggest_category import category_text, sha
 from agent.turn_queue import TurnQueue
-from fake_vllm import MODEL, FakeVllm
+from fake_anthropic import MODEL, FakeAnthropic
 from turn_helpers import NOW, ask, make_user, turn_body
 
 NOTE = 'cafe với bạn'
@@ -66,12 +66,12 @@ def text_of(name, keywords):
 
 @pytest.fixture
 def desk(turn_app, world, auth):
-    """A user with four expense categories, a fallback, an income category and a deleted one (none of the last three may ever be suggested), an app on the fake vLLM and a clock a test can move."""
+    """A user with four expense categories, a fallback, an income category and a deleted one (none of the last three may ever be suggested), an app on the fake Anthropic and a clock a test can move."""
     user = make_user(world)
     ids = make_categories(world, user, **{'Khác': category(world, user, 'Khác', isFallback=True), 'Lương': category(world, user, 'Lương', ['luong'], type='income'),
                                           'Cũ': category(world, user, 'Cũ', ['cu'], deletedAt=NOW)})
-    desk = SimpleNamespace(user=user, ids=ids, vllm=FakeVllm(), auth=auth, world=world, make=turn_app, clock={'now': NOW}, texts={name: text_of(name, words) for name, words in KEYWORDS.items()})
-    desk.vllm.script['category'] = lambda body: pytest.fail('the model was asked')
+    desk = SimpleNamespace(user=user, ids=ids, claude=FakeAnthropic(), auth=auth, world=world, make=turn_app, clock={'now': NOW}, texts={name: text_of(name, words) for name, words in KEYWORDS.items()})
+    desk.claude.script['category'] = lambda body: pytest.fail('the model was asked')
     return desk
 
 
@@ -79,7 +79,7 @@ def start(desk, scores=None, note=NOTE, **overrides):
     """The app, with the note embedded at `note`'s own vector and each named category's text placed at that cosine with it; sets desk.client and desk.embedder."""
     base = FakeEmbedder._vector(note)
     desk.embedder = Placed({note: base} | {desk.texts[name]: placed_at(base, cosine) for name, cosine in (scores or {}).items()})
-    desk.client = TestClient(desk.make(embedder=desk.embedder, chat_model=desk.vllm.chat_model(), now=lambda: desk.clock['now'], **overrides))
+    desk.client = TestClient(desk.make(embedder=desk.embedder, now=lambda: desk.clock['now'], **({'model': desk.claude} | overrides)))
     return desk
 
 
@@ -118,7 +118,7 @@ def test_the_nearest_of_the_users_own_expense_categories_wins_by_embedding_with_
     assert set(body) == ANSWER and body['method'] == 'embedding'
     assert (body['categoryId'], body['score']) == (id_of(desk, 'Ăn uống'), 0.8)
     assert body['alternatives'] == [{'categoryId': id_of(desk, 'Đi lại'), 'score': 0.5}, {'categoryId': id_of(desk, 'Mua sắm'), 'score': 0.3}]
-    assert desk.vllm.requests == [] and desk.vllm.checks == 0  # not even a health check: nothing was close
+    assert desk.claude.requests == []  # not even a health check: nothing was close
     [row] = rows_of(agent_db, 'agentTurns', desk.user)
     assert (row['trigger'], row['route'], row['guard'], row['model'], row['promptTokens'], row['answer']) == ('event', 'rules', 'pass', None, 0, id_of(desk, 'Ăn uống'))
     assert row['steps'] == ['nearest_category', 'save_turn'] and [(call['tool'], call['ok']) for call in row['toolCalls']] == [('suggest_category', True)]
@@ -131,20 +131,17 @@ def test_a_tie_with_allow_llm_false_keeps_the_embedding_winner_and_asks_nobody(d
     start(desk, {'Ăn uống': 0.80, 'Đi lại': 0.77, 'Mua sắm': 0.30, 'Giải trí': 0.10})
     body = said(categorize(desk, allowLlm=False))
     assert (body['categoryId'], body['method']) == (id_of(desk, 'Ăn uống'), 'embedding') and [a['categoryId'] for a in body['alternatives']] == [id_of(desk, 'Đi lại'), id_of(desk, 'Mua sắm')]
-    assert desk.vllm.requests == [] and desk.vllm.checks == 0 and rows_of(agent_db, 'agentTurns', desk.user)[0]['steps'] == ['nearest_category', 'save_turn']
+    assert desk.claude.requests == [] and rows_of(agent_db, 'agentTurns', desk.user)[0]['steps'] == ['nearest_category', 'save_turn']
 
 
-@pytest.mark.parametrize('closed', ['user switch off', 'vllm down', 'model not served'])
-def test_a_closed_model_gate_leaves_the_embedding_winner_and_makes_no_chat_completion(desk, world, closed):
-    """TC-F14-300 With a tie and allowLlm true, the user's "Trợ lý" switch off, vLLM down or not serving the model each leave the embedding winner and make no chat completion (the switch off not even a health check)"""
-    start(desk, {'Ăn uống': 0.80, 'Đi lại': 0.77})
+@pytest.mark.parametrize('closed', ['user switch off', 'no key'])
+def test_a_closed_model_gate_leaves_the_embedding_winner_and_makes_no_model_call(desk, world, closed):
+    """TC-F14-300 With a tie and allowLlm true, the user's "Trợ lý" switch off or no key each leave the embedding winner and make no model call"""
+    start(desk, {'Ăn uống': 0.80, 'Đi lại': 0.77}, **({'model': None} if closed == 'no key' else {}))
     if closed == 'user switch off':
         world['users'].update_one({'_id': desk.user}, {'$set': {'assistantOn': False}})
-    desk.vllm.up = closed != 'vllm down'
-    desk.vllm.listed = [] if closed == 'model not served' else [MODEL]
     body = said(categorize(desk))
-    assert (body['categoryId'], body['method']) == (id_of(desk, 'Ăn uống'), 'embedding') and desk.vllm.requests == []
-    assert desk.vllm.checks == (0 if closed == 'user switch off' else 1 if closed == 'model not served' else 0)
+    assert (body['categoryId'], body['method']) == (id_of(desk, 'Ăn uống'), 'embedding') and desk.claude.raw == []
 
 
 def test_a_category_has_no_say_when_nothing_is_there_to_compare(desk, agent_db):
@@ -178,23 +175,22 @@ def second_of(desk, name='Đi lại'):
 
 
 def test_a_near_tie_asks_the_model_once_with_an_enum_of_only_this_users_category_ids(desk, world, agent_db):
-    """TC-F14-301 Top two 0.05 apart (exactly) with allowLlm true: one guided-JSON call whose enum is this user's expense category ids and none (not the fallback, the income or the deleted one, not another user's), temperature 0.2, non-thinking, the real prompt, the note through the serializer; its pick is the answer with method llm and the other two of the top three as alternatives"""
+    """TC-F14-301 Top two 0.05 apart (exactly) with allowLlm true: one guided-JSON call whose enum is this user's expense category ids and none (not the fallback, the income or the deleted one, not another user's), no sampling options, the real prompt, the note through the serializer; its pick is the answer with method llm and the other two of the top three as alternatives"""
     start(desk, {'Ăn uống': 0.80, 'Đi lại': 0.75, 'Mua sắm': 0.30, 'Giải trí': 0.10}, note='cafe với bạn, mail an@example.com')
     other = make_user(world, email='b@example.com')
     foreign = make_categories(world, other)['Ăn uống']
-    desk.vllm.script['category'] = second_of(desk)
+    desk.claude.script['category'] = second_of(desk)
     body = said(categorize(desk, note='cafe với bạn, mail an@example.com'))
     assert (body['categoryId'], body['method'], body['score']) == (id_of(desk, 'Đi lại'), 'llm', 0.75)
     assert [a['categoryId'] for a in body['alternatives']] == [id_of(desk, 'Ăn uống'), id_of(desk, 'Mua sắm')]
-    [request] = desk.vllm.requests
+    [request] = desk.claude.requests
     schema = request['response_format']['json_schema']['schema']
-    assert request['response_format']['json_schema']['name'] == 'category' and request['temperature'] == 0.2 and request['max_tokens'] == 512
-    assert request['chat_template_kwargs'] == {'enable_thinking': False}
+    assert request['response_format']['json_schema']['name'] == 'category' and request['max_tokens'] == 512 and not {'temperature', 'top_p'} & set(desk.claude.raw[0])
     assert sorted(schema['properties']['categoryId']['enum']) == sorted([id_of(desk, name) for name in KEYWORDS] + ['none']) and str(foreign) not in json.dumps(schema)
     system, user = request['messages']
     assert system['content'] == prompts.load('llm_choose') and json.loads(user['content'])['question'] == 'cafe với bạn, mail •••'
     assert [row['name'] for row in json.loads(user['content'])['categories']] == ['Ăn uống', 'Đi lại', 'Mua sắm', 'Giải trí']  # nearest first
-    assert 'an@example.com' not in desk.vllm.prompts and str(desk.user) not in desk.vllm.prompts
+    assert 'an@example.com' not in desk.claude.prompts and str(desk.user) not in desk.claude.prompts
     [row] = rows_of(agent_db, 'agentTurns', desk.user)
     assert (row['trigger'], row['route'], row['model'], row['promptTokens'], row['completionTokens'], row['answer']) == ('event', 'agent', MODEL, 120, 18, id_of(desk, 'Đi lại'))
     assert row['steps'] == ['nearest_category', 'llm_choose', 'save_turn']
@@ -204,15 +200,15 @@ def test_a_near_tie_asks_the_model_once_with_an_enum_of_only_this_users_category
 def test_the_model_is_asked_when_the_top_two_are_within_five_hundredths_and_not_before(desk, gap, asked):
     """TC-F14-301 A gap of 0.05 or less between the top two scores asks the model, a gap of 0.06 or more does not"""
     start(desk, {'Ăn uống': 0.80, 'Đi lại': round(0.80 - gap, 2), 'Mua sắm': 0.30})
-    desk.vllm.script['category'] = {'categoryId': id_of(desk, 'Ăn uống')}
+    desk.claude.script['category'] = {'categoryId': id_of(desk, 'Ăn uống')}
     said(categorize(desk))
-    assert len(desk.vllm.requests) == asked
+    assert len(desk.claude.requests) == asked
 
 
 def test_none_is_an_answer_and_means_no_suggestion(desk):
     """TC-F14-301 The model answering none gives categoryId null, score null, method llm and the top two as alternatives"""
     start(desk, {'Ăn uống': 0.80, 'Đi lại': 0.78, 'Mua sắm': 0.30})
-    desk.vllm.script['category'] = {'categoryId': 'none'}
+    desk.claude.script['category'] = {'categoryId': 'none'}
     body = said(categorize(desk))
     assert (body['categoryId'], body['score'], body['method']) == (None, None, 'llm')
     assert [a['categoryId'] for a in body['alternatives']] == [id_of(desk, 'Ăn uống'), id_of(desk, 'Đi lại')]
@@ -223,11 +219,11 @@ def test_a_model_that_fails_or_answers_outside_its_enum_leaves_the_embedding_win
     """TC-F14-301 A timeout, an error status, text that is not JSON, a reply cut at the token limit, JSON of another shape, another user's category id, an id that does not exist and an extra field each leave the embedding winner, method embedding"""
     start(desk, {'Ăn uống': 0.80, 'Đi lại': 0.78, 'Mua sắm': 0.30})
     foreign = make_categories(world, make_user(world, email='b@example.com'))['Giải trí']
-    desk.vllm.script['category'] = {'another users id': {'categoryId': str(foreign)}, 'unknown id': {'categoryId': str(ObjectId())},
+    desk.claude.script['category'] = {'another users id': {'categoryId': str(foreign)}, 'unknown id': {'categoryId': str(ObjectId())},
                                     'extra field': {'categoryId': id_of(desk, 'Đi lại'), 'userId': str(desk.user)}}.get(how, second_of(desk))
-    desk.vllm.fail = how if how in ('timeout', 'status', 'not_json', 'cut', 'wrong_shape') else None
+    desk.claude.fail = how if how in ('timeout', 'status', 'not_json', 'cut', 'wrong_shape') else None
     body = said(categorize(desk))
-    assert (body['categoryId'], body['method']) == (id_of(desk, 'Ăn uống'), 'embedding') and len(desk.vllm.requests) == 1
+    assert (body['categoryId'], body['method']) == (id_of(desk, 'Ăn uống'), 'embedding') and len(desk.claude.requests) == 1
     assert body['alternatives'][0]['categoryId'] == id_of(desk, 'Đi lại')
 
 
@@ -443,16 +439,16 @@ def test_two_users_with_the_same_names_never_see_each_others_categories_hints_or
     theirs = make_categories(world, other, **{'Riêng của B': category(world, other, 'Riêng của B', ['riengb'])})
     world['agentMemory'].insert_one({'userId': other, 'text': 'cafe → Giải trí', 'kind': 'category_hint', 'source': 'a7_tap', 'categoryId': theirs['Giải trí'],
                                      'embedding': FakeEmbedder._vector(NOTE), 'embedHash': 'x', 'createdAt': NOW, 'lastUsedAt': None})
-    desk.vllm.script['category'] = {'categoryId': id_of(desk, 'Đi lại')}
+    desk.claude.script['category'] = {'categoryId': id_of(desk, 'Đi lại')}
     mine = said(categorize(desk))
     assert mine['categoryId'] == id_of(desk, 'Đi lại') and mine['method'] == 'llm'
     for answer in mine['alternatives']:
         assert answer['categoryId'] in {id_of(desk, name) for name in KEYWORDS}
-    enum = desk.vllm.requests[0]['response_format']['json_schema']['schema']['properties']['categoryId']['enum']
-    assert set(enum) == {id_of(desk, name) for name in KEYWORDS} | {'none'} and 'Riêng của B' not in desk.vllm.prompts and str(theirs['Giải trí']) not in desk.vllm.prompts
-    desk.vllm.requests.clear()
+    enum = desk.claude.requests[0]['response_format']['json_schema']['schema']['properties']['categoryId']['enum']
+    assert set(enum) == {id_of(desk, name) for name in KEYWORDS} | {'none'} and 'Riêng của B' not in desk.claude.prompts and str(theirs['Giải trí']) not in desk.claude.prompts
+    desk.claude.requests.clear()
     his = said(categorize(desk, user=other))
-    assert his['categoryId'] == str(theirs['Giải trí']) and his['score'] == 1.0 and desk.vllm.requests == []  # his own hint, at cosine 1, wins, and he has no tie
+    assert his['categoryId'] == str(theirs['Giải trí']) and his['score'] == 1.0 and desk.claude.requests == []  # his own hint, at cosine 1, wins, and he has no tie
     assert not {id_of(desk, name) for name in KEYWORDS} & {his['categoryId'], *(a['categoryId'] for a in his['alternatives'])}
     assert {row['userId'] for row in agent_db['agentCategoryVectors'].find()} == {desk.user, other} and agent_db['agentCategoryVectors'].count_documents({'userId': desk.user}) == 4
     desk.ids['theirs'] = theirs['Ăn uống']
@@ -524,7 +520,7 @@ def test_an_event_turn_runs_ghi_nho_with_no_model_and_no_text_and_checks_its_bod
         assert (response.status_code, response.json()['error']['code']) == (422, 'VALIDATION_ERROR'), body
     assert agent_db['agentTurns'].count_documents({}) == 0
     first = said(post(good))
-    assert (first['route'], first['text'], first['steps']) == ('rules', '', EVENT_STEPS) and desk.vllm.requests == [] and desk.vllm.checks == 0
+    assert (first['route'], first['text'], first['steps']) == ('rules', '', EVENT_STEPS) and desk.claude.requests == []
     again = post(good)
     assert (again.status_code, again.json()['error']['code']) == (409, 'DUPLICATE') and agent_db['agentTurns'].count_documents({}) == 1 and agent_db['agentMemory'].count_documents({}) == 1
     [row] = rows_of(agent_db, 'agentTurns', desk.user)

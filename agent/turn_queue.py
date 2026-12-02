@@ -1,5 +1,4 @@
-# The queue in front of the graph (docs/02 §2.11.4 "Concurrency", docs/04 §4.11): vLLM runs 8 sequences at once, so at
-# most 8 turns run and 16 more wait; the next one is refused at once with 503 AGENT_BUSY, before anything is written.
+# The queue in front of the graph (docs/02 §2.11.4 "Concurrency", docs/04 §4.11): at most 8 turns run at once (one worker thread each, and Anthropic's rate limit is the model's own) and 16 more wait; the next one is refused at once with 503 AGENT_BUSY, before anything is written.
 import threading
 from contextlib import contextmanager
 

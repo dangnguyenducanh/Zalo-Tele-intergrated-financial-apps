@@ -18,7 +18,8 @@ from agent.tools import default_registry
 from test_new_tools import Spy
 from test_new_tools import call as run_tool
 from test_new_tools import category as make_category
-from turn_helpers import NOW, FakeChatModel, ask, en_money, make_user, make_wallet, turn_row, vi_money
+from fake_anthropic import FakeAnthropic
+from turn_helpers import NOW, ask, en_money, make_user, make_wallet, turn_row, vi_money
 
 ROOT = Path(__file__).resolve().parents[2]
 PACE = json.loads((ROOT / 'shared' / 'fixtures' / 'pace.json').read_text(encoding='utf-8'))['pace']
@@ -94,8 +95,8 @@ def story(turn_app, world, auth):
     ids = build(world, user, STORY)
     build(world, other, STORY, scale=10)
     make_wallet(world, user, 'MoMo', 650_000, aliases=['mm'])
-    model = FakeChatModel()
-    app = turn_app(chat_model=model, now=lambda: NOW)
+    model = FakeAnthropic()
+    app = turn_app(model=model, now=lambda: NOW)
     return SimpleNamespace(user=user, other=other, ids=ids, client=TestClient(app), model=model, auth=auth, world=world, make=turn_app)
 
 
@@ -441,7 +442,7 @@ def forecast_line(row_, month):
 
 def test_the_forecast_skill_says_what_the_shared_pace_fixture_says_for_every_row(turn_app, world, auth):
     """TC-F14-173 For each of the 19 rows of shared/fixtures/pace.json (the file Express's /dubao and the Budgets chip are tested on), a budget of its limit, spending of its amount and today at its day of a month of its length, the question "cuối tháng tiêu hết bao nhiêu nếu cứ thế này" answers that row's figures; before day 5 it says the forecast starts on day 5 (D13: two code paths, one fixture)"""
-    app = turn_app(chat_model=FakeChatModel())
+    app = turn_app()
     client = TestClient(app)
     assert len(PACE) == 19
     for entry in PACE:

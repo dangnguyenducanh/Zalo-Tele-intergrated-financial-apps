@@ -14,7 +14,7 @@ from agent.embedder import FakeEmbedder
 from agent.eval import __main__ as cli
 from agent.eval import categories, metrics, report, skills
 from agent.tools.suggest_category import category_text
-from fake_vllm import FakeVllm
+from fake_anthropic import FakeAnthropic
 
 
 def clock():
@@ -36,11 +36,10 @@ class Perfect(FakeEmbedder):
 
 @pytest.fixture
 def lab(turn_app, world, auth):
-    """The app on the throwaway mongod with the perfect embedder and the fake vLLM, and `link()`: a Link to it that keeps the bodies it sent."""
-    vllm = FakeVllm()
-    vllm.up = False  # vLLM is not there: the app's /health says so and a tie, if the file has one, is the embedding's
-    client = TestClient(turn_app(embedder=Perfect(), chat_model=vllm.chat_model(), now=clock))
-    made = SimpleNamespace(db=world, client=client, vllm=vllm, sent=[])
+    """The app on the throwaway mongod with the perfect embedder and no key (no model at all), and `link()`: a Link to it that keeps the bodies it sent."""
+    claude = FakeAnthropic()
+    client = TestClient(turn_app(embedder=Perfect(), model=None, now=clock))  # no key: the app's /health says so and a tie, if the file has one, is the embedding's
+    made = SimpleNamespace(db=world, client=client, claude=claude, sent=[])
 
     def categorize(body):
         made.sent.append(body)
@@ -132,7 +131,7 @@ def test_the_run_sends_every_note_to_the_real_app_and_judges_what_comes_back(lab
     assert all(body['allowLlm'] is True and set(body) == {'userId', 'note', 'allowLlm'} for body in lab.sent) and len(lab.sent) == 100
     assert lab.db['categories'].count_documents({'userId': categories.USER}) == 13 and lab.db['categories'].count_documents({'userId': categories.USER, 'isFallback': True}) == 2
     assert agent_db['agentTurns'].count_documents({'userId': categories.USER, 'trigger': 'event'}) == 100 and agent_db['agentCategoryVectors'].count_documents({'userId': categories.USER}) == 8
-    assert agent_db['agentMemory'].count_documents({}) == 0 and lab.vllm.requests == []
+    assert agent_db['agentMemory'].count_documents({}) == 0 and lab.claude.requests == []
     mistaken = next(one for one in result['cases'] if one['note'] == 'ốp lưng điện thoại')
     assert (mistaken['rules'], mistaken['suggested'], mistaken['label']) == ('Hoá đơn', 'Mua sắm', 'Mua sắm')  # the rules are wrong and the suggestion right
 
@@ -187,12 +186,12 @@ def test_the_command_line_runs_writes_the_reports_and_exits_by_the_gates(lab, tm
 
 
 def test_the_command_line_names_the_command_and_needs_the_model_unless_it_is_a_dry_run(lab, tmp_path, capsys):
-    """TC-F14-308 `categories --help` prints its options and exits 0; a full run stops (exit 2) when /health says vLLM is down and sends nothing, a dry run does not; the live link posts the body to /v1/categorize"""
+    """TC-F14-308 `categories --help` prints its options and exits 0; a full run stops (exit 2) when /health says there is no key and sends nothing, a dry run does not; the live link posts the body to /v1/categorize"""
     with pytest.raises(SystemExit) as stop:
         cli.main(['categories', '--help'], {})
     printed = capsys.readouterr().out
     assert stop.value.code == 0 and printed.startswith('usage: python -m agent.eval categories') and all(word in printed for word in ('--rules-only', '--cases', '--url', '--out'))
     link = lab.link()
-    assert link.health()['vllm'] == 'down'
-    assert cli.main(['categories', '--out', str(tmp_path / 'full')], {}, lambda env, url: link) == 2 and 'vLLM is down' in capsys.readouterr().err and lab.sent == [] and not (tmp_path / 'full').exists()
+    assert link.health()['haiku'] == 'not_configured'
+    assert cli.main(['categories', '--out', str(tmp_path / 'full')], {}, lambda env, url: link) == 2 and 'no ANTHROPIC_API_KEY' in capsys.readouterr().err and lab.sent == [] and not (tmp_path / 'full').exists()
     assert report.write({'kind': 'categories', 'date': '2026-11-30', 'mode': 'full', 'passed': True, 'cases': [], 'gates': [], 'metrics': categories.summarize([])}, tmp_path / 'direct').name == '2026-11-30'

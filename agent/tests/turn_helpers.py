@@ -11,15 +11,6 @@ NOW = datetime(2026, 11, 25, 5, 0, tzinfo=timezone.utc)  # Wed 25/11/2026 12:00 
 STATS = json.loads((ROOT / 'server' / 'test' / 'fixtures' / 'expected-stats.json').read_text(encoding='utf-8'))
 
 
-class FakeChatModel:
-    """Stands in for vLLM (docs/07 §7.9.2). A turn that routes `rules` must never call it, so any use fails the test."""
-
-    calls = 0  # nothing may raise this above 0: touching any other attribute fails the test at once
-
-    def __getattr__(self, name):
-        raise AssertionError(f'a rules turn called the model ({name})')
-
-
 def make_user(db, **fields):
     """A user row as Express stores it, with the fields the agent must never see."""
     user = {'_id': ObjectId(), 'email': 'an.private@example.com', 'passwordHash': '$2b$10$privatehashprivatehashprivate',

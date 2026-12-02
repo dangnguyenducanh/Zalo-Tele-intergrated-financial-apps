@@ -1,5 +1,5 @@
-# T88: one English prompt per node, and the reply language `lang` named by the model (docs/02 §2.14.1; docs/07 §7.12 TC-F17-01…29). The real agent.llm.ChatModel runs against
-# fake_vllm.FakeVllm (its `language` task answers the app's language unless a test scripts it), so the request we send and the answer we read are the real ones and nothing needs a GPU.
+# T88: one English prompt per node, and the reply language `lang` named by the model (docs/02 §2.14.1; docs/07 §7.12 TC-F17-01…29). The real agent.llm.HaikuModel runs against
+# fake_anthropic.FakeAnthropic (its `language` task answers the app's language unless a test scripts it), so the request we send and the answer we read are the real ones and nothing needs a GPU.
 import inspect
 import json
 import re
@@ -15,15 +15,14 @@ from agent import graph, model_input, prompts, texts
 from agent.app import create_app
 from agent.config import Settings
 from agent.embedder import FakeEmbedder
-from agent.llm import ChatModel
 from agent.skills import load_skills
 from agent.sync import sync
 from agent.tools import default_registry
 from agent.tools.registry import ToolContext
 from conftest import SECRET
-from fake_vllm import FakeVllm
+from fake_anthropic import FakeAnthropic
 from test_agent_mode import DONE, FREE, Near, step
-from turn_helpers import NOW, FakeChatModel, ask, en_money, make_user, seed_budgets, seed_stats, seed_wallets, turn_row, vi_money
+from turn_helpers import NOW, ask, en_money, make_user, seed_budgets, seed_stats, seed_wallets, turn_row, vi_money
 
 REGISTRY = default_registry()
 SKILLS = load_skills(REGISTRY)
@@ -36,14 +35,14 @@ HELP_FIRST = 'Mình trả lời được'
 
 @pytest.fixture
 def desk(turn_app, world, auth):
-    """A user whose app is in Vietnamese with the fixture's November and its two budgets, an app whose model is the fake vLLM and a clock a test can move."""
+    """A user whose app is in Vietnamese with the fixture's November and its two budgets, an app whose model is the fake Anthropic and a clock a test can move."""
     user = make_user(world)
     made = seed_stats(world, user)
     seed_budgets(world, user, made['categories'])
     seed_wallets(world, user)
-    vllm, clock = FakeVllm(), {'now': NOW}
-    app = turn_app(chat_model=vllm.chat_model(), embedder=Near(FREE, 'get_period_summary'), now=lambda: clock['now'])  # FREE matches no skill: agent mode
-    return SimpleNamespace(user=user, app=app, client=TestClient(app), vllm=vllm, auth=auth, clock=clock, make=turn_app, world=world)
+    claude, clock = FakeAnthropic(), {'now': NOW}
+    app = turn_app(model=claude, embedder=Near(FREE, 'get_period_summary'), now=lambda: clock['now'])  # FREE matches no skill: agent mode
+    return SimpleNamespace(user=user, app=app, client=TestClient(app), claude=claude, auth=auth, clock=clock, make=turn_app, world=world)
 
 
 def say(desk, text, user=None, **fields):
@@ -51,7 +50,7 @@ def say(desk, text, user=None, **fields):
 
 
 def says(desk, lang):
-    desk.vllm.script['language'] = {'lang': lang}
+    desk.claude.script['language'] = {'lang': lang}
 
 
 # ---- the prompt files ----
@@ -109,32 +108,32 @@ def test_a_skill_whose_embedded_text_changed_is_embedded_again_and_an_unchanged_
 
 # ---- detect_language ----
 
-def test_the_language_call_is_strict_guided_json_of_sixteen_tokens_at_temperature_zero(desk):
-    """TC-F17-06 detect_language: schema {lang: vi|en} with nothing else, max_tokens 16, temperature 0, the input holds the message as typed and fallbackLanguage"""
+def test_the_language_call_is_strict_guided_json_of_sixteen_tokens_and_no_sampling_options(desk):
+    """TC-F17-06 detect_language: schema {lang: vi|en} with nothing else, max_tokens 16, no temperature (Haiku 5.5 takes none), the input holds the message as typed and fallbackLanguage"""
     say(desk, QUESTION, requestId='one')
-    [body] = desk.vllm.language_requests
+    [body] = desk.claude.language_requests
     schema = body['response_format']['json_schema']
-    assert schema['strict'] is True and schema['schema']['properties']['lang']['enum'] == ['vi', 'en'] and schema['schema']['additionalProperties'] is False and schema['schema']['required'] == ['lang']
-    assert (body['max_tokens'], body['temperature']) == (16, 0) and body['messages'][0]['content'] == prompts.load('detect_language')
+    assert schema['schema']['properties']['lang']['enum'] == ['vi', 'en'] and schema['schema']['additionalProperties'] is False and schema['schema']['required'] == ['lang']
+    assert body['max_tokens'] == 16 and not {'temperature', 'top_p'} & set(desk.claude.raw[0]) and body['messages'][0]['content'] == prompts.load('detect_language')
     assert json.loads(body['messages'][1]['content']) == {'message': QUESTION, 'fallbackLanguage': 'vi'}
-    desk.vllm.script['language'] = {'lang': 'vi', 'extra': 1}  # an extra key is not the schema
-    assert say(desk, QUESTION, requestId='two')['lang'] == 'vi' and len(desk.vllm.language_requests) == 2
+    desk.claude.script['language'] = {'lang': 'vi', 'extra': 1}  # an extra key is not the schema
+    assert say(desk, QUESTION, requestId='two')['lang'] == 'vi' and len(desk.claude.language_requests) == 2
 
 
 def test_detect_language_runs_after_load_context_on_a_question_and_not_on_a_command_or_the_other_triggers(desk, agent_db):
     """TC-F17-07 the node runs right after load_context on a chat turn, never on a schedule, an event or a confirm turn; a chat turn that names its skill makes no call; the span has its input and output"""
     body = say(desk, QUESTION, requestId='q')
-    assert body['steps'][:4] == ['ingress', 'load_context', 'detect_language', 'rewrite_question'] and len(desk.vllm.language_requests) == 1
+    assert body['steps'][:4] == ['ingress', 'load_context', 'detect_language', 'rewrite_question'] and len(desk.claude.language_requests) == 1
     span = next(one for one in agent_db['turnTraces'].find_one({'requestId': 'q'})['spans'] if one['node'] == 'detect_language')
     assert span['input']['text'] == QUESTION and span['output']['lang'] == 'vi' and span['prompt'][0]['schema'] == 'language' and span['status'] == 'ok'
     command = ask(desk.client, desk.auth, desk.user, text=None, skill='thu_chi_ky', language='en', allowLlm=True).json()  # /tuan style: the request names its skill
-    assert 'detect_language' in command['steps'] and len(desk.vllm.language_requests) == 1 and command['lang'] == 'en'
+    assert 'detect_language' in command['steps'] and len(desk.claude.language_requests) == 1 and command['lang'] == 'en'
     for trigger, fields in (('schedule', {'skill': 'tong_ket_tuan', 'text': None}), ('confirm', {'actionId': str(ObjectId()), 'text': None})):
         reply = ask(desk.client, desk.auth, desk.user, trigger=trigger, allowLlm=True, **fields).json()
         assert 'detect_language' not in reply['steps'], trigger
     event = {'kind': 'category_tap', 'word': 'phở', 'categoryId': str(ObjectId())}
     assert 'detect_language' not in ask(desk.client, desk.auth, desk.user, trigger='event', text=None, skill='ghi_nho', event=event, allowLlm=True).json()['steps']
-    assert len(desk.vllm.language_requests) == 1
+    assert len(desk.claude.language_requests) == 1
 
 
 def test_a_vietnamese_user_asking_in_english_is_answered_in_english_and_the_next_question_follows_its_own_language(desk):
@@ -159,18 +158,18 @@ def test_the_fallback_is_the_apps_language_and_the_answer_still_comes(desk, how)
     if how == 'gate':
         fields['allowLlm'] = False
     elif how == 'down':
-        desk.vllm.up = False
+        desk.claude.up = False
     elif how == 'neither':
-        desk.vllm.script['language'] = {'lang': 'fr'}
+        desk.claude.script['language'] = {'lang': 'fr'}
     elif how == 'short':
-        desk.vllm.script['language'] = lambda body: {'lang': json.loads(body['messages'][-1]['content'])['fallbackLanguage']}
+        desk.claude.script['language'] = lambda body: {'lang': json.loads(body['messages'][-1]['content'])['fallbackLanguage']}
         text = 'ok'
     else:
-        desk.vllm.fail, desk.vllm.fail_on = how, {'language'}
+        desk.claude.fail, desk.claude.fail_on = how, {'language'}
     body = say(desk, text, requestId=how, **fields)
     assert body['lang'] == 'vi' and body['text']
     if how == 'gate':
-        assert desk.vllm.language_requests == [] and desk.vllm.checks == 0
+        assert desk.claude.language_requests == []
 
 
 @pytest.mark.parametrize('code', [code for code, skill in SKILLS.items() if skill.mode == 'pipeline' and skill.searchable])
@@ -191,7 +190,7 @@ def test_the_ask_back_and_the_confirm_card_are_in_lang_and_a_confirm_follows_the
     says(desk, 'en')
     asked = say(desk, 'số dư tháng này tiêu bao nhiêu', requestId='ask', allowLlm=False)  # the gate closed: two skills fit, the rules ask back, in the app's language
     assert asked['card']['kind'] == 'ask_back' and 'Bạn muốn hỏi ý nào?' in asked['text'] and turn_row(agent_db, desk.user, 'ask')['lang'] == 'vi'
-    desk.vllm.script['step'] = step('propose_action', 'unspecified', kind='set_budget', month='this_month', limit=600_000, transactionIds=[])
+    desk.claude.script['step'] = step('propose_action', 'unspecified', kind='set_budget', month='this_month', limit=600_000, transactionIds=[])
     card = say(desk, 'đặt ngân sách đi lại 600k', requestId='card')
     assert card['lang'] == 'en' and card['action']['summary'].startswith('Set the ') and card['text'].startswith('I suggest:')
     pending = agent_db['pendingActions'].find_one({'_id': ObjectId(card['action']['id'])})
@@ -208,12 +207,12 @@ def test_a_schedule_and_an_event_turn_use_the_apps_language_and_ask_the_model_no
     """TC-F17-12 a schedule turn (the weekly report) and an event turn use language, make no detect_language call (the fake sees none) and are unchanged for a Vietnamese user"""
     says(desk, 'en')
     weekly = ask(desk.client, desk.auth, desk.user, trigger='schedule', skill='tong_ket_tuan', text=None, allowLlm=True, today='2026-11-29').json()
-    assert weekly['lang'] == 'vi' and 'Nguồn' in weekly['text'] and desk.vllm.language_requests == [] and desk.vllm.requests == [] and desk.vllm.checks == 0
+    assert weekly['lang'] == 'vi' and 'Nguồn' in weekly['text'] and desk.claude.language_requests == [] and desk.claude.requests == []
     english = ask(desk.client, desk.auth, desk.user, trigger='schedule', skill='tong_ket_tuan', text=None, allowLlm=True, today='2026-11-29', language='en', requestId='en').json()
     assert english['lang'] == 'en' and 'Source:' in english['text']
     event = {'kind': 'category_tap', 'word': 'phở', 'categoryId': str(desk.world['categories'].find_one({'userId': desk.user})['_id'])}
     done = ask(desk.client, desk.auth, desk.user, trigger='event', text=None, skill='ghi_nho', event=event, allowLlm=True).json()
-    assert done['lang'] == 'vi' and desk.vllm.language_requests == []
+    assert done['lang'] == 'vi' and desk.claude.language_requests == []
 
 
 def test_the_row_and_the_trace_keep_lang_and_the_apps_language_apart(desk, agent_db, world):
@@ -246,7 +245,7 @@ def test_the_new_prompt_keys_have_version_zero_rows_and_the_old_ones_are_retired
            for key, version, active in (('generate_answer.vi', 0, False), ('generate_answer.vi', 1, True), ('decide.en', 0, False)) for key in [key]]
     world['agentConfigVersions'].insert_many(old)
     settings = Settings(agent_secret=SECRET, mongodb_uri_agent=mongo.agent_uri)
-    app = create_app(settings, FakeEmbedder(), now=lambda: NOW, chat_model=FakeChatModel())
+    app = create_app(settings, FakeEmbedder(), now=lambda: NOW, )
     app.state.sync()
     rows = world['agentConfigVersions']
     assert {row['key'] for row in rows.find({'kind': 'prompt', 'version': 0, 'retired': {'$ne': True}})} == set(NODES)
@@ -262,10 +261,10 @@ def test_the_new_prompt_keys_have_version_zero_rows_and_the_old_ones_are_retired
 def test_a_saved_generate_answer_goes_live_within_a_minute_for_both_languages_and_a_roll_back_shows_zero(desk, agent_db):
     """TC-F17-16 a saved prompt:generate_answer is used for both languages after the 60 s reload (fake clock): a Vietnamese and an English turn both show version 1; rolling back shows 0"""
     clock = {'t': 1000.0}
-    app = desk.make(chat_model=desk.vllm.chat_model(), embedder=Near(FREE, 'get_period_summary'), now=lambda: NOW, config_clock=lambda: clock['t'])
+    app = desk.make(model=desk.claude, embedder=Near(FREE, 'get_period_summary'), now=lambda: NOW, config_clock=lambda: clock['t'])
     client = TestClient(app)
-    desk.vllm.script['step'] = [step('get_period_summary'), DONE] * 2
-    desk.vllm.script['word'] = {'text': 'Đây là số liệu: [[f1]].'}
+    desk.claude.script['step'] = [step('get_period_summary'), DONE] * 2
+    desk.claude.script['word'] = {'text': 'Đây là số liệu: [[f1]].'}
     new = prompts.read_file('generate_answer') + '\nKeep it short.'
     assert client.post('/v1/config', json={'kind': 'prompt', 'key': 'generate_answer', 'body': new, 'authorId': None}, headers=desk.auth).status_code == 200
     clock['t'] += 61
@@ -285,7 +284,7 @@ def test_a_saved_generate_answer_goes_live_within_a_minute_for_both_languages_an
 def test_a_trace_uses_the_new_keys_and_an_old_one_is_not_read_back_as_live(desk, agent_db):
     """TC-F17-17 a trace's configVersions use prompt:generate_answer, a trace written before keeps its old keys, and nothing reads them back as live"""
     says(desk, 'en')
-    desk.vllm.script['step'] = DONE
+    desk.claude.script['step'] = DONE
     say(desk, FREE, requestId='new')
     keys = agent_db['turnTraces'].find_one({'requestId': 'new'})['configVersions']
     assert 'prompt:detect_language' in keys and 'prompt:decide_agent' in keys and not [key for key in keys if re.search(r'\.(vi|en)$', key)]
@@ -329,10 +328,10 @@ def test_every_eval_case_has_lang_and_the_reply_language_rows_exist_and_a_typo_s
 def test_the_guard_judges_a_wording_by_the_same_checks_whatever_the_languages_are(desk):
     """TC-F17-28 an English turn with a Vietnamese digit-bearing text is refused, a [[fact]] that is not in the facts is refused, and the template answer is sent"""
     says(desk, 'en')
-    desk.vllm.script['step'] = [step('get_period_summary'), DONE]
-    desk.vllm.script['word'] = {'text': 'Chi tháng này là [[f1]] và 2 triệu.'}
+    desk.claude.script['step'] = [step('get_period_summary'), DONE]
+    desk.claude.script['word'] = {'text': 'Chi tháng này là [[f1]] và 2 triệu.'}
     body = say(desk, FREE, requestId='digit')
     assert body['lang'] == 'en' and body['route'] == 'fallback' and 'Source:' in body['text'] and '2 triệu' not in body['text']
-    desk.vllm.script['step'] = [step('get_period_summary'), DONE]
-    desk.vllm.script['word'] = {'text': 'Here is [[f9]].'}
+    desk.claude.script['step'] = [step('get_period_summary'), DONE]
+    desk.claude.script['word'] = {'text': 'Here is [[f9]].'}
     assert say(desk, FREE, requestId='unknown')['route'] == 'fallback'

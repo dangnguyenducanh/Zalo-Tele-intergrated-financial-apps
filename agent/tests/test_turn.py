@@ -15,7 +15,8 @@ from pymongo import monitoring
 
 from agent.skills import load_skills
 from agent.tools import default_registry
-from turn_helpers import NOW, STATS, FakeChatModel, en_money, make_user, seed_stats, total_between, turn_body, vi_money, vn_day_sums
+from fake_anthropic import FakeAnthropic
+from turn_helpers import NOW, STATS, en_money, make_user, seed_stats, total_between, turn_body, vi_money, vn_day_sums
 
 PIPELINE = ['ingress', 'load_context', 'detect_language', 'rewrite_question', 'recall_memory', 'find_skills', 'decide', 'act', 'generate_answer',
             'guard_output', 'suggest_followups', 'save_turn']
@@ -35,8 +36,8 @@ def seeded(turn_app, world, auth):
     """A user with the fixture's November 2026, an app over it and a client."""
     user = make_user(world)
     seed_stats(world, user)
-    model = FakeChatModel()
-    app = turn_app(chat_model=model)
+    model = FakeAnthropic()
+    app = turn_app(model=model)
     return SimpleNamespace(user=user, app=app, client=TestClient(app), model=model, auth=auth)
 
 

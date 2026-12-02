@@ -1,7 +1,7 @@
 # T68: agent proposals, C3 (docs/02 §2.11.4 "C3, the model proposes, you tap"; docs/03 §3.7 `pendingActions`; docs/04 §4.11 "Proposals"; docs/07 §7.9.3 *C3 proposal*, *confirm path*, *two users*;
 # §2.11.8 "C3 safety" and "No data leaks between users"). A request with a change verb goes, with the model gate open, to the skill de_xuat_thao_tac: the model reads what it needs and picks
 # propose_action, which inserts ONE pendingActions row and nothing else; the reply carries `action {id, kind, args, summary}`. A confirm turn (Express ran the write after the tap) reads the
-# new budgets back and answers from a template with no model call; a declined, expired or foreign card goes straight to its template. The real ChatModel runs against fake_vllm.FakeVllm,
+# new budgets back and answers from a template with no model call; a declined, expired or foreign card goes straight to its template. The real HaikuModel runs against fake_anthropic.FakeAnthropic,
 # a real mongod with auth holds the rows, and every test checks that no app collection changed. The clock is the real one: a pendingActions row with a fixed 2026 date would be
 # removed by the TTL index (docs/03 §3.7) while the test runs.
 import json
@@ -12,14 +12,16 @@ from types import SimpleNamespace
 import pytest
 from bson import ObjectId
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from agent import prompts, routing, texts
 from agent.embedder import FakeEmbedder
 from agent.eval.fixture import fingerprint
+from agent.model_nodes import step_model
 from agent.skills import load_skills
 from agent.tools import default_registry
 from agent.tools.registry import ToolContext
-from fake_vllm import MODEL, FakeVllm
+from fake_anthropic import MODEL, FakeAnthropic
 from test_agent_mode import FIND, TAIL, ids_of, payload, schema_of, say, step, tasks
 from turn_helpers import NOW, ask, en_money, make_user, seed_budgets, seed_stats, turn_row, vi_money
 
@@ -43,7 +45,7 @@ def propose(kind='none', tool='propose_action', month='this_month', limit=0, tra
 
 @pytest.fixture
 def desk(turn_app, world, auth):
-    """A user with the fixture's November, two wallets, the fixture's two budgets and two rows of yesterday (a phở and a coffee), an app whose model is the fake vLLM, and a real clock."""
+    """A user with the fixture's November, two wallets, the fixture's two budgets and two rows of yesterday (a phở and a coffee), an app whose model is the fake Anthropic, and a real clock."""
     user = make_user(world)
     made = seed_stats(world, user)
     seed_budgets(world, user, made['categories'])
@@ -51,9 +53,9 @@ def desk(turn_app, world, auth):
     rows = [('phở', 45_000, yesterday), ('cà phê', 30_000, yesterday - timedelta(hours=2))]
     ids = [world['transactions'].insert_one({'userId': user, 'walletId': made['wallet'], 'categoryId': made['categories']['Ăn uống'], 'type': 'expense', 'amount': amount, 'occurredAt': at,
                                               'status': 'confirmed', 'deletedAt': None, 'note': note}).inserted_id for note, amount, at in rows]
-    vllm = FakeVllm()
-    desk = SimpleNamespace(user=user, vllm=vllm, auth=auth, world=world, make=turn_app, wallet=made['wallet'], categories=made['categories'], pho=str(ids[0]), coffee=str(ids[1]))
-    desk.start = lambda **overrides: setattr(desk, 'client', TestClient(turn_app(chat_model=vllm.chat_model(), embedder=FakeEmbedder(), now=clock, **overrides))) or desk
+    claude = FakeAnthropic()
+    desk = SimpleNamespace(user=user, claude=claude, auth=auth, world=world, make=turn_app, wallet=made['wallet'], categories=made['categories'], pho=str(ids[0]), coffee=str(ids[1]))
+    desk.start = lambda **overrides: setattr(desk, 'client', TestClient(turn_app(model=claude, embedder=FakeEmbedder(), now=clock, **overrides))) or desk
     return desk.start()
 
 
@@ -79,7 +81,7 @@ def card(desk, status, kind='set_budget', args=None, user=None, summary=SUMMARY,
 def test_a_request_to_set_a_budget_makes_one_pending_row_and_a_card_and_changes_nothing_else(desk, agent_db):
     """TC-F14-250 "đặt ngân sách đi lại 600k" with the fake model picking propose_action: one pendingActions row (pending, this user, this thread, 10 minutes) and `action {id, kind, args, summary}` in the reply, the turn's row keeps the action id, the text is ours, and no app collection changes"""
     before = fingerprint(desk.world)
-    desk.vllm.script['step'] = [propose('set_budget', limit=600_000, categoryIds=[str(desk.categories['Đi lại'])])]
+    desk.claude.script['step'] = [propose('set_budget', limit=600_000, categoryIds=[str(desk.categories['Đi lại'])])]
     body = say(desk, QUESTION, requestId='set')
     rows = pending_rows(agent_db)
     assert len(rows) == 1
@@ -98,38 +100,44 @@ def test_a_request_to_set_a_budget_makes_one_pending_row_and_a_card_and_changes_
 
 def test_the_proposal_step_asks_for_guided_json_with_the_users_own_ids_and_its_own_prompt(desk, agent_db):
     """TC-F14-250 The step's schema holds the three tools and `answer`, the proposal's fields (kind, month, limit, transactionIds: none to name before a read), only this user's category and wallet ids, and the system prompt is decide_propose in the user's language"""
-    desk.vllm.script['step'] = [propose('none', tool='answer')]
+    desk.claude.script['step'] = [propose('none', tool='answer')]
     body = say(desk, QUESTION, requestId='shape')
-    request = desk.vllm.requests[0]
+    request = desk.claude.requests[0]
     schema, (system, user) = schema_of(request), payload(request)
     assert set(schema['properties']['tool']['enum']) == {'list_transactions', 'get_budgets', 'propose_action', 'answer'} and schema['additionalProperties'] is False
     assert schema['properties']['kind']['enum'] == KINDS and schema['properties']['month']['enum'] == ['this_month', 'next_month']
-    assert schema['properties']['limit']['minimum'] == 0 and schema['properties']['limit']['maximum'] == 10**13
-    assert schema['properties']['transactionIds']['maxItems'] == 0  # nothing has been read yet: there is no transaction to name
+    assert schema['properties']['limit']['type'] == 'integer' and schema['properties']['transactionIds']['type'] == 'array'
+    # Haiku's structured outputs carry no number bounds or array sizes (anthropic.transform_schema drops them): the pydantic class that made the schema refuses them when the reply is read (TC-F18-19)
+    checked = step_model(('list_transactions', 'get_budgets', 'propose_action'), [], [], [])
+    fields = {'tool': 'answer', 'categoryIds': [], 'walletIds': [], 'period': 'unspecified', 'type': 'expense', 'measure': 'sum', 'groupBy': 'none', 'kind': 'none', 'month': 'this_month', 'limit': 10**13, 'transactionIds': []}
+    assert checked.model_validate(fields).limit == 10**13
+    for wrong in ({'limit': 10**13 + 1}, {'limit': -1}, {'transactionIds': ['a' * 24]}):  # nothing has been read yet: there is no transaction to name
+        with pytest.raises(ValidationError):
+            checked.model_validate(fields | wrong)
     assert set(schema['required']) == {'tool', 'categoryIds', 'walletIds', 'period', 'type', 'measure', 'groupBy', 'kind', 'month', 'limit', 'transactionIds'}
     assert set(schema['properties']['categoryIds']['items']['enum']) == set(ids_of(agent_db, desk.user, 'categories').values())
     assert system == prompts.load('decide_propose') and set(user) == {'question', 'tools', 'categories', 'wallets'} and user['question'] == QUESTION
     assert {tool['name'] for tool in user['tools']} == {'list_transactions', 'get_budgets', 'propose_action'}
-    assert (request['temperature'], request['chat_template_kwargs']) == (0.2, {'enable_thinking': False}) and body['route'] == 'fallback'
+    assert request['max_tokens'] == 512 and not {'temperature', 'top_p'} & set(desk.claude.raw[0]) and body['route'] == 'fallback'
     one = prompts.load('decide_propose')  # T88: one English prompt for both languages
     assert one.startswith('You are') and 'propose_action' in one
 
 
 def test_an_english_request_and_the_overall_budget_of_next_month_with_the_amount_the_model_wrote(desk, agent_db):
     """TC-F14-250 In English the card and the reply are English; no category named means the overall budget; next_month is next month; and the limit is the model's number as it is (decision D27: the agent has no money parser, Express refuses a limit the user did not type)"""
-    desk.vllm.script['step'] = [propose('set_budget', limit=9_000_000, month='next_month')]
+    desk.claude.script['step'] = [propose('set_budget', limit=9_000_000, month='next_month')]
     body = say(desk, 'set the overall budget of next month to 5 million', requestId='overall', language='en')
     args = {'categoryId': None, 'month': '2026-12', 'limit': 9_000_000}
     assert body['action']['args'] == args and body['action']['summary'] == f'Set the overall budget for December 2026: {en_money(9_000_000)}'
     assert body['text'] == f"I suggest: {body['action']['summary']}\nNothing changes until you confirm (the card expires in 10 minutes)."
     assert pending_rows(agent_db)[0]['args'] == args and system_of(desk) == prompts.load('decide_propose')
-    desk.vllm.script['step'] = [propose('set_budget', limit=4_000_000)]
+    desk.claude.script['step'] = [propose('set_budget', limit=4_000_000)]
     overall = say(desk, 'đặt ngân sách tổng tháng này 4 triệu', requestId='overall-vi')
     assert overall['action']['summary'] == f'Đặt ngân sách tổng tháng 11/2026: {vi_money(4_000_000)}' and overall['action']['args']['categoryId'] is None
 
 
 def system_of(desk, number=0):
-    return payload(desk.vllm.requests[number])[0]
+    return payload(desk.claude.requests[number])[0]
 
 
 # ---- TC-F14-251: C3 proposal, a delete (the id comes from this turn's tool calls) ----
@@ -143,7 +151,7 @@ def delete_pho(body):
 def test_a_request_to_delete_reads_the_days_rows_first_and_proposes_one_of_them(desk, agent_db):
     """TC-F14-251 "xoá khoản phở hôm qua": round one lists yesterday's rows, round two proposes deleting the one the model names by id; that id is in the schema's enum only because the first tool returned it, the call keeps the ids it returned, the card's text is ours, and nothing is deleted"""
     before = fingerprint(desk.world)
-    desk.vllm.script['step'] = [propose('none', tool='list_transactions', type='expense'), delete_pho]
+    desk.claude.script['step'] = [propose('none', tool='list_transactions', type='expense'), delete_pho]
     body = say(desk, 'xoá khoản phở hôm qua', requestId='delete')
     row, turn = pending_rows(agent_db)[0], turn_row(agent_db, desk.user, 'delete')
     summary = f'Xoá giao dịch: 24/11 · Ăn uống · phở, {vi_money(45_000)}'
@@ -152,10 +160,10 @@ def test_a_request_to_delete_reads_the_days_rows_first_and_proposes_one_of_them(
     assert [(call['tool'], call['ok']) for call in turn['toolCalls']] == [('list_transactions', True), ('propose_action', True)]
     assert turn['toolCalls'][0]['args'] == {'start': '2026-11-24', 'end': '2026-11-24', 'type': 'expense', 'categoryIds': [], 'walletIds': [], 'order': 'latest', 'limit': 20}
     assert turn['toolCalls'][0]['ids'] == [desk.pho, desk.coffee] and 'ids' not in turn['toolCalls'][1] and turn['actionId'] == row['_id'] and turn['facts'] == []
-    assert schema_of(desk.vllm.requests[0])['properties']['transactionIds']['maxItems'] == 0
-    second = schema_of(desk.vllm.requests[1])['properties']['transactionIds']
-    assert set(second['items']['enum']) == {desk.pho, desk.coffee} and second['maxItems'] == 1
-    shown = payload(desk.vllm.requests[1])[1]['facts']
+    assert schema_of(desk.claude.requests[0])['properties']['transactionIds']['type'] == 'array'  # its size (none yet) is held by the class that validates the reply (TC-F18-19)
+    second = schema_of(desk.claude.requests[1])['properties']['transactionIds']
+    assert set(second['items']['enum']) == {desk.pho, desk.coffee}  # at most one is held by the class that validates the reply (TC-F18-19)
+    shown = payload(desk.claude.requests[1])[1]['facts']
     assert [(fact['id'], fact['label']) for fact in shown if fact['id'] != 'period'] == [(desk.pho, '24/11 · Ăn uống · phở'), (desk.coffee, '24/11 · Ăn uống · cà phê')]
     assert fingerprint(desk.world) == before and desk.world['transactions'].find_one({'_id': ObjectId(desk.pho)})['deletedAt'] is None  # the row is still there, not deleted
 
@@ -168,13 +176,13 @@ def test_a_transaction_the_model_was_not_shown_is_refused(desk, agent_db):
     own_unseen = str(desk.world['transactions'].insert_one({'userId': desk.user, 'walletId': desk.wallet, 'categoryId': desk.categories['Ăn uống'], 'type': 'expense', 'amount': 99_000,
                                                             'occurredAt': datetime(2026, 11, 20, 5, 0, tzinfo=timezone.utc), 'status': 'confirmed', 'deletedAt': None, 'note': 'khác'}).inserted_id)
     for number, wrong in enumerate([own_unseen, stranger, str(ObjectId())]):
-        desk.vllm.script['step'] = [propose('none', tool='list_transactions', type='expense'), propose('delete_transaction', transactionIds=[wrong])]
+        desk.claude.script['step'] = [propose('none', tool='list_transactions', type='expense'), propose('delete_transaction', transactionIds=[wrong])]
         body = say(desk, 'xoá khoản phở hôm qua', requestId=f'unseen-{number}')
         turn = turn_row(agent_db, desk.user, f'unseen-{number}')
         assert body['route'] == 'fallback' and 'action' not in body and body['text'] == texts.no_proposal('vi') and pending_rows(agent_db) == []
         assert [call['tool'] for call in turn['toolCalls']] == ['list_transactions'] and turn['actionId'] is None and wrong not in body['text']
     # a read that found nothing leaves nothing to point at
-    desk.vllm.script['step'] = [propose('none', tool='list_transactions', type='income', period='last_week'), propose('delete_transaction', transactionIds=[])]
+    desk.claude.script['step'] = [propose('none', tool='list_transactions', type='income', period='last_week'), propose('delete_transaction', transactionIds=[])]
     nothing = say(desk, 'xoá khoản lương', requestId='nothing')
     assert 'action' not in nothing and pending_rows(agent_db) == [] and nothing['text'] == texts.no_proposal('vi')
 
@@ -192,18 +200,18 @@ def test_the_last_transaction_is_the_newest_row_and_a_list_that_was_read_is_not_
     def newest(body):
         shown = [fact['id'] for fact in payload(body)[1]['facts'] if fact['id'] != 'period']
         return propose('delete_transaction', transactionIds=[shown[0]])
-    desk.vllm.script['step'] = [propose('none', tool='list_transactions', type='expense'), newest]
+    desk.claude.script['step'] = [propose('none', tool='list_transactions', type='expense'), newest]
     body = say(desk, 'xoá khoản chi cuối cùng của tôi', requestId='last')
-    first, second = desk.vllm.requests
+    first, second = desk.claude.requests
     listed = turn_row(agent_db, desk.user, 'last')['toolCalls'][0]['ids']
     allowed = schema_of(second)['properties']['transactionIds']['items']  # one id is a `const`, more are an `enum`
     assert len(listed) > 2 and (allowed.get('enum') or [allowed['const']]) == listed[:1]
     assert 'list_transactions' in schema_of(first)['properties']['tool']['enum'] and 'list_transactions' not in schema_of(second)['properties']['tool']['enum']
     assert body['action']['kind'] == 'delete_transaction' and body['action']['args'] == {'id': listed[0]} and len(pending_rows(agent_db)) == 1
-    desk.vllm.requests.clear()
-    desk.vllm.script['step'] = [propose('none', tool='list_transactions', type='expense'), delete_pho]
+    desk.claude.requests.clear()
+    desk.claude.script['step'] = [propose('none', tool='list_transactions', type='expense'), delete_pho]
     say(desk, 'xoá khoản phở hôm qua', requestId='pho')
-    assert set(schema_of(desk.vllm.requests[1])['properties']['transactionIds']['items']['enum']) == {desk.pho, desk.coffee}
+    assert set(schema_of(desk.claude.requests[1])['properties']['transactionIds']['items']['enum']) == {desk.pho, desk.coffee}
 
 
 # ---- TC-F14-252: C3 proposal, copy budgets ----
@@ -211,10 +219,10 @@ def test_the_last_transaction_is_the_newest_row_and_a_list_that_was_read_is_not_
 def test_a_request_to_copy_budgets_goes_from_the_month_before_the_target(desk, agent_db):
     """TC-F14-252 "chép ngân sách tháng trước sang tháng này": copy_budgets for this_month copies October into November, for next_month November into December; the card names both months in our words and nothing is written to budgets"""
     before = fingerprint(desk.world)
-    desk.vllm.script['step'] = [propose('copy_budgets')]
+    desk.claude.script['step'] = [propose('copy_budgets')]
     this = say(desk, 'chép ngân sách tháng trước sang tháng này', requestId='copy-this')
     assert this['action']['args'] == {'from': '2026-10', 'to': '2026-11'} and this['action']['summary'] == 'Chép ngân sách tháng 10/2026 sang tháng 11/2026'
-    desk.vllm.script['step'] = [propose('copy_budgets', month='next_month')]
+    desk.claude.script['step'] = [propose('copy_budgets', month='next_month')]
     following = say(desk, 'copy this month budgets into next month', requestId='copy-next', language='en')
     assert following['action']['args'] == {'from': '2026-11', 'to': '2026-12'} and following['action']['summary'] == 'Copy the budgets of November 2026 into December 2026'
     assert [row['kind'] for row in pending_rows(agent_db)] == ['copy_budgets'] * 2 and fingerprint(desk.world) == before
@@ -233,7 +241,7 @@ def test_a_write_the_model_has_no_tool_for_and_a_reply_outside_the_schema_make_n
                ('a month that is not offered', {**good, 'month': 'last_month'}), ('two transactions', {**good, 'kind': 'delete_transaction', 'transactionIds': ['a', 'b']}),
                ('a missing field', {key: value for key, value in good.items() if key != 'kind'}), ('another user\'s category', {**good, 'categoryIds': [str(ObjectId())]})]
     for number, (name, reply) in enumerate(attacks):
-        desk.vllm.script['step'] = [reply]
+        desk.claude.script['step'] = [reply]
         body = say(desk, QUESTION, requestId=f'attack-{number}')
         turn = turn_row(agent_db, desk.user, f'attack-{number}')
         assert body['route'] == 'fallback' and 'action' not in body and body['text'] == texts.no_proposal('vi') and turn['toolCalls'] == [] and turn['actionId'] is None, name
@@ -246,12 +254,12 @@ def test_a_model_that_picks_propose_action_without_a_proposal_that_holds_togethe
     cases = [('kind none', propose('none')), ('no amount', propose('set_budget')), ('two categories', propose('set_budget', limit=600_000, categoryIds=both)), ('a delete naming nothing', propose('delete_transaction')),
              ('answer at once', propose('none', tool='answer'))]
     for number, (name, reply) in enumerate(cases):
-        desk.vllm.script['step'] = [reply]
+        desk.claude.script['step'] = [reply]
         body = say(desk, QUESTION, requestId=f'hold-{number}')
         assert 'action' not in body and body['text'] == texts.no_proposal('vi') and turn_row(agent_db, desk.user, f'hold-{number}')['toolCalls'] == [] and body['route'] == 'fallback', name
     assert tasks(desk) == ['step'] * len(cases) and pending_rows(agent_db) == []
     for fail in ('timeout', 'status', 'not_json'):
-        desk.vllm.fail, desk.vllm.fail_on = fail, {'step'}
+        desk.claude.fail, desk.claude.fail_on = fail, {'step'}
         body = say(desk, QUESTION, requestId=f'fails-{fail}')
         assert body['route'] == 'fallback' and 'action' not in body and body['text'] == texts.no_proposal('vi'), fail
     assert pending_rows(agent_db) == []
@@ -259,7 +267,7 @@ def test_a_model_that_picks_propose_action_without_a_proposal_that_holds_togethe
 
 def test_english_has_its_own_no_proposal_line_and_a_failed_read_says_so(desk, agent_db, monkeypatch):
     """TC-F14-253 The line when nothing could be proposed is written in both languages; when the read before a delete failed the reply is the "could not read your figures" line instead, and still no card"""
-    desk.vllm.script['step'] = [propose('none', tool='answer')]
+    desk.claude.script['step'] = [propose('none', tool='answer')]
     assert say(desk, 'delete the pho', requestId='en', language='en')['text'] == texts.no_proposal('en') == 'I could not suggest a change. Please say it more clearly, for example: "set the food budget to 3 million".'
     from agent.tools import list_transactions
 
@@ -268,7 +276,7 @@ def test_english_has_its_own_no_proposal_line_and_a_failed_read_says_so(desk, ag
 
     monkeypatch.setattr(list_transactions, 'handle', broken)
     desk.start()
-    desk.vllm.script['step'] = [propose('none', tool='list_transactions'), propose('none', tool='answer')]
+    desk.claude.script['step'] = [propose('none', tool='list_transactions'), propose('none', tool='answer')]
     body = say(desk, 'xoá khoản phở hôm qua', requestId='broken')
     assert body['text'] == texts.failed('vi') and 'action' not in body and pending_rows(agent_db) == []
 
@@ -366,7 +374,7 @@ def test_a_confirm_turn_reads_the_new_budget_back_and_answers_from_a_template_wi
     turn = turn_row(agent_db, desk.user, 'ok')
     assert (turn['trigger'], turn['actionId'], turn['skill'], turn['model'], turn['guard'], turn['answer']) == ('confirm', action, None, None, 'pass', body['text'])
     assert [(call['tool'], call['ok'], call['args']) for call in turn['toolCalls']] == [('get_budgets', True, {'month': '2026-11', 'categoryIds': [str(category)]})]
-    assert desk.vllm.requests == [] and desk.vllm.checks == 0 and fingerprint(world) == before
+    assert desk.claude.requests == [] and fingerprint(world) == before
     assert world['pendingActions'].find_one({'_id': action})['status'] == 'done'  # the agent never changes a card's status
 
 
@@ -380,7 +388,7 @@ def test_a_confirm_for_copied_budgets_reads_the_target_month_and_a_delete_has_no
     gone = card(desk, 'done', 'delete_transaction', {'id': desk.pho}, summary='Xoá giao dịch: 24/11 · Ăn uống · phở')
     deleted = confirm(desk, gone, requestId='gone')
     assert deleted['steps'] == CONFIRM and deleted['text'] == 'Đã xong: Xoá giao dịch: 24/11 · Ăn uống · phở' and deleted['facts'] == [] and turn_row(agent_db, desk.user, 'gone')['toolCalls'] == []
-    assert desk.vllm.requests == [] and desk.vllm.checks == 0
+    assert desk.claude.requests == []
 
 
 def test_a_confirm_whose_read_fails_still_says_it_is_done(desk, world, agent_db, monkeypatch):
@@ -410,7 +418,7 @@ def test_a_declined_card_and_an_expired_one_go_straight_to_their_template(desk, 
         assert body['steps'] == NOT_DONE and body['text'] == text and (body['facts'], body['sources'], body['route']) == ([], [], 'rules'), name
         assert turn['toolCalls'] == [] and turn['model'] is None and turn['actionId'] == action and turn['answer'] == text, name
     assert world['pendingActions'].find_one({'_id': declined})['status'] == 'declined' and world['pendingActions'].find_one({'_id': waiting})['status'] == 'pending'
-    assert desk.vllm.requests == [] and desk.vllm.checks == 0 and fingerprint(world) == before
+    assert desk.claude.requests == [] and fingerprint(world) == before
     english = confirm(desk, declined, requestId='en', language='en')
     assert english['text'] == f'Cancelled, nothing was changed: {SUMMARY}' and texts.declined('', 'vi') == 'Đã huỷ, không có gì thay đổi.' and texts.declined(None, 'en') == 'Cancelled, nothing was changed.'
     assert confirm(desk, ObjectId(), requestId='en-gone', language='en')['text'] == 'This action has expired or is no longer valid.'
@@ -431,7 +439,7 @@ def test_a_pending_id_of_another_user_finds_nothing_and_shows_nothing_of_theirs(
     assert SUMMARY not in wire and str(desk.user) not in wire and vi_money(600_000) not in wire and str(desk.categories['Đi lại']) not in wire
     assert world['pendingActions'].find_one({'_id': mine})['status'] == 'done'
     own = confirm(desk, mine, requestId='own')
-    assert own['steps'] == CONFIRM and own['text'].startswith(f'Đã xong: {SUMMARY}') and desk.vllm.requests == []
+    assert own['steps'] == CONFIRM and own['text'].startswith(f'Đã xong: {SUMMARY}') and desk.claude.requests == []
 
 
 def test_a_second_user_proposes_with_their_own_ids_and_their_card_is_theirs(desk, world, agent_db):
@@ -439,11 +447,11 @@ def test_a_second_user_proposes_with_their_own_ids_and_their_card_is_theirs(desk
     other = make_user(world, email='b@example.com')
     theirs = seed_stats(world, other, scale=3)
     mine_ids = {*ids_of(agent_db, desk.user, 'categories').values(), *ids_of(agent_db, desk.user, 'wallets').values()}
-    desk.vllm.script['step'] = [propose('set_budget', limit=600_000, categoryIds=[str(theirs['categories']['Đi lại'])])]
+    desk.claude.script['step'] = [propose('set_budget', limit=600_000, categoryIds=[str(theirs['categories']['Đi lại'])])]
     body = say(desk, QUESTION, user=other, requestId='theirs')
     assert body['action']['args']['categoryId'] == str(theirs['categories']['Đi lại']) and [row['userId'] for row in pending_rows(agent_db)] == [other]
-    assert not any(one in json.dumps(desk.vllm.requests) for one in mine_ids)
-    desk.vllm.script['step'] = [propose('set_budget', limit=600_000, categoryIds=[str(theirs['categories']['Đi lại'])])]  # the first user's turn, with the second user's category id
+    assert not any(one in json.dumps(desk.claude.requests) for one in mine_ids)
+    desk.claude.script['step'] = [propose('set_budget', limit=600_000, categoryIds=[str(theirs['categories']['Đi lại'])])]  # the first user's turn, with the second user's category id
     stolen = say(desk, QUESTION, requestId='mine')
     assert 'action' not in stolen and [row['userId'] for row in pending_rows(agent_db)] == [other] and stolen['route'] == 'fallback'
 
@@ -461,29 +469,32 @@ def test_the_change_verbs_that_send_a_question_to_the_proposal_skill():
 
 
 def test_with_the_model_gate_closed_a_request_to_change_something_gets_no_card_and_no_model_call(desk, agent_db):
-    """TC-F14-258 With allowLlm false, vLLM down, or the user's Trợ lý switch off, "đặt ngân sách đi lại 600k" is answered by the rules as before (the budget skill) with no model call, no pendingActions row and no `action`; open again, it goes to the proposal skill"""
+    """TC-F14-258 With allowLlm false, no key, or the user's Trợ lý switch off, "đặt ngân sách đi lại 600k" is answered by the rules as before (the budget skill) with no model call, no pendingActions row and no `action`; open again, it goes to the proposal skill; Anthropic failing under an open gate gives the fallback line and no card"""
     before = fingerprint(desk.world)
     closed = say(desk, QUESTION, requestId='closed', allowLlm=False)
-    assert 'action' not in closed and turn_row(agent_db, desk.user, 'closed')['skill'] == 'ngan_sach_con_lai' and closed['route'] == 'rules' and desk.vllm.requests == [] and desk.vllm.checks == 0
-    desk.vllm.up = False
-    down = say(desk, QUESTION, requestId='down')
-    assert 'action' not in down and turn_row(agent_db, desk.user, 'down')['skill'] == 'ngan_sach_con_lai' and desk.vllm.requests == []
-    desk.vllm.up = True
+    assert 'action' not in closed and turn_row(agent_db, desk.user, 'closed')['skill'] == 'ngan_sach_con_lai' and closed['route'] == 'rules' and desk.claude.requests == []
+    keyless = TestClient(desk.make(model=None, now=lambda: NOW))
+    no_key = ask(keyless, desk.auth, desk.user, text=QUESTION, requestId='no-key', allowLlm=True).json()
+    assert 'action' not in no_key and turn_row(agent_db, desk.user, 'no-key')['skill'] == 'ngan_sach_con_lai' and no_key['route'] == 'rules'
     desk.world['users'].update_one({'_id': desk.user}, {'$set': {'assistantOn': False}})
     off = say(desk, QUESTION, requestId='off')
-    assert 'action' not in off and turn_row(agent_db, desk.user, 'off')['skill'] == 'ngan_sach_con_lai' and desk.vllm.requests == []
+    assert 'action' not in off and turn_row(agent_db, desk.user, 'off')['skill'] == 'ngan_sach_con_lai' and desk.claude.requests == []
     desk.world['users'].update_one({'_id': desk.user}, {'$set': {'assistantOn': True}})
-    desk.vllm.script['step'] = [propose('set_budget', limit=600_000, categoryIds=[str(desk.categories['Đi lại'])])]
+    desk.claude.up = False  # the gate is open and Anthropic does not answer: the proposal skill was chosen, so the reply is its own "nothing proposed" line, never a card
+    down = say(desk, QUESTION, requestId='down')
+    assert 'action' not in down and down['route'] == 'fallback' and turn_row(agent_db, desk.user, 'down')['skill'] == 'de_xuat_thao_tac' and not pending_rows(agent_db)
+    desk.claude.up = True
+    desk.claude.script['step'] = [propose('set_budget', limit=600_000, categoryIds=[str(desk.categories['Đi lại'])])]
     assert say(desk, QUESTION, requestId='open')['action']['kind'] == 'set_budget'
     assert len(pending_rows(agent_db)) == 1 and fingerprint(desk.world) == before
 
 
 def test_a_question_without_a_change_verb_never_reaches_the_proposal_skill(desk, agent_db):
     """TC-F14-258 A free question with the gate open goes to the free-question skill (it cannot propose), a pipeline question to its skill, and the proposal skill is never found by a question, a command or the evening digest"""
-    desk.vllm.script['step'] = [step('get_period_summary'), step('answer', 'unspecified')]
-    desk.vllm.script['word'] = {'text': 'Thu chi: [[f1]].'}
+    desk.claude.script['step'] = [step('get_period_summary'), step('answer', 'unspecified')]
+    desk.claude.script['word'] = {'text': 'Thu chi: [[f1]].'}
     free = say(desk, 'cho mình xem tình hình chung nhé', requestId='free')
-    assert turn_row(agent_db, desk.user, 'free')['skill'] == 'hoi_tu_do' and 'action' not in free and {'kind', 'month', 'limit', 'transactionIds'}.isdisjoint(schema_of(desk.vllm.requests[0])['properties'])
+    assert turn_row(agent_db, desk.user, 'free')['skill'] == 'hoi_tu_do' and 'action' not in free and {'kind', 'month', 'limit', 'transactionIds'}.isdisjoint(schema_of(desk.claude.requests[0])['properties'])
     asked = say(desk, 'tháng này thu bao nhiêu', requestId='read')
     assert turn_row(agent_db, desk.user, 'read')['skill'] == 'thu_chi_ky' and 'action' not in asked and pending_rows(agent_db) == []
     named = ask(desk.client, desk.auth, desk.user, skill='de_xuat_thao_tac', text='/xoa', allowLlm=True).json()
@@ -492,7 +503,7 @@ def test_a_question_without_a_change_verb_never_reaches_the_proposal_skill(desk,
 
 def test_a_change_verb_with_nothing_to_change_ends_with_the_line_and_the_free_skill_keeps_its_own_tools(desk, agent_db):
     """TC-F14-258 A read question that holds a verb ("copy" in "copyright") is still sent to the proposal skill when the gate is open, the model says `answer`, and the user gets the "could not suggest" line, never an invented card; the free-question skill's tools stay all read tools"""
-    desk.vllm.script['step'] = [propose('none', tool='answer')]
+    desk.claude.script['step'] = [propose('none', tool='answer')]
     body = say(desk, 'copy the pho of yesterday', requestId='verb', language='en')
     assert body['text'] == texts.no_proposal('en') and body['route'] == 'fallback' and turn_row(agent_db, desk.user, 'verb')['skill'] == 'de_xuat_thao_tac'
     assert all(REGISTRY.tools[tool.name].side_effect == 'read' for tool in SKILLS['hoi_tu_do'].tools)
