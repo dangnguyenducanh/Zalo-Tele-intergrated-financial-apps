@@ -18,8 +18,8 @@ from agent.tools import default_registry
 from turn_helpers import (NOW, STATS, FakeChatModel, ask, en_money, fixture_balance, make_user, make_wallet, seed_stats, seed_wallets, turn_row,
                           vi_money)
 
-SKILLS = {code: skill for code, skill in load_skills(default_registry()).items() if skill.searchable}  # the skills a question can find: the evening digest (T52) is run by name only
-FIND = ['ingress', 'load_context', 'rewrite_question', 'recall_memory', 'find_skills']
+SKILLS = {code: skill for code, skill in load_skills(default_registry()).items() if skill.searchable and skill.mode == 'pipeline'}  # the skills a question can find and rules answer: the evening digest (T52) is run by name only, and small talk (T90, tro_chuyen) is an agent skill with its own tests (test_small_talk.py)
+FIND = ['ingress', 'load_context', 'detect_language', 'rewrite_question', 'recall_memory', 'find_skills']
 PIPELINE = [*FIND, 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
 ASK_BACK = [*FIND, 'decide', 'generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
 HELP_TAIL = ['generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
@@ -240,7 +240,7 @@ def test_when_two_skills_fit_and_the_model_is_off_the_turn_asks_back_with_number
     first = ask_back['options'][0]
     assert first['period'] == {'start': '2026-11-01', 'end': '2026-11-30', 'unit': 'month', 'name': 'this_month', 'named': True} and first['categoryIds'] == first['walletIds'] == []
     assert 'tháng này (11/2026)' in first['label'] and rich.model.calls == 0
-    assert set(body) == {'route', 'text', 'facts', 'sources', 'followups', 'steps', 'timingsMs', 'card'}  # askBack stays on the row: Express reads it there
+    assert set(body) == {'route', 'text', 'lang', 'facts', 'sources', 'followups', 'steps', 'timingsMs', 'card'}  # askBack stays on the row: Express reads it there
     english = say(rich, 'balance of what I spend, bao nhiêu', language='en', requestId='ask-en')
     assert english['card']['kind'] == 'ask_back' and english['text'].splitlines()[0] == 'Which one do you mean?' and english['text'].splitlines()[-1] == 'Reply 1-3 within 10 minutes.'
     assert not any(ord(c) > 0x2100 and c not in '₫−' for c in ' '.join(o['label'] for o in english['card']['options']))  # English labels
@@ -261,7 +261,7 @@ def test_the_options_carry_the_linked_rows_and_a_tie_makes_no_link(rich, world, 
 
 def test_a_question_nothing_fits_gets_the_help_text_with_three_examples_one_per_skill(rich, agent_db):
     """TC-F14-64 `none` answers the help text with 3 example questions, each from a different skill, then the plain commands; no card, no askBack, no tool"""
-    body = say(rich, 'xin chào bạn', requestId='none-1')
+    body = say(rich, 'cho mình xem tình hình chung nhé', requestId='none-1')  # T90: "xin chào bạn" is small talk now (TC-F17-77)
     lines = body['text'].splitlines()
     examples = [line[2:] for line in lines if line.startswith('- ')]
     assert body['route'] == 'rules' and body['steps'] == [*FIND, *HELP_TAIL] and 'card' not in body and body['facts'] == []
@@ -269,7 +269,7 @@ def test_a_question_nothing_fits_gets_the_help_text_with_three_examples_one_per_
     assert lines[-1].startswith('Lệnh: /today')
     row = turn_row(agent_db, rich.user, 'none-1')
     assert (row['retrieval'], row['skill'], row['toolCalls'], row['askBack'], row['card']) == ('none', None, [], None, None)
-    assert 'Commands' in say(rich, 'hello there', language='en')['text']
+    assert 'Commands' in say(rich, 'show me the overall picture', language='en')['text']
 
 
 # ---- the reply: 1-3 within ten minutes ----
@@ -287,12 +287,14 @@ def test_a_reply_within_ten_minutes_runs_that_option_with_what_it_carries(rich, 
     """TC-F14-65 A bare 1-3 in the same thread runs the chosen option: the skill, the period and the entities of the first question, no search, no model; the row says what ran"""
     say(rich, CHOOSE, requestId='ask-1')
     embedded = len(rich.app.state.embedder.calls)
+    # The third option is the best of the others by vector, so it follows the skills' embedded text (T88 made their descriptions English): whichever skill it is, it runs.
+    third = turn_row(agent_db, rich.user, 'ask-1')['askBack']['options'][2]['skill']
     for skill, expect in [('thu_chi_ky', [vi_money(1_100_000), vi_money(17_000_000), vi_money(15_900_000)]),
                           ('so_du_vi', [vi_money(fixture_balance()), vi_money(650_000), vi_money(0), vi_money(fixture_balance() + 650_000)]),
-                          ('chi_theo_danh_muc', [vi_money(500_000), vi_money(300_000), vi_money(215_000), vi_money(85_000), vi_money(1_100_000)])]:
+                          (third, None)]:
         number = option_of(agent_db, rich.user, 'ask-1', skill)
         body = reply_to(rich, number, requestId=f'reply-{skill}')
-        assert body['route'] == 'rules' and body['steps'] == REPLY and [f['display'] for f in body['facts']] == expect, skill
+        assert body['route'] == 'rules' and body['steps'] == REPLY and (expect is None or [f['display'] for f in body['facts']] == expect), skill
         row = turn_row(agent_db, rich.user, f'reply-{skill}')
         assert (row['skill'], row['retrieval'], row['question'], row['standalone'], row['toolCalls'][0]['ok']) == (skill, 'direct', str(number), CHOOSE, True)
         assert row['askBack'] is None and row['card'] is None and 'card' not in body and 2 <= len(body['followups']) <= 3
@@ -329,7 +331,7 @@ def test_ten_minutes_after_the_ask_back_it_has_expired_and_says_so(rich, agent_d
         rich.clock['now'] = NOW + delay
         body = say(rich, '1', requestId=f'late-{number}', language='vi')
         assert body['route'] == 'rules' and body['text'] == 'Câu hỏi đã hết hạn, hãy hỏi lại' and body['facts'] == [] and 'card' not in body, delay
-        assert body['steps'] == ['ingress', 'load_context', 'rewrite_question', 'recall_memory', *HELP_TAIL]
+        assert body['steps'] == ['ingress', 'load_context', 'detect_language', 'rewrite_question', 'recall_memory', *HELP_TAIL]
         assert turn_row(agent_db, rich.user, f'late-{number}')['toolCalls'] == []
     assert len(rich.app.state.embedder.calls) == embedded
     english = say(rich, '1', language='en', requestId='late-en')
@@ -471,7 +473,7 @@ def test_an_option_whose_category_or_wallet_was_deleted_is_not_run(rich, world, 
         world[collection].update_one({'_id': row['_id']}, {'$set': {'deletedAt': NOW}})
         body = say(rich, str(option_of(agent_db, rich.user, f'ask-{number}', 'so_du_vi')), requestId=f'reply-{number}', threadKey=thread)
         assert body['text'] == ('Lựa chọn này không còn dùng được nữa (danh mục, ví hoặc kỹ năng đã đổi), bạn hỏi lại nhé.') and body['facts'] == [], collection
-        assert body['steps'] == [*FIND[:4], *HELP_TAIL] and turn_row(agent_db, rich.user, f'reply-{number}')['toolCalls'] == []
+        assert body['steps'] == [*FIND[:5], *HELP_TAIL] and turn_row(agent_db, rich.user, f'reply-{number}')['toolCalls'] == []
         world[collection].update_one({'_id': row['_id']}, {'$set': {'deletedAt': None}})
         assert say(rich, '1', requestId=f'again-{number}', threadKey=thread)['facts']  # back as it was: it runs
 

@@ -191,7 +191,7 @@ def turn_app(mongo, world):
     made = []
 
     def make(**overrides):
-        settings = Settings(agent_secret=SECRET, mongodb_uri_agent=mongo.agent_uri)
+        settings = Settings(agent_secret=SECRET, mongodb_uri_agent=mongo.agent_uri, **overrides.pop('settings', {}))  # `settings={'anthropic_api_key': ...}`: the key of a Haiku test
         overrides.setdefault('now', lambda: NOW)
         overrides.setdefault('chat_model', FakeChatModel())
         app = create_app(settings, overrides.pop('embedder', None) or FakeEmbedder(), **overrides)

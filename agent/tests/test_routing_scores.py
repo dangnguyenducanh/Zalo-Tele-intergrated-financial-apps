@@ -176,7 +176,11 @@ def test_a_question_nothing_fits_says_agent_mode_or_help_text_and_what_followed(
     client = TestClient(app)
     ask(client, desk.auth, desk.user, text=FREE, requestId='none-model', allowLlm=True)
     on = scores_of(trace_of(agent_db, 'none-model'))['decision']
-    assert (on['retrieval'], on['reason'], on['followed']) == ('none', 'no match → agent mode', 'agent mode')
+    assert (on['retrieval'], on['reason'], on['followed']) == ('none', 'no match → hoi_tu_do or tro_chuyen', 'agent mode, the model chooses')  # T90: both agent skills are on, so decide chooses between them
+    one = TestClient(desk.make(chat_model=desk.vllm.chat_model(), embedder=Near(FREE, 'get_period_summary'), skills={code: skill for code, skill in load_skills(default_registry()).items() if code != 'tro_chuyen'}))
+    ask(one, desk.auth, desk.user, text=FREE, requestId='none-one', allowLlm=True)  # with tro_chuyen off the only agent skill answers, as before T90
+    alone = scores_of(trace_of(agent_db, 'none-one'))['decision']
+    assert (alone['reason'], alone['followed']) == ('no match → agent mode', 'agent mode')
     ask(client, desk.auth, desk.user, text=FREE, requestId='none-rules', allowLlm=False)
     off = scores_of(trace_of(agent_db, 'none-rules'))['decision']
     assert (off['retrieval'], off['reason'], off['followed']) == ('none', 'no match → help text', 'help text')

@@ -3,7 +3,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addTransaction, createAccount, drawerSettled, logIn, noHorizontalScroll, type Account } from './helpers';
+import { addTransaction, createAccount, drawerSettled, E2E_ADMIN, logIn, noHorizontalScroll, type Account } from './helpers';
 
 // The "Hỏi Sổ chi tiêu" drawer in a real browser against the real API (docs/07 §7.9.5 *drawer E2E*). The E2E API server answers the
 // agent service with canned texts and writes its agentTurns rows like the real agent (server/test/helpers/bot-api-stub.js): these
@@ -315,5 +315,104 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect.poll(() => countSaved(request, account)).toBe(0);
     await page.getByRole('button', { name: 'Hoàn tác' }).click();
     await expect.poll(() => countSaved(request, account)).toBe(1);
+  });
+}
+
+test('TC-F17-23 a Vietnamese app asks an English question: the thread shows the English answer, facts, sources and chips while the app\'s own text stays Vietnamese, and a reload keeps the thread', async ({ page, request }) => {
+  const account = await createAccount(request);
+  await logIn(page, account.email);
+  await page.getByRole('button', { name: /Hỏi Sổ chi tiêu/ }).first().click();
+  const dialog = drawer(page);
+  await ask(dialog, 'how much did I spend on food this month?');
+  await expect(said(dialog, 'You spent ₫45,000 on food this month.')).toBeVisible();
+  await expect(said(dialog, 'Source: Confirmed transactions this month')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'And last month?' })).toBeVisible(); // the chip is the answer's language
+  await expect(dialog.getByRole('heading', { name: 'Hỏi Sổ chi tiêu' })).toBeVisible(); // the app's own text is the user's setting
+  await expect(askBox(dialog)).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: /Hỏi Sổ chi tiêu/ }).first().click();
+  await expect(said(drawer(page), 'You spent ₫45,000 on food this month.')).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+});
+
+// The admin's two switches through the API (the pages are TC-F17-67): "Cho phép Haiku 5.5" is global, so every spec that turns it on puts it back.
+async function haikuSwitch(request: APIRequestContext, on: boolean) {
+  const login = await request.post('/api/auth/login', { data: { email: E2E_ADMIN.email, password: E2E_ADMIN.password } });
+  const { accessToken } = (await login.json()) as { accessToken: string };
+  const done = await request.patch('/api/admin/assistant', { headers: { Authorization: `Bearer ${accessToken}` }, data: { haikuEnabled: on } });
+  expect(done.status()).toBe(200);
+}
+
+for (const [width, height] of [[1280, 800], [375, 812]] as const) {
+  test(`TC-F17-68 at ${width}x${height}: pick Haiku 5.5 and agree, the answer says "AI · Haiku" and the stub saw haiku, a reload keeps the choice, then the admin turns the switch off: the options are greyed and the next question carries qwen`, async ({ page, request }) => {
+    const account = await createAccount(request);
+    await haikuSwitch(request, true);
+    try {
+      await page.setViewportSize({ width, height });
+      await logIn(page, account.email);
+      await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).first().click();
+      const dialog = drawer(page);
+      const picker = dialog.getByRole('combobox', { name: 'Mô hình trả lời' });
+      await expect(picker).toBeEnabled();
+      await expect(picker).toContainText('Qwen');
+      expect(await noHorizontalScroll(page)).toBe(true);
+      await picker.click();
+      await page.getByRole('option', { name: 'Haiku 5.5' }).click();
+      const consent = page.getByRole('dialog', { name: 'Gửi tới Anthropic?' });
+      await expect(consent).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+      await consent.getByRole('button', { name: 'Đồng ý' }).click();
+      await expect(picker).toContainText('Haiku 5.5');
+      await ask(dialog, 'mô hình nào trả lời?');
+      await expect(said(dialog, 'Bạn đã chọn mô hình: haiku.')).toBeVisible(); // what the stub agent was sent
+      await expect(dialog.getByRole('log').getByText('AI · Haiku')).toBeVisible();
+      await page.reload();
+      await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).first().click();
+      await expect(drawer(page).getByRole('combobox', { name: 'Mô hình trả lời' })).toContainText('Haiku 5.5'); // the choice is the user's, not the page's
+      await expect(drawer(page).getByRole('log').getByText('AI · Haiku')).toBeVisible();
+      await haikuSwitch(request, false); // the admin turns it off
+      await page.reload();
+      await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).first().click();
+      const again = drawer(page).getByRole('combobox', { name: 'Mô hình trả lời' });
+      await expect(again).toBeEnabled();
+      await again.click();
+      await expect(page.getByRole('option', { name: /^Tự động/ })).toHaveAttribute('aria-disabled', 'true');
+      await expect(page.getByRole('option', { name: /^Haiku 5\.5/ })).toContainText('Chưa bật');
+      await page.keyboard.press('Escape');
+      await ask(drawer(page), 'mô hình nào trả lời?');
+      await expect(said(drawer(page), 'Bạn đã chọn mô hình: qwen.')).toBeVisible(); // Express sends qwen while the switch is off, whatever the user chose
+      expect(await violations(page)).toEqual([]);
+    } finally {
+      await haikuSwitch(request, false);
+    }
+  });
+}
+
+for (const [width, height, scheme] of [[1280, 800, 'light'], [375, 812, 'dark']] as const) {
+  test(`TC-F17-90 at ${width}x${height} in ${scheme}: "xin chào" in the drawer gets the friendly answer with three examples and no draft; "phở" in QuickAdd shows the chip, which opens the drawer and sends it; no axe violation`, async ({ page, request }) => {
+    const account = await createAccount(request);
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme: scheme });
+    await logIn(page, account.email);
+    const box = page.getByRole('textbox', { name: 'Thêm nhanh' });
+    await box.fill('phở');
+    const chip = page.getByRole('button', { name: CHIP });
+    await expect(chip).toBeVisible(); // a text with a letter and no number is a question now (rule 7b), so QuickAdd shows the chip
+    await box.press('Enter');
+    await expect(box).toHaveValue('phở');
+    expect(await countSaved(request, account)).toBe(0);
+    await chip.click();
+    const dialog = drawer(page);
+    await expect(dialog).toBeVisible();
+    await expect(said(dialog, 'phở')).toBeVisible(); // sent as the first message
+    await expect(dialog.getByRole('log').getByText('Để ghi chi tiêu, thêm số tiền, ví dụ: phở 45k', { exact: false }).first()).toBeVisible();
+    await ask(dialog, 'xin chào');
+    const log = dialog.getByRole('log');
+    await expect(log.getByText('Chào bạn, mình là Chi Tiêu Bot.', { exact: false }).first()).toBeVisible();
+    await expect(log.getByText('- Số dư các ví', { exact: false }).first()).toBeVisible(); // the third of three examples
+    await expect(dialog.getByRole('group', { name: 'Hỏi tiếp' }).getByRole('button')).toHaveCount(2);
+    expect(await countSaved(request, account)).toBe(0); // no draft, no transaction
+    expect(await violations(page)).toEqual([]);
+    expect(await noHorizontalScroll(page)).toBe(true);
   });
 }

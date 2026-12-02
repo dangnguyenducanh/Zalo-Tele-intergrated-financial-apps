@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { assistantAskTaken, assistantClosed } from '@/app/uiSlice';
 import { useAuth } from '@/auth/useAuth';
+import ModelPicker from './ModelPicker';
 import { ChevronDown, SendHorizontal, Trash2, X } from '@/components/icons';
 import { apiErrorMessage } from '@/features/categories/helpers';
 import { isApiError } from '@/types/api';
@@ -259,6 +260,7 @@ function Panel({ titleId, inputRef }: { titleId: string; inputRef: RefObject<HTM
 
       <Box component="form" noValidate onSubmit={(event) => event.preventDefault()} sx={{ px: 2, pt: 1.5, pb: 2, borderTop: 1, borderColor: 'divider' }}>
         <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+          <ModelPicker />
           <TextField
             label={t('input.label')}
             placeholder={t('input.placeholder')}
@@ -331,23 +333,23 @@ const bare = (source: string) => source.replace(/^(Nguồn|Source)\s*:\s*/i, '')
 
 function Answer({ turn, active, onAsk, onDeleted }: { turn: ThreadTurn; active: boolean; onAsk: (text: string) => void; onDeleted: (transactionId: string) => void }) {
   const { t } = useTranslation('assistant');
-  const ai = turn.route === 'agent'; // the local model worded it; every other route is a template
+  const ai = turn.route === 'agent'; // a model worded it (Qwen on our server, or Haiku 5.5 at Anthropic: `turn.model`); every other route is a template
   const dispatch = useAppDispatch();
   const options = turn.card?.kind === 'ask_back' ? (turn.card.options ?? []) : [];
   return (
     <Paper variant="outlined" sx={bubbleSx}>
       <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
         <Box component="span" sx={{ px: 1, border: 1, borderColor: 'divider', borderRadius: 999, fontSize: '0.6875rem', fontWeight: 600, color: ai ? 'primary.main' : 'text.secondary' }}>
-          {ai ? t('badge.ai') : t('badge.template')}
+          {ai ? t(turn.model === 'qwen' || turn.model === 'haiku' ? `badge.${turn.model}` : 'badge.ai') : t('badge.template')}
         </Box>
-        {ai && <Box component="span" sx={visuallyHidden}>{t('badge.aiDescription')}</Box>}
+        {ai && <Box component="span" sx={visuallyHidden}>{t(turn.model === 'haiku' ? 'badge.haikuDescription' : 'badge.aiDescription')}</Box>}
       </Box>
       <Typography sx={{ whiteSpace: 'pre-line' }}>{turn.text}</Typography>
       {turn.action && <ActionCard action={turn.action} onDeleted={onDeleted} />}
       {turn.facts.length > 0 && <Facts facts={turn.facts} />}
       {turn.sources.length > 0 && (
         <Typography variant="caption" component="p" sx={{ color: 'text.secondary', mt: 1 }}>
-          {t('sources', { list: turn.sources.map(bare).join('; ') })}
+          {t('sources', { list: turn.sources.map(bare).join('; '), ...(turn.lang && { lng: turn.lang }) })}
         </Typography>
       )}
       {turn.card?.kind === 'budget_tip' && (

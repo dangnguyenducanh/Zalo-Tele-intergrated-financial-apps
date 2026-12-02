@@ -3,7 +3,7 @@
 code: so_du_vi
 labelVi: Số dư ví
 labelEn: Wallet balance
-description: Số dư hiện tại của một ví hoặc của mọi ví, gồm số dư đầu cộng thu trừ chi đã xác nhận. The current balance of one wallet or of all of them.
+description: The current balance of one wallet or of all of them.
 examples:
   - "momo còn bao nhiêu?"
   - số dư các ví

@@ -7,6 +7,7 @@ type Props = {
   title: string;
   message: string;
   confirmLabel?: string;
+  cancelLabel?: string; // the safe button's words (default "Huỷ" / "Cancel"); the Anthropic dialog says "Thôi" / "Cancel"
   destructive?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -15,7 +16,7 @@ type Props = {
 // A modal yes/no question. MUI Dialog gives what a native modal <dialog> gives: the page behind is
 // inert, focus stays inside, Escape cancels and focus returns to the button that opened it.
 // Focus starts on Cancel, so pressing Enter by accident never runs a destructive action.
-export default function ConfirmDialog({ open, title, message, confirmLabel, destructive, onConfirm, onCancel }: Props) {
+export default function ConfirmDialog({ open, title, message, confirmLabel, cancelLabel, destructive, onConfirm, onCancel }: Props) {
   const { t } = useTranslation();
   const id = useId();
   return (
@@ -26,7 +27,7 @@ export default function ConfirmDialog({ open, title, message, confirmLabel, dest
       </DialogContent>
       <DialogActions>
         <Button onClick={onCancel} autoFocus>
-          {t('cancel')}
+          {cancelLabel ?? t('cancel')}
         </Button>
         <Button onClick={onConfirm} variant="contained" color={destructive ? 'error' : 'primary'}>
           {confirmLabel ?? t('confirm')}

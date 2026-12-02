@@ -1,4 +1,5 @@
-# The system prompt of each node that asks the model (docs/02 §2.11.4 "Prompts"): one text file per node and language, next to this file.
+# The system prompt of each node that asks the model (docs/02 §2.11.4 "Prompts", §2.14.1): one English text file per node, next to this file. The language of a reply is not in the file:
+# the input carries `replyLanguage` and the prompt tells the model to write in it.
 # The files hold instructions only: nothing of a user, and no figure (the digits are the [[f1]] of the wording prompt and the amount an example of decide_propose converts), so a change here is a change of wording and is run through the skill eval (docs/07 §7.9.6).
 # The files are "version 0, from code" (docs/02 §2.13.4). An admin's saved version that is active overlays its file (`use`, run by versions.py every 60 s); with nothing active, `load` returns the file, exactly as before.
 import re
@@ -16,11 +17,6 @@ class PromptInvalid(Exception):
     """A draft that cannot be saved. The message names the problem and never repeats the draft."""
 
 
-def key_of(node, language=None):
-    """"generate_answer.vi" for a node with a language, "read_receipt" for one without."""
-    return f'{node}.{language}' if language else node
-
-
 @cache
 def keys():
     """Every prompt file's key, sorted: the list the admin pages edit. The folder is read once (the files are part of the image; a trace asks for this on every model call)."""
@@ -33,11 +29,10 @@ def read_file(key):
     return (FOLDER / f'{key}.txt').read_text(encoding='utf-8').strip()
 
 
-def load(node, language=None):
-    """The prompt of `node` (decide, rewrite_question, decide_agent, decide_propose, generate_answer) in `language` (vi, en). A node with no language
-    (read_receipt, T71: the request carries none, and the labels are copied as printed) has one file, `<node>.txt`. The active saved version if there is one, else the file."""
-    key = key_of(node, language)
-    return _overlay[key][1] if key in _overlay else read_file(key)
+def load(node):
+    """The prompt of `node` (decide, rewrite_question, detect_language, generate_answer, read_receipt, ...): one English file, `<node>.txt`, for both languages. The active saved
+    version if there is one, else the file."""
+    return _overlay[node][1] if node in _overlay else read_file(node)
 
 
 def version(key):

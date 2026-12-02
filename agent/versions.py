@@ -74,6 +74,7 @@ class ConfigStore:
         """On start: the `version: 0` row of each prompt file, skill and tool, written, or replaced when its text changed (the row is unique per (kind, key, version)); never active.
         Express reads Mongo only, so this is how the pages show "from code"."""
         now = self.deps.now()
+        self.retire_prompts()
         for kind in KINDS:
             for key in self.keys(kind):
                 body = self.file_body(kind, key)
@@ -82,6 +83,11 @@ class ConfigStore:
                     continue
                 self.rows.replace_one({'kind': kind, 'key': key, 'version': 0},
                                       {'kind': kind, 'key': key, 'version': 0, 'body': body, 'active': False, 'note': None, 'authorId': None, 'createdAt': now}, upsert=True)
+
+    def retire_prompts(self):
+        """T88 (docs/02 §2.14.1): the prompt keys of before (`generate_answer.vi`, `decide.en`, ...) have no file any more. Their rows, saved versions included, stay as history: inactive, marked
+        `retired`, never loaded and never listed. Nothing is deleted, and a second start finds nothing left to change."""
+        self.rows.update_many({'kind': 'prompt', 'key': {'$nin': list(prompts.keys())}, 'retired': {'$ne': True}}, {'$set': {'active': False, 'retired': True}})
 
     # ---- the check: the code that loads the files ----
 

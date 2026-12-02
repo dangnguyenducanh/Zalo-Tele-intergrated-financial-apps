@@ -82,6 +82,7 @@
       "channel": "Kênh",
       "thread": "Cuộc trò chuyện",
       "language": "Ngôn ngữ",
+      "lang": "Ngôn ngữ trả lời",
       "kind": "Loại",
       "route": "Cách trả lời",
       "skill": "Kỹ năng",
@@ -303,7 +304,17 @@
       "noDataEver": "Chưa nhận được dữ liệu nào từ máy GPU",
       "agent_down": "Trợ lý không trả lời từ {{time}}. Hãy kiểm tra đường hầm và máy GPU."
     },
-    "healed": "Đường hầm của trợ lý đã được tự sửa lần gần nhất lúc {{time}}."
+    "healed": "Đường hầm của trợ lý đã được tự sửa lần gần nhất lúc {{time}}.",
+    "haiku": {
+      "title": "Haiku 5.5",
+      "states": {
+        "ok": "Bật",
+        "off": "Tắt",
+        "not_configured": "Chưa cấu hình"
+      },
+      "spend": "Tháng {{month}}: {{usd}} · {{input}} vào / {{output}} ra",
+      "offHelp": "Haiku đang tắt (công tắc hoặc đã hết hạn mức tháng): các câu hỏi chỉ đi tới Qwen cho tới khi bật lại hoặc sang tháng mới."
+    }
   },
   "prompts": {
     "title": "Prompt",

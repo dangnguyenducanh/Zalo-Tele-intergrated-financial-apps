@@ -36,9 +36,11 @@ def fact(id, label, display):
     return {'id': id, 'label': note(label), 'display': hide(display)}
 
 
-def to_model(*, question=None, previous=None, skills=None, tools=None, categories=None, wallets=None, facts=None):
+def to_model(*, question=None, message=None, fallback_language=None, reply_language=None, previous=None, skills=None, tools=None, categories=None, wallets=None, facts=None):
     """The user message, as JSON text. Only what is given is written.
     question    the user's words (the standalone question)
+    message     what `detect_language` reads: the user's message as typed (hidden like any free text), with `fallback_language` (vi | en), the language of the user's app
+    reply_language  vi | en: the language the text the model writes must be in (`replyLanguage`, docs/02 §2.14.1); only the nodes that write text (the wording, a rewrite) get it
     previous    {question, skill (its label), categories [names], wallets [names]}: the turn a follow-up refers to
     skills      [{code, label, description}]: what `decide` may pick from
     tools       [{name, description}]: the read tools agent mode may pick from (our own names and texts, nothing of a user)
@@ -47,6 +49,11 @@ def to_model(*, question=None, previous=None, skills=None, tools=None, categorie
     body = {}
     if question is not None:
         body['question'] = hide(question)
+    if message is not None:
+        body['message'] = hide(message)
+        body['fallbackLanguage'] = fallback_language
+    if reply_language is not None:
+        body['replyLanguage'] = reply_language
     if previous:
         body['previous'] = {'question': hide(previous['question']), 'skill': previous['skill'], 'categories': [note(name) for name in previous['categories']],
                             'wallets': [note(name) for name in previous['wallets']]}

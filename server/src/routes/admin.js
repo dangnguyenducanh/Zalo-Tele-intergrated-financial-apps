@@ -112,7 +112,9 @@ router.get('/assistant', async (req, res) => {
 });
 
 router.patch('/assistant', async (req, res) => {
-  res.json(await setAssistantSwitch(z.object({ assistantEnabled: z.boolean() }).parse(req.body).assistantEnabled));
+  // Either flag, or both; a body with neither (or one that is not a boolean) is 400. Other fields are ignored.
+  const changes = z.object({ assistantEnabled: z.boolean().optional(), haikuEnabled: z.boolean().optional() }).refine((one) => one.assistantEnabled !== undefined || one.haikuEnabled !== undefined, 'a switch to set').parse(req.body);
+  res.json(await setAssistantSwitch(changes));
 });
 
 // The assistant's traces (docs/02 §2.13): the one place an admin reads a user's questions and answers, to fix problems.

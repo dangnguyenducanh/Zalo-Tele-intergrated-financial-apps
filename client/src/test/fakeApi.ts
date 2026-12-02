@@ -15,6 +15,8 @@ export const LAN: User = {
   defaultWalletId: null,
   notify: 'off',
   assistantOn: true,
+  assistantModel: 'qwen',
+  haikuConsentAt: null,
 };
 export const PASSWORD = 'secret123';
 export const NEW_PASSWORD = 'brand-new-pass';
@@ -39,7 +41,9 @@ export const fake = {
   resetBodies: [] as unknown[], // bodies sent to POST /auth/password/reset
   notice: null as Notice | null, // what GET /notices/latest answers (the unseen proactive message), null when none
   seen: [] as string[], // ids sent to POST /notices/:id/seen
-  assistant: { assistantEnabled: true, envEnabled: true }, // what GET /admin/assistant answers: the runtime switch, and ASSISTANT_ENABLED beside it
+  assistant: { assistantEnabled: true, haikuEnabled: false, envEnabled: true } as { assistantEnabled: boolean; haikuEnabled: boolean; envEnabled: boolean }, // what GET /admin/assistant answers: the runtime switches, and ASSISTANT_ENABLED beside them
+  haiku: 'ok' as 'ok' | 'off' | 'not_configured', // what GET /assistant/models says about Haiku 5.5 (T89)
+  modelsFail: false, // true: GET /assistant/models answers 500
   assistantPatches: [] as unknown[], // bodies sent to PATCH /admin/assistant
 };
 
@@ -59,8 +63,10 @@ export function resetFake(account: User | null = LAN, loggedIn = false) {
   fake.resetBodies = [];
   fake.notice = null;
   fake.seen = [];
-  fake.assistant = { assistantEnabled: true, envEnabled: true };
+  fake.assistant = { assistantEnabled: true, haikuEnabled: false, envEnabled: true };
   fake.assistantPatches = [];
+  fake.haiku = 'ok';
+  fake.modelsFail = false;
 }
 
 const fail = (status: number, code: string, details?: unknown) => HttpResponse.json({ error: { code, message: code, details } }, { status });
@@ -139,16 +145,18 @@ export const server = setupServer(
   }),
   http.get('*/api/admin/assistant', () => HttpResponse.json(fake.assistant)),
   http.patch('*/api/admin/assistant', async ({ request }) => {
-    const body = (await request.json()) as { assistantEnabled: boolean };
+    const body = (await request.json()) as { assistantEnabled?: boolean; haikuEnabled?: boolean };
     fake.assistantPatches.push(body);
-    fake.assistant = { ...fake.assistant, assistantEnabled: body.assistantEnabled };
+    fake.assistant = { ...fake.assistant, ...body };
     return HttpResponse.json(fake.assistant);
   }),
+  http.get('*/api/assistant/models', () => (fake.modelsFail ? fail(500, 'INTERNAL') : HttpResponse.json({ assistantModel: fake.account?.assistantModel ?? 'qwen', haiku: fake.haiku }))),
   http.patch('*/api/users/me', async ({ request }) => {
     if (request.headers.get('Authorization') !== 'Bearer access-1' || !fake.account) return fail(401, 'UNAUTHENTICATED');
     const body = (await request.json()) as Partial<User>;
     fake.patches.push(body);
-    fake.account = { ...fake.account, ...body };
+    if (body.assistantModel && body.assistantModel !== 'qwen' && fake.haiku !== 'ok') return fail(409, 'MODEL_UNAVAILABLE'); // docs/04 §4.4: nothing changes
+    fake.account = { ...fake.account, ...body, ...(body.assistantModel && body.assistantModel !== 'qwen' && !fake.account.haikuConsentAt ? { haikuConsentAt: '2026-12-02T05:00:00.000Z' } : {}) };
     return HttpResponse.json({ user: fake.account });
   }),
 );

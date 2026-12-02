@@ -19,7 +19,7 @@ const isHoiCommand = (text) => normalize(/^\/([\p{L}\p{M}\p{N}_]+)(?:@\w+)?(?:\s
 const question = (rule) => ({ answer: 'question', rule });
 const capture = (rule) => ({ answer: 'capture', rule });
 
-// → { answer: 'question' | 'capture', rule: '1' … '8' | '1b' | '5b' }, the rule that decided it. `followUp`: an assistant answer
+// → { answer: 'question' | 'capture', rule: '1' … '8' | '1b' | '5b' | '7b' }, the rule that decided it. `followUp`: an assistant answer
 // went to this chat in the last 10 minutes (always true in the web drawer); chat and the web quick add pass false until the
 // follow-up exists (T50).
 export function classifyWithRule(text, { followUp = false } = {}) {
@@ -46,6 +46,9 @@ export function classifyWithRule(text, { followUp = false } = {}) {
   if (weak && !numberLeft) return question('6');
 
   if (followUp) return question('7'); // a bare number is no amount in a follow-up, so nothing else is left but a question
+  // Rule 7b (docs/02 §2.14.3, T90): a single line with no number at all (not even a bare one, after the time phrases and counts of rule 5 are out) and a letter is not money: "xin chào", "cảm ơn nhé",
+  // "làm sao để tiết kiệm", "phở" alone. It goes to the assistant like any question, which answers (small talk, or "add an amount, e.g. phở 45k"), instead of the help text of rule 8.
+  if (!numberLeft && /\p{L}/u.test(rest)) return question('7b'); // a letter in what is left after the time phrases and counts are out ("năm 2025" leaves none: still a capture)
   return capture('8'); // a bare number is still guessed as thousands; no amount at all gives the help text
 }
 

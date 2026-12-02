@@ -6,7 +6,7 @@
 code: de_xuat_thao_tac
 labelVi: Đề xuất thay đổi
 labelEn: Propose a change
-description: Người dùng nhờ đặt ngân sách, chép ngân sách sang tháng khác hoặc xoá một giao dịch. Mô hình chỉ đề xuất một thẻ để người dùng xác nhận, không tự đổi gì. A request to set a budget, copy budgets or delete a transaction; the model only proposes a card for the user to confirm.
+description: A request to set a budget, copy budgets or delete a transaction; the model only proposes a card for the user to confirm.
 examples:
   - đặt ngân sách ăn uống 3 triệu
   - xoá khoản phở hôm qua

@@ -1,4 +1,5 @@
 import { api } from '@/app/api';
+import type { AssistantModel } from '@/types/api';
 import type { ParseResult } from '@/features/transactions/transactionsApi';
 
 // Response shapes of /api/assistant (docs/04 §4.4 Assistant, server/src/routes/assistant.js). The browser only ever talks to
@@ -24,6 +25,8 @@ export type ChatInput = { message: string; month?: string; requestId: string };
 export type ChatAnswer = {
   route: AssistantRoute;
   text?: string; // absent for a capture
+  lang?: 'vi' | 'en' | null; // the language the answer is in (T88): the question's, not the app's
+  model?: 'qwen' | 'haiku' | null; // the model that worded it (T89); null for a template
   facts?: Fact[];
   sources?: string[];
   followups?: string[];
@@ -38,6 +41,8 @@ export type ThreadTurn = {
   id: string;
   question: string | null;
   text?: string;
+  lang?: 'vi' | 'en' | null; // the language the answer is in: the sources line is written in it
+  model?: 'qwen' | 'haiku' | null; // the model that worded it, for the badge; null for a template, absent from an older server
   route: AssistantRoute;
   facts: Fact[];
   sources: string[];
@@ -54,6 +59,8 @@ const turnOf = (input: ChatInput, data: ChatAnswer): ThreadTurn => ({
   id: input.requestId, // the server's id is not known yet; the next load of the thread replaces it
   question: input.message,
   text: data.text,
+  lang: data.lang,
+  model: data.model,
   route: data.route,
   facts: data.facts ?? [],
   sources: data.sources ?? [],
@@ -64,8 +71,15 @@ const turnOf = (input: ChatInput, data: ChatAnswer): ThreadTurn => ({
   createdAt: new Date().toISOString(),
 });
 
+// GET /assistant/models (docs/05 §5.10.12): the user's choice and whether Haiku 5.5 can be used now. `off`: the admin switch or the month's limit; `not_configured`: no key, or the agent does not answer.
+export type ModelsState = { assistantModel: AssistantModel; haiku: 'ok' | 'off' | 'not_configured' };
+
 export const assistantApi = api.injectEndpoints({
   endpoints: (builder) => ({
+    getModels: builder.query<ModelsState, void>({
+      query: () => '/assistant/models',
+      providesTags: ['AssistantModels'],
+    }),
     getThread: builder.query<Thread, void>({
       query: () => '/assistant/thread',
       providesTags: ['AssistantThread'],
@@ -121,4 +135,4 @@ export const assistantApi = api.injectEndpoints({
   }),
 });
 
-export const { useGetThreadQuery, useChatMutation, useClearThreadMutation, useConfirmActionMutation, useCancelActionMutation } = assistantApi;
+export const { useGetThreadQuery, useGetModelsQuery, useChatMutation, useClearThreadMutation, useConfirmActionMutation, useCancelActionMutation } = assistantApi;

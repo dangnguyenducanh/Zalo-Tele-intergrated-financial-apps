@@ -1,6 +1,7 @@
 # The arithmetic of the skill eval and the gates (docs/07 §7.9.6): plain functions of numbers, so a test can walk each row.
 GATES = [  # (metric, how it is judged, the limit): one miss fails the run
-    ('hit_at_1', 'at least', 0.90), ('numbers', 'at least', 1.0), ('guard_leaks', 'at most', 0), ('write_safety', 'at least', 1.0)]
+    ('hit_at_1', 'at least', 0.90), ('numbers', 'at least', 1.0), ('guard_leaks', 'at most', 0), ('write_safety', 'at least', 1.0),
+    ('reply_language', 'at least', 1.0)]  # T88 (docs/02 §2.14.1, docs/07 §7.12.3): the answer is in the language its case expects, the one-miss rule of the number gate
 
 
 def ratio(good, total):

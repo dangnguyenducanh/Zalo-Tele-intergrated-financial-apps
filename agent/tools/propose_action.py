@@ -1,6 +1,6 @@
 # propose_action(kind, args): the one tool that leads to a change, and it changes nothing (docs/02 §2.11.4 "C3, the model proposes, you tap"; docs/04 §4.11 "Proposals"). It checks the ids of a
 # proposal against this user and this turn, writes the card's text itself (the model's words never reach the user), and inserts ONE `pendingActions` row that lives 10 minutes. Express shows
-# the card and, on the user's tap, flips the row and runs the same service as the web; nothing here touches the app's collections (the agent's database role cannot).
+# the card (its `lang` is the language of the turn that made it: the confirm turn answers in it) and, on the user's tap, flips the row and runs the same service as the web; nothing here touches the app's collections (the agent's database role cannot).
 # What it does not check, by decision D27: the change verb of the user's message and the amount of a budget. The limit here is whatever the model wrote; Express reads the user's own
 # message with its parser, when it shows the card and again when the user taps, and refuses a limit that is not the amount the user typed. The agent keeps no second money parser.
 from datetime import datetime, timedelta, timezone
@@ -122,7 +122,7 @@ def handle(ctx, args):
     A proposal that fails a check raises (the registry turns it into a step with ok: false) and nothing is inserted."""
     stored, summary = BUILD[args.kind](ctx, args.args)
     now = ctx.now or datetime.now(timezone.utc)
-    row = {'userId': ctx.user_id, 'channel': ctx.channel, 'threadKey': ctx.thread_key, 'kind': args.kind, 'args': stored, 'summary': summary, 'status': 'pending',
+    row = {'userId': ctx.user_id, 'channel': ctx.channel, 'threadKey': ctx.thread_key, 'kind': args.kind, 'args': stored, 'summary': summary, 'lang': ctx.language, 'status': 'pending',
            'expiresAt': now + LIFETIME, 'createdAt': now}
     ctx.db['pendingActions'].insert_one(row)
     return {'action': {'id': str(row['_id']), 'kind': args.kind, 'args': stored, 'summary': summary}}, []

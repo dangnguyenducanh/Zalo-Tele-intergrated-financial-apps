@@ -6,6 +6,8 @@
 # the other list. Then:
 #   direct  an exact trigger, else one skill whose own words are in the question (an anchored skill: "ngân sách", "tổng kết tuần"), else a decisive
 #           pair (a question phrase and a linked entity), or a first place at least GAP ahead
+#           (small talk, the one agent-mode skill that is searched, is not anchored: its words find it only when it is the whole text, when one of them is an advice phrase ("lời khuyên chi tiêu":
+#           the rules' words in it are then no vote), or when no pipeline skill has words in the question)
 #   none    no word matches and the best cosine is under MIN_COSINE
 #   choose  anything else: the top 3, and the model (T63) or an ask-back picks
 import re
@@ -35,6 +37,19 @@ def asks_for_change(text):
     """True when the user's own words hold a change verb as a whole word (punctuation around it is ignored)."""
     words = {word.strip('.,;:!?"\'()[]') for word in unicodedata.normalize('NFC', str(text or '')).lower().split()}
     return bool(words & (CHANGE_VERBS | PLAIN_CHANGE_VERBS))
+
+
+ADVICE = ('tiet kiem', 'nen chi', 'loi khuyen', 'giam chi', 'chi it', 'cach tiet', 'save', 'saving', 'advice', 'tips', 'cut back', 'reduce')  # whole words and phrases, folded
+
+
+def asks_for_advice(text):
+    """True when the words ask for spending or saving advice ("làm sao để tiết kiệm?", "how can I save on food?") rather than greet: tro_chuyen then reads the user's own figures first, and with the model off
+    answers that advice needs the AI model. A greeting runs no tool, so it never gets here."""
+    folded = fold(find_period(words_of(text)).rest)
+    return any(f' {phrase} ' in folded for phrase in ADVICE)
+
+
+HELLO_LOOKALIKE = re.compile(r'(?<!\w)ch[áảãạ]o(?!\w)')  # "cháo" (congee), "chảo" (pan): folded without accents they are "chao", the greeting "chào", so small talk reads them as typed ("chào" and "chao" are not touched)
 
 
 LATEST = ('cuoi cung', 'gan nhat', 'moi nhat', 'latest', 'most recent', 'newest', 'last one', 'last expense', 'last transaction')  # "xoá khoản chi cuối cùng": the newest row
@@ -94,7 +109,16 @@ def ranking(text, entities, skills, vectors, query, language='vi'):
     embedding (None: only the words count). A skill `scored` when a word matched it or its vector is in the semantic list; only those are in `skills`. Nothing here decides
     differently from rank(): this is the one computation, and rank() is its first two answers."""
     folded, kinds = fold(text), {entity['kind'] for entity in entities}
-    found = {code: match_of(skill, folded, kinds) for code, skill in skills.items()}
+    spoken = fold(HELLO_LOOKALIKE.sub(' ', unicodedata.normalize('NFC', str(text or '')).lower()))  # what small talk reads: a bare "cháo" is no "chào"
+    found = {code: match_of(skill, spoken if skill.mode == 'agent' else folded, kinds) for code, skill in skills.items()}
+    # Small talk's words are everyday words ("chào", "hello", "cháo" folded): next to the words of a skill the rules answer they are no vote, so "chào bạn, tháng này tôi chi bao nhiêu?" and
+    # "tiền cháo tuần này bao nhiêu" are the question about figures; the whole text as a trigger still is the greeting. An advice phrase is the question itself, and it holds words the rules own
+    # ("lời khuyên chi tiêu" holds "chi tiêu"), so next to one of those it is the rules' words that are no vote.
+    rules = [code for code, skill in skills.items() if skill.mode == 'pipeline' and found[code].words]
+    for code, skill in skills.items():
+        if rules and skill.mode == 'agent' and not found[code].exact:
+            for silent in rules if any(asks_for_advice(trigger) for trigger in found[code].found) else [code]:
+                found[silent] = Match(found=found[silent].found)  # the trace still shows the words that were there
     lexical = sorted((code for code in skills if found[code].words), key=lambda code: (-found[code].decisive, -found[code].words, code))
     close = {code: cosine(query, vectors[code]) for code in skills if query is not None and code in vectors}
     semantic = sorted(close, key=lambda code: (-close[code], code))

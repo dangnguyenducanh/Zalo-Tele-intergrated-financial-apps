@@ -10,7 +10,7 @@ import { messagesFor } from '../bot/core.js';
 import { requireAuth } from '../middleware/auth.js';
 import { AgentTurn } from '../models/AgentTurn.js';
 import { User } from '../models/User.js';
-import { agentConfigured, modelOn } from '../services/agent.js';
+import { agentConfigured, haikuState, modelOn } from '../services/agent.js';
 import { cancelAction, cardOf, cardsFor, chatTurn, confirmAction, isKnownCard } from '../services/pendingActions.js';
 import { previewTransactions } from '../services/transactions.js';
 import { dayRange } from '../utils/vnTime.js';
@@ -57,6 +57,10 @@ async function askBackLapsed(userId) {
   return Boolean(row) && row.askBack.expiresAt.getTime() <= now;
 }
 
+// The model that worded an answer, for the badge (docs/02 §2.14.2): the row's `provider` (local → qwen, anthropic → haiku), null for a template answer and for a row from before the field.
+const MODEL_OF = { local: 'qwen', anthropic: 'haiku' };
+const modelOf = (row) => (row?.route === 'agent' || row?.route === 'fallback' ? (MODEL_OF[row.provider] ?? null) : null);
+
 const idParam = z.object({ id: z.string().regex(/^[0-9a-f]{24}$/i, 'must be an id') });
 
 // `cards`: the pendingActions rows of the thread's proposals (id → row). A turn that made a card carries it with its state; one Express refused (its row is
@@ -69,6 +73,8 @@ const toTurn = (row, cards, m) => {
     question: row.question ?? null,
     text: card?.refused ? m.proposalRefused : row.answer,
     route: row.route,
+    model: modelOf(row),
+    lang: row.lang ?? null, // the language the answer is in (docs/02 §2.14.1), so the drawer writes the sources line in it; null on a row from before the field
     facts: row.facts ?? [],
     sources: row.sources ?? [],
     followups: row.followups ?? [],
@@ -96,15 +102,24 @@ router.post('/chat', async (req, res) => {
   if (!agentConfigured()) return reply({ route: 'off', text: messagesFor(language).help, facts: [], sources: [], followups: [] });
 
   const answer = await chatTurn({ userId, ...WEB, requestId, text: message, language, month: period });
+  const row = await AgentTurn.findOne({ userId, ...WEB, requestId }, 'provider route').lean(); // the agent wrote it with the answer: the model that worded it
   return reply({
     route: answer.route,
     text: answer.text,
+    model: modelOf(row),
+    lang: answer.lang ?? null,
     facts: answer.facts ?? [],
     sources: answer.sources ?? [],
     followups: answer.followups ?? [],
     ...(answer.card && { card: answer.card }),
     ...(answer.action && { action: answer.action }), // a confirm card, already checked against the user's own words
   });
+});
+
+// The picker's data (docs/02 §2.14.2): the user's choice, and whether Haiku 5.5 can be used now (ok | off | not_configured: the admin switch and the month's limit, a key and a live agent).
+router.get('/models', async (req, res) => {
+  const [user, haiku] = await Promise.all([User.findById(req.user.id).select('assistantModel').lean(), haikuState()]);
+  res.json({ assistantModel: user?.assistantModel ?? 'qwen', haiku });
 });
 
 router.get('/thread', async (req, res) => {

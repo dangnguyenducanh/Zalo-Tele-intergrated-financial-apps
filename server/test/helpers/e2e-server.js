@@ -16,6 +16,8 @@ delete process.env.GMAIL_APP_PASSWORD;
 // The agent service is a stub here (bot-api-stub.js) on a made-up host, whatever the shell or a copied server/.env holds.
 process.env.AGENT_URL = AGENT_URL;
 process.env.AGENT_SECRET = AGENT_SECRET;
+// The model gate is open here (T89): the model picker (docs/05 §5.10.12) is only offered, and `assistantModel` only sent, to a user whose model gate is open. The stub agent is the "model".
+process.env.ASSISTANT_ENABLED = 'true';
 
 if (!process.env.MONGODB_URI) {
   const mongod = await MongoMemoryServer.create(); // may download the MongoDB binary, so it runs before the stub

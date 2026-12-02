@@ -3,7 +3,7 @@
 code: top_khoan_chi
 labelVi: Khoản chi lớn nhất
 labelEn: Biggest expenses
-description: Các khoản chi lớn nhất trong một kỳ, xếp theo số tiền, từ các giao dịch đã xác nhận. The biggest expenses of a period, by amount.
+description: The biggest expenses of a period, by amount.
 examples:
   - 5 khoản chi lớn nhất tuần trước
   - top 3 khoản chi lớn nhất tháng này

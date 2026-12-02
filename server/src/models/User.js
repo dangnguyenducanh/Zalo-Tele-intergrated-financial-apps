@@ -18,6 +18,11 @@ const userSchema = new mongoose.Schema(
     // The "Trợ lý" switch in Settings (docs/02 §2.11.5): off, the local model never runs for this user's questions; pipeline skills and templates still answer.
     // A row saved before the field existed has none: services/agent.js reads a missing value as on.
     assistantOn: { type: Boolean, default: true },
+    // The model that answers a model call of this user's turns and reads their receipt photos (docs/02 §2.14.2): qwen (our GPU only, the default), auto (Qwen first, Claude Haiku 5.5
+    // when it fails) or haiku (Haiku first). A user saved before the field counts as qwen. auto and haiku are saved only while Haiku is available (409 MODEL_UNAVAILABLE).
+    assistantModel: { type: String, enum: ['qwen', 'auto', 'haiku'], default: 'qwen' },
+    // When the user first chose auto or haiku, after the dialog that says their question, figures and receipt photos go to Anthropic (docs/02 §2.14.2). Set once, never moved.
+    haikuConsentAt: { type: Date, default: null },
     // When every session was last revoked (theft or admin lock). A refresh that was already under way checks it (BUG-006).
     sessionsRevokedAt: { type: Date, default: null },
   },

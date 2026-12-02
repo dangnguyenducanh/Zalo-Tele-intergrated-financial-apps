@@ -39,7 +39,7 @@ def test_turn_needs_the_bearer_secret_and_a_valid_body(turn_app, user, auth, age
     assert client.post('/v1/turn', content='not json', headers=auth | {'Content-Type': 'application/json'}).status_code == 422
     assert agent_db['agentTurns'].count_documents({}) == 0
     ok = client.post('/v1/turn', json=body | {'month': '2026-10', 'allowLlm': True}, headers=auth)  # month and allowLlm are accepted
-    assert ok.status_code == 200 and set(ok.json()) == {'route', 'text', 'facts', 'sources', 'followups', 'steps', 'timingsMs'}
+    assert ok.status_code == 200 and set(ok.json()) == {'route', 'text', 'lang', 'facts', 'sources', 'followups', 'steps', 'timingsMs'}
 
 
 def test_the_same_request_id_twice_is_one_row_and_a_409(turn_app, user, auth, agent_db, monkeypatch):
@@ -75,12 +75,12 @@ def test_the_same_request_id_twice_is_one_row_and_a_409(turn_app, user, auth, ag
 def test_a_crash_leaves_no_row_that_would_turn_the_redelivery_into_a_duplicate(turn_app, user, auth, agent_db, monkeypatch):
     """TC-F14-47 When a node raises, the caller gets 500 INTERNAL with no detail, the half-written row is removed, and the same requestId can be sent again"""
     client = TestClient(turn_app())
-    monkeypatch.setattr(graph.texts, 'help_text', lambda *args: 1 / 0)
-    crashed = client.post('/v1/turn', json=turn_body(user, requestId='crash', text='xin chào'), headers=auth)
+    monkeypatch.setattr(graph.texts, 'help_text', lambda *args: 1 / 0)  # T90: a greeting is small talk and never reaches the help text, so the text is one nothing fits
+    crashed = client.post('/v1/turn', json=turn_body(user, requestId='crash', text='cho mình xem tình hình chung nhé'), headers=auth)
     assert (crashed.status_code, crashed.json()['error']['code']) == (500, 'INTERNAL') and 'ZeroDivision' not in crashed.text
     assert agent_db['agentTurns'].count_documents({'requestId': 'crash'}) == 0
     monkeypatch.undo()
-    assert client.post('/v1/turn', json=turn_body(user, requestId='crash', text='xin chào'), headers=auth).status_code == 200
+    assert client.post('/v1/turn', json=turn_body(user, requestId='crash', text='cho mình xem tình hình chung nhé'), headers=auth).status_code == 200
 
 
 def test_a_full_queue_answers_agent_busy_at_once_and_writes_nothing(turn_app, user, auth, agent_db, monkeypatch):
@@ -120,7 +120,7 @@ DONE, DECLINED = {'status': 'done', 'summary': 's'}, {'status': 'cancelled'}
     ({'blocked': 'capped', 'trigger': 'chat'}, 'generate_answer'),
     ({'blocked': 'too_long', 'trigger': 'chat'}, 'generate_answer'),
     ({'blocked': 'empty', 'trigger': 'chat'}, 'generate_answer'),
-    ({'blocked': None, 'trigger': 'chat'}, 'rewrite_question'),
+    ({'blocked': None, 'trigger': 'chat'}, 'detect_language'),
     ({'blocked': None, 'trigger': 'schedule'}, 'decide'),
     ({'blocked': None, 'trigger': 'event'}, 'decide'),
     ({'blocked': None, 'trigger': 'confirm', 'pendingAction': DONE}, 'act'),
@@ -128,7 +128,7 @@ DONE, DECLINED = {'status': 'done', 'summary': 's'}, {'status': 'cancelled'}
     ({'blocked': None, 'trigger': 'confirm', 'pendingAction': None}, 'generate_answer'),
 ])
 def test_route_after_context(state, expected):
-    """TC-F14-49 A blocked turn goes to the answer, chat to rewrite_question, schedule and event to decide, a confirm on a done action to act and on any other to the answer"""
+    """TC-F14-49 A blocked turn goes to the answer, chat to detect_language (then rewrite_question), schedule and event to decide, a confirm on a done action to act and on any other to the answer"""
     assert graph.route_after_context(state) == expected
 
 
