@@ -93,6 +93,14 @@ export function cannedAnswer(text) {
       sources: ['Giao dịch đã xác nhận trong tháng này'],
       followups: ['Còn tháng trước?'],
     });
+  if (question === 'how much did i spend on food this month?')
+    return rules({
+      text: 'You spent ₫45,000 on food this month.',
+      lang: 'en', // the question's language, which the real agent's detect_language names (docs/02 §2.14.1): the app's own text stays as the user set it
+      facts: [{ id: 'f1', label: 'Food this month', display: '₫45,000' }],
+      sources: ['Confirmed transactions this month'],
+      followups: ['And last month?'],
+    });
   if (question === 'tổng kết tuần')
     return { route: 'agent', text: 'Tuần này bạn chi ít hơn tuần trước.', facts: [], sources: ['So sánh cùng kỳ'], followups: [], card: null };
   if (question === 'chi tiêu' || question === 'chi tiêu hết hạn') {
@@ -197,6 +205,7 @@ async function answerTurn({ request }) {
     question: body.text,
     answer: answer.text,
     route: answer.route,
+    lang: answer.lang ?? 'vi',
     facts: answer.facts,
     sources: answer.sources,
     followups: answer.followups,
@@ -207,7 +216,7 @@ async function answerTurn({ request }) {
   });
   await writeTrace(body, answer, proposal ? { actionId: card._id } : {});
   console.info('[bot-api-stub] agent turn answered'); // never the question
-  return HttpResponse.json({ ...answer, steps: [], timingsMs: [] });
+  return HttpResponse.json({ lang: 'vi', ...answer, steps: [], timingsMs: [] });
 }
 
 // ---- The agent's versioned config (docs/02 §2.13.4, docs/07 §7.11.2 TC-F16-67) ----

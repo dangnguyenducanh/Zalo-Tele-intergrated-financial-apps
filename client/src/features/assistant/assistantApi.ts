@@ -24,6 +24,7 @@ export type ChatInput = { message: string; month?: string; requestId: string };
 export type ChatAnswer = {
   route: AssistantRoute;
   text?: string; // absent for a capture
+  lang?: 'vi' | 'en' | null; // the language the answer is in (T88): the question's, not the app's
   facts?: Fact[];
   sources?: string[];
   followups?: string[];
@@ -38,6 +39,7 @@ export type ThreadTurn = {
   id: string;
   question: string | null;
   text?: string;
+  lang?: 'vi' | 'en' | null; // the language the answer is in: the sources line is written in it
   route: AssistantRoute;
   facts: Fact[];
   sources: string[];
@@ -54,6 +56,7 @@ const turnOf = (input: ChatInput, data: ChatAnswer): ThreadTurn => ({
   id: input.requestId, // the server's id is not known yet; the next load of the thread replaces it
   question: input.message,
   text: data.text,
+  lang: data.lang,
   route: data.route,
   facts: data.facts ?? [],
   sources: data.sources ?? [],

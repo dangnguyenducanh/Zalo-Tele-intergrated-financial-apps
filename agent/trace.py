@@ -26,7 +26,8 @@ DATA_URL = re.compile(r'data:([\w.+/-]+);base64,([A-Za-z0-9+/=\s]*)', re.S)
 READS = {
     'ingress': ('userId', 'trigger', 'channel', 'threadKey', 'requestId', 'text', 'skill', 'actionId', 'platform', 'fileRef'),
     'load_context': ('userId', 'trigger', 'channel', 'threadKey', 'actionId', 'language'),
-    'rewrite_question': ('text', 'skill', 'language', 'history', 'allowLlm'),
+    'detect_language': ('text', 'skill', 'language', 'allowLlm'),
+    'rewrite_question': ('text', 'skill', 'language', 'lang', 'history', 'allowLlm'),
     'recall_memory': ('standalone', 'skill', 'reply'),
     'find_skills': ('standalone', 'entities', 'ties', 'periodNamed', 'allowLlm'),
     'decide': ('skill', 'skillCode', 'retrieval', 'candidates', 'agent', 'round', 'toolCalls', 'period', 'periodNamed', 'entities', 'trigger', 'event'),
@@ -227,7 +228,7 @@ class Trace:
         action = state.get('action') or {}
         action_id = ObjectId(action['id']) if action.get('id') else state.get('actionId') or self.action_id
         row = {'turnId': self.turn_id, 'requestId': self.request_id, 'kind': self.kind, 'trigger': self.trigger, 'userId': self.user_id, 'channel': self.channel,
-               'threadKey': self.thread_key, 'language': self.language, 'route': 'model' if done else 'rules', 'skillCode': state.get('skillCode'),
+               'threadKey': self.thread_key, 'language': self.language, 'lang': state.get('lang') if self.kind == 'turn' else None, 'route': 'model' if done else 'rules', 'skillCode': state.get('skillCode'),
                'retrieval': state.get('retrieval') if self.kind == 'turn' else None, 'model': self.model,
                'promptTokens': sum(call.get('promptTokens', 0) for call in self.calls), 'completionTokens': sum(call.get('completionTokens', 0) for call in self.calls),
                'ms': round((self.clock() - self.t0) * 1000), 'status': status, 'reason': reason, 'degraded': clean(self.degraded), 'configVersions': self.config_versions(state),

@@ -31,7 +31,7 @@ CLEAN = {'merchant': 'Highlands Coffee', 'address': None, 'date': '25/11/2026', 
 LINES = [('Tổng cộng', 100_000), ('Tiền khách đưa', 200_000), ('Tiền thừa', 100_000)]
 CHOOSE = 'số dư tháng này tiêu bao nhiêu'  # two skills fit, none decides: the model picks (docs/07 §7.9.3)
 PICK = {'skill': 'so_du_vi', 'categoryIds': [], 'walletIds': [], 'period': 'unspecified'}
-STEPS = ['ingress', 'load_context', 'rewrite_question', 'recall_memory', 'find_skills', 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
+STEPS = ['ingress', 'load_context', 'detect_language', 'rewrite_question', 'recall_memory', 'find_skills', 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
 
 
 class Clock:
@@ -217,7 +217,7 @@ def test_a_part_that_failed_while_the_request_still_answered_is_degraded_and_the
     assert body['card']['kind'] == 'ask_back'  # the model timed out and the turn asked back by rules
     row = trace_of(agent_db, 'degraded-1')
     assert (row['status'], row['reason']) == ('ok', None)
-    assert row['degraded'] == [{'node': 'decide', 'reason': 'ModelFailed: timeout'}]
+    assert row['degraded'] == [{'node': 'detect_language', 'reason': 'ModelFailed: timeout'}, {'node': 'decide', 'reason': 'ModelFailed: timeout'}]  # T88: the language call fails first
     assert (span_of(row, 'decide')['status'], span_of(row, 'decide')['error']) == ('degraded', 'ModelFailed: timeout')
     assert span_of(row, 'ingress')['status'] == 'ok'
     assert row['route'] == 'rules' and row['model'] is None and (row['promptTokens'], row['completionTokens']) == (0, 0)  # nothing the model said was used
@@ -349,8 +349,8 @@ def test_a_turn_that_used_the_model_has_the_prompt_and_the_raw_answer_on_that_no
     [call] = decide['prompt']
     assert call['schema'] == 'choose' and json.loads(call['raw']) == PICK and [m['role'] for m in call['messages']] == ['system', 'user']
     assert 'số dư tháng này' in call['messages'][1]['content']  # the question, as the model got it
-    assert [name for name in ('prompt' in span and span['node'] for span in row['spans']) if name] == ['decide']
-    assert (row['route'], row['model'], row['promptTokens'], row['completionTokens'], row['skillCode'], row['retrieval']) == ('model', MODEL, 120, 18, 'so_du_vi', 'choose')
+    assert [name for name in ('prompt' in span and span['node'] for span in row['spans']) if name] == ['detect_language', 'decide']  # T88: the language call is a model call too
+    assert (row['route'], row['model'], row['promptTokens'], row['completionTokens'], row['skillCode'], row['retrieval']) == ('model', MODEL, 240, 36, 'so_du_vi', 'choose')
 
     desk.vllm.requests.clear()
     rules = ask(desk.client, desk.auth, desk.user, text='tháng này thu bao nhiêu?', requestId='rules-1', allowLlm=False).json()

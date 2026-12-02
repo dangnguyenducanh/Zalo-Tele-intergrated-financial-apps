@@ -230,7 +230,7 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
                 deps.db['agentTurns'].delete_one({'userId': ObjectId(body.userId), 'requestId': body.requestId, 'answer': None})
             record(trace, status='INTERNAL', reason=type(crash).__name__, response={'error': {'code': 'INTERNAL', 'message': 'Internal server error'}})
             raise
-        reply = {'route': state['route'], 'text': state['answer'], 'facts': state['facts'], 'sources': state['sources'],
+        reply = {'route': state['route'], 'text': state['answer'], 'lang': state['lang'], 'facts': state['facts'], 'sources': state['sources'],
                  'followups': state['followups'], 'steps': state['steps'], 'timingsMs': state['timingsMs']}
         reply |= {key: state[key] for key in ('action', 'card') if state[key]}
         record(trace, response=reply, state=state)

@@ -17,6 +17,7 @@ const agentTurnSchema = new mongoose.Schema(
     question: String,
     answer: String, // null until the agent has finished the turn
     route: String,
+    lang: String, // vi | en: the language the turn answered in (docs/02 §2.14.1); null on a row written before the field. The agent writes it; Express only reads it
     facts: [Mixed],
     sources: [String],
     followups: [String],

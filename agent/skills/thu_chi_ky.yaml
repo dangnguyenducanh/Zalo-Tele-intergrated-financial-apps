@@ -3,7 +3,7 @@
 code: thu_chi_ky
 labelVi: Thu chi theo kỳ
 labelEn: Income and spending for a period
-description: Tổng thu, tổng chi và còn lại của một kỳ (ngày, tuần, tháng, năm) từ các giao dịch đã xác nhận. Income, spending and what is left for a period.
+description: Income, spending and what is left for a period.
 examples:
   - "hôm nay tiêu bao nhiêu?"
   - tháng 10 thu bao nhiêu

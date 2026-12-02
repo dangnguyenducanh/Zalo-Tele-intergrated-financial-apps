@@ -347,7 +347,7 @@ function Answer({ turn, active, onAsk, onDeleted }: { turn: ThreadTurn; active: 
       {turn.facts.length > 0 && <Facts facts={turn.facts} />}
       {turn.sources.length > 0 && (
         <Typography variant="caption" component="p" sx={{ color: 'text.secondary', mt: 1 }}>
-          {t('sources', { list: turn.sources.map(bare).join('; ') })}
+          {t('sources', { list: turn.sources.map(bare).join('; '), ...(turn.lang && { lng: turn.lang }) })}
         </Typography>
       )}
       {turn.card?.kind === 'budget_tip' && (

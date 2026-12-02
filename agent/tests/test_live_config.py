@@ -9,13 +9,13 @@ import uuid
 import pytest
 
 LIVE = pytest.mark.skipif(not os.environ.get('GPU_HOST_LIVE'), reason='TC-F16-68 needs the real agent, vLLM and bge-m3 on the GPU host: set GPU_HOST_LIVE=1 there (docs/07 §7.11.2)')
-KEY = 'generate_answer.vi'
+KEY = 'generate_answer'
 QUESTIONS = ['cho mình biết tình hình chi tiêu tháng này và vài lời khuyên', 'so sánh chi tiêu tháng này với tháng trước giúp mình']  # nothing in the skills fits: agent mode, where the model words the facts
 
 
 @LIVE
 def test_live_an_edited_prompt_is_used_within_a_minute_and_a_roll_back_puts_the_file_back(monkeypatch):
-    """TC-F16-68 Real agent and model: edit generate_answer.vi, ask, the trace shows prompt:generate_answer.vi: 1 within 60 s and the answer still passes the guard; roll back, the next trace shows 0"""
+    """TC-F16-68 Real agent and model: edit generate_answer, ask, the trace shows prompt:generate_answer: 1 within 60 s and the answer still passes the guard; roll back, the next trace shows 0"""
     import httpx
     from pymongo import MongoClient
 

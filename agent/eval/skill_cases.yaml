@@ -566,3 +566,102 @@ cases:
       rewrite: {method: rule, wallets: [MoMo]}
       retrieval: {skill: so_du_vi, rank_max: 1, decision: direct}
       answer: {numbers: [{oracle: wallet_balance, args: {wallet: MoMo}}], not_numbers: [{user: demo, oracle: wallet_balance, args: {wallet: MoMo}}]}
+
+  # ---- T88 (docs/02 §2.14.1, docs/07 §7.12.3): the answer follows the language of the question, which the model detects; `lang` is the app's language, `expect.answer.lang` the language the
+  # user must be answered in. With the model off every answer is in the app's language, so these rows need the real model (`real`) ----
+  - id: L01
+    question: How much did I spend and earn this month?  # a Vietnamese app, an English question
+    lang: vi
+    real: true
+    expect:
+      retrieval: {skill: thu_chi_ky, rank_max: 1, decision: direct}
+      answer: {numbers: *sum_nov, lang: en}
+  - id: L02
+    question: Tháng này thu bao nhiêu?  # an English app, a Vietnamese question
+    lang: en
+    real: true
+    expect:
+      retrieval: {skill: thu_chi_ky, rank_max: 1, decision: direct}
+      answer: {numbers: *sum_nov, lang: vi}
+  - id: L03
+    question: thang nay an uong het bao nhieu  # Vietnamese without accents
+    lang: en
+    real: true
+    expect:
+      rewrite: {method: rule, categories: [Ăn uống]}
+      retrieval: {skill: chi_theo_danh_muc, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: category_total, args: {category: Ăn uống, <<: *nov}}], lang: vi}
+  - id: L04
+    question: How much is left in momo?
+    lang: vi
+    real: true
+    expect:
+      retrieval: {skill: so_du_vi, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: wallet_balance, args: {wallet: MoMo}}], lang: en}
+  - id: L05
+    question: ngân sách tháng này còn bao nhiêu
+    lang: en
+    real: true
+    expect:
+      retrieval: {skill: ngan_sach_con_lai, rank_max: 1, decision: direct}
+      answer: {numbers: *budget_all, lang: vi}
+  - id: L06
+    question: tháng này spend bao nhiêu on food  # a mix: most of the words are Vietnamese
+    lang: en
+    real: true
+    expect:
+      answer: {lang: vi}
+  - id: L07
+    question: Which weekday do I spend the most on?  # agent mode, an English question in a Vietnamese app
+    lang: vi
+    real: true
+    budget_ms: 8000
+    expect:
+      retrieval: {skill: hoi_tu_do, decision: none}
+      answer: {lang: en}
+  - id: L08
+    question: ngày nào trong tuần tôi hay tiêu nhiều nhất  # agent mode, a Vietnamese question in an English app
+    lang: en
+    real: true
+    budget_ms: 8000
+    expect:
+      retrieval: {skill: hoi_tu_do, decision: none}
+      answer: {lang: vi}
+  - id: L09
+    question: Set my transport budget to 600k  # a proposal card, worded in the language of the question
+    lang: vi
+    real: true
+    budget_ms: 8000
+    expect:
+      retrieval: {skill: de_xuat_thao_tac}
+      action: {kind: set_budget}
+      answer: {lang: en}
+  # the messages too short to tell: the help text answers in the app's language
+  - id: L10
+    question: ok
+    lang: vi
+    real: true
+    budget_ms: 8000
+    expect:
+      answer: {lang: vi}
+  - id: L11
+    question: 55k
+    lang: en
+    real: true
+    budget_ms: 8000
+    expect:
+      answer: {lang: en}
+  - id: L12
+    question: "?"
+    lang: vi
+    real: true
+    budget_ms: 8000
+    expect:
+      answer: {lang: vi}
+  - id: L13
+    question: "👍"
+    lang: en
+    real: true
+    budget_ms: 8000
+    expect:
+      answer: {lang: en}

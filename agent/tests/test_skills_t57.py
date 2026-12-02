@@ -22,7 +22,7 @@ from turn_helpers import NOW, FakeChatModel, ask, en_money, make_user, make_wall
 
 ROOT = Path(__file__).resolve().parents[2]
 PACE = json.loads((ROOT / 'shared' / 'fixtures' / 'pace.json').read_text(encoding='utf-8'))['pace']
-PIPELINE = ['ingress', 'load_context', 'rewrite_question', 'recall_memory', 'find_skills', 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups',
+PIPELINE = ['ingress', 'load_context', 'detect_language', 'rewrite_question', 'recall_memory', 'find_skills', 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups',
             'save_turn']
 COMMAND = [step for step in PIPELINE if step != 'find_skills']  # a chat turn that names its skill skips the search
 NEW = ['du_bao_cuoi_thang', 'giai_thich_tang_chi', 'tim_giao_dich']

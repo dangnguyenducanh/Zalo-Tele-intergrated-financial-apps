@@ -3,7 +3,7 @@
 code: so_sanh_ky
 labelVi: So sánh kỳ
 labelEn: Compare periods
-description: So thu và chi của một kỳ (ngày, tuần, tháng, năm) với kỳ liền trước, cùng số ngày. Income and spending of a period against the period before it, over the same days.
+description: Income and spending of a period against the period before it, over the same days.
 examples:
   - "tháng này so với tháng trước?"
   - tuần này so với tuần trước

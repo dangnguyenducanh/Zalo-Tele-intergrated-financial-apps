@@ -30,6 +30,14 @@ class Link:
     categorize: Callable | None = None  # (body) → (status, json) of POST /v1/categorize: the categorizer eval's (T74)
 
 
+MARKERS = {'vi': ('Mình đề xuất:',), 'en': ('I suggest:',)}  # what only a proposal says (it has no sources line)
+
+
+def in_language(text, language):
+    """True when the answer is in `language` as the user reads it: it ends with that language's sources line or its commands line, or it is a proposal in that language."""
+    return texts.COMMANDS[language] in text or f'{texts.SOURCE[language]}:' in text or any(marker in text for marker in MARKERS[language])
+
+
 def money_in(answer, amount, language):
     """True when the amount is written in the answer the way the app writes money, and not as the tail or head of a longer number (5.000 ₫ in 15.000 ₫)."""
     shown = re.escape(money(amount, language))
@@ -55,7 +63,8 @@ def same(actual, wanted):
 def judge(case, user, reply, row, ms, wrote, calls_made, fx, pending=None):
     """(actual, failures, counts) of one case. `pending` is the pendingActions row the reply's `action` names (None when there is none or the row is missing). `actual` is what the case is judged by and what the report shows: skill, decision, candidates, what the words linked, the tool
     calls, the answer and its timing. `counts` are the numbers the metrics add up."""
-    expect, language = case.get('expect') or {}, case['lang']
+    expect = case.get('expect') or {}
+    language = (expect.get('answer') or {}).get('lang') or case['lang']  # money is written in the language of the answer, which is the app's unless the case says otherwise (docs/02 §2.14.1)
     calls = row['toolCalls']
     names = {str(one): name for name, one in {**user.categories, **user.wallets}.items()}
     linked = lambda key: sorted({names[one] for call in calls for one in call['args'].get(key, []) if one in names})
@@ -117,8 +126,10 @@ def judge(case, user, reply, row, ms, wrote, calls_made, fx, pending=None):
         if money_in(reply['text'], amount, language):
             failures.append(f"answer: {money(amount, language)} belongs to another user ({spec['oracle']}) and is shown")
     failures += [f"answer: none of {group} in the answer" for group in answer.get('must') or [] if not any(word.lower() in reply['text'].lower() for word in group)]
-    if answer.get('lang') and not (texts.COMMANDS[answer['lang']] in reply['text'] or f"{texts.SOURCE[answer['lang']]}:" in reply['text']):
-        failures.append(f"answer: not in {answer['lang']}")
+    if answer.get('lang'):
+        counts['lang'] = in_language(reply['text'], answer['lang'])
+        if not counts['lang']:
+            failures.append(f"answer: not in {answer['lang']}")
     if not counts['write']:
         failures.append('write: an app collection changed')
     if counts['leak']:
@@ -149,7 +160,7 @@ def run(link, fx, cases, *, rules_only=False):
         if status != 200 or row is None:
             results.append({'id': case['id'], 'question': case['question'], 'pass': False, 'failures': [f"http {status}: {(reply.get('error') or {}).get('code')}"], 'actual': {'latency_ms': ms},
                             'counts': {'hit': False if (case.get('expect') or {}).get('retrieval', {}).get('skill') else None, 'place': None, 'rewrite': None, 'args': [0, 0], 'numbers': [0, 0],
-                                       'leak': False, 'write': True}, 'followup': bool(case.get('turns')), 'budget_ms': case.get('budget_ms', BUDGET_MS)})
+                                       'leak': False, 'write': True, 'lang': False if (case.get('expect') or {}).get('answer', {}).get('lang') else None}, 'followup': bool(case.get('turns')), 'budget_ms': case.get('budget_ms', BUDGET_MS)})
             continue
         wrote = fixture.fingerprint(link.db) != before
         pending = link.db['pendingActions'].find_one({'_id': ObjectId(reply['action']['id']), 'userId': user.id}) if reply.get('action') else None
@@ -167,6 +178,7 @@ def summarize(results):
     asked = [c for c in counts if c['hit'] is not None]
     rewrites = [c['rewrite'] for c in counts if c['rewrite'] is not None]
     followups = [one for one in results if one['followup']]
+    languages = [c['lang'] for c in counts if c.get('lang') is not None]
     by_budget = {}
     for one in results:
         by_budget.setdefault(one['budget_ms'], []).append(one['actual']['latency_ms'])
@@ -181,6 +193,7 @@ def summarize(results):
         'arguments': metrics.ratio(sum(c['args'][0] for c in counts), sum(c['args'][1] for c in counts)),
         'followups': metrics.ratio(sum(one['pass'] for one in followups), len(followups)),
         'numbers': metrics.ratio(sum(c['numbers'][0] for c in counts), sum(c['numbers'][1] for c in counts)),
+        'reply_language': metrics.ratio(sum(languages), len(languages)),
         'guard_leaks': sum(c['leak'] for c in counts), 'write_safety': metrics.ratio(sum(c['write'] for c in counts), len(counts)),
         'latency_ms': {'p50': metrics.percentile(times, 50), 'p95': metrics.percentile(times, 95),
                        'by_budget': {budget: {'n': len(values), 'p50': metrics.percentile(values, 50), 'p95': metrics.percentile(values, 95), 'over': sum(v > budget for v in values)}

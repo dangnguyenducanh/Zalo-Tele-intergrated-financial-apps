@@ -59,7 +59,8 @@ export type TraceHeader = {
   userEmail: string | null;
   channel: string | null;
   threadKey: string | null;
-  language: string | null;
+  language: string | null; // the request's `language` (the app's)
+  lang: string | null; // the reply language the turn used (T88, docs/02 §2.14.1); null on a receipt, a category suggestion, a stub and a trace from before the field
   route: 'rules' | 'model' | null;
   skillCode: string | null;
   retrieval: 'direct' | 'choose' | 'none' | null;

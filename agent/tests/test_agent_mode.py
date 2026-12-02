@@ -23,7 +23,7 @@ from turn_helpers import ask, make_user, seed_stats, seed_wallets, turn_row, vi_
 REGISTRY = default_registry()
 SKILLS = load_skills(REGISTRY)
 FREE = 'cho mình xem tình hình chung nhé'  # no trigger, no category, no wallet: find_skills says `none`
-FIND = ['ingress', 'load_context', 'rewrite_question', 'recall_memory', 'find_skills']
+FIND = ['ingress', 'load_context', 'detect_language', 'rewrite_question', 'recall_memory', 'find_skills']
 TAIL = ['generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
 PERIODS = ['unspecified', 'today', 'yesterday', 'this_week', 'last_week', 'this_month', 'last_month']
 SOURCES = 'Nguồn: Giao dịch, ví và ngân sách đã xác nhận'
@@ -211,13 +211,13 @@ def test_a_question_no_skill_fits_gets_the_closest_tools_and_the_code_fills_ever
     assert set(schema['properties']['walletIds']['items']['enum']) == set(ids_of(agent_db, desk.user, 'wallets').values())
     assert schema['properties']['period']['enum'] == PERIODS and set(schema['required']) == {'tool', 'categoryIds', 'walletIds', 'period', 'type', 'measure', 'groupBy'}
     assert (first['temperature'], first['max_tokens'], first['chat_template_kwargs']) == (0.2, 512, {'enable_thinking': False}) and 'top_p' not in first
-    assert set(user) == {'question', 'tools', 'categories', 'wallets'} and user['question'] == FREE and system.startswith('Bạn')
+    assert set(user) == {'question', 'tools', 'categories', 'wallets'} and user['question'] == FREE and system.startswith('You are')
     assert user['tools'] == [{'name': name, 'description': REGISTRY.tools[name].description} for name in offered]
     seen = [fact(f['id'], f['label'], f['display']) for f in body['facts']]  # what the serializer shows of them: the 8-digit 17.000.000 ₫ is a long number, so •••
     assert seen[1]['display'] == '••• ₫' and payload(second)[1]['facts'] == seen and schema_of(second)['properties']['tool']['enum'] == [*offered, 'answer']  # the facts so far go back to the model
     wording = desk.vllm.requests[2]
     assert (wording['temperature'], wording['top_p'], wording['max_tokens'], wording['chat_template_kwargs']) == (0.7, 0.8, 512, {'enable_thinking': False})
-    assert schema_of(wording)['properties']['text']['type'] == 'string' and schema_of(wording)['required'] == ['text'] and payload(wording)[1] == {'question': FREE, 'facts': seen}
+    assert schema_of(wording)['properties']['text']['type'] == 'string' and schema_of(wording)['required'] == ['text'] and payload(wording)[1] == {'question': FREE, 'replyLanguage': 'vi', 'facts': seen}
     row = turn_row(agent_db, desk.user, 'free')
     assert (row['skill'], row['retrieval'], row['route'], row['guard'], row['model'], row['answer']) == ('hoi_tu_do', 'none', 'agent', 'pass', MODEL, body['text'])
     assert (row['promptTokens'], row['completionTokens'], row['steps'], row['facts']) == (360, 54, body['steps'], body['facts'])
@@ -427,7 +427,7 @@ def test_the_model_is_shown_facts_only_cut_masked_and_without_any_identity(desk,
     for secret in (str(desk.user), 'An Private', 'Nguyễn Văn Riêng Tư', 'an.private', 'example.com', '0912345678', 'thread-secret-9', 'req-secret', 'finance_agent_test', 'passwordHash', 'privatehash'):
         assert secret not in prompts, secret
     for request in desk.vllm.requests:
-        assert set(payload(request)[1]) <= {'question', 'tools', 'categories', 'wallets', 'facts'}
+        assert set(payload(request)[1]) <= {'question', 'replyLanguage', 'tools', 'categories', 'wallets', 'facts'}
 
 
 def test_the_logs_of_an_agent_turn_hold_ids_nodes_and_error_words_only(desk, agent_db, caplog):

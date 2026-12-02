@@ -40,6 +40,12 @@ class Rewrite(BaseModel):
     question: str = Field(min_length=1, max_length=MAX_QUESTION)
 
 
+class Language(BaseModel):
+    """What `detect_language` answers (docs/02 §2.14.1): the language of the user's message. Anything else is not an answer."""
+    model_config = ConfigDict(extra='forbid')
+    lang: Literal['vi', 'en']
+
+
 class Wording(BaseModel):
     model_config = ConfigDict(extra='forbid')
     text: str = Field(min_length=1, max_length=MAX_WORDING)
@@ -85,12 +91,12 @@ def model_open(state, deps):
 
 
 def call(state, deps, node, task, schema, user, prompt=None, **options):
-    """One model call for `node` with its prompt (`prompt`, else the node's) in the user's language; None when it failed, with the reason (a short word) in the log.
+    """One model call for `node` with its prompt (`prompt`, else the node's: one English text for both languages); None when it failed, with the reason (a short word) in the log.
     `options` are the temperature and top_p of the call."""
     trace = state.get('trace')
     model = trace.recording(deps.chat_model) if trace is not None else deps.chat_model  # the trace keeps what was sent and what came back (trace.py)
     try:
-        return model.ask(task, schema, prompts.load(prompt or node, state['language']), user, state['deadline'], **options)
+        return model.ask(task, schema, prompts.load(prompt or node), user, state['deadline'], **options)
     except Exception as failed:
         log.error('request=%s node=%s error=%s', state['turnId'], node, getattr(failed, 'reason', type(failed).__name__))
         return None
@@ -100,11 +106,11 @@ def rewrite(state, deps, carried, sampled=False):
     """(question, tokens): the follow-up as a question that stands alone, from what the previous turn carried, and the (prompt, completion) tokens the call
     used. `question` is None when the model failed, or when it wrote a number the user never wrote (a period or a count is read from the question by
     the rules, so a number of its own would change the answer); `tokens` is None when it failed. `sampled`: the second ask at a follow-up, a little hotter."""
-    language = state['language']
+    language = state['lang']
     previous = {'question': carried['question'], 'skill': carried['skill'].label_vi if language == 'vi' else carried['skill'].label_en,
                 'categories': [category_name(row, language) for row in carried['categories']], 'wallets': [row['name'] for row in carried['wallets']]}
     period = [{'id': 'period', 'label': PREVIOUS_PERIOD[language], 'display': texts.span(carried['period'])}] if carried['period'] else []
-    answer = call(state, deps, 'rewrite_question', 'rewrite', Rewrite, model_input.to_model(question=state['text'], previous=previous, facts=period),
+    answer = call(state, deps, 'rewrite_question', 'rewrite', Rewrite, model_input.to_model(question=state['text'], reply_language=language, previous=previous, facts=period),
                   **({'temperature': llm.WORDING_TEMPERATURE, 'top_p': llm.WORDING_TOP_P} if sampled else {}))
     if answer is None:
         return None, None
@@ -116,7 +122,7 @@ def rewrite(state, deps, carried, sampled=False):
 def add_picked(state, pick):
     """What the model's ids add to the turn: the rows the words linked, then its categories and wallets (once each, the user's own: its enums hold no other), and a tie
     they settle is no tie. {entities, ties}."""
-    language = state['language']
+    language = state['lang']
     rows = {('category', str(row['_id'])): {'kind': 'category', 'id': str(row['_id']), 'name': category_name(row, language), 'type': row.get('type')} for row in state['categories'][:MAX_ROWS]}
     rows |= {('wallet', str(row['_id'])): {'kind': 'wallet', 'id': str(row['_id']), 'name': row['name']} for row in state['wallets'][:MAX_ROWS]}
     chosen = [('category', i) for i in dict.fromkeys(pick.categoryIds)] + [('wallet', i) for i in dict.fromkeys(pick.walletIds)]
@@ -129,7 +135,7 @@ def choose(state, deps, skills):
     """The model's pick among the top 3 skills of a `choose`, or None. Returns {skill, tokens, state, pick}: `pick` is what it answered (the trace keeps its arguments), `state` is what changes in the turn's state: the linked
     rows (the model's ids are added to what the words linked, once each, and a tie they settle is no tie), and the period when the words named none.
     The words always win: a period or a row they named is never replaced."""
-    language = state['language']
+    language = state['lang']
     codes = [candidate['code'] for candidate in state['candidates'][:3]]
     categories, wallets = state['categories'][:MAX_ROWS], state['wallets'][:MAX_ROWS]
     schema = choice_model(codes, [str(row['_id']) for row in categories], [str(row['_id']) for row in wallets])
@@ -163,7 +169,7 @@ def pick_tool(state, deps, tools, proposing=False):
     this user's own categories and wallets (at most 60 of each), the period the question names and the facts the rounds before found. Its `period` and ids only fill
     what the words left open: graph.agent_args works the tool's arguments out. `proposing` (the skill de_xuat_thao_tac, T68): its own prompt, and the schema also holds
     the proposal's fields, with the transactions the earlier rounds returned as the only ids it may name (a fact there carries its transaction's id)."""
-    language = state['language']
+    language = state['lang']
     categories, wallets = state['categories'][:MAX_ROWS], state['wallets'][:MAX_ROWS]
     shown = [one for call in state['toolCalls'] for one in call.get('ids', [])] if proposing else None
     if shown and routing.asks_for_latest(state['standalone']):
@@ -181,6 +187,13 @@ def pick_tool(state, deps, tools, proposing=False):
 def word(state, deps):
     """(text, tokens): the model's wording of this turn's facts, with [[factId]] where a figure goes, and the tokens the call used; (None, None) when it failed.
     Nothing here checks the text: guard.check does, before any of it is sent."""
-    user = model_input.to_model(question=state['standalone'], facts=state['facts'])
+    user = model_input.to_model(question=state['standalone'], reply_language=state['lang'], facts=state['facts'])
     answer = call(state, deps, 'generate_answer', 'word', Wording, user, temperature=llm.WORDING_TEMPERATURE, top_p=llm.WORDING_TOP_P)
     return (None, None) if answer is None else (answer.value.text, (answer.prompt_tokens, answer.completion_tokens))
+
+
+def detect(state, deps):
+    """The language of the user's message (docs/02 §2.14.1): one guided-JSON call at temperature 0 and 16 tokens whose answer is `vi` or `en`; None when the model failed or answered
+    anything else (the caller then keeps the app's language). A message too short to tell is handed back as `fallbackLanguage` by the model."""
+    answer = call(state, deps, 'detect_language', 'language', Language, model_input.to_model(message=state['text'], fallback_language=state['language']), temperature=0, max_tokens=16)
+    return None if answer is None else answer.value.lang

@@ -354,7 +354,8 @@ const activeOf = (rows) => rows.find((row) => row.active)?.version ?? 0;
 // GET /admin/config/:kind → { items: [{ key, activeVersion, versions, updatedAt, ...read-only facts }] }, by key. `versions` counts the saved ones (not version 0), `updatedAt` is the
 // newest row's time. A skill adds its mode, labels and tool names; a tool its description, parameters, sideEffect and the skills that use it.
 export async function listConfig(kind) {
-  const rows = await configRows().find({ kind }, { projection: { key: 1, version: 1, active: 1, createdAt: 1, 'body.enabled': 1 } }).toArray();
+  // `retired`: a prompt key of before T88 (`generate_answer.vi`, ...) that has no file any more: its rows stay as history in the database and are not listed (docs/02 §2.14.1)
+  const rows = await configRows().find({ kind, retired: { $ne: true } }, { projection: { key: 1, version: 1, active: 1, createdAt: 1, 'body.enabled': 1 } }).toArray();
   const byKey = Map.groupBy(rows, (row) => row.key);
   const items = [...byKey.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, own]) => ({
     key,
@@ -394,7 +395,7 @@ export async function listConfig(kind) {
 // GET /admin/config/:kind/:key/versions → { activeVersion, items }: newest first, version 0 "from code" last, each { version, body, active, note, authorId, authorName, createdAt }.
 // The client compares two of them side by side from these bodies. 404 for a key the agent has not written (or does not have).
 export async function listConfigVersions(kind, key) {
-  const rows = await configRows().find({ kind, key }).sort({ version: -1 }).toArray();
+  const rows = await configRows().find({ kind, key, retired: { $ne: true } }).sort({ version: -1 }).toArray();
   if (rows.length === 0) throw notFound('Prompt, skill or tool');
   const authorIds = [...new Set(rows.map((row) => row.authorId).filter(Boolean).map(String))];
   const authors = authorIds.length ? await User.find({ _id: mongoose.trusted({ $in: authorIds }) }, 'name').lean() : [];

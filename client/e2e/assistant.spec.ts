@@ -317,3 +317,20 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect.poll(() => countSaved(request, account)).toBe(1);
   });
 }
+
+test('TC-F17-23 a Vietnamese app asks an English question: the thread shows the English answer, facts, sources and chips while the app\'s own text stays Vietnamese, and a reload keeps the thread', async ({ page, request }) => {
+  const account = await createAccount(request);
+  await logIn(page, account.email);
+  await page.getByRole('button', { name: /Hỏi Sổ chi tiêu/ }).first().click();
+  const dialog = drawer(page);
+  await ask(dialog, 'how much did I spend on food this month?');
+  await expect(said(dialog, 'You spent ₫45,000 on food this month.')).toBeVisible();
+  await expect(said(dialog, 'Source: Confirmed transactions this month')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'And last month?' })).toBeVisible(); // the chip is the answer's language
+  await expect(dialog.getByRole('heading', { name: 'Hỏi Sổ chi tiêu' })).toBeVisible(); // the app's own text is the user's setting
+  await expect(askBox(dialog)).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: /Hỏi Sổ chi tiêu/ }).first().click();
+  await expect(said(drawer(page), 'You spent ₫45,000 on food this month.')).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+});

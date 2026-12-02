@@ -16,7 +16,7 @@ from turn_helpers import NOW, FakeChatModel, ask, en_money, make_user, seed_budg
 
 SKILLS = load_skills(default_registry())
 SCHEDULED = ['ingress', 'load_context', 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
-COMMAND = ['ingress', 'load_context', 'rewrite_question', 'recall_memory', 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
+COMMAND = ['ingress', 'load_context', 'detect_language', 'rewrite_question', 'recall_memory', 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
 TODAY = '2026-11-12'  # a Thursday, the 12th day of a 30-day month
 NUDGE_VI = 'Hôm nay bạn chưa ghi khoản nào. Gõ nhanh một khoản chi hoặc thu để giữ chuỗi ghi chép nhé.'
 NUDGE_EN = 'You have not logged anything today. Type an expense or an income to keep your logging streak going.'

@@ -22,7 +22,7 @@ from fake_vllm import FakeVllm
 from turn_helpers import ask, make_user, seed_stats
 
 PICK = {'skill': 'so_du_vi', 'categoryIds': [], 'walletIds': [], 'period': 'unspecified'}
-CHOOSE = 'số dư tháng này tiêu bao nhiêu'  # two skills fit, none decides: the model picks with prompts decide.vi (docs/07 §7.9.3)
+CHOOSE = 'số dư tháng này tiêu bao nhiêu'  # two skills fit, none decides: the model picks with the prompt decide (docs/07 §7.9.3)
 AUTHOR = ObjectId()
 REGISTRY = default_registry()
 FILES = load_skills(REGISTRY)
@@ -93,7 +93,7 @@ def trace_of(desk, request_id):
     return desk.agent_db['turnTraces'].find_one({'requestId': request_id})
 
 
-FILE = prompts.load('generate_answer', 'vi')
+FILE = prompts.load('generate_answer')
 WITHOUT_F1 = FILE.replace('[[f1]]', 'số liệu')
 SKILL_BODY = skill_files.editable(FILES['so_du_vi'])
 
@@ -103,15 +103,15 @@ SKILL_BODY = skill_files.editable(FILES['so_du_vi'])
 def test_a_prompt_that_lost_a_placeholder_fails_naming_it(desk):
     """TC-F16-55 A prompt draft missing a placeholder its version 0 has (such as [[f1]]) fails the check with the placeholder named in the reason"""
     with pytest.raises(ConfigInvalid) as lost:
-        desk.config.check('prompt', 'generate_answer.vi', WITHOUT_F1)
+        desk.config.check('prompt', 'generate_answer', WITHOUT_F1)
     assert '[[f1]]' in lost.value.reason and '[[f2]]' not in lost.value.reason
-    kept = desk.config.check('prompt', 'generate_answer.vi', FILE + '\nThêm một dòng.')
+    kept = desk.config.check('prompt', 'generate_answer', FILE + '\nThêm một dòng.')
     assert kept.endswith('Thêm một dòng.') and '[[f1]]' in kept
     for bad in ('', '   \n', 42, None, ['x'], FILE + 'x' * 20_000):
         with pytest.raises(ConfigInvalid):
-            desk.config.check('prompt', 'generate_answer.vi', bad)
+            desk.config.check('prompt', 'generate_answer', bad)
     with pytest.raises(NotFound):
-        desk.config.check('prompt', 'no_such.vi', 'x')
+        desk.config.check('prompt', 'no_such', 'x')
     assert prompts.placeholders('a [[f1]] b [[f2]] [[f1]] [[ ]] [x]') == {'[[f1]]', '[[f2]]'}
 
 
@@ -156,7 +156,7 @@ def test_an_answer_template_that_cannot_be_filled_is_refused_with_its_path_and_s
     assert 'templates.vi.answer' in error['message'] and error['details'][0]['field'] == 'templates.vi.answer'
     assert 'SENTINEL' not in response.text and bad not in error['message']  # the reason says what is wrong, never repeats the text
     assert rows(desk) == before
-    assert prompts.version('decide.vi') == 0 and desk.app.state.deps.skills['so_du_vi'] == FILES['so_du_vi']
+    assert prompts.version('decide') == 0 and desk.app.state.deps.skills['so_du_vi'] == FILES['so_du_vi']
 
 
 @pytest.mark.parametrize('lang,part,bad', [('vi', 'sources', 'Nguồn {facts} {range}'), ('en', 'sources', 'Source {range'), ('en', 'sources', 'Source {period}'), ('en', 'answer', '{filter}: {facts} {when}')],
@@ -230,23 +230,23 @@ def test_a_tools_timeout_is_100_to_60000_and_only_enabled_and_timeout_can_change
 
 def test_the_config_routes_need_the_bearer_secret_and_a_good_draft_writes_an_active_version(desk):
     """TC-F16-58 POST /v1/config and /v1/config/activate need the bearer secret (401 without); a good draft writes a version, makes it active and returns it"""
-    body = {'kind': 'prompt', 'key': 'generate_answer.vi', 'body': FILE + '\nBản mới.', 'note': 'thử', 'authorId': str(AUTHOR)}
+    body = {'kind': 'prompt', 'key': 'generate_answer', 'body': FILE + '\nBản mới.', 'note': 'thử', 'authorId': str(AUTHOR)}
     for path in ('/v1/config', '/v1/config/activate'):
         denied = desk.client.post(path, json=body)
         assert denied.status_code == 401 and denied.json()['error']['code'] == 'UNAUTHENTICATED'
         assert desk.client.post(path, json=body, headers={'Authorization': 'Bearer wrong-secret-wrong-secret-wrong-secret'}).status_code == 401
     assert rows(desk, version={'$gt': 0}) == []
-    saved = save(desk, 'prompt', 'generate_answer.vi', FILE + '\nBản mới.', note='thử')
-    assert (saved['kind'], saved['key'], saved['version'], saved['active'], saved['note'], saved['authorId']) == ('prompt', 'generate_answer.vi', 1, True, 'thử', str(AUTHOR))
+    saved = save(desk, 'prompt', 'generate_answer', FILE + '\nBản mới.', note='thử')
+    assert (saved['kind'], saved['key'], saved['version'], saved['active'], saved['note'], saved['authorId']) == ('prompt', 'generate_answer', 1, True, 'thử', str(AUTHOR))
     assert saved['body'].endswith('Bản mới.') and datetime.fromisoformat(saved['createdAt'])
-    [stored] = rows(desk, kind='prompt', key='generate_answer.vi', version=1)
+    [stored] = rows(desk, kind='prompt', key='generate_answer', version=1)
     assert stored['active'] is True and stored['authorId'] == AUTHOR and stored['note'] == 'thử' and stored['body'] == saved['body']
 
 
 def test_a_bad_draft_is_422_config_invalid_with_the_reason_and_saves_nothing(desk):
     """TC-F16-58 A bad draft is 422 CONFIG_INVALID with the reason and nothing is saved; an unknown key is 404; a malformed request is 422 VALIDATION_ERROR; the log holds none of the draft"""
     before = rows(desk)
-    bad = desk.client.post('/v1/config', json={'kind': 'prompt', 'key': 'generate_answer.vi', 'body': WITHOUT_F1 + ' SENTINEL-draft-text', 'authorId': str(AUTHOR)}, headers=desk.auth)
+    bad = desk.client.post('/v1/config', json={'kind': 'prompt', 'key': 'generate_answer', 'body': WITHOUT_F1 + ' SENTINEL-draft-text', 'authorId': str(AUTHOR)}, headers=desk.auth)
     assert bad.status_code == 422 and bad.json()['error']['code'] == 'CONFIG_INVALID' and '[[f1]]' in bad.json()['error']['message']
     assert 'SENTINEL' not in bad.text  # the reason names the placeholder, never the draft
     skill = desk.client.post('/v1/config', json={'kind': 'skill', 'key': 'so_du_vi', 'body': {**SKILL_BODY, 'mode': 'agent'}, 'authorId': str(AUTHOR)}, headers=desk.auth)
@@ -254,7 +254,7 @@ def test_a_bad_draft_is_422_config_invalid_with_the_reason_and_saves_nothing(des
     assert skill.json()['error']['details'][0]['issue'] == skill.json()['error']['message']
     save(desk, 'tool', 'get_budgets', {'enabled': True, 'timeoutMs': 99}, status=422)
     assert rows(desk) == before  # nothing was saved
-    assert desk.client.post('/v1/config', json={'kind': 'prompt', 'key': 'no_such.vi', 'body': 'x', 'authorId': str(AUTHOR)}, headers=desk.auth).status_code == 404
+    assert desk.client.post('/v1/config', json={'kind': 'prompt', 'key': 'no_such', 'body': 'x', 'authorId': str(AUTHOR)}, headers=desk.auth).status_code == 404
     assert activate(desk, 'skill', 'no_such_skill', 1, status=404)['error']['code'] == 'NOT_FOUND'
     for malformed in ({'kind': 'widget', 'key': 'x', 'body': 'x'}, {'kind': 'prompt', 'key': 'x'}, {'kind': 'prompt', 'key': 'x', 'body': 'x', 'note': 'n' * 201}, {'kind': 'prompt', 'key': 'x', 'body': 'x', 'authorId': 'not-an-id'}):
         res = desk.client.post('/v1/config', json=malformed, headers=desk.auth)
@@ -263,16 +263,16 @@ def test_a_bad_draft_is_422_config_invalid_with_the_reason_and_saves_nothing(des
 
 def test_activate_only_flips_which_version_is_active(desk):
     """TC-F16-58 POST /v1/config/activate rolls back to an older version, or resets to 0 (clears active), answers {activeVersion}, and checks nothing else; an unknown version is 404"""
-    save(desk, 'prompt', 'generate_answer.vi', FILE + '\nBản 1.')
-    save(desk, 'prompt', 'generate_answer.vi', FILE + '\nBản 2.')
-    assert [(one['version'], one['active']) for one in rows(desk, key='generate_answer.vi')] == [(0, False), (1, False), (2, True)]
-    assert activate(desk, 'prompt', 'generate_answer.vi', 1) == {'activeVersion': 1}
-    assert [(one['version'], one['active']) for one in rows(desk, key='generate_answer.vi')] == [(0, False), (1, True), (2, False)]
-    assert activate(desk, 'prompt', 'generate_answer.vi', 0) == {'activeVersion': 0}
-    assert [one['active'] for one in rows(desk, key='generate_answer.vi')] == [False, False, False]  # version 0 is never active: "no active row" means the files
-    assert activate(desk, 'prompt', 'generate_answer.vi', 2) == {'activeVersion': 2} and activate(desk, 'prompt', 'generate_answer.vi', 2) == {'activeVersion': 2}  # again: the same
-    assert activate(desk, 'prompt', 'generate_answer.vi', 9, status=404)['error']['code'] == 'NOT_FOUND'
-    assert [one['active'] for one in rows(desk, key='generate_answer.vi')] == [False, False, True]  # a refused activation changed nothing
+    save(desk, 'prompt', 'generate_answer', FILE + '\nBản 1.')
+    save(desk, 'prompt', 'generate_answer', FILE + '\nBản 2.')
+    assert [(one['version'], one['active']) for one in rows(desk, key='generate_answer')] == [(0, False), (1, False), (2, True)]
+    assert activate(desk, 'prompt', 'generate_answer', 1) == {'activeVersion': 1}
+    assert [(one['version'], one['active']) for one in rows(desk, key='generate_answer')] == [(0, False), (1, True), (2, False)]
+    assert activate(desk, 'prompt', 'generate_answer', 0) == {'activeVersion': 0}
+    assert [one['active'] for one in rows(desk, key='generate_answer')] == [False, False, False]  # version 0 is never active: "no active row" means the files
+    assert activate(desk, 'prompt', 'generate_answer', 2) == {'activeVersion': 2} and activate(desk, 'prompt', 'generate_answer', 2) == {'activeVersion': 2}  # again: the same
+    assert activate(desk, 'prompt', 'generate_answer', 9, status=404)['error']['code'] == 'NOT_FOUND'
+    assert [one['active'] for one in rows(desk, key='generate_answer')] == [False, False, True]  # a refused activation changed nothing
 
 
 # ---- TC-F16-60, TC-F16-61 (the agent's half): versions and the one active ----
@@ -280,24 +280,24 @@ def test_activate_only_flips_which_version_is_active(desk):
 def test_each_save_adds_a_version_and_makes_it_the_one_active_and_nothing_is_deleted(desk):
     """TC-F16-60 Each save adds a version and makes it active; one active per (kind, key) (the unique partial index refuses a second); nothing is deleted; a failed save leaves the active version as it was"""
     for n in range(1, 4):
-        save(desk, 'prompt', 'decide.vi', prompts.load('decide', 'vi') + f'\nBản {n}.')
+        save(desk, 'prompt', 'decide', prompts.load('decide') + f'\nBản {n}.')
     save(desk, 'skill', 'so_du_vi', {**SKILL_BODY, 'enabled': False})
     save(desk, 'tool', 'get_budgets', {'enabled': True, 'timeoutMs': 7000})
     assert [(one['kind'], one['key'], one['version'], one['active']) for one in rows(desk, version={'$gt': 0})] == [
-        ('prompt', 'decide.vi', 1, False), ('prompt', 'decide.vi', 2, False), ('prompt', 'decide.vi', 3, True), ('skill', 'so_du_vi', 1, True), ('tool', 'get_budgets', 1, True)]
+        ('prompt', 'decide', 1, False), ('prompt', 'decide', 2, False), ('prompt', 'decide', 3, True), ('skill', 'so_du_vi', 1, True), ('tool', 'get_budgets', 1, True)]
     versions = desk.agent_db['agentConfigVersions']
     with pytest.raises(OperationFailure):  # the agent's role has no remove on it: nothing is ever deleted
         versions.delete_many({})
     with pytest.raises(DuplicateKeyError):  # the unique partial index: a second active row for one key is refused by the database
-        versions.update_one({'kind': 'prompt', 'key': 'decide.vi', 'version': 2}, {'$set': {'active': True}})
+        versions.update_one({'kind': 'prompt', 'key': 'decide', 'version': 2}, {'$set': {'active': True}})
     before = rows(desk)
-    save(desk, 'prompt', 'generate_answer.vi', WITHOUT_F1, status=422)
-    assert rows(desk, kind='prompt', key='decide.vi') == [one for one in before if one['key'] == 'decide.vi' and one['kind'] == 'prompt']
+    save(desk, 'prompt', 'generate_answer', WITHOUT_F1, status=422)
+    assert rows(desk, kind='prompt', key='decide') == [one for one in before if one['key'] == 'decide' and one['kind'] == 'prompt']
 
 
 def test_a_database_that_fails_after_the_old_version_was_turned_off_puts_it_back(desk, monkeypatch):
     """TC-F16-60 A save whose second step fails leaves the active version as it was (never lose data): the old version is made active again and the half-saved one is not"""
-    save(desk, 'prompt', 'decide.vi', prompts.load('decide', 'vi') + '\nBản 1.')
+    save(desk, 'prompt', 'decide', prompts.load('decide') + '\nBản 1.')
     versions = desk.agent_db['agentConfigVersions']
     real = versions.update_one
     state = {'failed': False}
@@ -310,25 +310,25 @@ def test_a_database_that_fails_after_the_old_version_was_turned_off_puts_it_back
 
     monkeypatch.setattr(type(versions), 'update_one', lambda self, *a, **k: failing(*a, **k) if self.name == 'agentConfigVersions' else real(*a, **k), raising=False)
     with pytest.raises(OperationFailure):
-        desk.config.save('prompt', 'decide.vi', prompts.load('decide', 'vi') + '\nBản 2.', None, AUTHOR)
+        desk.config.save('prompt', 'decide', prompts.load('decide') + '\nBản 2.', None, AUTHOR)
     monkeypatch.undo()
-    assert [(one['version'], one['active']) for one in rows(desk, key='decide.vi', version={'$gt': 0})] == [(1, True), (2, False)]
+    assert [(one['version'], one['active']) for one in rows(desk, key='decide', version={'$gt': 0})] == [(1, True), (2, False)]
 
 
 # ---- TC-F16-62: the files are version 0 ----
 
 def test_with_an_empty_collection_everything_is_today_and_an_active_version_overrides_its_file(desk):
     """TC-F16-62 With agentConfigVersions empty (but for the version-0 rows) prompts and skills equal today's files; an active version overrides its file, and a reset puts the file back"""
-    assert prompts.load('generate_answer', 'vi') == FILE and all(prompts.version(key) == 0 for key in prompts.keys())
+    assert prompts.load('generate_answer') == FILE and all(prompts.version(key) == 0 for key in prompts.keys())
     assert desk.app.state.deps.skills == FILES and {name: tool.timeout_ms for name, tool in desk.app.state.deps.registry.tools.items()} == {name: tool.timeout_ms for name, tool in REGISTRY.tools.items()}
-    save(desk, 'prompt', 'generate_answer.vi', FILE + '\nMới.')
-    assert prompts.load('generate_answer', 'vi') == FILE  # not before the reload
+    save(desk, 'prompt', 'generate_answer', FILE + '\nMới.')
+    assert prompts.load('generate_answer') == FILE  # not before the reload
     assert reload(desk) is True
-    assert prompts.load('generate_answer', 'vi') == (FILE + '\nMới.').strip() and prompts.version('generate_answer.vi') == 1
-    assert prompts.load('generate_answer', 'en') == prompts.read_file('generate_answer.en')  # another prompt: its file
-    activate(desk, 'prompt', 'generate_answer.vi', 0)
+    assert prompts.load('generate_answer') == (FILE + '\nMới.').strip() and prompts.version('generate_answer') == 1
+    assert prompts.load('decide') == prompts.read_file('decide')  # another prompt: its file
+    activate(desk, 'prompt', 'generate_answer', 0)
     reload(desk)
-    assert prompts.load('generate_answer', 'vi') == FILE and prompts.version('generate_answer.vi') == 0
+    assert prompts.load('generate_answer') == FILE and prompts.version('generate_answer') == 0
 
 
 def test_on_start_the_agent_writes_a_version_zero_row_for_each_prompt_skill_and_tool_only_when_the_text_changed(desk):
@@ -336,7 +336,7 @@ def test_on_start_the_agent_writes_a_version_zero_row_for_each_prompt_skill_and_
     zero = rows(desk, version=0)
     assert len(zero) == len(prompts.keys()) + len(FILES) + len(REGISTRY.tools) and not any(one['active'] for one in zero)
     by = {(one['kind'], one['key']): one for one in zero}
-    assert by['prompt', 'generate_answer.vi']['body'] == FILE
+    assert by['prompt', 'generate_answer']['body'] == FILE
     assert by['skill', 'so_du_vi']['body'] == SKILL_BODY and set(by['skill', 'so_du_vi']['body']['templates']) == {'vi', 'en'}
     assert by['tool', 'read_receipt']['body'] == {'enabled': True, 'timeoutMs': 50_000}
     assert all(one['note'] is None and one['authorId'] is None and isinstance(one['createdAt'], datetime) for one in zero)
@@ -363,7 +363,7 @@ def test_the_agent_still_starts_when_the_collection_cannot_be_written(turn_app, 
     user = make_user(world)
     seed_stats(world, user)
     answer = ask(TestClient(app), auth, user, text='tháng này thu bao nhiêu')
-    assert answer.status_code == 200 and answer.json()['text'] and prompts.version('decide.vi') == 0
+    assert answer.status_code == 200 and answer.json()['text'] and prompts.version('decide') == 0
 
 
 # ---- TC-F16-63: the 60 s reload ----
@@ -390,17 +390,17 @@ def test_every_60_seconds_the_agent_compares_the_active_versions_and_reloads_onl
     assert reads == [({'active': True}, {'kind': 1, 'key': 1, 'version': 1})]  # a few dozen rows, no body
     assert desk.config.tick() is False and len(reads) == 1  # asked again at once: not time
     desk.config.rows = collection
-    save(desk, 'prompt', 'decide.vi', prompts.load('decide', 'vi') + '\nBản 1.')
-    assert prompts.version('decide.vi') == 0  # saving does not make it live: the reload does
-    assert reload(desk) is True and prompts.version('decide.vi') == 1
+    save(desk, 'prompt', 'decide', prompts.load('decide') + '\nBản 1.')
+    assert prompts.version('decide') == 0  # saving does not make it live: the reload does
+    assert reload(desk) is True and prompts.version('decide') == 1
     assert reload(desk) is False  # nothing changed since
-    activate(desk, 'prompt', 'decide.vi', 0)  # a reset: no active row left for the key
-    assert reload(desk) is True and prompts.version('decide.vi') == 0
-    save(desk, 'prompt', 'decide.vi', prompts.load('decide', 'vi') + '\nBản 2.')
-    save(desk, 'prompt', 'decide.vi', prompts.load('decide', 'vi') + '\nBản 3.')
-    assert reload(desk) is True and prompts.version('decide.vi') == 3
-    activate(desk, 'prompt', 'decide.vi', 2)  # a roll back to an older version
-    assert reload(desk) is True and prompts.version('decide.vi') == 2 and prompts.load('decide', 'vi').endswith('Bản 2.')
+    activate(desk, 'prompt', 'decide', 0)  # a reset: no active row left for the key
+    assert reload(desk) is True and prompts.version('decide') == 0
+    save(desk, 'prompt', 'decide', prompts.load('decide') + '\nBản 2.')
+    save(desk, 'prompt', 'decide', prompts.load('decide') + '\nBản 3.')
+    assert reload(desk) is True and prompts.version('decide') == 3
+    activate(desk, 'prompt', 'decide', 2)  # a roll back to an older version
+    assert reload(desk) is True and prompts.version('decide') == 2 and prompts.load('decide').endswith('Bản 2.')
 
 
 def test_a_skill_is_embedded_again_only_when_a_field_its_embedding_is_made_of_changed(desk):
@@ -438,8 +438,8 @@ def test_a_saved_version_that_no_longer_loads_is_skipped_and_the_file_stays(desk
 # ---- TC-F16-64: the traces say which versions answered ----
 
 def test_a_trace_records_the_versions_it_used_after_a_save_a_roll_back_and_a_reset(desk):
-    """TC-F16-64 After a save the next trace within 60 s has configVersions {"prompt:decide.vi": 1}; after a second save and a roll back to 1 it is 1 again, after a reset 0, each with no new row written; skills and prompts never edited show 0"""
-    base = prompts.load('decide', 'vi')
+    """TC-F16-64 After a save the next trace within 60 s has configVersions {"prompt:decide": 1}; after a second save and a roll back to 1 it is 1 again, after a reset 0, each with no new row written; skills and prompts never edited show 0"""
+    base = prompts.load('decide')
     n = 0
 
     def turn():
@@ -449,24 +449,24 @@ def test_a_trace_records_the_versions_it_used_after_a_save_a_roll_back_and_a_res
         return trace_of(desk, f'cfg-{n}')['configVersions']
 
     first = turn()
-    assert first == {'prompt:decide.vi': 0, 'skill:so_du_vi': 0}  # never edited: 0, and each prompt and skill the request used is there
-    save(desk, 'prompt', 'decide.vi', base + '\nBản 1.')
+    assert first == {'prompt:decide': 0, 'prompt:detect_language': 0, 'skill:so_du_vi': 0}  # never edited: 0, and each prompt and skill the request used is there
+    save(desk, 'prompt', 'decide', base + '\nBản 1.')
     assert turn() == first  # not live until the reload
     rows_before = desk.agent_db['agentConfigVersions'].count_documents({})
     reload(desk)
-    assert turn() == {'prompt:decide.vi': 1, 'skill:so_du_vi': 0}
-    save(desk, 'prompt', 'decide.vi', base + '\nBản 2.')
+    assert turn() == {'prompt:decide': 1, 'prompt:detect_language': 0, 'skill:so_du_vi': 0}
+    save(desk, 'prompt', 'decide', base + '\nBản 2.')
     reload(desk)
-    assert turn()['prompt:decide.vi'] == 2
-    activate(desk, 'prompt', 'decide.vi', 1)
+    assert turn()['prompt:decide'] == 2
+    activate(desk, 'prompt', 'decide', 1)
     reload(desk)
-    assert turn()['prompt:decide.vi'] == 1
-    activate(desk, 'prompt', 'decide.vi', 0)
+    assert turn()['prompt:decide'] == 1
+    activate(desk, 'prompt', 'decide', 0)
     reload(desk)
     assert turn() == first
     assert desk.agent_db['agentConfigVersions'].count_documents({}) == rows_before + 1  # one row per save: a turn and a reload write none
     desk.vllm.requests.clear()
-    save(desk, 'prompt', 'decide.vi', base + '\nBản 3.')
+    save(desk, 'prompt', 'decide', base + '\nBản 3.')
     reload(desk)
     turn()
     assert desk.vllm.requests[0]['messages'][0]['content'] == (base + '\nBản 3.').strip()  # the model really got the edited prompt
@@ -474,7 +474,7 @@ def test_a_trace_records_the_versions_it_used_after_a_save_a_roll_back_and_a_res
 
 def test_a_reload_in_the_middle_of_a_turn_does_not_relabel_what_the_turn_already_sent():
     """TC-F16-64 configVersions holds the version each prompt and the chosen skill had when they were used: a reload before the turn ends changes none of them"""
-    current = {('prompt', 'decide.vi'): 1, ('skill', 'so_du_vi'): 2}
+    current = {('prompt', 'decide'): 1, ('skill', 'so_du_vi'): 2}
     trace = Trace('turn', 'turn-1', versions=lambda kind, key: current.get((kind, key), 0))
 
     class Model:
@@ -484,20 +484,20 @@ def test_a_reload_in_the_middle_of_a_turn_does_not_relabel_what_the_turn_already
             return SimpleNamespace(raw='{}', prompt_tokens=1, completion_tokens=1, value=None)
 
     mark = trace.begin()
-    trace.recording(Model()).ask('choose', None, prompts.load('decide', 'vi'), 'q', 0)
+    trace.recording(Model()).ask('choose', None, prompts.load('decide'), 'q', 0)
     trace.add_span('find_skills', 0.0, 3, {'steps': []}, {'skillCode': 'so_du_vi'}, mark)  # the skill is chosen here
-    current.update({('prompt', 'decide.vi'): 5, ('skill', 'so_du_vi'): 6})  # a reload lands while the turn is still running
+    current.update({('prompt', 'decide'): 5, ('skill', 'so_du_vi'): 6})  # a reload lands while the turn is still running
     row = trace.finish(state={'skillCode': 'so_du_vi'})
-    assert row['configVersions'] == {'prompt:decide.vi': 1, 'skill:so_du_vi': 2}
+    assert row['configVersions'] == {'prompt:decide': 1, 'skill:so_du_vi': 2}
 
 
 def test_the_prompt_key_list_is_read_once():
     """TC-F16-64 prompts.keys() lists the folder once, so looking a text up on every model call (identify) reads no directory"""
     prompts.keys()
-    assert prompts.keys() is prompts.keys() and 'decide.vi' in prompts.keys()
+    assert prompts.keys() is prompts.keys() and 'decide' in prompts.keys()
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(type(prompts.FOLDER), 'glob', lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError('the folder was listed again')))
-        assert prompts.identify(prompts.read_file('decide.vi')) == ['decide.vi'] and prompts.identify('not a prompt') == []
+        assert prompts.identify(prompts.read_file('decide')) == ['decide'] and prompts.identify('not a prompt') == []
 
 
 def test_a_skill_version_and_the_receipt_prompts_are_in_configversions_too(desk):
@@ -604,10 +604,10 @@ def test_the_agents_role_can_find_insert_and_update_the_config_versions_and_not_
 def test_the_log_holds_none_of_the_draft_a_reason_or_a_prompt(desk, caplog):
     """TC-F16-69 A save, a bad save, a roll back and a reload with a sentinel in the draft: the agent's log holds the sentinel nowhere, only node, kind and error classes"""
     with caplog.at_level(logging.DEBUG):
-        save(desk, 'prompt', 'decide.vi', prompts.load('decide', 'vi') + '\nSENTINEL-prompt-text')
-        save(desk, 'prompt', 'generate_answer.vi', WITHOUT_F1 + 'SENTINEL-bad-draft', status=422)
+        save(desk, 'prompt', 'decide', prompts.load('decide') + '\nSENTINEL-prompt-text')
+        save(desk, 'prompt', 'generate_answer', WITHOUT_F1 + 'SENTINEL-bad-draft', status=422)
         save(desk, 'skill', 'so_du_vi', {**SKILL_BODY, 'description': 'SENTINEL-skill-text', 'followups': [{'vi': 'chỉ một'}]}, status=422)
         reload(desk)
-        activate(desk, 'prompt', 'decide.vi', 0)
+        activate(desk, 'prompt', 'decide', 0)
         reload(desk)
     assert 'SENTINEL' not in caplog.text and json.dumps(SKILL_BODY['description']) not in caplog.text

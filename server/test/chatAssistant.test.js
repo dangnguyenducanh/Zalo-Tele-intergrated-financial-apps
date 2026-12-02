@@ -689,3 +689,25 @@ test('TC-F14-109 Telegram: a q: button that is not q:1-3, or comes from an unlin
   await settle();
   expect(stub.calls.length).toBe(calls + 1);
 });
+
+// ---- T88 (docs/02 §2.14.1): the answer follows the language of the question, Express's own replies follow the user's setting ----
+
+for (const p of platforms) {
+  test(`TC-F17-20 ${p.name}: after an English answer to a Vietnamese user /today, the help text and an agent that is down are still Vietnamese; /lang en changes language and an answer's lang never does`, async () => {
+    const user = await linkedUser(p);
+    agent({ text: 'You spent ₫1,000,000 this month.\nSource: Income and spending 11/2026', lang: 'en' });
+    expect(textOf((await say(p, 'how much did I spend this month?'))[0])).toMatch(/^You spent ₫1,000,000 this month\./);
+    expect(stub.calls[0].body.language).toBe('vi'); // the agent is told the user's setting and nothing about the question: it decides
+    expect(textOf((await say(p, '/today'))[0])).toMatch(/^📅 Hôm nay /);
+    expect(textOf((await say(p, '/help'))[0])).toBe(viText.help);
+    stub.down();
+    expect(textOf((await say(p, 'how much did I spend this month?'))[0])).toBe(viText.help); // the agent failed: Express's own reply, in the user's language
+    expect((await User.findById(user.id)).language).toBe('vi');
+    expect(textOf((await say(p, '/lang en'))[0])).toBe(enText.languageSet);
+    expect((await User.findById(user.id)).language).toBe('en');
+    agent({ text: 'Chi tiêu tháng này: ₫1.000.000\nNguồn: Thu chi 11/2026', lang: 'vi' });
+    await say(p, 'tháng này tiêu bao nhiêu');
+    expect((await User.findById(user.id)).language).toBe('en'); // a Vietnamese answer to an English app changes nothing either
+    expect(textOf((await say(p, '/help'))[0])).toBe(enText.help);
+  });
+}

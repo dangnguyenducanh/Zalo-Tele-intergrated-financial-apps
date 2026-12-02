@@ -69,6 +69,7 @@ const toTurn = (row, cards, m) => {
     question: row.question ?? null,
     text: card?.refused ? m.proposalRefused : row.answer,
     route: row.route,
+    lang: row.lang ?? null, // the language the answer is in (docs/02 §2.14.1), so the drawer writes the sources line in it; null on a row from before the field
     facts: row.facts ?? [],
     sources: row.sources ?? [],
     followups: row.followups ?? [],
@@ -99,6 +100,7 @@ router.post('/chat', async (req, res) => {
   return reply({
     route: answer.route,
     text: answer.text,
+    lang: answer.lang ?? null,
     facts: answer.facts ?? [],
     sources: answer.sources ?? [],
     followups: answer.followups ?? [],

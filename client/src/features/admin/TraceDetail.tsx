@@ -94,7 +94,7 @@ function Detail({ trace, tab, onTab }: { trace: Trace; tab: TabName; onTab: (tab
   );
 }
 
-// Time, user, channel, language, kind, route, skill, model, latency, tokens, status and reason. A stub trace shows its error code and reason here and has no spans.
+// Time, user, channel, language, reply language (`lang`, T88), kind, route, skill, model, latency, tokens, status and reason. A stub trace shows its error code and reason here and has no spans.
 function Header({ trace }: { trace: Trace }) {
   const { t, i18n } = useTranslation('monitoring');
   const when = useWhen();
@@ -104,6 +104,7 @@ function Header({ trace }: { trace: Trace }) {
     [t('traces.detail.user'), trace.userEmail ?? none],
     [t('traces.detail.channel'), trace.channel ? t(`traces.channels.${trace.channel}`, { defaultValue: trace.channel }) : none],
     [t('traces.detail.language'), trace.language ?? none],
+    [t('traces.detail.lang'), trace.lang ?? none],
     [t('traces.detail.kind'), t(`traces.kinds.${trace.kind}`)],
     [t('traces.detail.route'), trace.route ? t(`traces.routes.${trace.route}`) : none],
     [t('traces.detail.skill'), trace.skillCode ?? none],

@@ -3,7 +3,7 @@
 code: tong_ket_thang
 labelVi: Tổng kết tháng
 labelEn: Monthly summary
-description: Tổng kết một tháng gồm thu, chi, các danh mục chi nhiều nhất, ngân sách đã đặt và gợi ý ngân sách cho tháng sau. A month's income and spending, its biggest categories, its budgets and suggested budgets for the next month.
+description: A month's income and spending, its biggest categories, its budgets and suggested budgets for the next month.
 examples:
   - tổng kết tháng 10
   - tổng kết tháng này

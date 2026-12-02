@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SKILLS = load_skills(default_registry())
 CHOOSE = 'số dư tháng này tiêu bao nhiêu'  # so_du_vi by "số dư", thu_chi_ky by "tiêu" and "bao nhiêu": two skills fit, none decides
 LINKED = 'momo ăn uống số dư tiêu'  # a wallet and a category named, three skills fit (chi_theo_danh_muc among them)
-FIND = ['ingress', 'load_context', 'rewrite_question', 'recall_memory', 'find_skills']
+FIND = ['ingress', 'load_context', 'detect_language', 'rewrite_question', 'recall_memory', 'find_skills']
 PIPELINE = [*FIND, 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
 ASK_BACK = [*FIND, 'decide', 'generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
 PERIODS = ['unspecified', 'today', 'yesterday', 'this_week', 'last_week', 'this_month', 'last_month']
@@ -95,7 +95,7 @@ def test_when_two_skills_fit_and_the_gate_is_open_the_model_picks_one_of_the_top
     assert set(schema['properties']['walletIds']['items']['enum']) == set(ids_of(agent_db, desk.user, 'wallets').values())
     assert schema['properties']['period']['enum'] == PERIODS and set(schema['required']) == {'skill', 'categoryIds', 'walletIds', 'period'}
     assert schema['additionalProperties'] is False
-    assert [skill['code'] for skill in payload['skills']] == offered and payload['question'] == CHOOSE and system.startswith('Bạn là')
+    assert [skill['code'] for skill in payload['skills']] == offered and payload['question'] == CHOOSE and system.startswith('You are')
     assert body['route'] == 'agent' and body['steps'] == PIPELINE and 'card' not in body
     assert [f['display'] for f in body['facts']] == [vi_money(fixture_balance()), vi_money(650_000), vi_money(0), vi_money(fixture_balance() + 650_000)]
     assert 'Số dư hiện tại' in body['text'] and 'Nguồn' in body['text'] and 2 <= len(body['followups']) <= 3
@@ -130,7 +130,7 @@ def test_the_model_fills_only_what_the_words_left_open_and_every_id_is_the_users
 def test_a_follow_up_is_rewritten_into_a_question_that_stands_alone_and_answered(desk, agent_db):
     """TC-F14-211 "còn tuần trước?" after "tháng này ăn uống hết bao nhiêu?" in the same thread makes one rewrite call from the previous turn's skill, category and period, and the rules answer the standalone question; another thread carries nothing"""
     first = say(desk, 'tháng này ăn uống hết bao nhiêu?', requestId='first')
-    assert first['route'] == 'rules' and desk.vllm.requests == [] and desk.vllm.checks == 0  # a question the rules read costs no model call, not even a health check
+    assert first['route'] == 'rules' and desk.vllm.requests == [] and desk.vllm.checks == 1 and len(desk.vllm.language_requests) == 1  # a question the rules read asks the model nothing but its language (T88)
     after(desk, 1)
     desk.vllm.script['rewrite'] = {'question': 'Tuần trước ăn uống hết bao nhiêu?'}
     body = say(desk, 'còn tuần trước?', requestId='follow')
@@ -138,7 +138,7 @@ def test_a_follow_up_is_rewritten_into_a_question_that_stands_alone_and_answered
     system, payload = prompt_of(desk.vllm.requests[0])
     assert desk.vllm.requests[0]['response_format']['json_schema']['name'] == 'rewrite' and payload['question'] == 'còn tuần trước?'
     assert payload['previous'] == {'question': 'tháng này ăn uống hết bao nhiêu?', 'skill': 'Chi theo danh mục', 'categories': ['Ăn uống'], 'wallets': []}
-    assert payload['facts'] == [{'id': 'period', 'label': 'Kỳ của câu hỏi trước', 'display': '11/2026'}] and 'tự đứng được' in system
+    assert payload['facts'] == [{'id': 'period', 'label': 'Kỳ của câu hỏi trước', 'display': '11/2026'}] and 'stands alone' in system
     assert body['route'] == 'agent' and body['steps'] == PIPELINE and [(f['label'], f['display']) for f in body['facts']] == [('Ăn uống', vi_money(50_000))]
     assert 'tuần trước (16/11/2026–22/11/2026)' in body['text']
     row = turn_row(agent_db, desk.user, 'follow')
@@ -335,7 +335,7 @@ def test_a_closed_gate_never_calls_the_model_and_the_rules_answer_as_in_stage_r(
     desk.vllm.up = False
     assert asked_back(closed('down'))
     desk.vllm.up, desk.vllm.listed = True, ['another-model']
-    assert asked_back(closed('wrong-model')) and desk.vllm.checks == 1
+    assert asked_back(closed('wrong-model')) and desk.vllm.checks == 2  # the language call's gate and the choice's: each asks
     desk.vllm.listed = [MODEL]
     monkeypatch.setitem(graph.BUDGET_SECONDS, 'web', 1)  # a turn with a second left is no time for a model
     assert asked_back(closed('late'))
@@ -347,7 +347,7 @@ def test_a_closed_gate_never_calls_the_model_and_the_rules_answer_as_in_stage_r(
     unknown = say(desk, 'xin chào bạn', requestId='unknown', allowLlm=False)  # nothing fits and the gate is shut: the help text, no call (open, it is agent mode: T66, TC-F14-232)
     assert desk.vllm.requests == [] and 'Mình trả lời được' in unknown['text'] and unknown['route'] == 'rules'
     pipeline = say(desk, 'tháng này thu bao nhiêu', requestId='pipeline')
-    assert pipeline['route'] == 'rules' and pipeline['facts'] and desk.vllm.requests == [] and desk.vllm.checks == 1  # a question the rules read asks the model nothing, not even whether it is well
+    assert pipeline['route'] == 'rules' and pipeline['facts'] and desk.vllm.requests == [] and desk.vllm.checks == 3  # a question the rules read asks the model only its language (T88): one more health check, no other call
     desk.vllm.script['choose'] = {'skill': 'thu_chi_ky', 'categoryIds': [], 'walletIds': [], 'period': 'unspecified'}
     assert say(desk, CHOOSE, requestId='open')['route'] == 'agent' and len(desk.vllm.requests) == 1
 
@@ -443,7 +443,7 @@ def test_both_nodes_show_the_model_no_identity_and_the_masked_question(desk, age
         assert secret not in prompts, secret
     assert prompts.count('•••') >= 2
     for body in desk.vllm.requests:
-        assert set(prompt_of(body)[1]) <= {'question', 'previous', 'skills', 'categories', 'wallets', 'facts'}
+        assert set(prompt_of(body)[1]) <= {'question', 'replyLanguage', 'previous', 'skills', 'categories', 'wallets', 'facts'}
 
 
 

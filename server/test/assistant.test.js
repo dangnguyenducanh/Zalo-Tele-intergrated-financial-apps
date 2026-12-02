@@ -511,3 +511,15 @@ describe('TC-F14-97 private logs: the question, notes and figures never reach th
     for (const secret of ['SECRETQUESTION', '987654321', '987.654.321', 'SECRETNOTE', 'tiền nhà bao nhiêu', AGENT_SECRET]) expect(text, secret).not.toContain(secret);
   });
 });
+
+test('TC-F17-21 POST /assistant/chat sends the agent the profile language and nothing about the language of the question: the agent decides, and an English answer is passed on as it is', async () => {
+  const me = await newUser();
+  await User.updateOne({ _id: me.id }, { language: 'vi' });
+  stub.handler = (body) => turnAnswer({ text: `You spent ₫1,000,000 on ${body.text.length > 0 ? 'food' : ''}.`, lang: 'en' });
+  const asked = await me.chat(ask('how much did I spend on food this month?'));
+  expect(asked.status).toBe(200);
+  expect(asked.body.text).toMatch(/^You spent ₫1,000,000/);
+  const [sent] = stub.calls;
+  expect(sent.body.language).toBe('vi');
+  expect(Object.keys(sent.body).sort()).toEqual(['allowLlm', 'channel', 'language', 'requestId', 'text', 'threadKey', 'today', 'trigger', 'userId']); // no lang, no detected language, no hint
+});

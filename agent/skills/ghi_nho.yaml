@@ -5,7 +5,7 @@
 code: ghi_nho
 labelVi: Ghi nhớ lựa chọn danh mục
 labelEn: Remember a category choice
-description: Sau khi người dùng chọn một danh mục cho một khoản nháp, ghi nhớ từ đầu của ghi chú thuộc danh mục đó để lần sau gợi ý đúng. Not asked by a question. After the user picks a category for a draft, remember the note's first word for that category so the next suggestion is right.
+description: Not asked by a question. After the user picks a category for a draft, remember the note's first word for that category so the next suggestion is right.
 examples:
   - ghi nhớ lựa chọn danh mục
 triggers: [ghi nhớ lựa chọn danh mục, remember a category choice]

@@ -20,6 +20,7 @@ const header = {
   channel: 'web',
   threadKey: 'web',
   language: 'vi',
+  lang: 'vi',
   route: 'rules' as const,
   skillCode: 'thu_chi_ky',
   retrieval: 'direct' as const,
@@ -581,4 +582,25 @@ test('TC-F16-20 a field of 20 KB (the most the agent keeps) shows in full in a s
   expect(box.textContent).toContain(text);
   expect(box).toHaveStyle({ overflow: 'auto', overflowWrap: 'anywhere' });
   expect(box).toHaveAttribute('tabindex', '0');
+});
+
+test('TC-F17-22 the trace header shows the reply language beside the request\'s language, and "Config used" the prompt keys with no language, in vi and en', async () => {
+  traces.t1 = detail('t1', { language: 'vi', lang: 'en', configVersions: { 'prompt:generate_answer': 3, 'skill:thu_chi_ky': 0 } });
+  const { unmount } = renderApp('/admin/traces?id=t1');
+  const view = await screen.findByRole('region', { name: 'Chi tiết trace' });
+  const dd = (label: string) => within(view).getByText(label, { selector: 'dt' }).nextElementSibling;
+  expect(dd('Ngôn ngữ')).toHaveTextContent('vi');
+  expect(dd('Ngôn ngữ trả lời')).toHaveTextContent('en');
+  const chip = within(view).getByRole('link', { name: 'prompt:generate_answer: v3' });
+  expect(chip).toHaveAttribute('href', '/admin/prompts?key=generate_answer&version=3');
+  expect(within(view).getByRole('link', { name: 'skill:thu_chi_ky: v0, từ code' })).toBeInTheDocument();
+  expect(within(view).queryByText(/generate_answer\.(vi|en)/)).not.toBeInTheDocument();
+  unmount();
+  await i18n.changeLanguage('en');
+  resetFake({ ...ADMIN, language: 'en' }, true);
+  traces.t4 = detail('t4', { lang: null, language: null, spans: [], turnId: null });
+  renderApp('/admin/traces?id=t1');
+  const english = await screen.findByRole('region', { name: 'Trace detail' });
+  expect(within(english).getByText('Reply language', { selector: 'dt' }).nextElementSibling).toHaveTextContent('en');
+  expect(within(english).getByText('Language', { selector: 'dt' }).nextElementSibling).toHaveTextContent('vi');
 });

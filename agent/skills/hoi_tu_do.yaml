@@ -6,7 +6,7 @@
 code: hoi_tu_do
 labelVi: Hỏi tự do
 labelEn: Free question
-description: Câu hỏi về tiền của bạn mà các kỹ năng khác chưa trả lời được. Mô hình chọn công cụ chỉ đọc, tối đa vài lượt, rồi diễn đạt số liệu. A question about your money that no other skill fits, answered from read-only tools.
+description: A question about the user's money that no other skill fits, answered from read-only tools.
 examples:
   - ngày nào trong tuần tôi hay tiêu nhiều nhất
   - trung bình mỗi ngày tôi tiêu bao nhiêu

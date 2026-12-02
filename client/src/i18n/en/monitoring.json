@@ -82,6 +82,7 @@
       "channel": "Channel",
       "thread": "Conversation",
       "language": "Language",
+      "lang": "Reply language",
       "kind": "Kind",
       "route": "Answered by",
       "skill": "Skill",

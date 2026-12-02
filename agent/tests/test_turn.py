@@ -17,7 +17,7 @@ from agent.skills import load_skills
 from agent.tools import default_registry
 from turn_helpers import NOW, STATS, FakeChatModel, en_money, make_user, seed_stats, total_between, turn_body, vi_money, vn_day_sums
 
-PIPELINE = ['ingress', 'load_context', 'rewrite_question', 'recall_memory', 'find_skills', 'decide', 'act', 'generate_answer',
+PIPELINE = ['ingress', 'load_context', 'detect_language', 'rewrite_question', 'recall_memory', 'find_skills', 'decide', 'act', 'generate_answer',
             'guard_output', 'suggest_followups', 'save_turn']
 HELP_TAIL = ['generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
 
@@ -177,7 +177,7 @@ def test_an_unknown_disabled_or_agent_mode_skill_gets_help_text(turn_app, world,
         rid = f'help-{code}'
         body = ask(client, auth, user, skill=code, text='', requestId=rid).json()
         assert body['route'] == 'rules' and body['facts'] == [] and body['followups'] == []
-        assert body['steps'] == ['ingress', 'load_context', 'rewrite_question', 'recall_memory', 'decide', *HELP_TAIL]  # decide found nothing to run
+        assert body['steps'] == ['ingress', 'load_context', 'detect_language', 'rewrite_question', 'recall_memory', 'decide', *HELP_TAIL]  # decide found nothing to run
         assert '/today' in body['text'] and 'hôm nay tiêu bao nhiêu' in body['text'] and not re.search(r'\d{4,}', body['text'])
         row = turn_row(agent_db, user, rid)
         assert (row['toolCalls'], row['command'], row['skill']) == ([], True, None)
@@ -190,7 +190,7 @@ def test_text_no_skill_fits_gets_help_text_with_three_examples_at_most(seeded, a
     """TC-F14-42 retrieval none (no skill matches the words) answers the help text, skips decide and act, and lists only questions an enabled skill can answer"""
     body = ask(seeded.client, seeded.auth, seeded.user, text='xin chào bạn', requestId='none-1').json()
     assert body['route'] == 'rules' and body['facts'] == []
-    assert body['steps'] == ['ingress', 'load_context', 'rewrite_question', 'recall_memory', 'find_skills', *HELP_TAIL]
+    assert body['steps'] == ['ingress', 'load_context', 'detect_language', 'rewrite_question', 'recall_memory', 'find_skills', *HELP_TAIL]
     row = turn_row(agent_db, seeded.user, 'none-1')
     assert (row['retrieval'], row['skill'], row['toolCalls']) == ('none', None, [])
     examples = [line[2:] for line in body['text'].splitlines() if line.startswith('- ')]

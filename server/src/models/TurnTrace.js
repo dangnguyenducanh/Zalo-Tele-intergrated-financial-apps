@@ -16,7 +16,8 @@ const turnTraceSchema = new mongoose.Schema(
     userId: { type: ObjectId, ref: 'User' },
     channel: String,
     threadKey: String,
-    language: String,
+    language: String, // the request's `language` (the app's)
+    lang: String, // vi | en: the reply language the turn used (docs/02 §2.14.1); null on a receipt, a category suggestion and a stub
     route: String, // rules | model; null on a stub
     skillCode: String,
     retrieval: String, // direct | choose | none
@@ -27,7 +28,7 @@ const turnTraceSchema = new mongoose.Schema(
     status: String, // 'ok' or the error code the request ended with
     reason: String, // the error class or a short word: TypeError, TimeoutError, status 502
     degraded: [Mixed], // [{ node, reason }]: a part failed while the request still answered
-    configVersions: Mixed, // { 'prompt:generate_answer.vi': 3, 'skill:so_du_vi': 0 }; 0 = from code
+    configVersions: Mixed, // { 'prompt:generate_answer': 3, 'skill:so_du_vi': 0 }; 0 = from code
     request: Mixed, // the body Express sent: never the bearer secret, a photo only as its placeholder
     response: Mixed,
     actionId: ObjectId, // the pendingActions card the turn made or answered

@@ -23,7 +23,7 @@ def period_dict(period, named):
 
 def build(state, deps):
     """(card, askBack) for the top candidates of a `choose`: what Express shows and what the turn row keeps."""
-    language, skills, period = state['language'], deps.skills, state['period']
+    language, skills, period = state['lang'], deps.skills, state['period']
     options = []
     for number, candidate in enumerate(state['candidates'][:3], 1):
         skill = skills[candidate['code']]
@@ -72,7 +72,7 @@ def read_reply(state, deps):
     period = read_period(option['period']) if option else None
     if not skill or not skill.enabled or skill.mode != 'pipeline' or period is None or any(i not in mine[kind] for kind, i in ids):
         return {'kind': 'invalid'}
-    entities = [{'kind': kind, 'id': i, 'name': category_name(mine[kind][i], state['language']) if kind == 'category' else mine[kind][i]['name'],
+    entities = [{'kind': kind, 'id': i, 'name': category_name(mine[kind][i], state['lang']) if kind == 'category' else mine[kind][i]['name'],
                  'type': mine[kind][i].get('type')} for kind, i in ids]
     return {'kind': 'run', 'question': row.get('standalone') or row.get('question'), 'skill': skill.code, 'period': period,
             'named': bool(option['period'].get('named')), 'entities': entities}

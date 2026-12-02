@@ -19,7 +19,7 @@ from test_new_tools import category, spend
 from turn_helpers import NOW, FakeChatModel, ask, make_user, make_wallet, seed_budgets, seed_stats, total_between, turn_row, vi_money, vn_day_sums
 
 SKILLS = load_skills(default_registry())
-PIPELINE = ['ingress', 'load_context', 'rewrite_question', 'recall_memory', 'find_skills', 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups',
+PIPELINE = ['ingress', 'load_context', 'detect_language', 'rewrite_question', 'recall_memory', 'find_skills', 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups',
             'save_turn']
 SCHEDULED = ['ingress', 'load_context', 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
 EIGHT = ['thu_chi_ky', 'tong_ket_tuan', 'tong_ket_thang', 'chi_theo_danh_muc', 'so_sanh_ky', 'top_khoan_chi', 'so_du_vi', 'ngan_sach_con_lai']
