@@ -118,7 +118,7 @@ else
         check_anthropic "$value" && rc=0 || rc=$?
         if [ "$rc" = 1 ]; then echo "  rejected by Anthropic (401/403): nothing saved; paste another key or - to skip"; continue; fi
         [ "$rc" = 0 ] && echo "  Anthropic accepted the key"
-        [ "$rc" = 2 ] && echo "  saving it unchecked; the agent's /health will show haiku: not_configured if it is wrong"
+        [ "$rc" = 2 ] && echo "  saving it unchecked: if Haiku answers fail with 401 later, run this again with a new key"
       fi
       set_key "$key" "$value"
       echo "  saved $key to agent/.env (${#value} chars)"
