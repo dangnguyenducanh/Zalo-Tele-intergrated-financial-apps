@@ -455,6 +455,8 @@ Git-ignored, on the GPU host only, never on Vercel. Create it empty with mode 60
 
 The agent service refuses to start without `AGENT_SECRET` (at least 32 characters) or `MONGODB_URI_AGENT` (it exits with a message that names the variable, never its value), so it never runs open or with a guessable secret. The app user's `MONGODB_URI` is **not** put in this file: it is only for `python -m agent.setup`, which you run elsewhere.
 
+**Pasting a secret into `agent/.env`:** `tools/set-agent-secret.sh [--restart] KEY…` is the agent's `tools/set-secret.sh`. Run it from the main checkout on the GPU host. For each key it asks for the value hidden and saves it in `agent/.env` (it creates the file with mode 600 when it is missing), never in `server/.env` and never on Vercel. It refuses a multi-line paste, a `#` and a leading quote. `--restart` then recreates the `agent` container with the compose project and files `agent/.env` names (`AGENT_COMPOSE_PROJECT`, `AGENT_COMPOSE_FILES`), so the value is loaded; `--remove KEY…` deletes the lines; `--help` prints the usage. **The Anthropic key for Haiku 5.5** (docs/02 §2.14, planned): create a key in the Anthropic Console, then `tools/set-agent-secret.sh --restart ANTHROPIC_API_KEY`. The script first asks Anthropic whether the key works (`GET /v1/models/claude-haiku-5-5`, the key sent through curl's stdin) and saves nothing when it is rejected (401 or 403); when Anthropic cannot be reached it saves the key unchecked and says so. Until §2.14 is built, the agent does not read the key.
+
 ### Vercel variables (Express)
 
 All optional; a missing one turns its feature off (§2.11.6):

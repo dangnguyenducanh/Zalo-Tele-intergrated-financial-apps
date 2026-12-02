@@ -316,7 +316,7 @@ Link a chat app                                  code ABC123 · 9:41 left
 
 **Why.** Today the bots and the web only *record* money. The assistant answers questions about the user's own money ("tháng này ăn uống hết bao nhiêu?"), looks ahead (budget pace, bills due), messages first when something needs the user, and does small jobs on request (fix, undo, split a bill, set a budget). The feature ideas, alternatives and reviewer notes are in [09-agent-features.md](09-agent-features.md); its provider and backend parts (Claude, the Tool Runner, cost) are superseded by this section. The graph, skills, tools and embeddings follow the Energy Copilot of `github.com/dangnguyenducanh/environmental-text2sql-`. This section is the part to build.
 
-**The rule everything follows.** The bot never saves or changes money data without the user's confirmation (a tap, `ok`, or a command the user types), and **every number in a reply comes from our code and MongoDB**: the guard rejects any digit that is not in the tool results. **Nothing goes to a third-party model.** A typed amount is still parsed only by the rule parser (§2.5); the local model may read a receipt photo (the user confirms the draft) and may pick a category id from the user's own list.
+**The rule everything follows.** The bot never saves or changes money data without the user's confirmation (a tap, `ok`, or a command the user types), and **every number in a reply comes from our code and MongoDB**: the guard rejects any digit that is not in the tool results. **Nothing goes to a third-party model** *(§2.14, planned: this holds for users on Qwen, the default; a user who picks Auto or Haiku 5.5 in the chat bar lets Anthropic answer)*. A typed amount is still parsed only by the rule parser (§2.5); the local model may read a receipt photo (the user confirms the draft) and may pick a category id from the user's own list.
 
 **Decided** (design change of 2026-11-25: a local model instead of Claude). Each ⚑ is a recommendation: change it here before the build if you want otherwise.
 - ⚑ **Model: `Qwen/Qwen3.5-2B`** (Apache-2.0, 2B parameters, vision-language, 262k native context) on **vLLM `0.31.0`** (pinned), served as `qwen3.5-2b`, **non-thinking mode only** (the model card warns that the 2B model loops in thinking mode). One model for questions, receipts and categories.
@@ -444,7 +444,7 @@ ingress → load_context ─┬─ chat ───────→ rewrite_questio
 
 **Routing = `find_skills` + `decide`.**
 - `find_skills` ranks every enabled skill twice: lexically (accent-folded triggers and keywords; a pair of question phrase + linked entity is decisive, e.g. `bao nhiêu` + category → `chi_theo_danh_muc`, `còn bao nhiêu` + wallet → `so_du_vi`) and by vector cosine of the bge-m3 embeddings. The two lists are fused with reciprocal-rank fusion (RRF, k = 60). One clear winner (score gap ≥ 0.15, or an exact trigger) → `direct`; several close → `choose`; nothing → `none`. A `none` whose words are only a category of the user's and a period they named ("ăn uống tháng này") is `direct` for `chi_theo_danh_muc`, with no model: that is what such a question asks. A question with any other word, or with no period, is not read that way (T66 after the review of B4; `lexicon.only_names`).
-- `decide`: `direct` with a pipeline skill runs it without the LLM. `choose` asks the LLM to pick among the top 3. With the LLM off, `choose` asks back with numbered options instead (buttons on Telegram and WhatsApp; reply `1`–`3` within 10 minutes on Zalo; a bare `1`–`3` after that, while the chat's last ask-back expired less than 24 h ago, gets "Câu hỏi đã hết hạn, hãy hỏi lại" and never reaches `createDrafts` or the Zalo amount correction). `none` goes to `hoi_tu_do` when the LLM is on, else the help text with 3 example questions.
+- `decide`: `direct` with a pipeline skill runs it without the LLM. `choose` asks the LLM to pick among the top 3. With the LLM off, `choose` asks back with numbered options instead (buttons on Telegram and WhatsApp; reply `1`–`3` within 10 minutes on Zalo; a bare `1`–`3` after that, while the chat's last ask-back expired less than 24 h ago, gets "Câu hỏi đã hết hạn, hãy hỏi lại" and never reaches `createDrafts` or the Zalo amount correction). `none` goes to `hoi_tu_do` when the LLM is on, else the help text with 3 example questions *(§2.14.3, planned: the model then chooses between `hoi_tu_do` and the small-talk skill `tro_chuyen`)*.
 - Required slots come from the linking or the skill's default. A linked filter the skill doesn't accept is not dropped silently: the reply adds "Bỏ qua điều kiện: …".
 
 **Skills** (`agentSkills`, seeded from `agent/skills/*.yaml` and synced on start; system skills have `userId: null`). Stage R ships the first 8; the next 3 follow A2/A3; the two agent-mode skills come with Stage AI (§2.11.7).
@@ -532,7 +532,7 @@ The LLM runs only inside the agent service, in these places: `decide` (for `choo
 | Images | `--limit-mm-per-prompt '{"image": 1}'` |
 | Concurrency | `--max-num-seqs 8`; the agent service queues at most 16 requests and answers 503 `AGENT_BUSY` beyond that |
 | Mode | Non-thinking only. Temperature 0.2 for `decide` and `llm_choose`; 0.7 with top_p 0.8 for the wording (the model card's settings); 0 for `read_receipt` (four asks, `max_tokens` 3000, 3000, 2000 and 1500); `max_tokens` 512 otherwise |
-| Prompts | One system prompt per node in `agent/prompts/` (vi + en) |
+| Prompts | One system prompt per node in `agent/prompts/` (vi + en). *§2.14 (planned): one English prompt per node, the reply language detected by the model* |
 
 **Guided JSON.** `decide`, `read_receipt` and `llm_choose` use vLLM structured outputs (`response_format: {type: json_schema}`). The schema's enums are the user's own category and wallet ids and the skill's allowed periods, so the model cannot name another user's data or an unknown id. The output is validated again with pydantic; a failure falls back to the template answer, `NO_TOTAL` or Khác.
 
@@ -546,7 +546,7 @@ The LLM runs only inside the agent service, in these places: `decide` (for `choo
 
 **Caps** (they protect the one GPU, not a budget). Per user per day: 30 questions on the web, 20 on Telegram, 10 on Zalo, 5 on WhatsApp, counted from `agentTurns`; 30 receipt reads, counted from `receiptReads` (built, T71: Vietnam days, only a finished read leaves a row, so a refused one or a 503 does not count). "Xoá" in the drawer hides the thread but does not reset the count. Over a question cap → one line saying so, plus the plain commands, which still work; over the receipt cap `/v1/receipt` answers 429 `RATE_LIMITED`.
 
-**Privacy rule.** Prompts go to `127.0.0.1` and never to a third party. The model still sees only what it needs: every number, date, period and verdict is a fact `{ id, label, display }`; notes are cut to 60 characters; a run of 8+ digits or an email in free text becomes `•••`; never the user's name, email, phone, chat names, BSUIDs or chat ids. vLLM request logging stays off.
+**Privacy rule.** Prompts go to `127.0.0.1` and never to a third party *(§2.14, planned: for users on Qwen; Auto and Haiku 5.5 send the same minimized input to Anthropic)*. The model still sees only what it needs: every number, date, period and verdict is a fact `{ id, label, display }`; notes are cut to 60 characters; a run of 8+ digits or an email in free text becomes `•••`; never the user's name, email, phone, chat names, BSUIDs or chat ids. vLLM request logging stays off.
 
 **Embedding space** (`BAAI/bge-m3`, 1024 dimensions, normalised for cosine, loaded with sentence-transformers in the agent process):
 
@@ -877,3 +877,125 @@ Two bundles, one branch and one PR each, through the reviewer and the merger (do
 | Logs (agent and Express stdout) still hold no question, figure or tool argument | The logging rule stands |
 
 **Left to the builder:** the colours of the timeline, the JSON viewer component, page sizes, how the diff of two versions is drawn.
+
+## 2.14 English prompts with the reply language from the model, Haiku 5.5 as a second model, and small talk (planned)
+
+> **Status (2026-12-02): planned, not built.** Asked by the owner on 2026-12-02. Decided in that conversation: the model detects the language of each question; the model is chosen in the chat bar; Haiku also reads receipts for a user who chose it; small talk covers greetings and money, not every topic. The ⚑ items are defaults taken while writing this section; change them here before the build if you want otherwise. Until it is built, §2.11 and §2.13 describe what runs.
+
+**Why.** Three things the assistant does badly today:
+- **Two copies of every prompt.** Each model node has a Vietnamese and an English prompt (`decide.vi.txt`, `decide.en.txt`, …), picked by the user's app language (`language` in `/v1/turn`), so an English question from a user whose app is in Vietnamese gets a Vietnamese answer, and every prompt fix must be made twice and versioned twice (`prompt:generate_answer.vi`, `prompt:generate_answer.en`, §2.13.4).
+- **One model, no plan B.** When vLLM is down, slow or answers JSON that fails validation, the turn falls back to templates or the help text (§2.11.4), and a receipt photo gets "type the amount".
+- **Only money questions.** "xin chào", "cảm ơn", "bạn làm được gì?", "how are you" or "làm sao để tiết kiệm?" have no amount, so `classify` reads them as a capture with no amount and the user gets the help text (§2.11.1 rule 8). People don't always talk in our skills' words.
+
+**Success looks like:** "how much did I spend on food this month?" from a user whose app is in Vietnamese is answered in English, by the same English prompts that answer the Vietnamese question in Vietnamese; with vLLM stopped and the user on **Tự động / Auto**, the same question is answered by Haiku 5.5 and the trace says so; a user on **Qwen** sends nothing to Anthropic, ever; "chào bạn" gets a short friendly answer with three example questions instead of the help text, and "làm sao để tiết kiệm tiền ăn?" gets advice built on the user's own figures.
+
+**What this changes on purpose.** §2.11's "Nothing goes to a third-party model" and the privacy rule of §2.11.4 ("Prompts go to `127.0.0.1` and never to a third party") now hold **only for users on Qwen**, which stays the default. A user who picks **Tự động** or **Haiku 5.5** sends, for the model calls of their turns, the same minimized input Qwen gets (facts, notes cut to 60 characters, long digit runs and emails masked; never a name, email, phone, chat name or chat id), and for a receipt the photo, to Anthropic's API. The picker says so before the first switch away from Qwen (§2.14.2). Everything else of §2.11 stays: every figure in a reply comes from our code and MongoDB, the guard (§2.11.4) checks every model's text, writes still need the user's confirmation.
+
+### 2.14.1 One English prompt per node; the model names the reply language
+
+**Prompts.** Each model node keeps **one prompt, written in English**: `decide`, `decide_agent`, `decide_propose`, `generate_answer`, `rewrite_question` (each replaces its `.vi` and `.en` files), and the new `detect_language` and `tro_chuyen` below; `llm_choose` and the four `read_receipt*` prompts are single files already. The prompt never assumes the user's language: it is told the reply language in its input (`"replyLanguage": "vi"`), and the text it writes (`generate_answer`, `tro_chuyen`, a rewrite) must be in that language. A Vietnamese question is still sent to the model as typed; nothing is translated.
+
+**Skills and tools.** What the **model reads** about a skill or a tool is English only: a skill's `description` (today it is half Vietnamese, half English in one line: it becomes one English sentence) and its English label (`labelEn`); a tool's `description`. What is **matched against the user's words** keeps both languages: `triggers`, `pairs`, `examples` (and so the bge-m3 embedding of a skill, which mixes both). What the **user reads** keeps both languages: `labelVi`/`labelEn` on chips, `followups {vi, en}`, and the templates `templates.vi` / `templates.en`, picked by the reply language.
+
+**The reply language (`lang`).** A new node **`detect_language`** runs right after `load_context` on a `chat` turn:
+- **Model gate open** (§2.11.4, and §2.14.2's model choice): one small model call with guided JSON `{"lang": "vi" | "en"}` (`max_tokens` 16; temperature 0 on Qwen) on the user's message as typed. The prompt says: Vietnamese written without accents ("thang nay an uong het bao nhieu") is `vi`; a message mixing both is the language of most of its words; a message too short to tell ("ok", "55k", "?", an emoji) is the fallback.
+- **The fallback**, used when the gate is closed, the call fails, the answer is not `vi` or `en`, or the message is too short to tell: the user's app language, `language` of the request, as today.
+- **Other triggers** have no text to read: a `schedule` or `event` turn uses `language`; a `confirm` turn uses the `lang` of the turn that made the card (kept on its `agentTurns` row and `pendingActions` row).
+
+`lang` is written to the state and used by every later node: the templates, the sources line, the follow-up chips, the ask-back options, the confirm card and the text of `generate_answer` and `tro_chuyen` all come out in `lang`. ⚑ **Only the assistant's answer follows `lang`.** Express's own replies (drafts, `/today`, `/month`, the help text, quota and cap lines) keep the user's `language` setting, and `lang` never changes that setting (`/lang` and Settings still do). A turn's `lang` is stored on `agentTurns` and on its trace (the `language` field of §2.13.1 keeps the request's value; a new `lang` field holds the one used).
+
+**Versions (§2.13.4).** Prompt keys lose their language: `prompt:generate_answer`, not `prompt:generate_answer.vi`. On the first start of the new code, `version: 0` rows are written for the new keys; saved versions of the old `.vi` and `.en` keys stay in `agentConfigVersions` as history, are made inactive, and are no longer loaded or shown in the Prompts page's list (an admin who wants an old edit copies its text into the new key). Traces made before keep their old keys.
+
+### 2.14.2 Haiku 5.5 next to Qwen; the user picks in the chat bar
+
+**The choice.** Each user has `assistantModel`, one of:
+
+| Value | Label (vi / en) | Who answers a model call |
+|---|---|---|
+| `qwen` (default) | Qwen · máy chủ riêng / Qwen · our server | Qwen on our GPU only, as today. Nothing goes to Anthropic |
+| `auto` | Tự động / Auto | Qwen first; **Claude Haiku 5.5 when Qwen fails** (below) |
+| `haiku` | Haiku 5.5 | Haiku first; Qwen when Haiku fails or is not available |
+
+It applies to every model call of the user's turns: questions, `detect_language`, `tro_chuyen`, the category tie of A7 (`llm_choose`) and **receipt photos** (decided by the owner: a user on `auto` or `haiku` has Haiku read the photo too). Scheduled turns use no model, so the choice does not touch them.
+
+**"Qwen fails"** means the call raised `ModelFailed` (§2.11.4: vLLM unhealthy or not answering, a timeout, an error status, JSON that fails the schema or pydantic), and, for a receipt, a read that ends `NO_TOTAL`. Then, on `auto`, the **same prompt and the same JSON schema** go to Haiku, if Haiku is available (below) and at least 3 s of the turn's time budget are left. A text that fails the guard is **not** a failure: it gets the template answer, as today, and no second model is asked. On `haiku` the order is reversed. When both fail, the turn answers as today with the model off (templates, the help text, "type the amount" for a receipt).
+
+**Haiku is available** when all of these hold, else every choice behaves as `qwen` and the picker shows the other two greyed out with "Chưa bật / Not enabled":
+- `ANTHROPIC_API_KEY` is set in `agent/.env` (on the GPU host, never on Vercel; `tools/set-agent-secret.sh ANTHROPIC_API_KEY`, §2.14.4);
+- the admin runtime switch **"Cho phép Haiku 5.5"** is on (`appSettings.haikuEnabled`, default `false`, on the Admin users page next to the assistant switch);
+- this month's Haiku spend is under `HAIKU_MONTHLY_USD` (⚑ default 5): the agent adds every Haiku call's `usage` tokens × the price to `modelUsage {month, provider, inputTokens, outputTokens, usd}` (one `$inc` upsert per call, Vietnam month); from the limit on, Haiku is off until the month ends, and `/admin/health` says so.
+The everyday caps of §2.11.4 (questions per user per day, 30 receipt reads) are unchanged and count Haiku answers like Qwen's.
+
+**How Haiku is called** (in the agent service, Python, the official `anthropic` SDK; a second class next to `ChatModel` in `agent/llm.py`, with the same `ask()` so the nodes don't change):
+- Model `claude-haiku-5-5` (`HAIKU_MODEL`), the Messages API, `output_config.format` with the node's JSON schema (the enums of the user's category and wallet ids stay, so Haiku cannot name another user's data either), the same `max_tokens` as the node's Qwen call, `output_config.effort: "low"` (short answers, low latency); no `temperature` (Haiku 5.5 refuses a non-default one), `max_retries` 0 and a timeout of the time left, like the Qwen client.
+- A receipt photo goes as a base64 `image` block with the same four asks as Qwen (§2.6).
+- A `refusal` stop reason, a 4xx/5xx, a timeout or JSON that fails validation is `ModelFailed`, exactly as for Qwen.
+- The key is read only by the agent; Express never has it.
+
+**The picker (web).** In the **chat bar** of the "Hỏi Sổ chi tiêu" drawer (§2.11.5), left of the input: a small select with the three labels and the current one shown ("Qwen", "Tự động", "Haiku 5.5"). Changing it saves at once (`PATCH /api/users/me { assistantModel }`) and applies to the bots and receipts too. The **first switch away from `qwen`** opens a confirm dialog: "Câu hỏi, các con số cần để trả lời và ảnh hoá đơn của bạn sẽ được gửi tới Anthropic (Claude Haiku 5.5) khi mô hình này trả lời. Tên, email và số điện thoại không bao giờ được gửi. / Your question, the figures needed to answer it and your receipt photos will be sent to Anthropic (Claude Haiku 5.5) when it answers. Your name, email and phone number are never sent." with Đồng ý / Thôi; Thôi keeps `qwen`. Each model answer's badge names the model that worded it ("AI · Qwen", "AI · Haiku"); template answers keep "Theo mẫu".
+
+**The picker (chats).** Telegram and Zalo have no bar, so the same choice is a command: **`/model`** shows the current one and the three values; `/model qwen`, `/model tudong` (`auto` also accepted) and `/model haiku` set it, and the reply says what was chosen and, for `tudong` or `haiku`, the same sentence about Anthropic. While Haiku is not available, `/model tudong` and `/model haiku` change nothing and say it is not enabled. Read without case or accents like every command (§2.4), an `other` reply for Zalo's quota, listed in `/help` in both languages.
+
+**Settings line** under "Trợ lý" (§2.13.6) gains a sentence: "Nếu bạn chọn Tự động hoặc Haiku 5.5 trong ô hỏi đáp, Anthropic có thể trả lời thay máy chủ của chúng tôi. / If you choose Auto or Haiku 5.5 in the chat bar, Anthropic may answer instead of our server."
+
+**Traces (§2.13.1).** The header's `model` names the model that answered (`qwen3.5-2b` or `claude-haiku-5-5`), a new `provider` (`local` | `anthropic`) and `assistantModel` (the user's choice at that time). A model span's `prompt` keeps what was sent to whichever model answered; a Qwen failure that Haiku covered is a `degraded` entry `{node, reason: "ModelFailed: timeout → haiku"}`. `/admin/errors` groups them like any degraded span.
+
+### 2.14.3 Small talk and advice: the skill `tro_chuyen`
+
+**What it answers** (decided by the owner: money and greetings, not every topic):
+- greetings, thanks and goodbyes ("xin chào", "chào bạn", "cảm ơn", "hello", "thanks", "bye");
+- questions about the assistant ("bạn là ai?", "bạn làm được gì?", "how are you?", "what can you do?"): what it can do, with three example questions;
+- spending and saving advice ("làm sao để tiết kiệm?", "tháng này nên chi ít lại khoản nào?", "how can I save on food?"), **built on the user's own figures**;
+- anything else ("viết cho tôi bài thơ", the weather, the news): one friendly line that it only helps with the user's money, plus three example questions. ⚑ No investment, stock, crypto, loan or tax advice: it says it cannot help with that.
+
+**The skill.** `tro_chuyen`, mode `agent`, trigger `chat`, searchable. Triggers and examples in both languages (the greetings and advice phrases above). Tools: `get_period_summary`, `get_category_totals`, `get_budgets`, `get_budget_pace` (read only), **at most 2 steps**: a greeting runs no tool; advice reads this month and, when it helps, last month. Two follow-ups ("Tháng này tôi chi bao nhiêu?", "Khoản nào tăng nhiều nhất?" and their English).
+
+**Routing.**
+- `find_skills` finds it like any skill (a greeting's own words are decisive: `direct`).
+- **`none` with the model gate open** no longer goes straight to `hoi_tu_do`: `decide` chooses between `hoi_tu_do` (a question about the user's data) and `tro_chuyen` (anything else), with guided JSON over those two codes.
+- **Model gate closed**: a `direct` hit on `tro_chuyen` answers from its templates in `lang` (a greeting with what the assistant can do and three example questions; advice gets one line saying advice needs the AI model, plus `/visao` and `/dubao`, which work without it). `none` keeps today's help text with three example questions.
+
+**The answer.** The model writes the text in `lang`, at most 4 short sentences (Zalo and Telegram's 1,500-character limit is far away). The guard of §2.11.4 applies with **one change for this skill only**: the verdict words (`tăng`, `giảm`, `vượt`, `more`, `less`, …) are allowed, because advice needs them ("hãy giảm chi ăn ngoài"); digits, number words, ids, JSON, URLs, @names and emails are still refused, so every figure is a `[[factId]]` our code fills, and a claim that something was saved or changed is still refused. A guard failure gives the template answer.
+
+**`classify` (Express, §2.11.1).** A new rule **7b**, after rule 7 and before rule 8: a single-line text with **no number at all** (not even a bare one, after rule 5 has taken time phrases and counts out) and at least one letter → **question**. So "xin chào", "cảm ơn nhé", "how are you" and "làm sao để tiết kiệm" reach the agent instead of the help text. What is handled before `classify` keeps its place (`ok`, `huy`, `hoàn tác`, `khôi phục`, an ask-back reply `1`–`3`, a category name typed on Zalo under a fallback draft, `chia N`; §2.11.1 and the bot core), so none of them turns into small talk. "phở" alone, which today gets the help text for a message with no amount, now goes to the agent too: when such a text links one of the user's categories or is a single word, the answer (template or model) ends with the line "Để ghi chi tiêu, thêm số tiền, ví dụ: phở 45k / To record it, add an amount, e.g. phở 45k". On the web, QuickAdd shows the question chip for these texts (§2.11.1).
+
+A `tro_chuyen` answer is an assistant answer: it counts against the daily question cap, is an `assistant` reply for Zalo's quota (§2.11.6), and with the agent unset, down or busy the user gets the help text as today.
+
+### 2.14.4 Data, settings, setup and the key script
+
+- `users` gains `assistantModel` (`qwen` | `auto` | `haiku`, default `qwen`), set by `PATCH /api/users/me` (zod enum) and by `/model`; the view `usersForAgent` (§2.11.6) adds it, so the agent reads it without new rights on `users`.
+- `agentTurns` gains `lang`, `model`, `provider`; `pendingActions` gains `lang`. `turnTraces` gains `lang`, `provider`, `assistantModel` (§2.14.2).
+- New collection `modelUsage` `{month, provider, inputTokens, outputTokens, usd}`, unique `(month, provider)`, written by the agent (`find`, `insert`, `update` for the `sochitieu_agent` role; `python -m agent.setup` creates it), read by Express for `/admin/health`.
+- `appSettings` gains `haikuEnabled` (default `false`).
+- New settings in **`agent/.env` only** (never on Vercel): `ANTHROPIC_API_KEY` (unset → Haiku is not available), `HAIKU_MODEL` (default `claude-haiku-5-5`), `HAIKU_MONTHLY_USD` (default 5). The agent's `/health` gains `haiku: ok | off | not_configured` (`off`: the admin switch or the monthly limit), which Express reads to grey out the picker and `/model`, and `/admin/health` shows.
+- `requirements.txt` of the agent gains the `anthropic` SDK, pinned like the others.
+- **`tools/set-agent-secret.sh KEY [KEY...]`** (built with this spec; docs/06): the agent's `tools/set-secret.sh`. For each key it asks for the value hidden, refuses a multi-line paste, a `#` or a leading quote, and saves it in `agent/.env` (mode 600), never on Vercel and never printed. For `ANTHROPIC_API_KEY` it first checks the key against Anthropic (`GET /v1/models/claude-haiku-5-5`, the key sent through curl's stdin, never on the command line) and saves nothing on a 401 or 403. `--restart` then recreates the `agent` container with the compose project and files of `agent/.env` (`AGENT_COMPOSE_PROJECT`, `AGENT_COMPOSE_FILES`, as `tools/heal-agent-tunnel.sh` reads them), so the new value is loaded; `--remove KEY…` deletes the lines. Example: `tools/set-agent-secret.sh --restart ANTHROPIC_API_KEY`.
+- `docs/01` (the second model), `docs/03` (fields, `modelUsage`, the role), `docs/04` (`/model`, `PATCH /users/me`, Haiku client, `/health`), `docs/05` (chat bar picker, dialog, badges), `docs/06` (the key script, settings) and `docs/07` (cases below) are updated in the PR that builds each part.
+
+### 2.14.5 Build order
+
+Three cards, one bundle (they share `agent/llm.py`, `agent/graph.py` and the prompts), through the reviewer and the merger (docs/08 §8.7.3):
+1. **English prompts and `lang`:** the merged prompts, English skill descriptions, `detect_language`, `lang` through the templates, the confirm card and the traces, the version keys of §2.14.1.
+2. **Haiku 5.5:** the Haiku client and fallback, `assistantModel`, `modelUsage` and the monthly limit, the admin switch, `/health`, the chat bar picker with its dialog, `/model`, the badges, the trace fields, receipts on Haiku.
+3. **Small talk:** `tro_chuyen` with its templates and guard rule, the `none` choice in `decide`, `classify` rule 7b and the "add an amount" line.
+
+### 2.14.6 Acceptance checks
+
+| Check | Proves |
+|---|---|
+| A user whose app is in Vietnamese asks "how much did I spend on food this month?" → the answer, chips and sources line are in English; the same user asks in Vietnamese → Vietnamese; `/today` stays Vietnamese | The reply follows the question, not the setting |
+| "thang nay an uong het bao nhieu" (no accents) → Vietnamese; "ok" or "55k" → the app language; with the model gate closed every answer is in the app language | Detection and its fallback |
+| `agent/prompts/` has one file per node, no `.vi` / `.en`; a saved `prompt:generate_answer` version goes live within 60 s and is used for both languages | One prompt per node |
+| A user on Qwen, vLLM stopped → the template answer and no request to Anthropic (the fake Anthropic client fails the test on any call) | Qwen users never reach Anthropic |
+| A user on Tự động, vLLM stopped → Haiku answers; the badge says "AI · Haiku"; the trace has `provider: anthropic` and a degraded `ModelFailed → haiku` | The fallback works and is visible |
+| A user on Haiku 5.5, Anthropic answering 500 → Qwen answers | The reverse fallback |
+| A Haiku reply that names an id outside the enum, or a text with a digit → refused like Qwen's (template answer) | Same schema and guard for both models |
+| `ANTHROPIC_API_KEY` unset, the admin switch off, or `modelUsage.usd` at the monthly limit → the picker greys Tự động and Haiku 5.5; `/model haiku` changes nothing and says so; a user already on `auto` is answered as on `qwen` | Haiku is off unless allowed |
+| The first switch away from Qwen shows the Anthropic dialog; Thôi keeps Qwen; the choice made on the web is the one `/model` shows on Telegram | Consent and one setting everywhere |
+| A receipt photo of a user on Tự động with vLLM stopped → Haiku reads the total; the trace's prompt shows `[image, … KB]` | Receipts follow the choice |
+| "xin chào", "cảm ơn", "how are you" → a short friendly answer with three examples, no draft, counted against the daily cap; with the model off → the greeting template | Small talk reaches the agent |
+| "làm sao để tiết kiệm tiền ăn?" → advice whose figures are `[[fact]]`s from this month's tools; "viết cho tôi một bài thơ" → the one-line redirect; "nên mua cổ phiếu nào?" → it cannot advise on investments | Advice stays on the user's money |
+| "phở" alone → an answer ending with "add an amount, e.g. phở 45k"; "phở 45k" → a draft as today; on Zalo a category name typed under a fallback draft still moves the draft | Capture and the earlier rules are unchanged |
+| `tools/set-agent-secret.sh ANTHROPIC_API_KEY` with a wrong key → "rejected by Anthropic", nothing saved; with a good key → saved in `agent/.env`, not in `server/.env`, no Vercel call; the value never appears in the output or `ps` | The key script |
+
+**Left to the builder:** the prompts' wording, the exact trigger lists of `tro_chuyen`, the picker's look on phones, the `modelUsage` price table's place in the code (Haiku 5.5: $0.10 input and $0.50 output per million tokens for prompts up to 100K tokens).
