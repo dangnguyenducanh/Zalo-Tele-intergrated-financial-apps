@@ -8,6 +8,6 @@
 .env.*
 !.env.example
 
-# agent/ is the Python service on the GPU host (docs/06 §6.13): nothing in it runs on Vercel, and agent/.env holds its
+# agent/ is the Python service on the agent host (docs/06 §6.13): nothing in it runs on Vercel, and agent/.env holds its
 # secrets (AGENT_SECRET and the sochitieu_agent database password).
 /agent/

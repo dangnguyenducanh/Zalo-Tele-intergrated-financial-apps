@@ -16,6 +16,8 @@ Telegram and Zalo push messages to **webhooks** on the same Vercel API.
 
 **Built (T88, T89 and T90, [§2.14](02-features.md#214-english-prompts-with-the-reply-language-from-the-model-haiku-55-as-a-second-model-and-small-talk-built)):** three changes inside the agent service, with a small one in Express. **(1) One English prompt per model node;** a new node `detect_language` makes the model name the language of each question (`vi` or `en`), and the answer, the chips and the confirm card follow it, not the app setting. **(2) A second model, Claude Haiku 5.5**, called by the agent service over HTTPS through Anthropic's Messages API. Qwen stays on `127.0.0.1` and stays the default. Each user's `assistantModel` is `qwen` (Qwen only), `auto` (Qwen first, Haiku when Qwen fails) or `haiku` (Haiku first, Qwen when Haiku fails); the user picks it in the chat bar of the assistant drawer or with `/model` in a chat, and Express sends it with every agent request that may use a model. Haiku also reads receipt photos for a user who chose it. It is off unless the key is in `agent/.env` (never on Vercel), an admin switch is on (default off) and this month's spend is under `HAIKU_MONTHLY_USD` (default 5). **(3) Small talk:** a skill `tro_chuyen` answers greetings, thanks, questions about the assistant and spending advice from the user's own figures (the assistant is "Chi Tiêu Bot" in Vietnamese and "Financial Bot" in English), and `classify` gets a rule 7b so a text with no number reaches the agent instead of the help text. What stays: every figure comes from our code and MongoDB, the guard checks every model's text, and a write needs the user's confirmation. The design is in §1.9 ("Second model and reply language").
 
+**Changed (T91, [§2.15](02-features.md#215-claude-haiku-55-only-qwen-vllm-the-model-picker-and-the-monthly-cap-leave-built-t91), 2026-12-03):** the second model became the **only** one. Every model call of the agent service (questions, the language of each question, small talk, the category tie and **receipt photos**) goes to **Claude Haiku 5.5** through Anthropic's Messages API; Qwen, vLLM, the model picker, `/model`, `users.assistantModel`, the admin Haiku switch and the monthly cap are gone, and `agent/receipts/` with them. bge-m3 runs on the CPU, so the agent service **needs no GPU** and can run on any host with Docker. What the two paragraphs above say about Qwen, vLLM, the GPU host, "nothing goes to a third-party model" and the per-user choice is history: where they disagree, this paragraph and §2.15 win. The privacy rule is now: the minimized input of §2.11.4 (and receipt photos) goes to Anthropic for every model call of a user whose assistant is on; the key is read only by the agent service; Settings and the drawer say so.
+
 **Planned ([§2.12](02-features.md#212-email-codes-verified-sign-up-and-password-reset); only the mailer is built, T35, and nothing calls it yet):** the API sends 6-digit email codes for sign-up and password reset through **Gmail SMTP**.
 
 ```mermaid
@@ -46,7 +48,7 @@ flowchart LR
 
     subgraph GPU["GPU host (planned, §2.11)"]
         CF2["Cloudflare Tunnel<br/>(agent only)"]
-        AGT["Agent service (FastAPI + LangGraph)<br/>+ vLLM Qwen3.5-2B, see §1.9"]
+        AGT["Agent service (FastAPI + LangGraph)<br/>calls Claude Haiku 5.5, see §1.9"]
     end
 
     B -- HTTPS --> CDN
@@ -78,8 +80,8 @@ flowchart LR
 | **Question path (planned, §2.11.1–2.11.3)** | `classify(text, { followUp })` (pure, in `bot/ask.js`, rules of §2.11.1 unchanged) splits a message into **question** or **capture** before `createDrafts`. A question goes to the agent service's `POST /v1/turn`, which answers with text, facts, sources and an optional confirm card | One entry point for the bots, the web drawer (`POST /api/assistant/chat`) and the QuickAdd chip. No database or model in `classify`. Agent service down → the help text and the plain commands |
 | **Agent client (built in part, T48, §2.11)** | `services/agent.js`: one client for the agent service (`AGENT_URL`, `AGENT_SECRET`, timeouts 25 s in chat and 40 s on the web built; 60 s for receipts and 3 s for a category come with those calls; `requestId` passthrough). Maps a 503 or a timeout to the help text, `AGENT_UNAVAILABLE` or `AGENT_BUSY` | Replaces the KIE client when `RECEIPT_READER=qwen`. Performs no model call itself. *Built (T88–T90, §2.14): also sends the user's `assistantModel` (`qwen`, `auto` or `haiku`) on `/v1/turn`, `/v1/receipt` and `/v1/categorize`, always `qwen` while the admin switch `haikuEnabled` is off; and works out `GET /api/assistant/models` from the switch and the agent's `/health` (asked at most once a minute, like the vLLM check)* |
 | **Agent service (planned, §2.11, `agent/`)** | Python 3.12, FastAPI + LangGraph on the GPU host. One compiled graph for turns (chat, confirm, schedule, event) and two small graphs for receipts and categories. Skills and tools are registries in MongoDB; the bge-m3 embedder runs in the same process. Details in §1.9 | Its MongoDB user reads app data and writes only `agent*` collections and `pendingActions` proposals *(planned, §2.13: also the shared `turnTraces`)*. Every endpoint except `GET /health` needs `Bearer AGENT_SECRET` |
-| **vLLM (planned, §2.11)** | Serves `Qwen/Qwen3.5-2B` as `qwen3.5-2b` on `127.0.0.1:8300` (OpenAI-compatible API), non-thinking mode, guided JSON for structured answers | Only the agent service reaches it. It is never on the tunnel |
-| **Claude Haiku 5.5 (built, T88–T90, §2.14)** | The optional second model, `claude-haiku-5-5` (`HAIKU_MODEL`), called by the agent service through Anthropic's Messages API with the official `anthropic` SDK: a second class next to `ChatModel` in `agent/llm.py` with the same `ask()`, so the graph's nodes do not change. Qwen's fallback for a user on **Auto**, the first choice of a user on **Haiku 5.5**, and a second reader of receipt photos for both | The only part of the system that calls a third party. It is reached from the GPU host over HTTPS (`api.anthropic.com`), never from Vercel: Express does not call it and never holds the key (`ANTHROPIC_API_KEY` is only in `agent/.env`). Available only when the key is set, `appSettings.haikuEnabled` is on and this month's spend (`modelUsage`) is under `HAIKU_MONTHLY_USD`; otherwise every choice behaves as Qwen. A user on Qwen never reaches it |
+| **vLLM (removed, T91, §2.15)** | Served `Qwen/Qwen3.5-2B` on `127.0.0.1:8300`. Gone: no model server runs on the agent host any more | History only (§2.11.4's serving table). `agent/docker-compose.yml` has the services `agent`, `tunnel` and `monitor` |
+| **Claude Haiku 5.5 (the only model, T91, §2.15)** | `claude-haiku-5-5` (`HAIKU_MODEL`), called by the agent service through Anthropic's Messages API with the official `anthropic` SDK: `HaikuModel` in `agent/llm.py`, asked by every node (`ask()` with the node's JSON schema), plus `HaikuTurn`, the one small object a request holds (is there a key, and a record of every call for the trace). Reads receipt photos as a base64 `image` block | The only part of the system that calls a third party. It is reached from the agent host over HTTPS (`api.anthropic.com`), never from Vercel: Express does not call it and never holds the key (`ANTHROPIC_API_KEY` is only in `agent/.env`). Without the key the rules and templates answer and a receipt photo gets the bot's "type the amount". There is no limit in the app: `modelUsage` counts the month's spend for the admin Health page, and the backstop is a spend limit in the Anthropic Console |
 | **Daily cron and notices (partly built, T53; §2.11.2)** | One Vercel cron calls `GET /api/cron/daily` once a day. It loops over opted-in users, asks the agent service for each message due today (`/v1/turn`, `trigger: schedule`, §1.3), and sends it. Recurring-bill drafts (B3, built, T62) are made by Express itself after the digest and the reports, with no agent call, for users who turned reminders on (D25); a draft the user has not been shown cannot be reached from chat until it was sent (§2.11.2). A `notices` row (unique `(userId, kind, key)`) is inserted before each send, and `channelUsage` counts Zalo and WhatsApp sends (Zalo built in T49, WhatsApp with T70) | Checked with `CRON_SECRET` through the existing `sameSecret()`. Admins can run it by hand with `POST /api/admin/cron/daily`, because crons don't fire locally |
 | **Mailer (built, T35) and email codes (planned, §2.12)** | `services/mail.js` (built; nothing calls it yet) sends one plain-text + simple-HTML mail, `sendCode({ to, purpose, code, language })`, through Gmail SMTP with `nodemailer`. `emailCodes` holds a pending sign-up or a reset: the code's SHA-256 hash, tries, send times, and for sign-up the bcrypt hash of the password | No account exists until the code is right (§2.12.2). Without the Gmail settings, development logs the code and production registers as today (§2.12.4) |
 | **Text parser** | Rule-based Vietnamese/English parsing of `phở 45k`, `+lương 15tr`, `grab 32k hôm qua` | **No AI fallback**: if nothing parses, the bot replies with usage help |
@@ -247,6 +249,8 @@ How it works:
 
 ### Question → agent service (planned, §2.11.1–2.11.4)
 
+> **T91 ([§2.15](02-features.md#215-claude-haiku-55-only-qwen-vllm-the-model-picker-and-the-monthly-cap-leave-built-t91)):** the model in this diagram is Claude Haiku 5.5 at Anthropic, not vLLM on the agent host; the health check of the gate is "is there a key", not vLLM's `/models`. The rest of the flow stands.
+
 Not built yet. Today every text that isn't a command becomes a draft, so "tháng 10 thu bao nhiêu" can turn into a 10.000 ₫ draft. Planned: `handleMessage` asks `classify` first (the order is in §2.11.1), and the web asks the same function. A question goes to the agent service; the graph's nodes are described in §1.9.
 
 ```mermaid
@@ -255,7 +259,7 @@ sequenceDiagram
     participant A as Express (services/agent.js)
     participant G as Agent service (graph)
     participant D as MongoDB
-    participant L as vLLM (Qwen3.5-2B)
+    participant L as Anthropic (Claude Haiku 5.5)
     C->>A: "tháng này ăn uống hết bao nhiêu?" (or /hoi …, or POST /api/assistant/chat {message, requestId})
     A->>A: classify → question (pure, no database, no model)
     A->>A: the model gate (built, T64): ASSISTANT_ENABLED, admin runtime switch, the user's "Trợ lý", channel in ASSISTANT_CHANNELS, Zalo quota → allowLlm true or false (a shut gate does not stop the question)
@@ -290,6 +294,8 @@ What changes against today:
 
 ### Reply language, the model choice and small talk (built, T88–T90, §2.14)
 
+> **Superseded in part (T91, [§2.15](02-features.md#215-claude-haiku-55-only-qwen-vllm-the-model-picker-and-the-monthly-cap-leave-built-t91)):** there is one model, Claude Haiku 5.5. Read the diagram below with **no Qwen branch and no `assistantModel`**: `detect_language` and every other model call go to Haiku once; when it fails the turn answers with the model off (no second model is tried). "The model order" and the badge bullets below are history; the badge says `AI · Haiku`, or a plain `AI` on an answer a model no longer in use gave. The deploy order stands, with one change: the new agent also accepts the production Express, which sends no `assistantModel`.
+
 Built (T88 to T90). Before it, a Vietnamese app setting got a Vietnamese answer even to an English question, there was one model, and a text with no number got the help text. Now it is the same `/v1/turn` path as above, with three differences. The first node after `load_context` on a chat turn is `detect_language`, every model call goes through the user's `assistantModel` order, and a text with no number now reaches the agent.
 
 ```mermaid
@@ -297,7 +303,7 @@ sequenceDiagram
     participant C as Chat webhook or web drawer
     participant A as Express (services/agent.js)
     participant G as Agent service (graph)
-    participant L as vLLM (Qwen3.5-2B)
+    participant L as Anthropic (Claude Haiku 5.5)
     participant H as Anthropic (Claude Haiku 5.5)
     participant D as MongoDB
     C->>A: "how much did I spend on food this month?" (the user's app is in Vietnamese)
@@ -329,6 +335,8 @@ What changes against the question flow above:
 
 ### Receipt photo → local model (agent side built, T71; Express's switch planned, T72, §2.11, after the receipt eval)
 
+> **T91 ([§2.15](02-features.md#215-claude-haiku-55-only-qwen-vllm-the-model-picker-and-the-monthly-cap-leave-built-t91)):** the model that reads the photo is Claude Haiku 5.5 (a base64 `image` block, the same four asks); there is no second reader and no re-read by another model. A failed call is 503 and the bot asks for the amount. The standalone service `agent/receipts/` is deleted; its picker is `agent/receipt_picker.py`.
+
 Built in the agent service (T71): `POST /v1/receipt` and the `receipt_graph` below, tested against a fake vision model. Express does not call it yet, so today every photo goes to KIE (above). Planned (T72): `RECEIPT_READER=qwen|kie` picks the reader. It stays `kie` until the receipt eval passes (Qwen reads at least as many true payable totals as KIE on the eval set, [§2.11.4 "Local model layer (Qwen3.5-2B on vLLM)"](02-features.md#2114-local-model-layer-qwen35-2b-on-vllm)); then the default flips to `qwen` and KIE is retired.
 
 ```mermaid
@@ -336,7 +344,7 @@ sequenceDiagram
     participant P as Telegram, Zalo, WhatsApp or the web upload
     participant A as Express
     participant G as Agent service (receipt_graph)
-    participant L as vLLM (Qwen3.5-2B)
+    participant L as Anthropic (Claude Haiku 5.5)
     participant D as MongoDB
     P->>A: photo
     A-->>P: 200 (webhook), then "🧾 Đang đọc hoá đơn…"
@@ -368,7 +376,7 @@ sequenceDiagram
     participant C as Chat or Bot inbox
     participant A as Express
     participant G as Agent service (categorize_graph)
-    participant L as vLLM (Qwen3.5-2B)
+    participant L as Anthropic (Claude Haiku 5.5)
     participant D as MongoDB
     A->>A: rule parser: no keyword matches → Khác/Other
     A->>C: the draft, sent first (as today)
@@ -525,10 +533,8 @@ Built so far (T44 the scaffold, T63 the model layer: `agent/llm.py` is the one u
 | HTTP | FastAPI + uvicorn | 0.162.5 / 0.54.0 | Four small JSON endpoints with pydantic validation |
 | Agent graph | LangGraph | 1.2.24 | One compiled `StateGraph` with explicit nodes, as in the reference repo's `copilot_graph` |
 | Database | pymongo | 4.18.3 | Reads app data with the read-only `sochitieu_agent` user |
-| Model client | openai (Python) | 3.59.0 | vLLM speaks the OpenAI-compatible API; structured outputs through `response_format: {type: json_schema}` |
-| Second model client (built, T88–T90, §2.14) | anthropic (Python) | exact pin in `agent/requirements.txt`, chosen by the card that adds it (T89) | The official SDK for Claude Haiku 5.5 through the Messages API: `output_config.format` for guided JSON, a base64 `image` block for receipts, `max_retries` 0 like the Qwen client. It is the one outbound call from the GPU host to a third party |
+| Model client | anthropic (Python) | exact pin in `agent/requirements.txt` | The official SDK for Claude Haiku 5.5 through the Messages API (§2.15): `output_config.format` for guided JSON, a base64 `image` block for receipts, `max_retries` 0. The `openai` client of the earlier design is gone with vLLM |
 | Embeddings | sentence-transformers + `BAAI/bge-m3` | 6.3.0 | 1024 dimensions, multilingual (Vietnamese too), normalised for cosine; runs on the GPU in the agent process |
-| Model server | vLLM, image `vllm/vllm-openai` | 0.31.0 | Serves `Qwen/Qwen3.5-2B` (Apache-2.0, 2B parameters, vision-language, non-thinking mode only) |
 
 ### Data and infra
 
@@ -540,7 +546,7 @@ Built so far (T44 the scaffold, T63 the model layer: `agent/llm.py` is the one u
 | Public URL for KIE | Cloudflare Tunnel (`cloudflared`; already installed on the dev server) |
 | WhatsApp number (planned, §2.10.1) | A Meta app with the WhatsApp use case, a Meta business portfolio, a phone number not already on WhatsApp, an approved display name, a permanent (system user) access token, and a payment method once past the free replies |
 | Scheduler (planned, §2.11.2) | Vercel Cron Jobs: one daily entry in `vercel.json`, secured with `CRON_SECRET` |
-| Model host (planned, §2.11) | The team's GPU host (RTX 5880 Ada, 48 GB, about 30 GB already used by other services): one `docker compose` project `sochitieu-agent` with `vllm`, `agent` and `tunnel`. No paid API; data stays on our machines and Atlas *(built, T88–T90, §2.14: unless a user picks Auto or Haiku 5.5, an optional Anthropic key, off by default, capped at `HAIKU_MONTHLY_USD`, default 5)* ([06-deployment.md §6.13](06-deployment.md#613-agent-service-and-local-model-planned-211)) |
+| Agent host (built, T91, §2.15) | Any machine with Docker, **no GPU**: one `docker compose` project `sochitieu-agent` with `agent`, `tunnel` and `monitor` (bge-m3 runs on the CPU; the image installs the CPU build of torch). The chat model is Claude Haiku 5.5 at Anthropic: the key lives in `agent/.env`, the team sets a spend limit in the Anthropic Console ([06-deployment.md §6.13](06-deployment.md#613-agent-service-and-local-model-planned-211)) |
 | Mail (planned, §2.12) | A Gmail account with 2-Step Verification and an app password, sending through `smtp.gmail.com:465` (about 500 mails a day, no domain needed) |
 
 ## 1.5 Repository layout
@@ -657,6 +663,8 @@ The limits that shape the planned design are listed once, in [§2.10.1](02-featu
 
 ## 1.9 Agent service and local model (planned, §2.11)
 
+> **T91 ([§2.15](02-features.md#215-claude-haiku-55-only-qwen-vllm-the-model-picker-and-the-monthly-cap-leave-built-t91)):** the "local model" of this section is now Claude Haiku 5.5 through Anthropic's API; vLLM, the GPU reservation and the second-model order are gone. The graph, the skills, the tools, the guard and the trust boundaries stand; the privacy line changes (the minimized input goes to Anthropic).
+
 Not built yet. This section is the architecture of [§2.11](02-features.md#211-assistant-and-agent-features) (its [§2.11.4 "Local model layer (Qwen3.5-2B on vLLM)"](02-features.md#2114-local-model-layer-qwen35-2b-on-vllm)). The graph, skills and tools follow the Energy Copilot in `github.com/dangnguyenducanh/environmental-text2sql-`. Choices marked ⚑ are recommendations the owner may change.
 
 ### Components and what each arrow carries
@@ -698,10 +706,10 @@ All `POST` with JSON and `Authorization: Bearer ${AGENT_SECRET}`, except `/healt
 
 | Endpoint | Request | Response |
 |---|---|---|
-| `/v1/turn` | `{trigger: chat\|confirm\|schedule\|event, userId, channel, threadKey, requestId, text?, actionId?, skill?, language, today}` *(built, T88–T90, §2.14: also `assistantModel?`: `qwen`\|`auto`\|`haiku`, default `qwen`)* | `{route: rules\|agent, text, facts[], sources[], action?, followups[], card?, steps[], timingsMs}` |
-| `/v1/receipt` (built, T71) | `{userId, image (base64 of the bytes Express holds, up to 10 MiB), mime (image/jpeg\|image/png), platform, fileRef, allowLlm, requestId?}`; `allowLlm` is required, and `false` is a 503 with no model call; built, T88–T90, §2.14: also `assistantModel?` | **200** `{total (integer VND), merchant, date (dd/mm/yyyy, or ""), items[{name, quantity, unitPrice, amount}], currency (VND), confidence (0 to 1), reconciliation {isConsistent}, model, ms}`, or **200** `{error: NO_TOTAL\|UNREADABLE}` |
-| `/v1/categorize` | `{userId, note, merchant?, items?, requestId?}` *(built, T88–T90, §2.14: also `assistantModel?`)* | `{categoryId, score, method: embedding\|llm, alternatives[2]}` |
-| `GET /health` | none (no auth, no data) | `{vllm: ok\|down, embedder: ok, model, gpuFreeMb}` *(built, T88–T90, §2.14: also `haiku: ok\|off\|not_configured`)* |
+| `/v1/turn` | `{trigger: chat\|confirm\|schedule\|event, userId, channel, threadKey, requestId, text?, actionId?, skill?, language, today}` *(T91: `assistantModel` is accepted and ignored, so a staging build of T89 still works; the production Express sends none)* | `{route: rules\|agent, text, facts[], sources[], action?, followups[], card?, steps[], timingsMs}` |
+| `/v1/receipt` (built, T71) | `{userId, image (base64 of the bytes Express holds, up to 10 MiB), mime (image/jpeg\|image/png), platform, fileRef, allowLlm, requestId?}`; `allowLlm` is required, and `false` is a 503 with no model call; T91: `assistantModel` is accepted and ignored | **200** `{total (integer VND), merchant, date (dd/mm/yyyy, or ""), items[{name, quantity, unitPrice, amount}], currency (VND), confidence (0 to 1), reconciliation {isConsistent}, model, ms}`, or **200** `{error: NO_TOTAL\|UNREADABLE}` |
+| `/v1/categorize` | `{userId, note, merchant?, items?, requestId?}` *(T91: `assistantModel` is accepted and ignored)* | `{categoryId, score, method: embedding\|llm, alternatives[2]}` |
+| `GET /health` | none (no auth, no data) | `{embedder: ok, model, haiku: ok\|not_configured}` *(T91, §2.15: `vllm`, `gpuFreeMb` and `haiku: off` are gone; `haiku` says whether there is a key and makes no call to Anthropic)* |
 
 `today` is the local date in Asia/Ho_Chi_Minh. *(Built, T83, §2.13.1)* Express sends a `requestId` on every agent call: the optional field of `/v1/receipt` and `/v1/categorize` is a uuid it makes, and the agent stores it on the request's trace. Beyond 8 requests in vLLM (`--max-num-seqs 8`) the agent service queues at most 16; the next one gets 503 `AGENT_BUSY`. *(Built, T88–T90, §2.14: the agent's request schemas refuse unknown fields, so `assistantModel` is accepted only by an agent built with it: deploy the agent before Express.)*
 
@@ -820,6 +828,8 @@ Re-embedding: a row whose `embedHash` (SHA-256 of its text) changed is re-embedd
 
 ### Second model and reply language (built, T88–T90, §2.14)
 
+> **Superseded in part (T91, [§2.15](02-features.md#215-claude-haiku-55-only-qwen-vllm-the-model-picker-and-the-monthly-cap-leave-built-t91)):** the reply language (`lang`, `detect_language`, one English prompt per node) and `modelUsage` stand. "The Haiku client" below still describes the client; "The model order", the picker, `GET /api/assistant/models`, the consent table, `haikuEnabled`, `HAIKU_MONTHLY_USD` and the `off` state of `/health` are gone: one model, no switch of its own, no limit (a spend limit in the Anthropic Console is the backstop), `/health` has `haiku: ok | not_configured`.
+
 Built (T88 to T90). The architecture of [§2.14](02-features.md#214-english-prompts-with-the-reply-language-from-the-model-haiku-55-as-a-second-model-and-small-talk-built); the sequence is in §1.3 ("Reply language, the model choice and small talk"). Built as one bundle of three cards (docs/08 §8.7.4): English prompts and `lang` (T88), then Haiku 5.5 and the picker (T89), then small talk (T90).
 
 **Components.**
@@ -888,13 +898,13 @@ flowchart LR
 - **Express admin routes** (`requireRole('admin')`): traces, session, errors, health, config list, save and activate (§2.13.6). Errors are one aggregation on `turnTraces`; nothing else stores them.
 - **`agentConfigVersions`** is written **only by the agent**, through `POST /v1/config` (check and save a draft) and `POST /v1/config/activate` (roll back, or reset to version 0): Express writes no `agent*` collection beyond the `clearedAt` it already sets on `agentTurns`, so a save or a roll back goes browser → Express → agent. Express reads it for the history pages. Version 0 is written by the agent on start (it replaces its row when the text changed, and a version-0 row is never `active`): one `version: 0` row for each prompt file, each skill (its editable fields from the YAML, templates included) and each tool (`enabled`, `timeoutMs`), so Express reads Mongo only.
 - **`monitor`** is a new compose service built from the agent image (`python -m agent.monitor`; no GPU, read-only, `cap_drop: ALL`, no Docker socket; the heal script's state dir is mounted read-only). It writes `agentHealthChecks` with the agent's MongoDB user.
-- **`GET /api/health/agent`** is a new public Express route: it calls `<AGENT_URL>/health` with a 2 s timeout and answers only `{agent: ok|down, vllm: ok|down|unknown}` (`{agent: down, vllm: unknown}` when the agent is down; `{agent: "not_configured"}` with `AGENT_URL` unset), with its own rate limit of 120 calls a minute per IP (not `authRateLimit`). It is the way `monitor` sees the agent **as Express does**, so `monitor` never holds the tunnel URL.
+- **`GET /api/health/agent`** is a new public Express route: it calls `<AGENT_URL>/health` with a 2 s timeout and answers only `{agent: ok|down}` (`{agent: "not_configured"}` with `AGENT_URL` unset; T91: no `vllm` field), with its own rate limit of 120 calls a minute per IP (not `authRateLimit`). It is the way `monitor` sees the agent **as Express does**, so `monitor` never holds the tunnel URL.
 - **`tools/heal-agent-tunnel.sh`** is a host cron job that restarts the tunnel and moves production to the new URL (it appends the heal time to a state file that `monitor` copies into the next health row's `healed`; limits in [06-deployment.md §6.13](06-deployment.md#613-agent-service-and-local-model-planned-211)).
 
 **Data flows**
 1. **A turn becomes a trace.** Express → agent (`/v1/turn`) → the graph runs; `traced()` collects the spans → the agent inserts the `turnTraces` row (with `configVersions`, the prompt and skill versions it used). If Express got no answer from the agent, it inserts the stub. Admins read it through `/api/admin/traces`.
 2. **An admin save becomes a version.** `POST /api/admin/config/:kind/:key` → Express → agent `POST /v1/config` (Bearer) → the agent checks the draft with the code that loads the files → inserts the version and makes it active (a bad draft, including a skill draft that changes `code`, `mode` or the tool list, is 422 `CONFIG_INVALID`; agent down is `AGENT_UNAVAILABLE`, nothing changes). A roll back or reset goes `POST /api/admin/config/:kind/:key/activate` → agent `POST /v1/config/activate`, which only flips `active` (a reset leaves no active row for the key). Every 60 s the agent reads the active rows of `agentConfigVersions` (`kind`, `key`, `version`) and, when that set differs from the one it loaded (a save, a roll back or a reset all change it), reloads the active versions over the files.
-3. **Health every 60 s.** `monitor` calls `PROD_URL/api/health/agent` (the public path), `PROD_URL/api/health` (Express and MongoDB) and the agent's own `/health` on loopback (agent, vLLM, embedder), and inserts one `agentHealthChecks` row. A part is `down` when its check answered with an error, was refused or timed out (2 s), and `unknown` when it could not be checked because a part it depends on is down (vLLM and the embedder when the agent is down); the agent counts as `ok` when its `/health` answers 200. `/admin/health` reads the history and also runs one live check from Express. No row for 5 minutes is shown as "no data from the GPU host".
+3. **Health every 60 s.** `monitor` calls `PROD_URL/api/health/agent` (the public path), `PROD_URL/api/health` (Express and MongoDB) and the agent's own `/health` on loopback (agent, embedder), and inserts one `agentHealthChecks` row. A part is `down` when its check answered with an error, was refused or timed out (2 s), and `unknown` when it could not be checked because a part it depends on is down (the embedder when the agent is down); the agent counts as `ok` when its `/health` answers 200. `/admin/health` reads the history and also runs one live check from Express. No row for 5 minutes is shown as "no data from the agent host".
 4. **Tunnel heal.** The host cron job reads no database: it makes the public and the local check itself each minute and acts only when the public one failed and the local one passed on 2 runs in a row; it restarts `tunnel`, checks the new URL, writes `AGENT_PUBLIC_URL`, pushes `AGENT_URL` and redeploys the **current production build**. Production only; staging is never touched (D19). It runs on the GPU host and needs a checkout of the repo, `server/.env` with `AGENT_PUBLIC_URL` and the Vercel ids, and a logged-in Vercel CLI; it reads the compose files and the agent's local port from `agent/.env`.
 
 **Privacy change (on purpose, §2.13).** Admins can now read the **assistant text** (questions, answers, prompts, tool arguments) in `turnTraces`, and only there, with no time limit; the size cap deletes the oldest rows. Everything else stays: admins still do not read other users' transactions through the app's pages, and `agentTurns` stays unseen by admins. **Logs** (stdout) keep the rule above: no question, figure or argument. Images are never stored in a trace.
