@@ -9,9 +9,10 @@ export default defineConfig({
   outputDir: 'client/test-results', // videos and traces (docs/07 §7.4)
   // One timeout for every test and every wait, for a busy machine (BUG-045): the default 30 s test timeout is far
   // from the 17 to 23 s the longest journeys (axe on 13 pages, every page at 5 sizes) need on an idle machine, so the suite
-  // failed whenever other processes used the CPU. Specs never set their own timeout or sleep.
-  timeout: 120_000,
-  expect: { timeout: 15_000 },
+  // failed whenever other processes used the CPU. Specs never set their own timeout or sleep. T91: the release verification of 2026-12-02 failed only on
+  // 15 s heading waits that timed out while the shared host ran at load 40 to 550, so the waits are 30 s and the test timeout doubles with them; no assertion changed.
+  timeout: 240_000,
+  expect: { timeout: 30_000 },
   reporter: [['list'], ['junit', { outputFile: 'test-results/e2e.xml' }]],
   use: {
     baseURL: `http://localhost:${webPort}`,
@@ -33,6 +34,7 @@ export default defineConfig({
       url: `http://localhost:${webPort}`,
       env: { PORT: apiPort, VITE_PORT: webPort },
       reuseExistingServer: !process.env.CI,
+      timeout: 120_000, // Vite's first start on a loaded host (the default is 60 s)
     },
   ],
 });

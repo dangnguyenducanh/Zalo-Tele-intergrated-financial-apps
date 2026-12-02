@@ -271,7 +271,7 @@
   },
   "health": {
     "title": "Tình trạng",
-    "intro": "Express, MongoDB, trợ lý (qua địa chỉ công khai mà người dùng đi qua), vLLM và embedder, kiểm tra mỗi phút từ máy GPU, cộng một lần kiểm tra trực tiếp mỗi khi mở trang này.",
+    "intro": "Express, MongoDB, trợ lý (qua địa chỉ công khai mà người dùng đi qua) và embedder, kiểm tra mỗi phút từ máy chủ trợ lý, cộng một lần kiểm tra trực tiếp mỗi khi mở trang này.",
     "now": "Bây giờ",
     "history": "Lịch sử 24 giờ",
     "states": {
@@ -283,13 +283,12 @@
       "express": "Express",
       "mongo": "MongoDB",
       "agent": "Trợ lý (qua địa chỉ công khai)",
-      "agentLocal": "Trợ lý trên máy GPU",
-      "vllm": "vLLM (mô hình)",
+      "agentLocal": "Trợ lý trên máy chủ riêng",
       "embedder": "Embedder (bge-m3)"
     },
     "lastGood": "Lần ổn gần nhất: {{time}}",
     "neverGood": "Chưa có lần nào ổn",
-    "onGpuHost": "Trên máy GPU: {{state}}",
+    "onGpuHost": "Trên máy chủ riêng: {{state}}",
     "checkedAt": "kiểm tra lúc {{time}}",
     "boxes": {
       "ok": "Ổn",
@@ -300,20 +299,19 @@
     "uptime": "24 giờ {{h24}} · 7 ngày {{d7}}",
     "summary": "{{part}}, 24 giờ qua: {{ok}} ổn, {{partial}} một phần, {{down}} lỗi, {{none}} không có dữ liệu",
     "banner": {
-      "no_data": "Không có dữ liệu từ máy GPU từ {{time}}",
-      "noDataEver": "Chưa nhận được dữ liệu nào từ máy GPU",
-      "agent_down": "Trợ lý không trả lời từ {{time}}. Hãy kiểm tra đường hầm và máy GPU."
+      "no_data": "Không có dữ liệu từ máy chủ trợ lý từ {{time}}",
+      "noDataEver": "Chưa nhận được dữ liệu nào từ máy chủ trợ lý",
+      "agent_down": "Trợ lý không trả lời từ {{time}}. Hãy kiểm tra đường hầm và máy chủ trợ lý."
     },
     "healed": "Đường hầm của trợ lý đã được tự sửa lần gần nhất lúc {{time}}.",
     "haiku": {
       "title": "Haiku 5.5",
       "states": {
         "ok": "Bật",
-        "off": "Tắt",
         "not_configured": "Chưa cấu hình"
       },
       "spend": "Tháng {{month}}: {{usd}} · {{input}} vào / {{output}} ra",
-      "offHelp": "Haiku đang tắt (công tắc hoặc đã hết hạn mức tháng): các câu hỏi chỉ đi tới Qwen cho tới khi bật lại hoặc sang tháng mới."
+      "noKeyHelp": "Trợ lý chưa có khoá Anthropic nên trả lời theo mẫu. Hãy đặt hạn mức chi tiêu trong Anthropic Console: ứng dụng này không có hạn mức riêng."
     }
   },
   "prompts": {

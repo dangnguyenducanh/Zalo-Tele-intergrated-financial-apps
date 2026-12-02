@@ -6,7 +6,7 @@ import { showSnackbar } from '@/app/uiSlice';
 import { errorMessage } from '@/i18n/errors';
 import { errorCodeOf, useGetAssistantSwitchQuery, useSetAssistantSwitchMutation } from './adminApi';
 
-// The runtime switch for the local model (docs/05 §5.10.5), beside "Chạy ngay": on or off for everyone, with no redeploy. It closes only the model; the
+// The runtime switch for the assistant's model (docs/05 §5.10.5), beside "Chạy ngay": on or off for everyone, with no redeploy. It closes only the model; the
 // assistant keeps answering from templates. ASSISTANT_ENABLED false on the server stays above it, and the help line says so. A failed read shows nothing
 // (the rest of the page does not need it); a failed change goes back to the saved value with the error.
 export default function ModelSwitch() {

@@ -32,14 +32,14 @@ function strip(states: Record<number, BoxState> = {}) {
   const start = Date.parse('2026-11-30T03:05:00.000Z');
   return Array.from({ length: 288 }, (_, i) => ({ at: new Date(start + i * 300_000).toISOString(), state: states[i] ?? ('ok' as BoxState) }));
 }
-const PARTS: HealthPartKey[] = ['express', 'mongo', 'agent', 'agentLocal', 'vllm', 'embedder'];
+const PARTS: HealthPartKey[] = ['express', 'mongo', 'agent', 'agentLocal', 'embedder'];
 const NOW_ISO = '2026-12-01T03:02:30.000Z';
 function health(more: Partial<HealthResult> = {}): HealthResult {
   const one = { state: 'ok' as const, lastGoodAt: NOW_ISO };
   return {
-    now: { express: one, mongo: one, agent: one, agentLocal: { ...one, lastGoodAt: '2026-12-01T03:02:00.000Z', checkedAt: '2026-12-01T03:02:00.000Z' }, vllm: one, embedder: one },
+    now: { express: one, mongo: one, agent: one, agentLocal: { ...one, lastGoodAt: '2026-12-01T03:02:00.000Z', checkedAt: '2026-12-01T03:02:00.000Z' }, embedder: one },
     history: Object.fromEntries(PARTS.map((part) => [part, strip(part === 'express' ? { 100: 'partial' } : part === 'agent' ? { 101: 'down', 102: 'down', 103: 'none' } : {})])) as HealthResult['history'],
-    uptime: Object.fromEntries(PARTS.map((part) => [part, part === 'agent' ? { h24: 99.31, d7: 98 } : part === 'vllm' ? { h24: null, d7: null } : { h24: 100, d7: 100 }])) as HealthResult['uptime'],
+    uptime: Object.fromEntries(PARTS.map((part) => [part, part === 'agent' ? { h24: 99.31, d7: 98 } : part === 'embedder' ? { h24: null, d7: null } : { h24: 100, d7: 100 }])) as HealthResult['uptime'],
     banner: null,
     healed: [],
     ...more,
@@ -145,8 +145,8 @@ test('TC-F16-43 a failed load shows the Retry banner, and Retry asks again', asy
   expect(calls).toBe(2);
 });
 
-test('TC-F16-43 /admin/health: each part as a chip with its word and the time of its last good check, the GPU host line under the agent, and the live check on opening', async () => {
-  healthBody = health({ now: { ...health().now, agent: { state: 'down', lastGoodAt: '2026-12-01T02:44:00.000Z' }, vllm: { state: 'unknown', lastGoodAt: null }, agentLocal: { state: 'ok', lastGoodAt: '2026-12-01T03:02:00.000Z', checkedAt: '2026-12-01T03:02:00.000Z' } } });
+test('TC-F16-43 /admin/health: each part as a chip with its word and the time of its last good check, the agent host line under the agent, and the live check on opening', async () => {
+  healthBody = health({ now: { ...health().now, agent: { state: 'down', lastGoodAt: '2026-12-01T02:44:00.000Z' }, embedder: { state: 'unknown', lastGoodAt: null }, agentLocal: { state: 'ok', lastGoodAt: '2026-12-01T03:02:00.000Z', checkedAt: '2026-12-01T03:02:00.000Z' } } });
   renderApp('/admin/health');
   expect(await screen.findByRole('heading', { level: 1, name: 'Tình trạng' })).toBeInTheDocument();
   const now = await screen.findByRole('region', { name: 'Bây giờ' });
@@ -154,9 +154,10 @@ test('TC-F16-43 /admin/health: each part as a chip with its word and the time of
   expect(within(card(/^Express/)).getByText('Ổn')).toBeInTheDocument();
   expect(within(card(/^Trợ lý \(qua/)).getByText('Lỗi')).toBeInTheDocument();
   expect(card(/^Trợ lý \(qua/)).toHaveTextContent('Lần ổn gần nhất: 09:44'); // 02:44 UTC is 09:44 in Vietnam
-  expect(card(/^Trợ lý \(qua/)).toHaveTextContent('Trên máy GPU: Ổn');
-  expect(within(card(/^vLLM/)).getByText('Không rõ')).toBeInTheDocument();
-  expect(card(/^vLLM/)).toHaveTextContent('Chưa có lần nào ổn');
+  expect(card(/^Trợ lý \(qua/)).toHaveTextContent('Trên máy chủ riêng: Ổn');
+  expect(within(card(/^Embedder/)).getByText('Không rõ')).toBeInTheDocument();
+  expect(card(/^Embedder/)).toHaveTextContent('Chưa có lần nào ổn');
+  expect(screen.queryByText(/vLLM/)).not.toBeInTheDocument(); // there is no model server to show (TC-F18-43)
   expect(healthCalls).toBe(1);
   await userEvent.setup().click(screen.getByRole('button', { name: 'Làm mới' }));
   await waitFor(() => expect(healthCalls).toBe(2));
@@ -170,7 +171,7 @@ test('TC-F16-43 the history: a strip per part with its text summary and uptime; 
   const agent = within(history).getByText(/^Trợ lý \(qua địa chỉ công khai\)$/).closest('figure') as HTMLElement;
   expect(agent).toHaveTextContent('24 giờ 99,31%');
   expect(agent).toHaveTextContent('7 ngày 98%');
-  expect(within(history).getByText(/^vLLM \(mô hình\)$/).closest('figure')).toHaveTextContent('24 giờ –');
+  expect(within(history).getByText(/^Embedder \(bge-m3\)$/).closest('figure')).toHaveTextContent('24 giờ –');
   const boxes = Array.from(agent.querySelectorAll('[title]'));
   expect(boxes).toHaveLength(288);
   expect(boxes[101]!.getAttribute('title')).toMatch(/Lỗi$/);
@@ -180,10 +181,10 @@ test('TC-F16-43 the history: a strip per part with its text summary and uptime; 
 });
 
 test.each([
-  ['no_data today', { kind: 'no_data' as const, since: '2026-12-01T02:12:00.000Z' }, 'Không có dữ liệu từ máy GPU từ 09:12'],
-  ['no_data yesterday', { kind: 'no_data' as const, since: '2026-11-30T02:12:00.000Z' }, 'Không có dữ liệu từ máy GPU từ 30/11/26, 09:12'],
+  ['no_data today', { kind: 'no_data' as const, since: '2026-12-01T02:12:00.000Z' }, 'Không có dữ liệu từ máy chủ trợ lý từ 09:12'],
+  ['no_data yesterday', { kind: 'no_data' as const, since: '2026-11-30T02:12:00.000Z' }, 'Không có dữ liệu từ máy chủ trợ lý từ 30/11/26, 09:12'],
   ['agent_down', { kind: 'agent_down' as const, since: '2026-12-01T02:12:00.000Z' }, 'Trợ lý không trả lời từ 09:12'],
-  ['nothing ever', { kind: 'no_data' as const, since: null }, 'Chưa nhận được dữ liệu nào từ máy GPU'],
+  ['nothing ever', { kind: 'no_data' as const, since: null }, 'Chưa nhận được dữ liệu nào từ máy chủ trợ lý'],
 ])('TC-F16-43 the banner (%s) is an alert in words', async (_name, banner, text) => {
   healthBody = health({ banner });
   renderApp('/admin/health');
@@ -203,15 +204,15 @@ test('TC-F16-43 with no heal in the last 24 hours the page has no heal line', as
   expect(screen.queryByText(/tự sửa/)).not.toBeInTheDocument();
 });
 
-test('TC-F16-43 the banner reads "No data from the GPU host since 09:12" in English, and the page is English in full', async () => {
+test('TC-F16-43 the banner reads "No data from the agent host since 09:12" in English, and the page is English in full', async () => {
   await i18n.changeLanguage('en');
   resetFake({ ...ADMIN, language: 'en' }, true);
   healthBody = health({ banner: { kind: 'no_data', since: '2026-12-01T02:12:00.000Z' } });
   renderApp('/admin/health');
   expect(await screen.findByRole('heading', { level: 1, name: 'Health' })).toBeInTheDocument();
-  expect(await screen.findByRole('alert')).toHaveTextContent('No data from the GPU host since 09:12');
+  expect(await screen.findByRole('alert')).toHaveTextContent('No data from the agent host since 09:12');
   expect(screen.getByText('Express, last 24 hours: 287 ok, 1 partial, 0 down, 0 no data')).toBeInTheDocument();
-  expect(screen.getByText('On the GPU host: OK (checked 10:02)')).toBeInTheDocument();
+  expect(screen.getByText('On the agent host: OK (checked 10:02)')).toBeInTheDocument();
 });
 
 test('TC-F16-43 a failed health load shows the Retry banner and Retry asks again', async () => {
@@ -251,25 +252,27 @@ test.each(['/admin/errors', '/admin/health'])('TC-F16-21 a normal user gets the 
   expect(fake.account?.role).toBe('user');
 });
 
-test('TC-F17-67 /admin/health shows Haiku 5.5 as a line under "Bây giờ" with a chip in words for its three states and this month\'s spend, and is no error and no banner; vi and en', async () => {
-  const states = [['ok', 'Bật'], ['off', 'Tắt'], ['not_configured', 'Chưa cấu hình']] as const;
+test('TC-F18-43 /admin/health shows Haiku 5.5 as a line under "Bây giờ" with a chip in words for its two states and this month\'s spend with no limit, is no error and no banner, and has no vLLM row; vi and en', async () => {
+  const states = [['ok', 'Bật'], ['not_configured', 'Chưa cấu hình']] as const;
   for (const [state, word] of states) {
-    healthBody = health({ haiku: { state, month: '2026-12', usd: 0.4213, inputTokens: 31000, outputTokens: 8000 } });
+    healthBody = health({ haiku: { state, month: '2026-12', usd: 512.4213, inputTokens: 31000, outputTokens: 8000 } });
     const view = renderApp('/admin/health');
     const line = await screen.findByRole('region', { name: 'Haiku 5.5' });
     expect(within(line).getByText(word)).toBeInTheDocument();
-    expect(within(line).getByText(/Tháng 12\/2026: .*0,42.* · 31\.000 vào \/ 8\.000 ra/)).toBeInTheDocument();
-    if (state === 'off') expect(within(line).getByText(/hạn mức tháng/)).toBeInTheDocument();
-    else expect(within(line).queryByText(/hạn mức tháng/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument(); // off and not set up are not errors
+    expect(within(line).getByText(/Tháng 12\/2026: .*512,42.* · 31\.000 vào \/ 8\.000 ra/)).toBeInTheDocument(); // far over the old $5 limit: still a plain figure
+    if (state === 'not_configured') expect(within(line).getByText(/hạn mức chi tiêu trong Anthropic Console/)).toBeInTheDocument();
+    else expect(within(line).queryByText(/Anthropic Console/)).not.toBeInTheDocument();
+    expect(within(line).queryByText(/hạn mức tháng/)).not.toBeInTheDocument(); // there is no monthly limit to reach
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument(); // not set up is not an error
+    expect(screen.queryByText(/vLLM/)).not.toBeInTheDocument();
     view.unmount();
   }
   await i18n.changeLanguage('en');
   resetFake({ ...ADMIN, language: 'en' }, true);
-  healthBody = health({ haiku: { state: 'off', month: '2026-12', usd: 5, inputTokens: 1000, outputTokens: 200 } });
+  healthBody = health({ haiku: { state: 'ok', month: '2026-12', usd: 5, inputTokens: 1000, outputTokens: 200 } });
   renderApp('/admin/health');
   const english = await screen.findByRole('region', { name: 'Haiku 5.5' });
-  expect(within(english).getByText('Off')).toBeInTheDocument();
+  expect(within(english).getByText('On')).toBeInTheDocument();
   expect(within(english).getByText(/12\/2026: \$5\.00 · 1,000 in \/ 200 out/)).toBeInTheDocument();
-  expect(within(english).getByText(/monthly limit is reached/)).toBeInTheDocument();
+  expect(within(english).queryByText(/limit is reached/)).not.toBeInTheDocument();
 });

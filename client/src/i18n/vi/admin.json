@@ -49,12 +49,6 @@
       "last": "Trang cuối",
       "next": "Trang sau",
       "previous": "Trang trước"
-    },
-    "haiku": {
-      "label": "Cho phép Haiku 5.5",
-      "help": "Cho người dùng chọn Tự động hoặc Haiku 5.5 trong ô hỏi đáp: khi Qwen không trả lời được, Claude Haiku 5.5 của Anthropic trả lời thay. Khi tắt, mọi câu hỏi chỉ đi tới Qwen.",
-      "on": "Đã cho phép Haiku 5.5.",
-      "off": "Đã tắt Haiku 5.5: mọi câu hỏi chỉ đi tới Qwen."
     }
   },
   "stats": {
