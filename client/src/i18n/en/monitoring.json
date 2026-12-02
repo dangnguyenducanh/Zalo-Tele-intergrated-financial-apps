@@ -82,6 +82,7 @@
       "channel": "Channel",
       "thread": "Conversation",
       "language": "Language",
+      "lang": "Reply language",
       "kind": "Kind",
       "route": "Answered by",
       "skill": "Skill",
@@ -303,7 +304,17 @@
       "noDataEver": "No data has arrived from the GPU host yet",
       "agent_down": "The assistant has not been answering since {{time}}. Check the tunnel and the GPU host."
     },
-    "healed": "The assistant's tunnel was last healed automatically at {{time}}."
+    "healed": "The assistant's tunnel was last healed automatically at {{time}}.",
+    "haiku": {
+      "title": "Haiku 5.5",
+      "states": {
+        "ok": "On",
+        "off": "Off",
+        "not_configured": "Not set up"
+      },
+      "spend": "{{month}}: {{usd}} · {{input}} in / {{output}} out",
+      "offHelp": "Haiku is off (the switch, or the monthly limit is reached): questions go to Qwen only until it is switched on or the month ends."
+    }
   },
   "prompts": {
     "title": "Prompts",

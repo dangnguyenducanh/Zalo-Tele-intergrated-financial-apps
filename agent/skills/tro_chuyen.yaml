@@ -1,0 +1,58 @@
+# Small talk and advice (docs/02 §2.14.3, T90): "xin chào", "cảm ơn", "bạn là ai?", "làm sao để tiết kiệm?", and anything else that is not a question about the user's own figures. It is agent mode (the model words
+# an answer from facts and writes [[factId]] where a figure goes, the guard checks it), searchable (a greeting's own words find it, and only when they are the whole text or no skill the rules answer has words in the question: routing.py), and reads only: a greeting runs no
+# tool, advice reads this month and, when it helps, last month (at most 2 steps). With the model off a `direct` hit answers from the templates below (`greeting`, or `advice` when the words ask for advice).
+# The triggers are whole phrases of its own: none is a word a question about money uses ("tiết kiệm" alone would be, so only "làm sao để tiết kiệm" and its kin are here).
+code: tro_chuyen
+labelVi: Trò chuyện và lời khuyên
+labelEn: Small talk and advice
+description: Greetings, thanks, goodbyes, questions about the assistant itself (who it is, what it can do) and spending or saving advice built on the user's own figures; anything else that is not a question about the user's money gets one friendly line and example questions.
+examples:
+  - xin chào
+  - cảm ơn nhé
+  - bạn là ai?
+  - bạn làm được gì?
+  - làm sao để tiết kiệm tiền ăn?
+  - tháng này nên chi ít lại khoản nào?
+  - hello
+  - thanks
+  - what can you do?
+  - how can I save on food?
+triggers: [xin chào, chào bạn, chào, cảm ơn, tạm biệt, bạn là ai, bạn làm được gì, bạn khoẻ không, hello, thanks, thank you, goodbye, bye, who are you, what can you do, how are you,
+           làm sao để tiết kiệm, cách tiết kiệm, nên chi ít lại, lời khuyên chi tiêu, how can i save, how to save, tips to save, spending advice]
+mode: agent
+tools:
+  - {name: get_period_summary, ord: 1, preset: {}}
+  - {name: get_category_totals, ord: 2, preset: {}}
+  - {name: get_budgets, ord: 3, preset: {}}
+  - {name: get_budget_pace, ord: 4, preset: {explain: true}}
+followups:
+  - {vi: "Tháng này tôi chi bao nhiêu?", en: "How much did I spend this month?"}
+  - {vi: "Khoản nào tăng nhiều nhất?", en: "Which expense rose the most?"}
+maxSteps: 2
+enabled: true
+version: 1
+templates:
+  vi:
+    answer: |-
+      Mình xem số liệu của bạn:
+      {facts}
+    sources: Giao dịch, ví và ngân sách đã xác nhận {range}
+    greeting: |-
+      Chào bạn, mình là Chi Tiêu Bot. Mình giúp bạn xem thu chi của chính bạn, ví dụ:
+      - Tháng này tôi chi bao nhiêu?
+      - Ăn uống tháng này hết bao nhiêu?
+      - Số dư các ví
+    advice: |-
+      Lời khuyên về chi tiêu cần mô hình AI, mà mô hình đang tắt nên mình chưa trả lời được. Hai lệnh này vẫn dùng được: /visao (vì sao chi nhiều hơn) và /dubao (dự báo ngân sách).
+  en:
+    answer: |-
+      Here are your figures:
+      {facts}
+    sources: Confirmed transactions, wallets and budgets {range}
+    greeting: |-
+      Hi, I'm Financial Bot. I can help with your own income and spending, for example:
+      - How much did I spend this month?
+      - How much did I spend on food this month?
+      - Wallet balances
+    advice: |-
+      Spending advice needs the AI model, which is off right now, so I can't answer that yet. These two commands still work: /visao (why spending went up) and /dubao (budget forecast).

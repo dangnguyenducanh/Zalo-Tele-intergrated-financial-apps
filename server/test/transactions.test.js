@@ -325,8 +325,9 @@ test('TC-F13-01 POST /transactions/parse previews drafts and saves nothing', asy
     expect.objectContaining({ type: 'income', amount: 15_000_000, categoryId: salary, walletId, note: 'lương' }),
   ]);
 
-  const noAmount = await me.post('/transactions/parse', { text: 'abc' });
+  const noAmount = await me.post('/transactions/parse', { text: '...' }); // no letter and no number: still a capture with no amount (T90 rule 7b made "abc" a question)
   expect([noAmount.status, noAmount.body.error.code]).toEqual([422, 'NO_AMOUNT_FOUND']);
+  expect((await me.post('/transactions/parse', { text: 'abc' })).body).toEqual({ question: true, drafts: [], noAmountLines: [], truncated: false });
   for (const bad of [{}, { text: '' }, { text: '   ' }, { text: 42 }, { text: 'x'.repeat(2001) }]) {
     expect((await me.post('/transactions/parse', bad)).status).toBe(400);
   }
@@ -458,8 +459,12 @@ test('TC-F13-08 POST /transactions/parse answers a question with question: true,
   const two = await me.post('/transactions/parse', { text: 'tháng 10 thu bao nhiêu\nphở 45k' });
   expect(two.body).toMatchObject({ drafts: [{ amount: 45_000 }], noAmountLines: [1], truncated: false });
   expect(two.body).not.toHaveProperty('question');
-  // A day count is never an amount, and what is no question and has no amount is still a 422.
-  for (const text of ['chi tiêu 7 ngày qua', 'đã chi gì tháng 9', 'chi tiêu năm 2025']) {
+  // A day count is never an amount; with a letter and no number left these are questions now (rule 7b), and what has no letter and no amount is still a 422.
+  for (const text of ['chi tiêu 7 ngày qua', 'đã chi gì tháng 9', 'chi tiêu năm 2025', 'xin chào', 'phở']) {
+    const asked = await me.post('/transactions/parse', { text });
+    expect([text, asked.status, asked.body]).toEqual([text, 200, { question: true, drafts: [], noAmountLines: [], truncated: false }]);
+  }
+  for (const text of ['+', 'năm 2025', '😀']) {
     const none = await me.post('/transactions/parse', { text });
     expect([text, none.status, none.body.error.code]).toEqual([text, 422, 'NO_AMOUNT_FOUND']);
   }
@@ -502,4 +507,20 @@ test('TC-F4-14 GET /transactions?source=whatsapp lists only WhatsApp transaction
   expect(res.body.items.map((t) => t.note).sort()).toEqual(['whatsapp draft', 'whatsapp saved']);
   expect(res.body.items.every((t) => t.source === 'whatsapp' && t.chatRef.platform === 'whatsapp')).toBe(true);
   expect((await me.get('/transactions?source=sms')).status).toBe(400); // the list stays closed
+});
+
+test('TC-F17-72 POST /transactions/parse: "xin chào" and "phở" answer {question: true, drafts: [], noAmountLines: [], truncated: false} with no read of the user\'s data; "phở 45k" is a draft; several lines with a no-number line are still a capture that names the line', async () => {
+  const { me } = await newUser();
+  const read = [vi.spyOn(Category, 'find'), vi.spyOn(Wallet, 'find')];
+  for (const text of ['xin chào', 'phở']) {
+    const res = await me.post('/transactions/parse', { text });
+    expect([text, res.status, res.body]).toEqual([text, 200, { question: true, drafts: [], noAmountLines: [], truncated: false }]);
+  }
+  expect(read.map((spy) => spy.mock.calls.length)).toEqual([0, 0]);
+  read.forEach((spy) => spy.mockRestore());
+  expect((await me.post('/transactions/parse', { text: 'phở 45k' })).body.drafts).toMatchObject([{ amount: 45_000, note: 'phở' }]);
+  const several = await me.post('/transactions/parse', { text: 'phở 45k\nxin chào' });
+  expect(several.body).toMatchObject({ drafts: [{ amount: 45_000 }], noAmountLines: [2], truncated: false });
+  expect(several.body).not.toHaveProperty('question');
+  expect(await Transaction.countDocuments()).toBe(0);
 });

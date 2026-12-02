@@ -250,3 +250,26 @@ test.each(['/admin/errors', '/admin/health'])('TC-F16-21 a normal user gets the 
   expect(healthCalls).toBe(0);
   expect(fake.account?.role).toBe('user');
 });
+
+test('TC-F17-67 /admin/health shows Haiku 5.5 as a line under "Bây giờ" with a chip in words for its three states and this month\'s spend, and is no error and no banner; vi and en', async () => {
+  const states = [['ok', 'Bật'], ['off', 'Tắt'], ['not_configured', 'Chưa cấu hình']] as const;
+  for (const [state, word] of states) {
+    healthBody = health({ haiku: { state, month: '2026-12', usd: 0.4213, inputTokens: 31000, outputTokens: 8000 } });
+    const view = renderApp('/admin/health');
+    const line = await screen.findByRole('region', { name: 'Haiku 5.5' });
+    expect(within(line).getByText(word)).toBeInTheDocument();
+    expect(within(line).getByText(/Tháng 12\/2026: .*0,42.* · 31\.000 vào \/ 8\.000 ra/)).toBeInTheDocument();
+    if (state === 'off') expect(within(line).getByText(/hạn mức tháng/)).toBeInTheDocument();
+    else expect(within(line).queryByText(/hạn mức tháng/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument(); // off and not set up are not errors
+    view.unmount();
+  }
+  await i18n.changeLanguage('en');
+  resetFake({ ...ADMIN, language: 'en' }, true);
+  healthBody = health({ haiku: { state: 'off', month: '2026-12', usd: 5, inputTokens: 1000, outputTokens: 200 } });
+  renderApp('/admin/health');
+  const english = await screen.findByRole('region', { name: 'Haiku 5.5' });
+  expect(within(english).getByText('Off')).toBeInTheDocument();
+  expect(within(english).getByText(/12\/2026: \$5\.00 · 1,000 in \/ 200 out/)).toBeInTheDocument();
+  expect(within(english).getByText(/monthly limit is reached/)).toBeInTheDocument();
+});

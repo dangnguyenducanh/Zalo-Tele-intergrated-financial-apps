@@ -46,6 +46,8 @@ INDEXES = {
         IndexModel([('kind', 1), ('key', 1)], unique=True, partialFilterExpression={'active': True}),
         IndexModel([('kind', 1), ('key', 1), ('version', 1)], unique=True),
     ],
+    # docs/02 §2.14.4: the month's Haiku spend, one row per Vietnam month and provider, written by the agent (one $inc upsert per call) and read by Express for /admin/health. Nothing is removed.
+    'modelUsage': [IndexModel([('month', 1), ('provider', 1)], unique=True)],
 }
 
 # D15: the agent never reads password hashes. A role cannot limit the fields of a collection, so it gets no right on

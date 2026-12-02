@@ -16,7 +16,7 @@ from turn_helpers import NOW, FakeChatModel, ask, en_money, make_user, seed_budg
 
 SKILLS = load_skills(default_registry())
 SCHEDULED = ['ingress', 'load_context', 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
-COMMAND = ['ingress', 'load_context', 'rewrite_question', 'recall_memory', 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
+COMMAND = ['ingress', 'load_context', 'detect_language', 'rewrite_question', 'recall_memory', 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
 TODAY = '2026-11-12'  # a Thursday, the 12th day of a 30-day month
 NUDGE_VI = 'Hôm nay bạn chưa ghi khoản nào. Gõ nhanh một khoản chi hoặc thu để giữ chuỗi ghi chép nhé.'
 NUDGE_EN = 'You have not logged anything today. Type an expense or an income to keep your logging streak going.'
@@ -177,7 +177,7 @@ def test_the_digest_skill_runs_its_four_tools_in_order_and_is_run_by_name_never_
     for n, text in enumerate(('bản tin tối', 'evening digest', 'bản tin tối hôm nay thế nào', 'digest')):
         body = ask(desk.client, desk.auth, user, text=text, requestId=f'q-{n}').json()
         assert body['route'] == 'rules' and turn_row(agent_db, user, f'q-{n}')['skill'] != 'ban_tin_toi' and not body['text'].startswith('Bản tin tối'), text
-    assert ask(desk.client, desk.auth, user, text='xin chào', requestId='hi').json()['text'].count('bản tin tối') == 0  # the help text offers 3 questions, none of them the digest
+    assert ask(desk.client, desk.auth, user, text='cho mình xem tình hình chung nhé', requestId='hi').json()['text'].count('bản tin tối') == 0  # the help text offers 3 questions, none of them the digest
     assert turn_row(agent_db, user, 'hi')['skill'] is None
     assert desk.model.calls == 0
 

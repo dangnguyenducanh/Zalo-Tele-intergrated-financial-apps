@@ -43,7 +43,10 @@
   "badge": {
     "template": "Template",
     "ai": "AI",
-    "aiDescription": "Answered by the model running on the Sổ chi tiêu server"
+    "aiDescription": "Answered by the model running on the Sổ chi tiêu server",
+    "qwen": "AI · Qwen",
+    "haiku": "AI · Haiku",
+    "haikuDescription": "Answered by Anthropic's Claude Haiku 5.5"
   },
   "facts": "Figures",
   "sources": "Source: {{list}}",
@@ -66,5 +69,27 @@
     "cancelled": "Cancelled, nothing was changed.",
     "expired": "This action has expired or is no longer valid.",
     "already": "This action was already answered."
+  },
+  "picker": {
+    "label": "Answering model",
+    "notEnabled": "Not enabled",
+    "readFailed": "Couldn't read the model choice.",
+    "saved": "Chose {{name}}",
+    "short": {
+      "qwen": "Qwen",
+      "auto": "Auto",
+      "haiku": "Haiku 5.5"
+    },
+    "option": {
+      "qwen": "Qwen · our server",
+      "auto": "Auto",
+      "haiku": "Haiku 5.5"
+    }
+  },
+  "consent": {
+    "title": "Send to Anthropic?",
+    "message": "Your question, the figures needed to answer it and your receipt photos will be sent to Anthropic (Claude Haiku 5.5) when it answers. Your name, email and phone number are never sent.",
+    "agree": "Agree",
+    "cancel": "Cancel"
   }
 }

@@ -106,6 +106,8 @@ function Content({ data }: { data: HealthResult }) {
         </Box>
       </Box>
 
+      {data.haiku && <HaikuLine haiku={data.haiku} language={language} />}
+
       <Box component="section" aria-labelledby="health-history">
         <Typography id="health-history" variant="h6" component="h2" sx={{ mb: 0.5 }}>
           {t('health.history')}
@@ -146,5 +148,31 @@ function Content({ data }: { data: HealthResult }) {
         </Stack>
       </Box>
     </Stack>
+  );
+}
+
+const HAIKU_COLOR = { ok: 'success', off: 'default', not_configured: 'default' } as const;
+
+// Claude Haiku 5.5 (docs/05 §5.12.4, docs/02 §2.14.2): a line under "Now" with a chip and this month's spend. It is not one of the parts `monitor` checks, so it has no history strip, and a Haiku that is off or
+// not set up is not an error: no red, no banner.
+function HaikuLine({ haiku, language }: { haiku: NonNullable<HealthResult['haiku']>; language: Language }) {
+  const { t } = useTranslation('monitoring');
+  const money = new Intl.NumberFormat(language, { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(haiku.usd);
+  const tokens = new Intl.NumberFormat(language);
+  return (
+    <Paper variant="outlined" sx={{ p: 2, minWidth: 0 }} component="section" aria-labelledby="health-haiku">
+      <Typography id="health-haiku" variant="subtitle2" component="h2" sx={{ overflowWrap: 'anywhere' }}>
+        {t('health.haiku.title')}
+      </Typography>
+      <Chip size="small" color={HAIKU_COLOR[haiku.state]} label={t(`health.haiku.states.${haiku.state}`)} sx={{ my: 0.5 }} />
+      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+        {t('health.haiku.spend', { month: `${haiku.month.slice(5)}/${haiku.month.slice(0, 4)}`, usd: money, input: tokens.format(haiku.inputTokens), output: tokens.format(haiku.outputTokens) })}
+      </Typography>
+      {haiku.state === 'off' && (
+        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+          {t('health.haiku.offHelp')}
+        </Typography>
+      )}
+    </Paper>
   );
 }

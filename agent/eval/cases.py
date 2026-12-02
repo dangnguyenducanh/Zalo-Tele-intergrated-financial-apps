@@ -53,6 +53,8 @@ def check(cases):
         if action.get('kind') is not None and action['kind'] not in KINDS:
             problems.append(f'{where}: expect.action.kind {action["kind"]} is not one of {", ".join(KINDS)}')
         answer = expect.get('answer') or {}
+        if 'lang' in answer and answer['lang'] not in ('vi', 'en'):
+            problems.append(f'{where}: expect.answer.lang must be vi or en')
         for spec in [*(answer.get('numbers') or []), *(answer.get('not_numbers') or [])]:
             if spec.get('oracle') not in ORACLES:
                 problems.append(f'{where}: no oracle {spec.get("oracle")}')

@@ -16,18 +16,21 @@ const turnTraceSchema = new mongoose.Schema(
     userId: { type: ObjectId, ref: 'User' },
     channel: String,
     threadKey: String,
-    language: String,
+    language: String, // the request's `language` (the app's)
+    lang: String, // vi | en: the reply language the turn used (docs/02 §2.14.1); null on a receipt, a category suggestion and a stub
     route: String, // rules | model; null on a stub
     skillCode: String,
     retrieval: String, // direct | choose | none
-    model: String,
+    model: String, // the served name of the model that answered (qwen3.5-2b or claude-haiku-5-5)
+    provider: String, // local | anthropic: the provider of that model; null on a stub and a trace from before the field
+    assistantModel: String, // qwen | auto | haiku: the user's choice at that time as the request carried it
     promptTokens: Number,
     completionTokens: Number,
     ms: Number,
     status: String, // 'ok' or the error code the request ended with
     reason: String, // the error class or a short word: TypeError, TimeoutError, status 502
     degraded: [Mixed], // [{ node, reason }]: a part failed while the request still answered
-    configVersions: Mixed, // { 'prompt:generate_answer.vi': 3, 'skill:so_du_vi': 0 }; 0 = from code
+    configVersions: Mixed, // { 'prompt:generate_answer': 3, 'skill:so_du_vi': 0 }; 0 = from code
     request: Mixed, // the body Express sent: never the bearer secret, a photo only as its placeholder
     response: Mixed,
     actionId: ObjectId, // the pendingActions card the turn made or answered

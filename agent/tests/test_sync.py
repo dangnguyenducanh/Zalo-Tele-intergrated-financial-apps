@@ -38,10 +38,10 @@ def test_the_start_copies_skills_and_tools_to_mongodb_with_their_embeddings(turn
     fake = FakeEmbedder()
     rows = {row['code']: row for row in agent_db['agentSkills'].find()}
     assert sorted(rows) == sorted(SKILLS) == ['ban_tin_toi', 'chi_theo_danh_muc', 'de_xuat_thao_tac', 'du_bao_cuoi_thang', 'ghi_nho', 'giai_thich_tang_chi', 'hoi_tu_do', 'ngan_sach_con_lai', 'so_du_vi', 'so_sanh_ky', 'thu_chi_ky',
-                                                                                'tim_giao_dich', 'tong_ket_thang', 'tong_ket_tuan', 'top_khoan_chi']
+                                                                                'tim_giao_dich', 'tong_ket_thang', 'tong_ket_tuan', 'top_khoan_chi', 'tro_chuyen']
     for code, skill in SKILLS.items():
         row = rows[code]
-        assert row['userId'] is None and (row['mode'], row['enabled'], row['version'], row['maxSteps']) == ('agent' if code in ('hoi_tu_do', 'de_xuat_thao_tac') else 'pipeline', True, 1, 4)
+        assert row['userId'] is None and (row['mode'], row['enabled'], row['version'], row['maxSteps']) == ('agent' if code in ('hoi_tu_do', 'de_xuat_thao_tac', 'tro_chuyen') else 'pipeline', True, 1, 2 if code == 'tro_chuyen' else 4)
         assert (row['labelVi'], row['labelEn'], row['description'], row['examples'], row['triggers']) == (skill.label_vi, skill.label_en, skill.description, skill.examples, skill.triggers)
         assert [t['name'] for t in row['tools']] == [t.name for t in skill.tools] and row['followups'] == skill.followups
         assert len(row['embedding']) == DIMENSIONS and row['embedHash'] == sha(embedded_text(skill))
@@ -61,10 +61,10 @@ def test_a_second_start_embeds_nothing_and_a_changed_row_alone_is_embedded_again
     """TC-F14-62 Starting twice with the same files embeds nothing the second time; after one skill's examples change, only that skill is embedded (one text), its hash and vector change and no other row is rewritten with a new embedding"""
     app = turn_app()
     embedder = app.state.embedder
-    assert [len(call) for call in embedder.calls] == [15, 18]  # the first start: the fifteen skills in one call, the eighteen tools in another
+    assert [len(call) for call in embedder.calls] == [16, 18]  # the first start: the sixteen skills (T90 added tro_chuyen) in one call, the eighteen tools in another
     before = {row['code']: row for row in agent_db['agentSkills'].find()}
     assert app.state.sync() == {'skills': 0, 'tools': 0} and len(embedder.calls) == 2
-    assert agent_db['agentSkills'].count_documents({}) == 15 == agent_db['agentSkills'].count_documents({'userId': None})  # an upsert, not an insert
+    assert agent_db['agentSkills'].count_documents({}) == 16 == agent_db['agentSkills'].count_documents({'userId': None})  # an upsert, not an insert
     assert agent_db['agentTools'].count_documents({}) == 18
 
     changed = {**SKILLS, 'so_du_vi': replace(SKILLS['so_du_vi'], examples=['ví nào còn nhiều tiền nhất?'])}
@@ -185,4 +185,4 @@ def test_a_command_an_ask_back_reply_and_a_question_with_no_memory_embed_as_they
     state = run(working, user, text='tiêu bao nhiêu')
     assert state['queryVector'] is None and state['memories'] == []
     assert (state['retrieval'], state['skillCode']) == ('direct', 'thu_chi_ky')  # words alone are enough for a trigger
-    assert run(working, user, text='xin chào bạn')['retrieval'] == 'none'
+    assert run(working, user, text='cho mình xem tình hình chung nhé')['retrieval'] == 'none'  # T90: "xin chào bạn" is small talk now, found by its own words

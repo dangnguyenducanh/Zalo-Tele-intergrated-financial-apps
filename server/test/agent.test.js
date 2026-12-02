@@ -49,6 +49,7 @@ describe('TC-F14-91 the request: one bearer, one body, the Vietnam date', () => 
       month: '2026-10',
       today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
       allowLlm: false, // the model gate comes with its own card; until then nothing may call the model
+      assistantModel: 'qwen', // T89: a user with no choice, and the admin switch for Haiku off
     });
     expect(answer).toEqual(turnAnswer({ card })); // card and every other field exactly as the agent sent them
   });
@@ -173,7 +174,7 @@ describe('TC-F14-280 readReceipt: the request', () => {
 
     expect(stub.receiptCalls).toHaveLength(1);
     expect(stub.receiptCalls[0].authorization).toBe(`Bearer ${AGENT_SECRET}`);
-    expect(stub.receiptCalls[0].body).toEqual({ userId: USER, image: PHOTO.toString('base64'), mime: 'image/jpeg', platform: 'telegram', fileRef: 'AgACAgUAAxkBAAIBlarge', allowLlm: true, requestId: expect.stringMatching(/^[0-9a-f-]{36}$/) }); // requestId: the uuid Express makes (§2.13.1)
+    expect(stub.receiptCalls[0].body).toEqual({ userId: USER, image: PHOTO.toString('base64'), mime: 'image/jpeg', platform: 'telegram', fileRef: 'AgACAgUAAxkBAAIBlarge', allowLlm: true, assistantModel: 'qwen', requestId: expect.stringMatching(/^[0-9a-f-]{36}$/) }); // assistantModel: T89; requestId: the uuid Express makes (§2.13.1)
     expect(answer).toEqual(receiptAnswer({ kept: true }));
     expect(stub.calls).toEqual([]); // not a turn
   });

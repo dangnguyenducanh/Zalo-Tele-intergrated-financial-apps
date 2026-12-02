@@ -4,7 +4,7 @@
 code: tim_giao_dich
 labelVi: Tìm giao dịch
 labelEn: Find transactions
-description: Tìm các giao dịch có ghi chú hoặc tên cửa hàng trên hoá đơn chứa một từ, không phân biệt dấu hay hoa thường. Find the transactions whose note or receipt merchant contains a word, whatever the accents or case.
+description: Find the transactions whose note or receipt merchant contains a word, whatever the accents or case.
 examples:
   - tìm phở
   - đã mua gì ở Circle K tháng này

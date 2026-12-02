@@ -10,6 +10,7 @@
     },
     { "actions": ["find", "insert", "remove", "collStats"], "collections": ["turnTraces"] },
     { "actions": ["insert"], "collections": ["agentHealthChecks"] },
-    { "actions": ["find", "insert", "update"], "collections": ["agentConfigVersions"] }
+    { "actions": ["find", "insert", "update"], "collections": ["agentConfigVersions"] },
+    { "actions": ["find", "insert", "update"], "collections": ["modelUsage"] }
   ]
 }

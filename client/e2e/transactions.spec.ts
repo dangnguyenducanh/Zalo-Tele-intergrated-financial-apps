@@ -62,7 +62,7 @@ test('TC-F4-06 add, edit, delete with Undo: the table updates each time', async 
   await page.screenshot({ path: testInfo.outputPath('transactions.png'), fullPage: true, animations: 'disabled' });
 });
 
-test('TC-F13-02 quick add "phở 45k" + Enter saves; "abc" shows an inline error and saves nothing', async ({ page, request }, testInfo) => {
+test('TC-F13-02 quick add "phở 45k" + Enter saves; "..." shows an inline error and saves nothing', async ({ page, request }, testInfo) => {
   const { email, headers } = await createAccount(request);
   await logIn(page, email);
   await page.goto('/transactions');
@@ -77,7 +77,7 @@ test('TC-F13-02 quick add "phở 45k" + Enter saves; "abc" shows an inline error
   await expect(box).toHaveValue('');
   await expect(page.getByRole('row').filter({ hasText: 'phở' })).toContainText(/−45\.000\s₫/);
 
-  await box.fill('abc');
+  await box.fill('...'); // T90: "abc" (a letter, no number) is a question now, with its own chip (TC-F17-88); no letter and no number is still no amount
   await box.press('Enter');
   await expect(box).toHaveAccessibleDescription('Không tìm thấy số tiền. Ví dụ: "phở 45k".');
   await expect(box).toHaveAttribute('aria-invalid', 'true');

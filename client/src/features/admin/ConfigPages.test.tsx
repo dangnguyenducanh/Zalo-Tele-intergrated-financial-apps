@@ -44,8 +44,8 @@ beforeEach(async () => {
   outcome = 'ok';
   lists = 0;
   store = {
-    'prompt:generate_answer.vi': [version(0, 'Bạn viết lại [[f1]].\nGiữ nguyên số.'), version(1, 'Bạn viết lại [[f1]].\nGiữ nguyên số liệu.'), version(2, 'Bạn diễn đạt lại [[f1]].\nGiữ nguyên số liệu.', { active: true })],
-    'prompt:decide.vi': [version(0, 'Bạn chọn kỹ năng.')],
+    'prompt:generate_answer': [version(0, 'Bạn viết lại [[f1]].\nGiữ nguyên số.'), version(1, 'Bạn viết lại [[f1]].\nGiữ nguyên số liệu.'), version(2, 'Bạn diễn đạt lại [[f1]].\nGiữ nguyên số liệu.', { active: true })],
+    'prompt:decide': [version(0, 'Bạn chọn kỹ năng.')],
     'skill:so_du_vi': [version(0, SKILL)],
     'skill:thu_chi_ky': [version(0, { ...SKILL, description: 'Thu chi' })],
     'tool:get_budgets': [version(0, { enabled: true, timeoutMs: 5000 })],
@@ -53,7 +53,7 @@ beforeEach(async () => {
   };
   const item = (key: string, more: Partial<ConfigItem> = {}): ConfigItem => ({ key, activeVersion: 0, versions: 0, updatedAt: at(0), ...more });
   items = {
-    prompt: [item('decide.vi'), item('generate_answer.vi')],
+    prompt: [item('decide'), item('generate_answer')],
     skill: [item('so_du_vi', { enabled: true, mode: 'pipeline', labelVi: 'Số dư ví', labelEn: 'Wallet balance', tools: ['get_wallet_balances'] }), item('thu_chi_ky', { enabled: true, mode: 'agent', tools: ['get_budgets'] })],
     tool: [item('get_budgets', { enabled: true, description: 'Ngân sách của người dùng', sideEffect: 'read', parameters: { type: 'object', properties: { month: { type: 'string' } } }, skills: ['thu_chi_ky'] }), item('read_receipt', { enabled: true, description: 'Đọc ảnh hoá đơn', sideEffect: 'read', parameters: { type: 'object' }, skills: [] })],
   };
@@ -102,9 +102,9 @@ test('TC-F16-66 /admin/prompts lists the prompts with the version in use, and th
   const user = userEvent.setup();
   renderApp('/admin/prompts');
   expect(await screen.findByRole('heading', { level: 1, name: 'Prompt' })).toBeInTheDocument();
-  const pick = await screen.findByRole('button', { name: 'generate_answer.vi' });
+  const pick = await screen.findByRole('button', { name: 'generate_answer' });
   expect(within(pick.closest('li')!).getByText('v2')).toBeInTheDocument();
-  expect(within(screen.getByRole('button', { name: 'decide.vi' }).closest('li')!).getByText('v0, từ code')).toBeInTheDocument();
+  expect(within(screen.getByRole('button', { name: 'decide' }).closest('li')!).getByText('v0, từ code')).toBeInTheDocument();
 
   await user.click(pick);
   const text = await screen.findByRole('textbox', { name: 'Nội dung' });
@@ -123,29 +123,29 @@ test('TC-F16-66 /admin/prompts lists the prompts with the version in use, and th
 
 test('TC-F16-66 Roll back and "Đặt lại theo code" are one click each, with no confirm dialog; the chip moves, and a snackbar says which version is live', async () => {
   const user = userEvent.setup();
-  renderApp('/admin/prompts?key=generate_answer.vi');
+  renderApp('/admin/prompts?key=generate_answer');
   const versions = await screen.findByRole('list', { name: 'Các phiên bản' });
   await user.click(within(versions).getByRole('button', { name: 'Roll back v1' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); // one click: history keeps every version, so either is undone the same way
-  await waitFor(() => expect(posts).toEqual([{ path: 'prompt/generate_answer.vi/activate', body: { version: 1 } }]));
+  await waitFor(() => expect(posts).toEqual([{ path: 'prompt/generate_answer/activate', body: { version: 1 } }]));
   expect(await screen.findByText('Đã chuyển về phiên bản 1. Có hiệu lực trong vòng 60 giây.')).toBeInTheDocument();
   await waitFor(() => expect(within(screen.getByRole('list', { name: 'Các phiên bản' }).querySelectorAll('li')[1] as HTMLElement).getByText('Đang dùng')).toBeInTheDocument());
   expect(screen.getByRole('textbox', { name: 'Nội dung' })).toHaveValue('Bạn viết lại [[f1]].\nGiữ nguyên số liệu.'); // the editor follows the version in use
 
   await user.click(screen.getByRole('button', { name: 'Đặt lại theo code' }));
-  await waitFor(() => expect(posts.at(-1)).toEqual({ path: 'prompt/generate_answer.vi/activate', body: { version: 0 } }));
+  await waitFor(() => expect(posts.at(-1)).toEqual({ path: 'prompt/generate_answer/activate', body: { version: 0 } }));
   expect(await screen.findByText('Đã đặt lại theo code. Có hiệu lực trong vòng 60 giây.')).toBeInTheDocument();
   await waitFor(() => expect(within(screen.getByRole('list', { name: 'Các phiên bản' }).querySelectorAll('li')[2] as HTMLElement).getByText('Đang dùng')).toBeInTheDocument()); // the chip is on version 0
   expect(screen.queryByRole('button', { name: 'Đặt lại theo code' })).not.toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: 'Nội dung' })).toHaveValue('Bạn viết lại [[f1]].\nGiữ nguyên số.');
   // Back to version 2: undone the same way.
   await user.click(screen.getByRole('button', { name: 'Roll back v2' }));
-  await waitFor(() => expect(posts.at(-1)).toEqual({ path: 'prompt/generate_answer.vi/activate', body: { version: 2 } }));
+  await waitFor(() => expect(posts.at(-1)).toEqual({ path: 'prompt/generate_answer/activate', body: { version: 2 } }));
 });
 
 test('TC-F16-66 editing the text and saving opens the dialog with the eval warning; the note goes with the draft, the new version becomes the one in use and the dialog closes', async () => {
   const user = userEvent.setup();
-  renderApp('/admin/prompts?key=decide.vi');
+  renderApp('/admin/prompts?key=decide');
   const text = await screen.findByRole('textbox', { name: 'Nội dung' });
   const save = screen.getByRole('button', { name: 'Lưu' });
   expect(save).toBeDisabled(); // nothing changed
@@ -159,7 +159,7 @@ test('TC-F16-66 editing the text and saving opens the dialog with the eval warni
   expect(dialog).toHaveAttribute('aria-describedby', warning.id);
   await user.type(within(dialog).getByRole('textbox', { name: 'Ghi chú (không bắt buộc)' }), 'gọn hơn');
   await user.click(within(dialog).getByRole('button', { name: 'Lưu phiên bản' }));
-  await waitFor(() => expect(posts).toEqual([{ path: 'prompt/decide.vi', body: { body: 'Bạn chọn kỹ năng, nói gọn hơn.', note: 'gọn hơn' } }]));
+  await waitFor(() => expect(posts).toEqual([{ path: 'prompt/decide', body: { body: 'Bạn chọn kỹ năng, nói gọn hơn.', note: 'gọn hơn' } }]));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(await screen.findByText('Đã lưu phiên bản 1. Có hiệu lực trong vòng 60 giây.')).toBeInTheDocument();
   const rows = within(screen.getByRole('list', { name: 'Các phiên bản' })).getAllByRole('listitem');
@@ -171,7 +171,7 @@ test('TC-F16-66 editing the text and saving opens the dialog with the eval warni
 
 test('TC-F16-66 a draft the agent refuses (422 CONFIG_INVALID) shows its reason in an alert, the draft and the dialog stay and the list is unchanged; an agent that is down shows the translated error', async () => {
   const user = userEvent.setup();
-  renderApp('/admin/prompts?key=generate_answer.vi');
+  renderApp('/admin/prompts?key=generate_answer');
   const text = await screen.findByRole('textbox', { name: 'Nội dung' });
   await user.clear(text);
   await user.type(text, 'thiếu chỗ cho số');
@@ -196,7 +196,7 @@ test('TC-F16-66 a draft the agent refuses (422 CONFIG_INVALID) shows its reason 
 });
 
 test('TC-F16-66 a prompt over 20,000 characters is not sent: the counter says so and Save stays off', async () => {
-  renderApp('/admin/prompts?key=decide.vi');
+  renderApp('/admin/prompts?key=decide');
   const text = await screen.findByRole('textbox', { name: 'Nội dung' });
   fireEvent.change(text, { target: { value: 'x'.repeat(20_001) } }); // typing or pasting 20 KB in jsdom is slow; the change event is what matters
   expect(await screen.findByText('Dài hơn 20.000 ký tự.')).toBeInTheDocument();
@@ -205,7 +205,7 @@ test('TC-F16-66 a prompt over 20,000 characters is not sent: the counter says so
 
 test('TC-F16-66 compare: any two versions side by side with the changed lines marked in words and signs; the same version twice, and two identical ones, say so', async () => {
   const user = userEvent.setup();
-  renderApp('/admin/prompts?key=generate_answer.vi');
+  renderApp('/admin/prompts?key=generate_answer');
   const compare = (await screen.findByRole('heading', { name: 'So sánh hai phiên bản' })).closest('section') as HTMLElement;
   expect(within(compare).getByLabelText('Bên trái')).toHaveValue('1'); // the default pair: the one before the newest, and the newest
   expect(within(compare).getByLabelText('Bên phải')).toHaveValue('2');
@@ -225,7 +225,7 @@ test('TC-F16-66 compare: any two versions side by side with the changed lines ma
 });
 
 test('TC-F16-66 a deep link from a trace (?key=&version=) opens the key at that version and says it is not the one in use', async () => {
-  renderApp('/admin/prompts?key=generate_answer.vi&version=1');
+  renderApp('/admin/prompts?key=generate_answer&version=1');
   expect(await screen.findByText('Bạn đang xem v1, không phải bản đang dùng. Lưu sẽ tạo một phiên bản mới từ nội dung này.')).toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: 'Nội dung' })).toHaveValue('Bạn viết lại [[f1]].\nGiữ nguyên số liệu.');
   const rows = within(screen.getByRole('list', { name: 'Các phiên bản' })).getAllByRole('listitem');
@@ -340,7 +340,7 @@ test('TC-F16-66 in English the warning, Roll back and Reset to code read as the 
   await i18n.changeLanguage('en');
   resetFake({ ...ADMIN, language: 'en' }, true);
   const user = userEvent.setup();
-  renderApp('/admin/prompts?key=generate_answer.vi');
+  renderApp('/admin/prompts?key=generate_answer');
   expect(await screen.findByRole('heading', { level: 1, name: 'Prompts' })).toBeInTheDocument();
   const versions = await screen.findByRole('list', { name: 'Versions' });
   expect(within(versions).getByRole('button', { name: 'Roll back v1' })).toHaveTextContent('Roll back');
@@ -358,15 +358,15 @@ test('TC-F16-66 a failed list shows the Retry banner and Retry asks again; an un
   server.use(http.get('*/api/admin/config/prompt', () => (++calls === 1 ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x' } }, { status: 500 }) : HttpResponse.json({ items: items.prompt }))));
   renderApp('/admin/prompts');
   await user.click(await screen.findByRole('button', { name: 'Thử lại' }));
-  expect(await screen.findByRole('button', { name: 'decide.vi' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'decide' })).toBeInTheDocument();
   expect(calls).toBe(2);
 });
 
-test('TC-F16-66 a phone opens /admin/prompts?key=decide.vi (no list on screen) and the list request fails: the error with Retry, never a skeleton for ever; Retry loads the editor', async () => {
+test('TC-F16-66 a phone opens /admin/prompts?key=decide (no list on screen) and the list request fails: the error with Retry, never a skeleton for ever; Retry loads the editor', async () => {
   const user = userEvent.setup();
   let calls = 0;
   server.use(http.get('*/api/admin/config/prompt', () => (++calls === 1 ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x' } }, { status: 500 }) : HttpResponse.json({ items: items.prompt }))));
-  renderApp('/admin/prompts?key=decide.vi');
+  renderApp('/admin/prompts?key=decide');
   const retry = await screen.findByRole('button', { name: 'Thử lại' });
   expect(screen.getByText('Đã có lỗi xảy ra. Vui lòng thử lại.')).toBeInTheDocument();
   expect(screen.queryByLabelText('Đang tải…')).not.toBeInTheDocument(); // no skeleton

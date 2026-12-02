@@ -3,6 +3,8 @@
 # @handle or e-mail, and no claim that something was changed (agent mode only reads). It writes [[factId]] where a figure goes and fill() puts "label: display" there, so a
 # figure always carries its own label. The text must also hold at least one placeholder: wording with no fact in it says something our data did not.
 # check() answers None for a clean text, else one word (the reason, for the log: never the text). The cue words below are lists a test walks row by row.
+# T90: for the skill tro_chuyen alone (`allow_verdicts`) the verdict words are allowed, because advice needs them ("hãy giảm chi ăn ngoài"); everything else is refused in the same order, and a text with no figure
+# at all (a greeting runs no tool, so there are no facts) needs no placeholder, but a placeholder that names no fact is still refused.
 import re
 import unicodedata
 
@@ -39,15 +41,15 @@ def has(words, phrase):
     return f" {' '.join(phrase.split())} " in f" {' '.join(words)} "
 
 
-def check(text, facts):
+def check(text, facts, allow_verdicts=False):
     """None when the model's `text` may be sent, else the reason it may not (one word): empty, placeholder, handle, url, json, id, digit, number_word, verdict or change.
-    `facts` are this turn's {id, label, display}: a [[id]] that is not one of them fails."""
+    `facts` are this turn's {id, label, display}: a [[id]] that is not one of them fails. `allow_verdicts`: the small-talk skill's one exception (no `verdict`, and no placeholder needed while there is no fact)."""
     if not text or not text.strip():
         return 'empty'
     known = {fact['id'] for fact in facts}
     ids = PLACEHOLDER.findall(text)
     bare = PLACEHOLDER.sub(' ', text)
-    if not ids or any(one not in known for one in ids) or '[[' in bare or ']]' in bare:
+    if (not ids and not (allow_verdicts and not facts)) or any(one not in known for one in ids) or '[[' in bare or ']]' in bare:
         return 'placeholder'  # none, an unknown one, or one that is not closed
     if '@' in bare:
         return 'handle'  # an @handle or an e-mail
@@ -62,7 +64,7 @@ def check(text, facts):
     written = words_of(bare)
     if any(has(written, word) for word in NUMBER_WORDS):
         return 'number_word'
-    if any(has(written, word) for word in VERDICT_WORDS):
+    if not allow_verdicts and any(has(written, word) for word in VERDICT_WORDS):
         return 'verdict'
     folded = tuple(FOLDED_LETTERS.findall(normalize(bare)))
     if any(has(folded, phrase) for phrase in CHANGE_PHRASES):

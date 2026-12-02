@@ -43,7 +43,10 @@
   "badge": {
     "template": "Theo mẫu",
     "ai": "AI",
-    "aiDescription": "Trả lời bởi mô hình chạy trên máy chủ của Sổ chi tiêu"
+    "aiDescription": "Trả lời bởi mô hình chạy trên máy chủ của Sổ chi tiêu",
+    "qwen": "AI · Qwen",
+    "haiku": "AI · Haiku",
+    "haikuDescription": "Trả lời bởi Claude Haiku 5.5 của Anthropic"
   },
   "facts": "Số liệu",
   "sources": "Nguồn: {{list}}",
@@ -66,5 +69,27 @@
     "cancelled": "Đã huỷ, không có gì thay đổi.",
     "expired": "Thao tác này đã hết hạn hoặc không còn hiệu lực.",
     "already": "Thao tác này đã được xử lý rồi."
+  },
+  "picker": {
+    "label": "Mô hình trả lời",
+    "notEnabled": "Chưa bật",
+    "readFailed": "Không đọc được lựa chọn mô hình.",
+    "saved": "Đã chọn {{name}}",
+    "short": {
+      "qwen": "Qwen",
+      "auto": "Tự động",
+      "haiku": "Haiku 5.5"
+    },
+    "option": {
+      "qwen": "Qwen · máy chủ riêng",
+      "auto": "Tự động",
+      "haiku": "Haiku 5.5"
+    }
+  },
+  "consent": {
+    "title": "Gửi tới Anthropic?",
+    "message": "Câu hỏi, các con số cần để trả lời và ảnh hoá đơn của bạn sẽ được gửi tới Anthropic (Claude Haiku 5.5) khi mô hình này trả lời. Tên, email và số điện thoại không bao giờ được gửi.",
+    "agree": "Đồng ý",
+    "cancel": "Thôi"
   }
 }

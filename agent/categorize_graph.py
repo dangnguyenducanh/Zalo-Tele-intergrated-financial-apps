@@ -20,6 +20,7 @@ from pydantic import ConfigDict, create_model
 
 from . import model_input, model_nodes
 from .graph import traced
+from .llm import Models
 from .tools.period import VN
 from .tools.registry import ToolContext
 from .tools.scope import MAX_TIME_MS
@@ -44,6 +45,9 @@ class CategorizeState(TypedDict, total=False):
     merchant: str | None
     items: list
     allowLlm: bool
+    assistantModel: str  # the user's choice (qwen | auto | haiku)
+    models: Any  # llm.Ordered (docs/02 §2.14.2)
+    provider: str | None
     started: float
     deadline: float
     trace: Any  # the request's trace (trace.py)
@@ -58,12 +62,12 @@ class CategorizeState(TypedDict, total=False):
     timingsMs: list
 
 
-def new_categorize_state(request, started=None, turn_id=None, trace=None):
+def new_categorize_state(request, started=None, turn_id=None, trace=None, models=None):
     """The first state of a suggestion, from a CategorizeRequest. `started` is when the request arrived: its SECONDS run from there. `turn_id` is the id the log lines carry (the
-    request's own, so the node lines and the http line of one suggestion match); a made-up one when none is given. `trace` is the request's trace (trace.py)."""
+    request's own, so the node lines and the http line of one suggestion match); a made-up one when none is given. `trace` is the request's trace (trace.py), `models` its llm.Ordered."""
     started = started if started is not None else time.monotonic()
     return CategorizeState(turnId=turn_id or uuid.uuid4().hex, userId=ObjectId(request.userId), note=request.note, merchant=request.merchant, items=request.items or [], allowLlm=request.allowLlm,
-                           started=started, deadline=started + SECONDS, ranked=[], toolCalls=[], choice=None, model=None, promptTokens=0, completionTokens=0, reply=None, steps=[], timingsMs=[], trace=trace)
+                           assistantModel=request.assistantModel, models=models, provider=None, started=started, deadline=started + SECONDS, ranked=[], toolCalls=[], choice=None, model=None, promptTokens=0, completionTokens=0, reply=None, steps=[], timingsMs=[], trace=trace)
 
 
 def is_tie(ranked):
@@ -89,7 +93,8 @@ def llm_choose(state, deps):
     model calls (model_nodes.model_open: Express's `allowLlm`, the user's own switch, time left, vLLM answering); the daily question cap does not apply, a suggestion is not a question.
     The schema's enum holds only the ids of the user's own candidate categories (the nearest 60) and "none", so the model cannot name anything else; an answer outside it is a failed call."""
     user = deps.db['usersForAgent'].find_one({'_id': state['userId']}, {'assistantOn': 1}, max_time_ms=MAX_TIME_MS) or {}
-    gate = {**state, 'blocked': None, 'language': None, 'user': {'assistantOn': user.get('assistantOn', True)}}
+    models = state.get('models') or Models(deps.chat_model, deps.haiku).turn(state['assistantModel'], state.get('trace'))
+    gate = {**state, 'blocked': None, 'language': None, 'models': models, 'user': {'assistantOn': user.get('assistantOn', True)}}
     if not model_nodes.model_open(gate, deps):
         return {}
     shown = state['ranked'][:model_nodes.MAX_ROWS]  # ponytail: a user with more than 60 expense categories gives the model the 60 nearest
@@ -101,7 +106,7 @@ def llm_choose(state, deps):
                              'picked': answer.value.categoryId if answer else None, 'arguments': {}})
     if answer is None:
         return {}
-    return {'choice': answer.value.categoryId, 'model': deps.chat_model.model, 'promptTokens': answer.prompt_tokens, 'completionTokens': answer.completion_tokens}
+    return {'choice': answer.value.categoryId, 'model': answer.model, 'provider': answer.provider, 'promptTokens': answer.prompt_tokens, 'completionTokens': answer.completion_tokens}
 
 
 def query_text_of(state):
@@ -122,7 +127,7 @@ def save_turn(state, deps):
     deps.db['agentTurns'].insert_one({
         'userId': state['userId'], 'channel': 'web', 'threadKey': 'categorize', 'requestId': f"categorize:{state['turnId']}", 'trigger': 'event', 'command': False,
         'question': query_text_of(state) or None, 'standalone': None, 'skill': None, 'retrieval': 'none', 'toolCalls': state['toolCalls'], 'facts': [], 'sources': [], 'followups': [],
-        'card': None, 'askBack': None, 'actionId': None, 'answer': reply['categoryId'] or NONE, 'route': 'agent' if choice else 'rules', 'guard': 'pass', 'model': state['model'],
+        'card': None, 'askBack': None, 'actionId': None, 'answer': reply['categoryId'] or NONE, 'route': 'agent' if choice else 'rules', 'guard': 'pass', 'model': state['model'], 'provider': state['provider'],
         'promptTokens': state['promptTokens'], 'completionTokens': state['completionTokens'], 'steps': state['steps'], 'timingsMs': state['timingsMs'], 'clearedAt': None, 'createdAt': deps.now()})
     return {'reply': reply}
 

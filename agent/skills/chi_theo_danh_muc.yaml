@@ -3,7 +3,7 @@
 code: chi_theo_danh_muc
 labelVi: Chi theo danh mục
 labelEn: Spending by category
-description: Tổng tiền của một danh mục, hoặc của các danh mục lớn nhất, trong một kỳ, từ các giao dịch đã xác nhận. The total of one category, or of the biggest ones, over a period.
+description: The total of one category, or of the biggest ones, over a period.
 examples:
   - "tháng này ăn uống hết bao nhiêu?"
   - tuần trước đi lại hết bao nhiêu

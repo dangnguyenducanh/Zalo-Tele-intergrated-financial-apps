@@ -17,6 +17,9 @@ const agentTurnSchema = new mongoose.Schema(
     question: String,
     answer: String, // null until the agent has finished the turn
     route: String,
+    model: String, // the served name of the model that worded the answer (qwen3.5-2b, or claude-haiku-5-5 since docs/02 §2.14); null for a template
+    provider: String, // local | anthropic: the provider of that model; null when no model answered and on a row from before the field
+    lang: String, // vi | en: the language the turn answered in (docs/02 §2.14.1); null on a row written before the field. The agent writes it; Express only reads it
     facts: [Mixed],
     sources: [String],
     followups: [String],

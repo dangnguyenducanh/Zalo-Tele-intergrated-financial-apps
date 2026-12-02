@@ -5,7 +5,7 @@
 code: du_bao_cuoi_thang
 labelVi: Dự báo cuối tháng
 labelEn: Month-end forecast
-description: Theo nhịp chi tiêu từ đầu tháng, cuối tháng mỗi ngân sách sẽ ở mức nào, còn được chi tối đa bao nhiêu mỗi ngày và ngày nào sẽ vượt. Where each budget is heading by the end of the month at the pace so far, the most to spend each day and the day it would go over.
+description: Where each budget is heading by the end of the month at the pace so far, the most to spend each day and the day it would go over.
 examples:
   - cuối tháng tiêu hết bao nhiêu nếu cứ thế này
   - dự báo chi tiêu cuối tháng

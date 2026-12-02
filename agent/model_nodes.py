@@ -25,6 +25,7 @@ MAX_IDS = 5  # categories or wallets one answer may name
 MAX_ROWS = 60  # categories or wallets the model is shown; ponytail: a user with more has the first 60 in the enum, the rules link the rest
 MAX_QUESTION = 200
 OFFERED = 6  # the tools of agent mode shown to the model: the closest to the question (docs/02 §2.11.4 "Embedding space")
+SMALL_TALK = 'tro_chuyen'  # the skill of greetings, "who are you" and advice (T90): its wording has its own prompt
 ANSWER = 'answer'  # the `tool` of a step that says the facts are enough
 FLOWS = ('expense', 'income', 'both')
 MEASURES = ('sum', 'count', 'avg', 'max', 'net', 'avg_per_day')  # the typed query's (query_transactions); the model names them, our code builds the query
@@ -38,6 +39,12 @@ NAMED_PERIOD = {'vi': 'Kỳ trong câu hỏi', 'en': 'Period in the question'}
 class Rewrite(BaseModel):
     model_config = ConfigDict(extra='forbid')
     question: str = Field(min_length=1, max_length=MAX_QUESTION)
+
+
+class Language(BaseModel):
+    """What `detect_language` answers (docs/02 §2.14.1): the language of the user's message. Anything else is not an answer."""
+    model_config = ConfigDict(extra='forbid')
+    lang: Literal['vi', 'en']
 
 
 class Wording(BaseModel):
@@ -71,40 +78,45 @@ def step_model(tools, category_ids, wallet_ids, transaction_ids=None):
 
 
 def model_open(state, deps):
-    """The model gate as the agent service sees it (docs/02 §2.11.4): Express allowed the model (`allowLlm` already holds ASSISTANT_ENABLED, the admin switch, the
-    user's "Trợ lý" switch and the channel), the turn is not blocked (the daily cap), the user's own switch is on here too, the turn has time left, and vLLM
-    answers its health check. Cheapest first, the health check last, so a closed gate never touches the model. Closed or broken: the rules answer."""
-    if deps.chat_model is None or not state['allowLlm'] or state['blocked'] or not (state['user'] or {}).get('assistantOn', True):
+    """The model gate as the agent service sees it (docs/02 §2.11.4, §2.14.2): Express allowed the model (`allowLlm` already holds ASSISTANT_ENABLED, the admin switch, the
+    user's "Trợ lý" switch and the channel), the turn is not blocked (the daily cap), the user's own switch is on here too, the turn has time left, and at least one model of the
+    user's order answers (vLLM's health check, or Haiku when the user chose it and it is available). Cheapest first, the health check last, so a closed gate never touches a model.
+    Closed or broken: the rules answer."""
+    models = state.get('models')
+    if models is None or not state['allowLlm'] or state['blocked'] or not (state['user'] or {}).get('assistantOn', True):
         return False
     if state['deadline'] - time.monotonic() < llm.MIN_LEFT:
         return False
     try:
-        return bool(deps.chat_model.healthy())
+        return bool(models.open())
     except Exception:
         return False
 
 
 def call(state, deps, node, task, schema, user, prompt=None, **options):
-    """One model call for `node` with its prompt (`prompt`, else the node's) in the user's language; None when it failed, with the reason (a short word) in the log.
-    `options` are the temperature and top_p of the call."""
-    trace = state.get('trace')
-    model = trace.recording(deps.chat_model) if trace is not None else deps.chat_model  # the trace keeps what was sent and what came back (trace.py)
+    """One model call for `node` with its prompt (`prompt`, else the node's: one English text for both languages), through the user's model order; None when every model of it failed, with the
+    reason (a short word) in the log. The trace keeps what was sent and what came back of each attempt (llm.Ordered). `options` are the temperature and top_p of the call."""
     try:
-        return model.ask(task, schema, prompts.load(prompt or node, state['language']), user, state['deadline'], **options)
+        return state['models'].ask(task, schema, prompts.load(prompt or node), user, state['deadline'], **options)
     except Exception as failed:
         log.error('request=%s node=%s error=%s', state['turnId'], node, getattr(failed, 'reason', type(failed).__name__))
         return None
+
+
+def who(state):
+    """What a turn's row keeps of the model that answered last: its served name and provider."""
+    return {'model': state['models'].model, 'provider': state['models'].provider}
 
 
 def rewrite(state, deps, carried, sampled=False):
     """(question, tokens): the follow-up as a question that stands alone, from what the previous turn carried, and the (prompt, completion) tokens the call
     used. `question` is None when the model failed, or when it wrote a number the user never wrote (a period or a count is read from the question by
     the rules, so a number of its own would change the answer); `tokens` is None when it failed. `sampled`: the second ask at a follow-up, a little hotter."""
-    language = state['language']
+    language = state['lang']
     previous = {'question': carried['question'], 'skill': carried['skill'].label_vi if language == 'vi' else carried['skill'].label_en,
                 'categories': [category_name(row, language) for row in carried['categories']], 'wallets': [row['name'] for row in carried['wallets']]}
     period = [{'id': 'period', 'label': PREVIOUS_PERIOD[language], 'display': texts.span(carried['period'])}] if carried['period'] else []
-    answer = call(state, deps, 'rewrite_question', 'rewrite', Rewrite, model_input.to_model(question=state['text'], previous=previous, facts=period),
+    answer = call(state, deps, 'rewrite_question', 'rewrite', Rewrite, model_input.to_model(question=state['text'], reply_language=language, previous=previous, facts=period),
                   **({'temperature': llm.WORDING_TEMPERATURE, 'top_p': llm.WORDING_TOP_P} if sampled else {}))
     if answer is None:
         return None, None
@@ -116,7 +128,7 @@ def rewrite(state, deps, carried, sampled=False):
 def add_picked(state, pick):
     """What the model's ids add to the turn: the rows the words linked, then its categories and wallets (once each, the user's own: its enums hold no other), and a tie
     they settle is no tie. {entities, ties}."""
-    language = state['language']
+    language = state['lang']
     rows = {('category', str(row['_id'])): {'kind': 'category', 'id': str(row['_id']), 'name': category_name(row, language), 'type': row.get('type')} for row in state['categories'][:MAX_ROWS]}
     rows |= {('wallet', str(row['_id'])): {'kind': 'wallet', 'id': str(row['_id']), 'name': row['name']} for row in state['wallets'][:MAX_ROWS]}
     chosen = [('category', i) for i in dict.fromkeys(pick.categoryIds)] + [('wallet', i) for i in dict.fromkeys(pick.walletIds)]
@@ -129,7 +141,7 @@ def choose(state, deps, skills):
     """The model's pick among the top 3 skills of a `choose`, or None. Returns {skill, tokens, state, pick}: `pick` is what it answered (the trace keeps its arguments), `state` is what changes in the turn's state: the linked
     rows (the model's ids are added to what the words linked, once each, and a tie they settle is no tie), and the period when the words named none.
     The words always win: a period or a row they named is never replaced."""
-    language = state['language']
+    language = state['lang']
     codes = [candidate['code'] for candidate in state['candidates'][:3]]
     categories, wallets = state['categories'][:MAX_ROWS], state['wallets'][:MAX_ROWS]
     schema = choice_model(codes, [str(row['_id']) for row in categories], [str(row['_id']) for row in wallets])
@@ -163,7 +175,7 @@ def pick_tool(state, deps, tools, proposing=False):
     this user's own categories and wallets (at most 60 of each), the period the question names and the facts the rounds before found. Its `period` and ids only fill
     what the words left open: graph.agent_args works the tool's arguments out. `proposing` (the skill de_xuat_thao_tac, T68): its own prompt, and the schema also holds
     the proposal's fields, with the transactions the earlier rounds returned as the only ids it may name (a fact there carries its transaction's id)."""
-    language = state['language']
+    language = state['lang']
     categories, wallets = state['categories'][:MAX_ROWS], state['wallets'][:MAX_ROWS]
     shown = [one for call in state['toolCalls'] for one in call.get('ids', [])] if proposing else None
     if shown and routing.asks_for_latest(state['standalone']):
@@ -181,6 +193,28 @@ def pick_tool(state, deps, tools, proposing=False):
 def word(state, deps):
     """(text, tokens): the model's wording of this turn's facts, with [[factId]] where a figure goes, and the tokens the call used; (None, None) when it failed.
     Nothing here checks the text: guard.check does, before any of it is sent."""
-    user = model_input.to_model(question=state['standalone'], facts=state['facts'])
-    answer = call(state, deps, 'generate_answer', 'word', Wording, user, temperature=llm.WORDING_TEMPERATURE, top_p=llm.WORDING_TOP_P)
+    user = model_input.to_model(question=state['standalone'], reply_language=state['lang'], facts=state['facts'])
+    answer = call(state, deps, 'generate_answer', 'word', Wording, user, prompt=SMALL_TALK if state['skillCode'] == SMALL_TALK else None, temperature=llm.WORDING_TEMPERATURE, top_p=llm.WORDING_TOP_P)
     return (None, None) if answer is None else (answer.value.text, (answer.prompt_tokens, answer.completion_tokens))
+
+
+def detect(state, deps):
+    """The language of the user's message (docs/02 §2.14.1): one guided-JSON call at temperature 0 and 16 tokens whose answer is `vi` or `en`; None when the model failed or answered
+    anything else (the caller then keeps the app's language). A message too short to tell is handed back as `fallbackLanguage` by the model."""
+    answer = call(state, deps, 'detect_language', 'language', Language, model_input.to_model(message=state['text'], fallback_language=state['language']), temperature=0, max_tokens=16)
+    return None if answer is None else answer.value.lang
+
+
+def pick_agent_skill(state, deps, codes):
+    """`retrieval: none` with the gate open (docs/02 §2.14.3): which agent skill answers, `hoi_tu_do` (a question about the user's data) or `tro_chuyen` (anything else)? One guided-JSON call over
+    exactly those two codes (the same schema and prompt as `choose`: the model's other fields are not used). {skill, tokens, options} or None when the model failed or answered outside the two."""
+    language = state['lang']
+    categories, wallets = state['categories'][:MAX_ROWS], state['wallets'][:MAX_ROWS]
+    schema = choice_model(codes, [str(row['_id']) for row in categories], [str(row['_id']) for row in wallets])
+    label = lambda code: deps.skills[code].label_vi if language == 'vi' else deps.skills[code].label_en
+    user = model_input.to_model(question=state['standalone'], skills=[{'code': code, 'label': label(code), 'description': deps.skills[code].description} for code in codes],
+                                categories=[{'id': str(row['_id']), 'name': category_name(row, language)} for row in categories], wallets=[{'id': str(row['_id']), 'name': row['name']} for row in wallets])
+    answer = call(state, deps, 'decide', 'choose', schema, user)
+    if answer is None:
+        return None
+    return {'skill': answer.value.skill, 'tokens': (answer.prompt_tokens, answer.completion_tokens), 'options': [{'id': code, 'label': label(code)} for code in codes]}

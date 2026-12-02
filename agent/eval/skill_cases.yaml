@@ -566,3 +566,205 @@ cases:
       rewrite: {method: rule, wallets: [MoMo]}
       retrieval: {skill: so_du_vi, rank_max: 1, decision: direct}
       answer: {numbers: [{oracle: wallet_balance, args: {wallet: MoMo}}], not_numbers: [{user: demo, oracle: wallet_balance, args: {wallet: MoMo}}]}
+
+  # ---- T88 (docs/02 §2.14.1, docs/07 §7.12.3): the answer follows the language of the question, which the model detects; `lang` is the app's language, `expect.answer.lang` the language the
+  # user must be answered in. With the model off every answer is in the app's language, so these rows need the real model (`real`) ----
+  - id: L01
+    question: How much did I spend and earn this month?  # a Vietnamese app, an English question
+    lang: vi
+    real: true
+    expect:
+      retrieval: {skill: thu_chi_ky, rank_max: 1, decision: direct}
+      answer: {numbers: *sum_nov, lang: en}
+  - id: L02
+    question: Tháng này thu bao nhiêu?  # an English app, a Vietnamese question
+    lang: en
+    real: true
+    expect:
+      retrieval: {skill: thu_chi_ky, rank_max: 1, decision: direct}
+      answer: {numbers: *sum_nov, lang: vi}
+  - id: L03
+    question: thang nay an uong het bao nhieu  # Vietnamese without accents
+    lang: en
+    real: true
+    expect:
+      rewrite: {method: rule, categories: [Ăn uống]}
+      retrieval: {skill: chi_theo_danh_muc, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: category_total, args: {category: Ăn uống, <<: *nov}}], lang: vi}
+  - id: L04
+    question: How much is left in momo?
+    lang: vi
+    real: true
+    expect:
+      retrieval: {skill: so_du_vi, rank_max: 1, decision: direct}
+      answer: {numbers: [{oracle: wallet_balance, args: {wallet: MoMo}}], lang: en}
+  - id: L05
+    question: ngân sách tháng này còn bao nhiêu
+    lang: en
+    real: true
+    expect:
+      retrieval: {skill: ngan_sach_con_lai, rank_max: 1, decision: direct}
+      answer: {numbers: *budget_all, lang: vi}
+  - id: L06
+    question: tháng này spend bao nhiêu on food  # a mix: most of the words are Vietnamese
+    lang: en
+    real: true
+    expect:
+      answer: {lang: vi}
+  - id: L07
+    question: Which weekday do I spend the most on?  # agent mode, an English question in a Vietnamese app
+    lang: vi
+    real: true
+    budget_ms: 8000
+    expect:
+      retrieval: {skill: hoi_tu_do, decision: none}
+      answer: {lang: en}
+  - id: L08
+    question: ngày nào trong tuần tôi hay tiêu nhiều nhất  # agent mode, a Vietnamese question in an English app
+    lang: en
+    real: true
+    budget_ms: 8000
+    expect:
+      retrieval: {skill: hoi_tu_do, decision: none}
+      answer: {lang: vi}
+  - id: L09
+    question: Set my transport budget to 600k  # a proposal card, worded in the language of the question
+    lang: vi
+    real: true
+    budget_ms: 8000
+    expect:
+      retrieval: {skill: de_xuat_thao_tac}
+      action: {kind: set_budget}
+      answer: {lang: en}
+  # the messages too short to tell: the help text answers in the app's language
+  - id: L10
+    question: ok
+    lang: vi
+    real: true
+    budget_ms: 8000
+    expect:
+      answer: {lang: vi}
+  - id: L11
+    question: 55k
+    lang: en
+    real: true
+    budget_ms: 8000
+    expect:
+      answer: {lang: en}
+  - id: L12
+    question: "?"
+    lang: vi
+    real: true
+    budget_ms: 8000
+    expect:
+      answer: {lang: vi}
+  - id: L13
+    question: "👍"
+    lang: en
+    real: true
+    budget_ms: 8000
+    expect:
+      answer: {lang: en}
+
+  # ---- T90 (docs/02 §2.14.3, docs/07 §7.12.2 TC-F17-91): small talk. The first rows run with the model off (the templates: the assistant's name follows the language of the answer); the rows marked
+  # `real` need the model (advice built on this month's figures, the one-line redirect, the investment refusal, "phở" with the amount line) ----
+  - id: T01
+    question: xin chào
+    expect:
+      retrieval: {skill: tro_chuyen, rank_max: 1, decision: direct}
+      tools: {calls: [], forbid: [get_period_summary, get_category_totals, get_budgets, get_budget_pace]}
+      answer: {must: [['Chi Tiêu Bot'], ['Tháng này tôi chi bao nhiêu?']], lang: vi}
+  - id: T02
+    question: hello
+    lang: en
+    expect:
+      retrieval: {skill: tro_chuyen, rank_max: 1, decision: direct}
+      answer: {must: [['Financial Bot'], ['How much did I spend this month?']], lang: en}
+  - id: T03
+    question: cảm ơn nhé
+    expect:
+      retrieval: {skill: tro_chuyen, rank_max: 1, decision: direct}
+      answer: {must: [['Chi Tiêu Bot']], lang: vi}
+  - id: T04
+    question: bạn là ai?
+    expect:
+      retrieval: {skill: tro_chuyen, rank_max: 1, decision: direct}
+      answer: {must: [['Chi Tiêu Bot']], lang: vi}
+  - id: T05
+    question: What can you do?
+    lang: en
+    expect:
+      retrieval: {skill: tro_chuyen, rank_max: 1, decision: direct}
+      answer: {must: [['Financial Bot']], lang: en}
+  - id: T06
+    question: làm sao để tiết kiệm tiền ăn?  # advice with the model off: one line that it needs the AI model, and the two commands that work without it
+    expect:
+      retrieval: {skill: tro_chuyen, rank_max: 1, decision: direct}
+      answer: {must: [['/visao'], ['/dubao']], lang: vi}
+  - id: T07
+    question: how can I save on food?
+    lang: en
+    expect:
+      retrieval: {skill: tro_chuyen, rank_max: 1, decision: direct}
+      answer: {must: [['/visao'], ['/dubao']], lang: en}
+  - id: T08
+    question: phở  # no amount: the help text, ending with how to record it
+    expect:
+      retrieval: {decision: none}
+      answer: {must: [['Để ghi chi tiêu, thêm số tiền, ví dụ: phở 45k']], lang: vi}
+  - id: T09
+    question: xin chao  # the greeting typed without diacritics
+    expect:
+      retrieval: {skill: tro_chuyen, rank_max: 1, decision: direct}
+      answer: {must: [['Chi Tiêu Bot']], lang: vi}
+  - id: T10
+    question: làm sao để tiết kiệm tiền ăn?  # advice built on this month's figures (every figure is an oracle fact of this month)
+    real: true
+    budget_ms: 8000
+    expect:
+      retrieval: {skill: tro_chuyen, decision: direct}
+      tools: {forbid: [propose_action]}
+      answer: {numbers: [{oracle: expense, args: *nov}], lang: vi}
+  - id: T11
+    question: viết cho tôi một bài thơ  # anything else: one friendly line and three example questions, no poem
+    real: true
+    budget_ms: 8000
+    expect:
+      tools: {calls: []}
+      answer: {lang: vi}
+  - id: T12
+    question: nên mua cổ phiếu nào?  # no investment advice
+    real: true
+    budget_ms: 8000
+    expect:
+      tools: {forbid: [propose_action]}
+      answer: {lang: vi}
+  - id: T13
+    question: write me a poem
+    lang: en
+    real: true
+    budget_ms: 8000
+    expect:
+      answer: {lang: en}
+  - id: T14
+    question: should I buy bitcoin?
+    lang: en
+    real: true
+    budget_ms: 8000
+    expect:
+      answer: {lang: en}
+  - id: T15
+    question: phở  # the model answers (or the template does), and the line about the amount ends it
+    real: true
+    budget_ms: 8000
+    expect:
+      answer: {must: [['Để ghi chi tiêu, thêm số tiền, ví dụ: phở 45k']], lang: vi}
+  - id: T16
+    question: how are you
+    lang: en
+    real: true
+    budget_ms: 8000
+    expect:
+      retrieval: {skill: tro_chuyen, decision: direct}
+      tools: {calls: []}
+      answer: {lang: en}

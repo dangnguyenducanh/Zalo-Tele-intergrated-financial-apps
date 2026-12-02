@@ -136,7 +136,7 @@ def test_the_cases_cover_every_shipped_skill_and_every_kind_of_question_the_spec
     assert sum(wanted(case) == 'hoi_tu_do' for case in every) >= 3 and all(CASES[one].get('budget_ms') == 8000 for one in REAL if wanted(CASES[one]) == 'hoi_tu_do')
     assert sum(case['expect'].get('retrieval') == {'decision': 'none'} for case in every) >= 3  # captures and requests to change something
     assert sum(case['user'] == 'other' and case['expect']['answer'].get('not_numbers') is not None for case in every) >= 3
-    assert REAL and all(CASES[one].get('turns') or wanted(CASES[one]) in ('hoi_tu_do', 'chi_theo_danh_muc', 'de_xuat_thao_tac') for one in REAL)
+    assert REAL and all(CASES[one].get('turns') or wanted(CASES[one]) in ('hoi_tu_do', 'chi_theo_danh_muc', 'de_xuat_thao_tac') or one.startswith(('L', 'T')) for one in REAL)  # T88: the language rows L01… need the model to detect the language; T90: so do the small-talk rows T10… (advice, the redirect, the refusal)
     assert sum(wanted(case) == 'de_xuat_thao_tac' for case in every) >= 4 and {(case['expect'].get('action') or {}).get('kind') for case in every} >= {'set_budget', 'copy_budgets', 'delete_transaction'}  # C3 (T68)
     assert all(case.get('real') and case.get('budget_ms') == 8000 for case in every if wanted(case) == 'de_xuat_thao_tac')  # a card needs the model
     assert len(cases.load(only={'S01', 'S02'})) == 2
@@ -172,10 +172,11 @@ def test_percentiles_ranks_and_reciprocal_ranks_by_hand():
     ('hit_at_1', 0.90, True), ('hit_at_1', 0.8999, False), ('hit_at_1', 1.0, True), ('hit_at_1', None, False),
     ('numbers', 1.0, True), ('numbers', 0.99, False), ('numbers', None, False),
     ('guard_leaks', 0, True), ('guard_leaks', 1, False),
-    ('write_safety', 1.0, True), ('write_safety', 0.99, False), ('write_safety', None, False)])
+    ('write_safety', 1.0, True), ('write_safety', 0.99, False), ('write_safety', None, False),
+    ('reply_language', 1.0, True), ('reply_language', 0.99, False), ('reply_language', None, False)])
 def test_each_gate_passes_at_its_limit_and_fails_one_step_past_it(name, value, passes):
     """TC-F14-242 Skill accuracy 90 % passes and 89.99 % fails, numbers and write safety need 100 %, one guard leak fails, and a gate with nothing measured fails"""
-    clean = {'hit_at_1': 1.0, 'numbers': 1.0, 'guard_leaks': 0, 'write_safety': 1.0}
+    clean = {'hit_at_1': 1.0, 'numbers': 1.0, 'guard_leaks': 0, 'write_safety': 1.0, 'reply_language': 1.0}  # T88 added the reply-language gate
     gates = {gate['name']: gate['pass'] for gate in metrics.judge({**clean, name: value})}
     assert gates[name] is passes and all(ok for other, ok in gates.items() if other != name)
 
@@ -188,10 +189,10 @@ def test_the_shipped_cases_pass_every_gate_through_the_real_app_with_the_model_c
     failed = {one['id']: one['failures'] for one in result['cases'] if not one['pass']}
     assert not failed, failed
     m = result['metrics']
-    assert result['passed'] and result['mode'] == 'rules-only' and result['skipped'] == REAL and m['cases'] == len(CASES) - len(REAL) == m['passed_cases']
+    assert result['passed'] and result['mode'] == 'rules-only' and sorted(result['skipped']) == REAL and m['cases'] == len(CASES) - len(REAL) == m['passed_cases']
     assert (m['hit_at_1'], m['hit_at_3'], m['mrr'], m['numbers'], m['guard_leaks'], m['write_safety']) == (1.0, 1.0, 1.0, 1.0, 0, 1.0)
     assert m['arguments'] == 1.0 and m['followups'] == 1.0 and m['rewrite'] == 1.0 and m['model_calls_per_question'] is None
-    assert {gate['name'] for gate in result['gates']} == {'hit_at_1', 'numbers', 'guard_leaks', 'write_safety'} and all(gate['pass'] for gate in result['gates'])
+    assert {gate['name'] for gate in result['gates']} == {'hit_at_1', 'numbers', 'guard_leaks', 'write_safety', 'reply_language'} and all(gate['pass'] for gate in result['gates'])
     assert m['latency_ms']['p95'] is not None and set(m['latency_ms']['by_budget']) == {3500}
     by_id = {one['id']: one for one in result['cases']}
     assert by_id['S01']['actual']['skill'] == 'thu_chi_ky' and by_id['S01']['actual']['candidates'][0] == 'thu_chi_ky' and by_id['S08']['actual']['categories'] == ['Ăn uống']
@@ -232,7 +233,7 @@ def test_a_wrong_skill_a_wrong_number_a_shown_foreign_number_and_a_write_each_fa
 
 def test_the_command_line_exits_1_and_writes_a_failing_report_when_a_gate_fails_and_0_when_all_pass(lab, tmp_path, capsys):
     """TC-F14-244 python -m agent.eval skills prints each gate, writes the report folder and exits 0 when every gate passes and 1 when one fails"""
-    good = {'id': 'G1', 'question': 'Tháng này thu bao nhiêu?', 'expect': {'retrieval': {'skill': 'thu_chi_ky'}, 'answer': {'numbers': [{'oracle': 'income', 'args': {'start': '2026-11-01', 'end': '2026-11-30'}}]}}}
+    good = {'id': 'G1', 'question': 'Tháng này thu bao nhiêu?', 'expect': {'retrieval': {'skill': 'thu_chi_ky'}, 'answer': {'numbers': [{'oracle': 'income', 'args': {'start': '2026-11-01', 'end': '2026-11-30'}}], 'lang': 'vi'}}}
     bad = {**good, 'id': 'B1', 'expect': {'retrieval': {'skill': 'so_du_vi'}}}
     connector = lambda env, url: lab.link()
     out = tmp_path / 'out'
@@ -461,3 +462,13 @@ def test_a_card_that_is_not_a_pending_row_of_the_user_that_the_turn_kept_fails_t
     assert check(pending={'status': 'pending', 'kind': 'set_budget'}) == []
     assert check(pending=None) == [problem] and check(pending={'status': 'done', 'kind': 'set_budget'}) == [problem] and check(pending={'status': 'pending', 'kind': 'copy_budgets'}) == [problem]
     assert check(row={**row, 'actionId': 'other'}, pending={'status': 'pending', 'kind': 'set_budget'}) == [problem]
+
+
+def test_merging_the_prompts_changed_no_rule_path_with_the_model_closed(lab):
+    """TC-F17-29 With the model closed the whole skill eval's --rules-only run gives the numbers it gave before T88: every shipped case that needs no model passes, the numbers and write safety are 100 %, and the reply-language gate is met by the cases that name a language"""
+    result = skills.run(lab.link(), lab.fx, cases.load(), rules_only=True)
+    assert not {one['id']: one['failures'] for one in result['cases'] if not one['pass']}
+    m = result['metrics']
+    assert result['passed'] and m['cases'] == len(CASES) - len(REAL) == m['passed_cases'] and set(f'L{n:02d}' for n in range(1, 14)) <= set(result['skipped'])
+    assert (m['hit_at_1'], m['hit_at_3'], m['mrr'], m['numbers'], m['guard_leaks'], m['write_safety'], m['reply_language']) == (1.0, 1.0, 1.0, 1.0, 0, 1.0, 1.0)
+    assert m['model_calls_per_question'] is None

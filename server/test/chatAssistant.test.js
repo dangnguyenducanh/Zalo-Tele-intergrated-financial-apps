@@ -17,7 +17,7 @@ import { ChatLink } from '../src/models/ChatLink.js';
 import { LinkCode } from '../src/models/LinkCode.js';
 import { Transaction } from '../src/models/Transaction.js';
 import { User } from '../src/models/User.js';
-import { AGENT_SECRET, AGENT_URL, createAgentStub, turnAnswer } from './helpers/agent-stub.js';
+import { AGENT_SECRET, AGENT_URL, createAgentStub, healthAnswer, turnAnswer } from './helpers/agent-stub.js';
 import { registerUser, resetLoginLimit } from './helpers/auth.js';
 import { clearTestDb, startTestDb, stopTestDb } from './helpers/db.js';
 
@@ -46,6 +46,7 @@ const outbound = setupServer(
   http.get(PHOTO_URL, () => new HttpResponse(PHOTO, { headers: { 'content-type': 'image/jpeg' } })),
   stub.route,
   stub.receiptRoute, // the receipt reader (T72)
+  stub.healthRoute, // the agent's /health: Haiku's state for /model (T89)
 );
 
 const NOW = new Date('2026-11-26T05:00:00Z'); // 12:00 in Vietnam
@@ -688,4 +689,185 @@ test('TC-F14-109 Telegram: a q: button that is not q:1-3, or comes from an unlin
   await post(telegram, telegram.button('q:1', telegram.chat));
   await settle();
   expect(stub.calls.length).toBe(calls + 1);
+});
+
+// ---- T88 (docs/02 §2.14.1): the answer follows the language of the question, Express's own replies follow the user's setting ----
+
+for (const p of platforms) {
+  test(`TC-F17-20 ${p.name}: after an English answer to a Vietnamese user /today, the help text and an agent that is down are still Vietnamese; /lang en changes language and an answer's lang never does`, async () => {
+    const user = await linkedUser(p);
+    agent({ text: 'You spent ₫1,000,000 this month.\nSource: Income and spending 11/2026', lang: 'en' });
+    expect(textOf((await say(p, 'how much did I spend this month?'))[0])).toMatch(/^You spent ₫1,000,000 this month\./);
+    expect(stub.calls[0].body.language).toBe('vi'); // the agent is told the user's setting and nothing about the question: it decides
+    expect(textOf((await say(p, '/today'))[0])).toMatch(/^📅 Hôm nay /);
+    expect(textOf((await say(p, '/help'))[0])).toBe(viText.help);
+    stub.down();
+    expect(textOf((await say(p, 'how much did I spend this month?'))[0])).toBe(viText.help); // the agent failed: Express's own reply, in the user's language
+    expect((await User.findById(user.id)).language).toBe('vi');
+    expect(textOf((await say(p, '/lang en'))[0])).toBe(enText.languageSet);
+    expect((await User.findById(user.id)).language).toBe('en');
+    agent({ text: 'Chi tiêu tháng này: ₫1.000.000\nNguồn: Thu chi 11/2026', lang: 'vi' });
+    await say(p, 'tháng này tiêu bao nhiêu');
+    expect((await User.findById(user.id)).language).toBe('en'); // a Vietnamese answer to an English app changes nothing either
+    expect(textOf((await say(p, '/help'))[0])).toBe(enText.help);
+  });
+}
+
+// ---- T89 (docs/02 §2.14.2): /model, the picker of the chat apps ----
+
+const setHaiku = (haikuEnabled) => AppSetting.updateOne({ _id: 'global' }, { haikuEnabled }, { upsert: true });
+let healthClock = NOW.getTime(); // only ever forward, across tests: the agent's /health is kept for a minute by this module's memory, which outlives a test
+const haikuIs = (state) => {
+  stub.health = () => healthAnswer({ haiku: state });
+  vi.setSystemTime(new Date((healthClock += 120_000))); // the one-minute answer of /health is out of date
+};
+
+for (const p of platforms) {
+  test(`TC-F17-60 ${p.name}: /model shows the current choice and the three values; qwen, tudong, auto and haiku set the field the web picker saves, read without case or accents; with Haiku not available they change nothing and say so; the reply carries the Anthropic sentence`, async () => {
+    const user = await linkedUser(p);
+    const current = async () => (await User.findById(user.id).lean()).assistantModel ?? 'qwen';
+    expect(viText.help).toContain('/model');
+    expect(enText.help).toContain('/model');
+    const shown = textOf((await say(p, '/model'))[0]);
+    expect(shown).toContain(viText.modelNames.qwen);
+    expect(shown).toContain(viText.modelUsage);
+    expect(stub.calls).toEqual([]); // no agent call
+    expect(textOf((await say(p, '/model qwen'))[0])).toBe(viText.modelSet(viText.modelNames.qwen)); // always accepted
+    env.ASSISTANT_ENABLED = true;
+    // Haiku is not available: the switch is off, the agent has no key, the limit is reached.
+    for (const [label, prepare] of [['the switch is off', async () => { await setHaiku(false); haikuIs('ok'); }], ['no key', async () => { await setHaiku(true); haikuIs('not_configured'); }], ['the limit is reached', async () => { await setHaiku(true); haikuIs('off'); }]]) {
+      await prepare();
+      for (const word of ['tudong', 'haiku']) {
+        expect([label, textOf((await say(p, `/model ${word}`))[0]), await current()]).toEqual([label, viText.modelNotEnabled, 'qwen']);
+      }
+    }
+    await setHaiku(true);
+    haikuIs('ok');
+    for (const [typed, saved, name] of [['/model tudong', 'auto', 'auto'], ['/Model HAIKU', 'haiku', 'haiku'], ['/MODEL auto', 'auto', 'auto'], ['/mòdel Tự Động'.replace('Tự Động', 'tudong'), 'auto', 'auto'], ['/model qwen', 'qwen', 'qwen']]) {
+      const replied = textOf((await say(p, typed))[0]);
+      expect([typed, await current()]).toEqual([typed, saved]);
+      expect(replied).toContain(viText.modelSet(viText.modelNames[name]));
+      expect(replied.includes(viText.modelAnthropic)).toBe(saved !== 'qwen'); // the sentence about Anthropic, and only for the two that send something there
+    }
+    expect(textOf((await say(p, '/model gpt'))[0])).toBe(viText.modelUsage); // an unknown value gets the usage line
+    expect(await current()).toBe('qwen');
+    const consent = (await User.findById(user.id).lean()).haikuConsentAt;
+    expect(consent).toBeInstanceOf(Date); // the first switch away from Qwen stored it
+    expect(textOf((await say(p, '/lang en'))[0])).toBe(enText.languageSet);
+    expect(textOf((await say(p, '/model tudong'))[0])).toContain(enText.modelAnthropic); // the same sentence in English
+    expect(await current()).toBe('auto');
+    expect((await User.findById(user.id).lean()).haikuConsentAt).toEqual(consent); // never moved by a later switch
+    // The web and the chat are one setting: a change on the web shows in the chat.
+    await User.updateOne({ _id: user.id }, { assistantModel: 'haiku' });
+    expect(textOf((await say(p, '/model'))[0])).toContain(enText.modelNames.haiku);
+    expect(stub.calls).toEqual([]);
+  });
+}
+
+test('TC-F17-60 Zalo: /model is an "other" reply, so Zalo\'s quota counts it and from 2,850 messages it is not sent; a fake WhatsApp chat answers /model too', async () => {
+  const user = await linkedUser(zalo);
+  await ChannelUsage.updateOne({ platform: 'zalo', month: '2026-11' }, { sent: 2_849 }, { upsert: true });
+  expect((await say(zalo, '/model')).map(textOf)).toEqual([expect.stringContaining(viText.modelUsage)]); // an "other" reply is still sent until 2,850 (the assistant's own are off from 2,400)
+  await ChannelUsage.updateOne({ platform: 'zalo', month: '2026-11' }, { sent: 2_850 }, { upsert: true });
+  expect(await say(zalo, '/model')).toEqual([]); // the quota guard: no "other" message goes out any more
+  await ChannelUsage.deleteMany({});
+  expect((await say(zalo, '/model')).map(textOf)).toEqual([expect.stringContaining(viText.modelUsage)]);
+  const { user: second } = await registerUser();
+  await ChatLink.create({ userId: second.id, platform: 'whatsapp', platformUserId: 'bsuid-2', chatId: 'bsuid-2' });
+  const said = [];
+  const fake = { platform: 'whatsapp', sendText: async (chatId, text) => said.push(text), sendDraft: async (chatId, draft) => said.push(draft.text), downloadPhoto: async () => Buffer.alloc(0) };
+  await handleMessage(fake, { platformUserId: 'bsuid-2', chatId: 'bsuid-2', messageId: 'wamid.m1', displayName: '', text: '/model' });
+  expect(said).toEqual([expect.stringContaining(viText.modelUsage)]);
+  expect(user.id).not.toBe(second.id);
+});
+
+// ---- T90 (docs/02 §2.14.3): small talk reaches the agent on Telegram and Zalo, and nothing handled earlier turns into it ----
+
+for (const p of platforms) {
+  test(`TC-F17-73 ${p.name}: "xin chào" makes one /v1/turn (trigger chat, requestId = the chat reference), the answer is one message, no draft is made and "ok" has nothing waiting`, async () => {
+    await linkedUser(p);
+    agent({ text: 'Chào bạn, mình là Chi Tiêu Bot.', route: 'agent', facts: [], sources: [] });
+    const replies = await say(p, 'xin chào');
+    expect(replies.map(textOf)).toEqual(['Chào bạn, mình là Chi Tiêu Bot.']);
+    expect(stub.calls).toHaveLength(1);
+    expect(stub.calls[0].body).toMatchObject({ trigger: 'chat', channel: p.name, text: 'xin chào', requestId: expect.stringContaining(`${p.name}:${p.chat}:`) });
+    expect(await drafts()).toEqual([]);
+    expect(textOf((await say(p, 'ok'))[0])).toBe(viText.nothingPending); // nothing waits: the reply of "ok" with no draft, not small talk
+    expect(stub.calls).toHaveLength(1);
+  });
+
+  test(`TC-F17-71 ${p.name}: what is handled before classify keeps its place: ok, huy, hoàn tác, khôi phục, chia 4, a lone 1-3 answering an ask-back and every command is none of it small talk and calls the agent as no question`, async () => {
+    await linkedUser(p);
+    agent(askBackAnswer);
+    await say(p, 'phở 45k');
+    for (const word of ['ok', 'hoàn tác', 'khôi phục', 'huy']) await say(p, word);
+    await say(p, 'phở 45k');
+    await say(p, 'chia 4');
+    expect(stub.calls).toEqual([]); // none was read as a question
+    await say(p, '/today');
+    await say(p, '/help');
+    await say(p, '/lang vi');
+    await say(p, '/model');
+    expect(stub.calls).toEqual([]);
+    await say(p, 'còn bao nhiêu'); // a question: the agent asks back
+    expect(stub.calls).toHaveLength(1);
+    await say(p, '1'); // a lone 1-3 answers the ask-back: the agent runs the option, it is not a question of its own
+    expect(stub.calls).toHaveLength(2);
+    expect(stub.calls[1].body.text).toBe('1');
+  });
+
+  test(`TC-F17-94 ${p.name}: "/hoi xin chào" and "?xin chào" are questions (rules 1b and 1) and reach the agent; a bare /hoi gets the help text`, async () => {
+    await linkedUser(p);
+    agent({ text: 'Chào bạn!', route: 'agent', facts: [], sources: [] });
+    expect((await say(p, '/hoi xin chào')).map(textOf)).toEqual(['Chào bạn!']);
+    expect((await say(p, '?xin chào')).map(textOf)).toEqual(['Chào bạn!']);
+    expect(stub.calls.map((call) => call.body.text)).toEqual(['xin chào', '?xin chào']);
+    expect((await say(p, '/hoi')).map(textOf)).toEqual([viText.help]);
+    expect(stub.calls).toHaveLength(2);
+  });
+}
+
+test('TC-F17-73 on WhatsApp, with the agent unset, down or busy, and on Zalo from 2,400 messages the help text answers as today and the agent is not asked; on Zalo a small-talk answer is an assistant reply', async () => {
+  const { user } = await registerUser();
+  await ChatLink.create({ userId: user.id, platform: 'whatsapp', platformUserId: 'bsuid-3', chatId: 'bsuid-3' });
+  const said = [];
+  const fake = { platform: 'whatsapp', sendText: async (chatId, text) => said.push(text), sendDraft: async (chatId, draft) => said.push(draft.text), downloadPhoto: async () => Buffer.alloc(0) };
+  agent();
+  await handleMessage(fake, { platformUserId: 'bsuid-3', chatId: 'bsuid-3', messageId: 'wamid.hello', displayName: '', text: 'xin chào' });
+  expect(said).toEqual([viText.help]);
+  expect(stub.calls).toEqual([]);
+
+  await linkedUser(telegram);
+  for (const apply of [() => stub.down(), () => stub.busy(), () => { delete env.AGENT_URL; }]) {
+    stub.reset();
+    env.AGENT_URL = AGENT_URL;
+    apply();
+    expect((await say(telegram, 'xin chào')).map(textOf)).toEqual([viText.help]);
+  }
+
+  env.AGENT_URL = AGENT_URL;
+  const set = (sent) => ChannelUsage.updateOne({ platform: 'zalo', month: '2026-11' }, { sent }, { upsert: true });
+  await linkedUser(zalo);
+  stub.reset();
+  agent({ text: 'Chào bạn!', route: 'agent', facts: [], sources: [] });
+  await set(2399);
+  expect((await say(zalo, 'xin chào')).map(textOf)).toEqual(['Chào bạn!']); // the 2,400th message
+  expect((await say(zalo, 'xin chào')).map(textOf)).toEqual([viText.help]); // from 2,400 the assistant guard is off
+  expect(stub.calls).toHaveLength(1);
+});
+
+test('TC-F17-83 on Zalo a category name typed under a waiting fallback draft still moves the draft and is not small talk; "phở" typed with no draft waiting goes to the agent', async () => {
+  const user = await linkedUser(zalo);
+  agent({ text: 'Mình ghi chi tiêu khi có số tiền.', route: 'agent', facts: [], sources: [] });
+  await say(zalo, 'xyzzy 50k'); // no keyword: the draft waits in Khác
+  const [draft] = await drafts();
+  const khac = await Category.findById(draft.categoryId);
+  expect(khac.isFallback).toBe(true);
+  await say(zalo, 'Ăn uống'); // exactly a category name: the draft moves, nothing goes to the agent
+  expect(stub.calls).toEqual([]);
+  expect((await Category.findById((await Transaction.findById(draft._id)).categoryId)).names?.vi ?? '').not.toBe(khac.names?.vi);
+  await say(zalo, 'ok');
+  expect((await say(zalo, 'phở')).map(textOf)).toEqual(['Mình ghi chi tiêu khi có số tiền.']); // no draft waits: a question for the agent
+  expect(stub.calls).toHaveLength(1);
+  expect(user.id).toBeTruthy();
 });

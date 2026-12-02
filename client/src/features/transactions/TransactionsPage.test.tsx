@@ -280,10 +280,10 @@ test('TC-F13-04 quick add: no amount → inline error in the user language, noth
   const user = userEvent.setup();
   renderApp('/transactions');
 
-  await user.type(await screen.findByRole('textbox', { name: 'Thêm nhanh' }), 'abc{Enter}');
+  await user.type(await screen.findByRole('textbox', { name: 'Thêm nhanh' }), '...{Enter}'); // T90: "abc" has a letter and no number, so the server reads it as a question now (TC-F17-88); no letter, no number is still no amount
   await waitFor(() => expect(quickAdd()).toHaveAccessibleDescription('Không tìm thấy số tiền. Ví dụ: "phở 45k".'));
   expect(quickAdd()).toHaveAttribute('aria-invalid', 'true');
-  expect(quickAdd()).toHaveValue('abc');
+  expect(quickAdd()).toHaveValue('...');
   expect(posted()).toEqual([]);
 });
 
@@ -328,13 +328,14 @@ test('TC-F13-06 quick add names a line with no amount, or past the 10th, and sav
 
 const QUESTION_CHIP = 'Đây là câu hỏi · Hỏi Sổ chi tiêu ›'; // docs/05 §5.10.2: pressing it opens the drawer and sends the text
 
-// The server answers a question like this (docs/04 §4.4); the stand-in recognises "bao nhiêu" and "?" and lets every other text fall
+// The server answers a question like this (docs/04 §4.4); the stand-in recognises "bao nhiêu", "?" and rule 7b (a single line with a letter and no number) and lets every other text fall
 // through to the parse handler of beforeEach.
 function answerQuestions() {
   server.use(
     http.post('*/api/transactions/parse', async ({ request }) => {
       const { text } = (await request.clone().json()) as { text: string };
-      if (!/bao nhiêu|how much|\?$/.test(text)) return undefined;
+      const rule7b = !text.includes('\n') && !/\d/.test(text) && /\p{L}/u.test(text); // T90: one line, a letter, no number at all
+      if (!/bao nhiêu|how much|\?$/.test(text) && !rule7b) return undefined;
       parseCalls.push(text);
       return HttpResponse.json({ question: true, drafts: [], noAmountLines: [], truncated: false });
     }),
@@ -580,4 +581,30 @@ test('TC-F14-110 the question chip is a button with its own name, and the drawer
   chip.focus();
   await user.keyboard('{Enter}'); // reachable and usable from the keyboard
   expect(await screen.findByRole('dialog', { name: 'Hỏi Sổ chi tiêu' })).toBeInTheDocument();
+});
+
+test('TC-F17-88 quick add: "xin chào", "phở" and "abc" after the pause show the question chip and its hint; Enter, Save, Shift+Enter and "Mở form đầy đủ" save nothing; a number turns it into the preview (several lines are unchanged: TC-F13-04)', async () => {
+  answerQuestions();
+  const user = userEvent.setup();
+  renderApp('/transactions');
+  await screen.findByRole('row', { name: /grab/ });
+  for (const text of ['xin chào', 'phở', 'abc']) {
+    await user.clear(quickAdd());
+    await user.type(quickAdd(), text);
+    expect(await screen.findByRole('button', { name: QUESTION_CHIP }), text).toBeInTheDocument();
+    expect(quickAdd()).toHaveAccessibleDescription('Câu hỏi không được lưu thành giao dịch: Enter và Lưu không lưu gì.');
+    expect(quickAdd()).not.toHaveAttribute('aria-invalid', 'true');
+    await user.keyboard('{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Lưu' }));
+    await user.click(quickAdd());
+    await user.keyboard('{Shift>}{Enter}{/Shift}');
+    await user.click(screen.getByRole('button', { name: 'Mở form đầy đủ' }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(posted(), text).toEqual([]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(quickAdd()).toHaveValue(text);
+  }
+  await user.type(quickAdd(), ' 45k'); // "abc 45k": a number turns it into the preview
+  expect(await screen.findByRole('list', { name: 'Xem trước' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: QUESTION_CHIP })).not.toBeInTheDocument();
 });

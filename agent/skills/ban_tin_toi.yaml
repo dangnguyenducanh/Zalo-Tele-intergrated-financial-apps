@@ -4,7 +4,7 @@
 code: ban_tin_toi
 labelVi: Bản tin tối
 labelEn: Evening digest
-description: Bản tin cuối ngày gồm thu chi hôm nay, nháp đang chờ, mức chi tối đa mỗi ngày của ngân sách và chuỗi ngày ghi chép. The evening digest, with today's income and spending, the drafts still waiting, the daily budget limit and the logging streak.
+description: The evening digest, with today's income and spending, the drafts still waiting, the daily budget limit and the logging streak.
 examples:
   - bản tin tối
 triggers: [bản tin tối, evening digest]

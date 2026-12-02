@@ -3,7 +3,7 @@
 code: ngan_sach_con_lai
 labelVi: Ngân sách còn lại
 labelEn: Budget left
-description: Ngân sách của một tháng còn lại bao nhiêu, đã chi bao nhiêu và nhịp chi tiêu đến cuối tháng. What is left of the budgets of a month, what is spent and the pace to the month end.
+description: What is left of the budgets of a month, what is spent and the pace to the month end.
 examples:
   - ngân sách ăn uống còn bao nhiêu
   - ngân sách tháng này

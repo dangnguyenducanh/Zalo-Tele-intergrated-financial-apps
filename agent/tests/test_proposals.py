@@ -108,11 +108,11 @@ def test_the_proposal_step_asks_for_guided_json_with_the_users_own_ids_and_its_o
     assert schema['properties']['transactionIds']['maxItems'] == 0  # nothing has been read yet: there is no transaction to name
     assert set(schema['required']) == {'tool', 'categoryIds', 'walletIds', 'period', 'type', 'measure', 'groupBy', 'kind', 'month', 'limit', 'transactionIds'}
     assert set(schema['properties']['categoryIds']['items']['enum']) == set(ids_of(agent_db, desk.user, 'categories').values())
-    assert system == prompts.load('decide_propose', 'vi') and set(user) == {'question', 'tools', 'categories', 'wallets'} and user['question'] == QUESTION
+    assert system == prompts.load('decide_propose') and set(user) == {'question', 'tools', 'categories', 'wallets'} and user['question'] == QUESTION
     assert {tool['name'] for tool in user['tools']} == {'list_transactions', 'get_budgets', 'propose_action'}
     assert (request['temperature'], request['chat_template_kwargs']) == (0.2, {'enable_thinking': False}) and body['route'] == 'fallback'
-    en = prompts.load('decide_propose', 'en')
-    assert en.startswith('You are') and 'propose_action' in en and 'propose_action' in prompts.load('decide_propose', 'vi')
+    one = prompts.load('decide_propose')  # T88: one English prompt for both languages
+    assert one.startswith('You are') and 'propose_action' in one
 
 
 def test_an_english_request_and_the_overall_budget_of_next_month_with_the_amount_the_model_wrote(desk, agent_db):
@@ -122,7 +122,7 @@ def test_an_english_request_and_the_overall_budget_of_next_month_with_the_amount
     args = {'categoryId': None, 'month': '2026-12', 'limit': 9_000_000}
     assert body['action']['args'] == args and body['action']['summary'] == f'Set the overall budget for December 2026: {en_money(9_000_000)}'
     assert body['text'] == f"I suggest: {body['action']['summary']}\nNothing changes until you confirm (the card expires in 10 minutes)."
-    assert pending_rows(agent_db)[0]['args'] == args and system_of(desk) == prompts.load('decide_propose', 'en')
+    assert pending_rows(agent_db)[0]['args'] == args and system_of(desk) == prompts.load('decide_propose')
     desk.vllm.script['step'] = [propose('set_budget', limit=4_000_000)]
     overall = say(desk, 'đặt ngân sách tổng tháng này 4 triệu', requestId='overall-vi')
     assert overall['action']['summary'] == f'Đặt ngân sách tổng tháng 11/2026: {vi_money(4_000_000)}' and overall['action']['args']['categoryId'] is None
