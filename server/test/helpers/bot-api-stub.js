@@ -101,7 +101,7 @@ export function cannedAnswer(text) {
       sources: ['Confirmed transactions this month'],
       followups: ['And last month?'],
     });
-  if (question === 'mô hình nào trả lời?') return { route: 'agent', text: '', facts: [], sources: [], followups: [], card: null, provider: 'local' }; // answerTurn fills the text and the provider from the request (T89)
+  if (question === 'mô hình nào trả lời?') return { route: 'agent', text: 'Claude Haiku 5.5 trả lời câu này.', facts: [], sources: [], followups: [], card: null, provider: 'anthropic' }; // a model answer: the badge says "AI · Haiku" (T91, docs/02 §2.15)
   if (question === 'xin chào') // T90: small talk, a template of tro_chuyen with the model off (docs/02 §2.14.3)
     return rules({
       text: ['Chào bạn, mình là Chi Tiêu Bot. Mình giúp bạn xem thu chi của chính bạn, ví dụ:', '- Tháng này tôi chi bao nhiêu?', '- Ăn uống tháng này hết bao nhiêu?', '- Số dư các ví'].join('\n'),
@@ -151,7 +151,7 @@ async function writeTrace(body, answer, extra = {}) {
   const model = answer.route === 'agent';
   const row = {
     turnId: randomUUID().replaceAll('-', ''), requestId: body.requestId, kind: 'turn', trigger: body.trigger, userId: body.userId, channel: body.channel, threadKey: body.threadKey, language: body.language,
-    route: model ? 'model' : 'rules', skillCode: 'thu_chi_ky', retrieval: 'direct', model: model ? 'qwen3.5-2b' : null, promptTokens: model ? 120 : 0, completionTokens: model ? 18 : 0, ms: 724,
+    route: model ? 'model' : 'rules', skillCode: 'thu_chi_ky', retrieval: 'direct', model: model ? 'claude-haiku-5-5' : null, promptTokens: model ? 120 : 0, completionTokens: model ? 18 : 0, ms: 724,
     status: 'ok', reason: null, degraded: [], configVersions: { 'skill:thu_chi_ky': 0, ...(model ? { 'prompt:decide.vi': 0 } : {}) }, request: body, response: { ...answer, steps: [], timingsMs: [] }, actionId: null, spans: spansFor(body, answer), createdAt: new Date(), ...extra,
   };
   row.bytes = Buffer.byteLength(JSON.stringify(row));
@@ -200,7 +200,6 @@ async function answerTurn({ request }) {
   const answer = proposal
     ? { route: 'agent', text: `Mình đề xuất: ${proposal.summary}\nChưa có gì thay đổi cho đến khi bạn xác nhận (thẻ hết hạn sau 10 phút).`, facts: [], sources: [], followups: [], card: null, action: { id: String(card._id), kind: proposal.kind, args: proposal.args, summary: proposal.summary } }
     : cannedAnswer(body.text);
-  if (answer.provider) Object.assign(answer, { text: `Bạn đã chọn mô hình: ${body.assistantModel}.`, provider: body.assistantModel === 'haiku' ? 'anthropic' : 'local' }); // the stub says what Express sent it (docs/07 TC-F17-68)
   const asksBack = answer.card?.kind === 'ask_back';
   const lapsed = body.text === 'chi tiêu hết hạn'; // an ask-back whose ten minutes are over, to meet "Câu hỏi đã hết hạn"
   await AgentTurn.create({
@@ -286,7 +285,7 @@ export function stubOutboundHttp() {
     http.post('https://graph.facebook.com/:version/:phoneNumberId/messages', answerWhatsApp),
     http.post(`${AGENT_URL}/v1/turn`, answerTurn),
     // The agent's open /health (docs/02 §2.13.5): the live check of /admin/health and GET /api/health/agent. Up here; the pages' history comes from the rows e2e-server.js writes.
-    http.get(`${AGENT_URL}/health`, () => HttpResponse.json(healthAnswer({ haiku: 'ok' }))), // the agent has a key and is under its limit: Haiku is available when the admin's switch is on (T89)
+    http.get(`${AGENT_URL}/health`, () => HttpResponse.json(healthAnswer({ haiku: 'ok' }))), // the agent has a key: the model is available (T91)
     http.post(`${AGENT_URL}/v1/config`, answerConfig),
     http.post(`${AGENT_URL}/v1/config/activate`, answerActivate),
     // Anything else: this machine passes through (the KIE service runs on 127.0.0.1), any other host fails

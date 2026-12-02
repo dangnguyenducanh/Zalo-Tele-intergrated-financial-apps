@@ -10,7 +10,7 @@ import { messagesFor } from '../bot/core.js';
 import { requireAuth } from '../middleware/auth.js';
 import { AgentTurn } from '../models/AgentTurn.js';
 import { User } from '../models/User.js';
-import { agentConfigured, haikuState, modelOn } from '../services/agent.js';
+import { agentConfigured, modelOn } from '../services/agent.js';
 import { cancelAction, cardOf, cardsFor, chatTurn, confirmAction, isKnownCard } from '../services/pendingActions.js';
 import { previewTransactions } from '../services/transactions.js';
 import { dayRange } from '../utils/vnTime.js';
@@ -57,9 +57,9 @@ async function askBackLapsed(userId) {
   return Boolean(row) && row.askBack.expiresAt.getTime() <= now;
 }
 
-// The model that worded an answer, for the badge (docs/02 §2.14.2): the row's `provider` (local → qwen, anthropic → haiku), null for a template answer and for a row from before the field.
-const MODEL_OF = { local: 'qwen', anthropic: 'haiku' };
-const modelOf = (row) => (row?.route === 'agent' || row?.route === 'fallback' ? (MODEL_OF[row.provider] ?? null) : null);
+// The model that worded an answer, for the badge (docs/02 §2.15.2): `haiku` when the row's provider is Anthropic's, null for a template answer, for a row from before the field and for one that a
+// model no longer in use (Qwen) answered: the drawer shows those with the plain "AI" badge.
+const modelOf = (row) => ((row?.route === 'agent' || row?.route === 'fallback') && row.provider === 'anthropic' ? 'haiku' : null);
 
 const idParam = z.object({ id: z.string().regex(/^[0-9a-f]{24}$/i, 'must be an id') });
 
@@ -114,12 +114,6 @@ router.post('/chat', async (req, res) => {
     ...(answer.card && { card: answer.card }),
     ...(answer.action && { action: answer.action }), // a confirm card, already checked against the user's own words
   });
-});
-
-// The picker's data (docs/02 §2.14.2): the user's choice, and whether Haiku 5.5 can be used now (ok | off | not_configured: the admin switch and the month's limit, a key and a live agent).
-router.get('/models', async (req, res) => {
-  const [user, haiku] = await Promise.all([User.findById(req.user.id).select('assistantModel').lean(), haikuState()]);
-  res.json({ assistantModel: user?.assistantModel ?? 'qwen', haiku });
 });
 
 router.get('/thread', async (req, res) => {

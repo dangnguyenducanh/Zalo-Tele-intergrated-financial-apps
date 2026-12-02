@@ -6,7 +6,7 @@ import recorded from '../fixtures/kie-analyze.json' with { type: 'json' };
 // POST /v1/turn records every call, answers like the real service, and refuses a second request with the same
 // (userId, requestId) as 409 DUPLICATE, because only the agent deduplicates. A test changes what it answers with
 // `stub.handler = (body) => HttpResponse | object`, or makes it fail with `stub.busy()`, `stub.down()`. GET /health (T64: the drawer asks
-// whether vLLM is up) answers `stub.health()`, an object or a Response, and counts its calls in `stub.healthCalls`.
+// whether the agent has a key for the model, docs/02 §2.15.2) answers `stub.health()`, an object or a Response, and counts its calls in `stub.healthCalls`.
 // POST /v1/receipt (T72: every receipt photo is read there) records its calls in `stub.receiptCalls` and answers `stub.receiptHandler(body)`,
 // the clean read of receiptAnswer() unless a test changes it; `stub.receiptBusy()` and `stub.receiptDown()` make it fail.
 // Any other host is a test bug: it throws, as in the bot tests (BUG-002).
@@ -34,13 +34,13 @@ export const receiptAnswer = (extra = {}) => ({
   currency: 'VND',
   confidence: 0.9,
   reconciliation: { isConsistent: true },
-  model: 'qwen3.5-2b',
+  model: 'claude-haiku-5-5',
   ms: 7466,
   ...extra,
 });
 
-// `haiku` (docs/02 §2.14.4): ok | off | not_configured; a stack with no key says not_configured, which is what a test gets unless it sets another.
-export const healthAnswer = (extra = {}) => ({ vllm: 'ok', embedder: 'ok', model: 'qwen3.5-2b', gpuFreeMb: 20000, haiku: 'not_configured', ...extra });
+// `haiku` (docs/02 §2.15.2): ok | not_configured; a healthy agent has its key (ok), which is what a test gets unless it says `haiku: 'not_configured'`.
+export const healthAnswer = (extra = {}) => ({ embedder: 'ok', model: 'claude-haiku-5-5', haiku: 'ok', ...extra });
 
 const error = (status, code) => HttpResponse.json({ error: { code, message: code } }, { status });
 

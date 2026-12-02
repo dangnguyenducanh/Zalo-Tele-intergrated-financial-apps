@@ -106,14 +106,14 @@ router.get('/stats', async (req, res) => {
   res.json(await systemStats());
 });
 
-// The runtime switch for the local model (docs/02 §2.11.5): read, and set. It only closes the model gate; the rules keep answering.
+// The runtime switch for the assistant's model (docs/02 §2.11.5, §2.15): read, and set. It only closes the model gate; the rules keep answering.
 router.get('/assistant', async (req, res) => {
   res.json(await getAssistantSwitch());
 });
 
 router.patch('/assistant', async (req, res) => {
-  // Either flag, or both; a body with neither (or one that is not a boolean) is 400. Other fields are ignored.
-  const changes = z.object({ assistantEnabled: z.boolean().optional(), haikuEnabled: z.boolean().optional() }).refine((one) => one.assistantEnabled !== undefined || one.haikuEnabled !== undefined, 'a switch to set').parse(req.body);
+  // A body without a boolean `assistantEnabled` is 400. Other fields (the old `haikuEnabled` too) are ignored.
+  const changes = z.object({ assistantEnabled: z.boolean() }).parse(req.body);
   res.json(await setAssistantSwitch(changes));
 });
 

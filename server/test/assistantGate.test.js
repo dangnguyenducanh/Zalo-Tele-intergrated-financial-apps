@@ -250,20 +250,20 @@ test('TC-F14-225 GET and PATCH /admin/assistant: no row reads as the value of AS
   const admin = await newAdmin();
   const who = await newUser();
 
-  expect((await admin.get('/admin/assistant')).body).toEqual({ assistantEnabled: false, haikuEnabled: false, envEnabled: false }); // the defaults (haikuEnabled: T89)
+  expect((await admin.get('/admin/assistant')).body).toEqual({ assistantEnabled: false, envEnabled: false }); // the defaults
   env.ASSISTANT_ENABLED = true;
-  expect((await admin.get('/admin/assistant')).body).toEqual({ assistantEnabled: true, haikuEnabled: false, envEnabled: true }); // no row: the environment's value
+  expect((await admin.get('/admin/assistant')).body).toEqual({ assistantEnabled: true, envEnabled: true }); // no row: the environment's value
   await ask(who);
   expect(allowed()).toBe(true);
 
   const off = await admin.patch('/admin/assistant', { assistantEnabled: false });
-  expect([off.status, off.body]).toEqual([200, { assistantEnabled: false, haikuEnabled: false, envEnabled: true }]);
+  expect([off.status, off.body]).toEqual([200, { assistantEnabled: false, envEnabled: true }]);
   await ask(who);
   expect(allowed()).toBe(false); // the very next question
   expect((await admin.get('/admin/assistant')).body.assistantEnabled).toBe(false);
 
   const on = await admin.patch('/admin/assistant', { assistantEnabled: true });
-  expect(on.body).toEqual({ assistantEnabled: true, haikuEnabled: false, envEnabled: true });
+  expect(on.body).toEqual({ assistantEnabled: true, envEnabled: true });
   await ask(who);
   expect(allowed()).toBe(true);
   expect(await AppSetting.find().lean()).toEqual([expect.objectContaining({ _id: 'global', assistantEnabled: true })]);
@@ -273,7 +273,7 @@ test('TC-F14-225 with ASSISTANT_ENABLED false the admin can set the switch on, G
   const admin = await newAdmin();
   const who = await newUser();
   const res = await admin.patch('/admin/assistant', { assistantEnabled: true });
-  expect(res.body).toEqual({ assistantEnabled: true, haikuEnabled: false, envEnabled: false });
+  expect(res.body).toEqual({ assistantEnabled: true, envEnabled: false });
   await ask(who);
   expect(allowed()).toBe(false);
 });
@@ -293,7 +293,7 @@ test('TC-F14-225 PATCH /admin/assistant needs a boolean assistantEnabled (400); 
 
 // ---- ai.on in the drawer's thread ----
 
-test('TC-F14-226 GET /assistant/thread: ai.on is false with no request to /health when the global gate, the user\'s switch, the channel or the agent itself is closed; true when all are open and vLLM is up', async () => {
+test('TC-F14-226 GET /assistant/thread: ai.on is false with no request to /health when the global gate, the user\'s switch, the channel or the agent itself is closed; true when all are open and the agent has its key', async () => {
   const who = await newUser();
   const on = async () => (await who.get('/assistant/thread')).body.ai;
 
@@ -317,14 +317,14 @@ test('TC-F14-226 GET /assistant/thread: ai.on is false with no request to /healt
   expect(stub.healthCalls).toBe(1);
 });
 
-test('TC-F14-226 vLLM down in /health makes ai.on false; the answer is cached for 60 seconds, then asked again', async () => {
+test('TC-F14-226 the agent saying in /health that it has no key makes ai.on false; the answer is cached for 60 seconds, then asked again', async () => {
   const who = await newUser();
   const on = async () => (await who.get('/assistant/thread')).body.ai.on;
   open();
 
-  stub.health = () => healthAnswer({ vllm: 'down' });
+  stub.health = () => healthAnswer({ haiku: 'not_configured' });
   expect(await on()).toBe(false);
-  stub.health = () => healthAnswer(); // vLLM comes back, but the answer is kept for a minute
+  stub.health = () => healthAnswer(); // the key is set, but the answer is kept for a minute
   later(30);
   expect(await on()).toBe(false);
   expect(stub.healthCalls).toBe(1);
@@ -334,7 +334,7 @@ test('TC-F14-226 vLLM down in /health makes ai.on false; the answer is cached fo
   later(59);
   expect(await on()).toBe(true);
   expect(stub.healthCalls).toBe(2); // still cached
-  stub.health = () => healthAnswer({ vllm: 'down' });
+  stub.health = () => healthAnswer({ haiku: 'not_configured' });
   later(2);
   expect(await on()).toBe(false);
   expect(stub.healthCalls).toBe(3);

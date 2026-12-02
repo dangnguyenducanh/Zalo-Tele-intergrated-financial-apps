@@ -18,8 +18,8 @@ router.get('/', async (req, res) => {
   }
 });
 
-// GET /api/health/agent → {agent: ok|down, vllm: ok|down|unknown}, or {agent: 'not_configured'} (docs/04 §4.4, docs/02 §2.13.5). Public, with its own limit, and no database: `monitor` on the GPU host
-// calls it every minute to see the agent the way users reach it (through the tunnel and the AGENT_URL Vercel holds). Only the two words leave: no detail, no URL, no secret.
+// GET /api/health/agent → {agent: ok|down}, or {agent: 'not_configured'} (docs/04 §4.4, docs/02 §2.13.5, §2.15.2). Public, with its own limit, and no database: `monitor` on the agent host
+// calls it every minute to see the agent the way users reach it (through the tunnel and the AGENT_URL Vercel holds). Only the one word leaves: no detail, no URL, no secret.
 router.get('/agent', agentHealthRateLimit, async (req, res) => {
   res.json(await agentHealth());
 });
