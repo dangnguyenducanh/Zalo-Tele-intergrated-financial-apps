@@ -20,8 +20,9 @@ from turn_helpers import NOW, ask, make_user, seed_stats, seed_wallets, turn_row
 REGISTRY = default_registry()
 SKILLS = load_skills(REGISTRY)
 SMALL = SKILLS['tro_chuyen']
-GREETINGS = ['xin chào', 'chào bạn', 'cảm ơn', 'hello', 'thanks', 'bye', 'bạn là ai?', 'what can you do?']
-ADVICE = ['làm sao để tiết kiệm?', 'how can I save on food?', 'làm sao để tiết kiệm tiền ăn?']
+GREETINGS = ['xin chào', 'chào bạn', 'chào', 'chao', 'cảm ơn', 'cảm ơn bạn nhiều', 'hello', 'thanks', 'bye', 'bạn là ai?', 'what can you do?']
+ADVICE = ['làm sao để tiết kiệm?', 'how can I save on food?', 'làm sao để tiết kiệm tiền ăn?', 'tháng này nên chi ít lại khoản nào?']
+MONEY_ADVICE = ['cho tôi lời khuyên chi tiêu', 'bạn có lời khuyên chi tiêu nào không', 'làm sao để tiết kiệm chi tiêu', 'cách tiết kiệm chi tiêu', 'give me spending advice']  # advice phrases that hold a word a data skill owns ("chi tiêu")
 DATA = ['tháng này ăn uống hết bao nhiêu?', 'momo còn bao nhiêu?', 'so với tháng trước', 'ngân sách tháng này', 'tìm phở']
 
 
@@ -76,7 +77,7 @@ def ranked():
 
 @pytest.mark.parametrize('text', GREETINGS)
 def test_a_greeting_and_a_question_about_the_assistant_are_found_directly_by_their_own_words(text):
-    """TC-F17-75 "xin chào", "chào bạn", "cảm ơn", "hello", "thanks", "bye", "bạn là ai?" and "what can you do?" are direct on tro_chuyen with decisive words"""
+    """TC-F17-75 "xin chào", "chào bạn", "chào", "chao", "cảm ơn", "cảm ơn bạn nhiều", "hello", "thanks", "bye", "bạn là ai?" and "what can you do?" are direct on tro_chuyen with an exact trigger or only word hit"""
     result = routing.ranking(text, [], ranked(), {}, None)
     assert result.retrieval == 'direct' and result.candidates[0]['code'] == 'tro_chuyen', text
     assert next(row for row in result.skills if row['code'] == 'tro_chuyen')['words'], text  # its own words decided it
@@ -85,7 +86,7 @@ def test_a_greeting_and_a_question_about_the_assistant_are_found_directly_by_the
 
 @pytest.mark.parametrize('text', ADVICE)
 def test_advice_questions_find_it_and_a_question_about_data_never_lists_it(text):
-    """TC-F17-75 "làm sao để tiết kiệm?" and "how can I save on food?" find it; a question about data ("tháng này ăn uống hết bao nhiêu?") never lists it as a candidate"""
+    """TC-F17-75 "làm sao để tiết kiệm?", "how can I save on food?" and "tháng này nên chi ít lại khoản nào?" find it; a question about data ("tháng này ăn uống hết bao nhiêu?") never lists it as a candidate"""
     result = routing.ranking(text, [], ranked(), {}, None)
     assert result.retrieval == 'direct' and result.candidates[0]['code'] == 'tro_chuyen' and routing.asks_for_advice(text)
     for data in DATA:
@@ -102,6 +103,39 @@ def test_a_data_question_is_never_taken_by_small_talk_even_with_a_greeting_word_
     for entities in ([], [{'kind': 'category', 'id': 'c1', 'name': 'Cháo'}]):
         found = routing.ranking(text, entities, ranked(), {}, None)
         assert found.retrieval == 'direct' and found.candidates[0]['code'] != 'tro_chuyen', (text, entities, found.candidates)
+
+
+@pytest.mark.parametrize('text', MONEY_ADVICE)
+def test_an_advice_phrase_that_holds_a_money_word_is_small_talk_not_the_month_summary(desk, text):
+    """TC-F17-75 an advice phrase that holds a word a data skill owns ("cho tôi lời khuyên chi tiêu", "bạn có lời khuyên chi tiêu nào không", "làm sao để tiết kiệm chi tiêu", "cách tiết kiệm chi tiêu", "give me spending advice") is direct on tro_chuyen, with and without a linked category, and with the model off answers the advice line, not the month summary"""
+    for entities in ([], [{'kind': 'category', 'id': 'c1', 'name': 'Ăn uống'}]):
+        found = routing.ranking(text, entities, ranked(), {}, None)
+        assert found.retrieval == 'direct' and found.candidates[0]['code'] == 'tro_chuyen' and routing.asks_for_advice(text), (text, entities, found.candidates)
+    language = 'en' if text.startswith('give') else 'vi'
+    body = say(desk, text, allowLlm=False, language=language, requestId='x')
+    assert body['text'] == SMALL.templates[language]['advice'] and body['facts'] == [], (text, body['text'])
+    row = turn_row(desk.db, desk.user, 'x')
+    assert (row['skill'], row['retrieval'], row['toolCalls']) == ('tro_chuyen', 'direct', [])
+
+
+def test_a_greeting_next_to_a_data_word_of_one_word_stays_the_data_question(desk):
+    """TC-F17-75 only an advice phrase beats the words of a data skill: a two-word greeting or thanks next to a one-word data trigger ("chào bạn, hôm nay tôi tiêu gì", "thank you, what did I spend") is still answered with figures"""
+    for text in ('chào bạn, hôm nay tôi tiêu gì', 'cảm ơn, hôm nay tôi thu gì', 'thank you, what did I spend today'):
+        found = routing.ranking(text, [], ranked(), {}, None)
+        assert found.retrieval == 'direct' and found.candidates[0]['code'] != 'tro_chuyen', (text, found.candidates)
+
+
+@pytest.mark.parametrize('text', ['cháo', 'Cháo.', 'chảo', 'phở', 'cơm'])
+def test_a_bare_food_word_that_folds_to_a_greeting_is_a_thing_to_record_not_hello(desk, text):
+    """TC-F17-75 a bare "cháo" (congee, which folds to the greeting "chào") gets the "add an amount" line like "phở" and "cơm", in both languages, and is no direct hit of tro_chuyen (the greeting "chào", and "chao" without accents, stay direct)"""
+    found = routing.ranking(text, [], ranked(), {}, None)
+    assert found.retrieval == 'none' and found.candidates == [], (text, found.candidates)
+    vi = say(desk, text, allowLlm=False, requestId='vi')
+    assert vi['text'].startswith('Mình trả lời được') and vi['text'].endswith(f'\nĐể ghi chi tiêu, thêm số tiền, ví dụ: {text} 45k') and 'Chi Tiêu Bot' not in vi['text'], (text, vi['text'])
+    en = say(desk, text, allowLlm=False, language='en', requestId='en')
+    assert en['text'].startswith('I can answer') and en['text'].endswith(f'\nTo record it, add an amount, e.g. {text} 45k')
+    row = turn_row(desk.db, desk.user, 'vi')
+    assert (row['skill'], row['retrieval']) != ('tro_chuyen', 'direct') and row['retrieval'] == 'none'
 
 
 def test_the_follow_up_chips_are_answered_by_the_skill_the_same_text_finds_directly():
@@ -271,7 +305,7 @@ def test_on_auto_with_qwen_failing_haiku_words_the_small_talk_with_the_same_prom
 
 
 def test_a_small_talk_trace_shows_the_decisive_words_the_two_options_and_the_versions(desk):
-    """TC-F17-87 a tro_chuyen trace: the find_skills span shows direct and the decisive words; the decide span for a none shows the two options and what it picked; configVersions has prompt:tro_chuyen and skill:tro_chuyen at 0"""
+    """TC-F17-87 a tro_chuyen trace: the find_skills span shows direct and the exact trigger or only word hit; the decide span for a none shows the two options and what it picked; configVersions has prompt:tro_chuyen and skill:tro_chuyen at 0"""
     desk.vllm.script['word'] = {'text': 'Chào bạn, mình là Chi Tiêu Bot.'}
     say(desk, 'xin chào', requestId='direct')
     trace = desk.db['turnTraces'].find_one({'requestId': 'direct'})

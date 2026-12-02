@@ -1,5 +1,5 @@
 # Small talk and advice (docs/02 §2.14.3, T90): "xin chào", "cảm ơn", "bạn là ai?", "làm sao để tiết kiệm?", and anything else that is not a question about the user's own figures. It is agent mode (the model words
-# an answer from facts and writes [[factId]] where a figure goes, the guard checks it), searchable (a greeting's own words find it, and only when they are the whole text or no skill the rules answer has words in the question: routing.py), and reads only: a greeting runs no
+# an answer from facts and writes [[factId]] where a figure goes, the guard checks it), searchable (a greeting's own words find it, and only when they are the whole text, an advice phrase, or no skill the rules answer has words in the question: routing.py), and reads only: a greeting runs no
 # tool, advice reads this month and, when it helps, last month (at most 2 steps). With the model off a `direct` hit answers from the templates below (`greeting`, or `advice` when the words ask for advice).
 # The triggers are whole phrases of its own: none is a word a question about money uses ("tiết kiệm" alone would be, so only "làm sao để tiết kiệm" and its kin are here).
 code: tro_chuyen
