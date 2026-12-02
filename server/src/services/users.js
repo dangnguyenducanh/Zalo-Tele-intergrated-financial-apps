@@ -18,13 +18,13 @@ export async function getUser(userId) {
 // `haikuConsentAt` (the web asked in a dialog first; `/model` says it in its reply); it is never moved by a later change.
 export async function updateMe(userId, changes) {
   if (changes.defaultWalletId) await assertOwnWallet(userId, changes.defaultWalletId);
-  const update = { ...changes };
+  let user = null;
   if (changes.assistantModel && changes.assistantModel !== 'qwen') {
     if ((await haikuState()) !== 'ok') throw new AppError(409, 'MODEL_UNAVAILABLE', 'This model is not available now');
-    const filter = { _id: userId, haikuConsentAt: null };
-    await User.updateOne(filter, { haikuConsentAt: new Date() }, { runValidators: true }); // only while unset, in one conditional write
+    // The first switch (no consent yet): the choice and the consent in ONE write, so a failure cannot leave a consent with no choice and parallel switches set it once.
+    user = await User.findOneAndUpdate({ _id: userId, haikuConsentAt: null }, { ...changes, haikuConsentAt: new Date() }, { returnDocument: 'after', runValidators: true });
   }
-  const user = await User.findByIdAndUpdate(userId, update, { returnDocument: 'after', runValidators: true });
+  user ??= await User.findByIdAndUpdate(userId, changes, { returnDocument: 'after', runValidators: true }); // a later change, or one with no model: the consent time is never touched
   if (!user) throw userNotFound();
   return user;
 }

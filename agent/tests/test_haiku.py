@@ -99,6 +99,14 @@ def test_the_request_is_the_nodes_prompt_and_schema_with_low_effort_and_no_sampl
     assert 'system' not in fx.requests[1] and fx.timeouts[1]['read'] <= 3  # an empty system text leaves the system message out; the call's own limit caps the time left
 
 
+def test_no_proxy_setting_of_the_environment_is_read_for_the_anthropic_call(monkeypatch):
+    """TC-F17-30 with HTTPS_PROXY, HTTP_PROXY and ALL_PROXY set the client mounts no proxy (no setting sends the key and the prompts through another host), while the SDK's own default client would"""
+    for name in ('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'ALL_PROXY'):
+        monkeypatch.setenv(name, 'http://proxy.example:3128')
+    assert anthropic.Anthropic(api_key=KEY)._client._mounts  # the control: the SDK's default client reads the proxy
+    assert HaikuModel(KEY, HAIKU).client._client._mounts == {}
+
+
 @pytest.mark.parametrize('fail,reason', [('down', 'down'), ('timeout', 'timeout'), ('400', 'status'), ('401', 'status'), ('429', 'status'), ('500', 'status'), ('refusal', 'refusal'),
                                          ('not_json', 'not_json'), ('wrong_shape', 'not_json'), ('cut', 'not_json'), ('enum', 'not_json'), ('deadline', 'deadline')])
 def test_every_way_a_call_fails_is_one_model_failed_with_a_short_word(fail, reason, caplog):
@@ -164,6 +172,16 @@ def test_every_call_that_answered_adds_its_tokens_and_dollars_to_the_vietnam_mon
     clock['now'] = datetime(2026, 11, 30, 17, 0, tzinfo=timezone.utc)  # 00:00 on 1/12
     model.ask('language', Language, '', '{"message": "a", "fallbackLanguage": "vi"}', time.monotonic() + 30)
     assert sorted((row['month'], row['inputTokens']) for row in lab.db['modelUsage'].find({})) == [('2026-11', 1_000_400), ('2026-12', 200)]
+
+
+def test_a_haiku_call_that_answered_with_a_refusal_or_invalid_json_is_still_counted(lab):
+    """TC-F17-33 a call that answered (HTTP 200, `usage` present) but whose reply is a refusal, not JSON, the wrong shape or cut is billed, so it is counted too; only a call that fails before any reply adds nothing"""
+    model = HaikuModel(KEY, HAIKU, lab.app.state.deps.usage, http_client=lab.fx.client)
+    for fail in ('not_json', 'refusal', 'wrong_shape', 'cut'):
+        lab.fx.fail = fail
+        with pytest.raises(ModelFailed):
+            model.ask('language', Language, '', '{"message": "a", "fallbackLanguage": "vi"}', time.monotonic() + 30)
+    assert lab.db['modelUsage'].find_one({})['inputTokens'] == 4 * 200
 
 
 def test_haiku_is_available_under_the_limit_off_at_it_and_an_unreadable_month_counts_as_reached(lab, caplog):

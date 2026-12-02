@@ -6,6 +6,7 @@
 # the other list. Then:
 #   direct  an exact trigger, else one skill whose own words are in the question (an anchored skill: "ngân sách", "tổng kết tuần"), else a decisive
 #           pair (a question phrase and a linked entity), or a first place at least GAP ahead
+#           (small talk, the one agent-mode skill that is searched, is not anchored: its words find it only when it is the whole text or no pipeline skill has words in the question)
 #   none    no word matches and the best cosine is under MIN_COSINE
 #   choose  anything else: the top 3, and the model (T63) or an ask-back picks
 import re
@@ -105,6 +106,10 @@ def ranking(text, entities, skills, vectors, query, language='vi'):
     differently from rank(): this is the one computation, and rank() is its first two answers."""
     folded, kinds = fold(text), {entity['kind'] for entity in entities}
     found = {code: match_of(skill, folded, kinds) for code, skill in skills.items()}
+    if any(found[code].words for code, skill in skills.items() if skill.mode == 'pipeline'):  # small talk's words are everyday words ("chào", "hello", "cháo" folded): next to the words of a skill the rules answer
+        for code, skill in skills.items():  # they are no vote, so "chào bạn, tháng này tôi chi bao nhiêu?" and "tiền cháo tuần này bao nhiêu" are the question about figures; the whole text as a trigger still is
+            if skill.mode == 'agent' and not found[code].exact:
+                found[code] = Match(found=found[code].found)  # the trace still shows the words that were there
     lexical = sorted((code for code in skills if found[code].words), key=lambda code: (-found[code].decisive, -found[code].words, code))
     close = {code: cosine(query, vectors[code]) for code in skills if query is not None and code in vectors}
     semantic = sorted(close, key=lambda code: (-close[code], code))

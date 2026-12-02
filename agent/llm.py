@@ -114,7 +114,8 @@ class HaikuModel:
 
     def __init__(self, api_key, model, usage=None, *, http_client=None):
         self.model, self.usage = model, usage
-        self.client = anthropic.Anthropic(api_key=api_key, base_url=ANTHROPIC_URL, max_retries=0, timeout=CALL_SECONDS, http_client=http_client)
+        self.client = anthropic.Anthropic(api_key=api_key, base_url=ANTHROPIC_URL, max_retries=0, timeout=CALL_SECONDS,
+                                          http_client=http_client or anthropic.DefaultHttpxClient(trust_env=False))  # trust_env False: HTTPS_PROXY and the like are never read, so no setting sends the key and the prompts through another host
 
     def available(self):
         """True while this month's spend is under the limit (usage.Usage; no count to read means no limit that can be checked, so not available)."""
@@ -136,6 +137,10 @@ class HaikuModel:
             raise ModelFailed('down') from None
         except anthropic.AnthropicError:  # an error status (the SDK raises APIStatusError, a subclass), a bad key included
             raise ModelFailed('status') from None
+        used = reply.usage  # a reply that came is billed whatever it holds, so it is counted before it is read: a refusal, a cut text and a wrong shape count too (a call that raised above has no reply and adds nothing)
+        in_tokens, out_tokens = getattr(used, 'input_tokens', 0) or 0, getattr(used, 'output_tokens', 0) or 0
+        if self.usage is not None:
+            self.usage.add(in_tokens, out_tokens, self.model)
         if reply.stop_reason == 'refusal':
             raise ModelFailed('refusal')
         raw = ''.join(block.text for block in reply.content if block.type == 'text')
@@ -143,10 +148,6 @@ class HaikuModel:
             value = schema.model_validate_json(raw)  # a reply cut at the token limit is not JSON either
         except ValidationError:
             raise ModelFailed('not_json', raw) from None
-        used = reply.usage
-        in_tokens, out_tokens = getattr(used, 'input_tokens', 0) or 0, getattr(used, 'output_tokens', 0) or 0
-        if self.usage is not None:
-            self.usage.add(in_tokens, out_tokens, self.model)
         return Answer(value, in_tokens, out_tokens, raw, self.model, 'anthropic')
 
 

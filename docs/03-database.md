@@ -451,7 +451,7 @@ One row per month and provider: the agent's count of what Haiku 5.5 has cost thi
 |---|---|---|
 | `month` | String | `YYYY-MM` in Vietnam time (Asia/Ho_Chi_Minh), the format of `budgets.month` and `channelUsage.month` |
 | `provider` | String | `anthropic` (the only value written: Qwen runs on our own GPU and costs nothing per call; its tokens stay on `agentTurns`) |
-| `inputTokens`, `outputTokens` | Number (int) ≥ 0 | the `usage` tokens of every Haiku call this month that returned one (a call that fails before Anthropic answers has none and adds nothing) |
+| `inputTokens`, `outputTokens` | Number (int) ≥ 0 | the `usage` tokens of every Haiku call this month that returned one (a call that fails before Anthropic answers has none and adds nothing; a reply that is a refusal, a cut text or not the asked JSON was billed, so it is counted) |
 | `usd` | Number ≥ 0 | tokens × the price table of §2.14.6 (its place in the code is the builder's); dollars as a float: Anthropic's cost, not the app's money, so the integer-VND rule of §3.1 does not apply |
 
 - **Index:** `{ month: 1, provider: 1 }` **unique**. Every count is one atomic `$inc` upsert per call, so two calls at once never make a second row and never lose a count (as `channelUsage`). The first call of a month creates the row; no TTL.

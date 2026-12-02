@@ -55,7 +55,7 @@ def vietnamese(desk, lang):
 
 def test_the_skill_loads_as_agent_mode_searchable_with_four_read_tools_and_both_languages():
     """TC-F17-74 tro_chuyen.yaml loads: mode agent, searchable, the four read tools in order, maxSteps 2, two follow-ups in both languages, an English description, triggers and examples in both languages; hoi_tu_do and de_xuat_thao_tac stay searchable false and ban_tin_toi is never found"""
-    assert (SMALL.mode, SMALL.searchable, SMALL.enabled, SMALL.max_steps, SMALL.anchored) == ('agent', True, True, 2, True)
+    assert (SMALL.mode, SMALL.searchable, SMALL.enabled, SMALL.max_steps, SMALL.anchored) == ('agent', True, True, 2, False)
     assert [tool.name for tool in SMALL.tools] == ['get_period_summary', 'get_category_totals', 'get_budgets', 'get_budget_pace']
     assert all(set(chip) == {'vi', 'en'} for chip in SMALL.followups) and len(SMALL.followups) == 2
     assert not re.search('[ăâđêôơư]', SMALL.description.lower()) and any(re.search('[ăâđêôơư]', word) for word in SMALL.triggers + SMALL.examples) and 'hello' in SMALL.triggers
@@ -91,6 +91,17 @@ def test_advice_questions_find_it_and_a_question_about_data_never_lists_it(text)
     for data in DATA:
         found = routing.ranking(data, [], ranked(), {}, None)
         assert 'tro_chuyen' not in [one['code'] for one in found.candidates], data
+
+
+@pytest.mark.parametrize('text', ['tháng này ăn cháo hết bao nhiêu', 'tiền cháo tuần này bao nhiêu', 'chào bạn, tháng này tôi chi bao nhiêu?', 'hello, how much did I spend this month?'])
+def test_a_data_question_is_never_taken_by_small_talk_even_with_a_greeting_word_in_it(desk, text):
+    """TC-F17-75 a question about the user's figures that holds a greeting word ("cháo" folds to "chào", "chào bạn, tháng này tôi chi bao nhiêu?", "hello, how much did I spend…") is answered with figures by a data skill, never by tro_chuyen; the greeting's own words alone still go direct"""
+    body = say(desk, text, allowLlm=False, requestId='x')
+    assert turn_row(desk.db, desk.user, 'x')['skill'] != 'tro_chuyen' and body['facts'], (text, body['text'])
+    # the pure routing too, with a linked category and without one: the greeting word never wins over a question phrase's own words
+    for entities in ([], [{'kind': 'category', 'id': 'c1', 'name': 'Cháo'}]):
+        found = routing.ranking(text, entities, ranked(), {}, None)
+        assert found.retrieval == 'direct' and found.candidates[0]['code'] != 'tro_chuyen', (text, entities, found.candidates)
 
 
 def test_the_follow_up_chips_are_answered_by_the_skill_the_same_text_finds_directly():

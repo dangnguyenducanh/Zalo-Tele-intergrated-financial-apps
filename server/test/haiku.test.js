@@ -102,6 +102,17 @@ test('TC-F17-54 PATCH /users/me { assistantModel }: the zod enum, qwen always, a
   expect(await User.findById(who.id).lean()).toMatchObject({ assistantModel: 'qwen' });
 });
 
+test('TC-F17-54 the first switch away from Qwen saves the choice and the consent in one database write, so a failure between two writes cannot leave a consent with no choice', async () => {
+  const who = await newUser();
+  later(120);
+  agentSays('ok');
+  await setHaiku(true);
+  const writes = ['updateOne', 'findOneAndUpdate'].map((method) => vi.spyOn(User, method)); // findByIdAndUpdate is findOneAndUpdate underneath
+  const first = (await who.patch('/users/me', { assistantModel: 'auto', name: 'Một lần' })).body.user;
+  expect(first).toMatchObject({ assistantModel: 'auto', name: 'Một lần', haikuConsentAt: expect.any(String) });
+  expect(writes.reduce((sum, spy) => sum + spy.mock.calls.length, 0)).toBe(1);
+});
+
 // ---- TC-F17-55: what the picker reads ----
 
 test('TC-F17-55 GET /assistant/models: 401 without a login; ok, off (switch, limit) and not_configured (no key, no agent, a /health that fails), asked at most once a minute and shared with ai.on', async () => {
