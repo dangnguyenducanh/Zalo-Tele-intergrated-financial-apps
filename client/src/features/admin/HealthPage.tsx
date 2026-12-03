@@ -4,6 +4,7 @@ import { errorMessage } from '@/i18n/errors';
 import { formatDate } from '@/i18n/format';
 import type { Language } from '@/types/api';
 import { useGetHealthQuery, type BoxState, type HealthPartKey, type HealthResult, type HealthState } from './adminApi';
+import PageTitle from '@/components/PageTitle';
 
 // /admin/health (docs/05 §5.12.4): now (a live check each time the page opens, plus the agent host's own line), a 24-hour strip per part with uptime, and a banner when the agent has been
 // unreachable or no check has arrived for 5 minutes. Status is never colour alone: a chip has its word, a strip has its text summary.
@@ -29,9 +30,7 @@ export default function HealthPage() {
   return (
     <>
       <title>{`${t('health.title')} · ${t('common:appName')}`}</title>
-      <Typography variant="h4" component="h1" sx={{ mb: 0.5 }}>
-        {t('health.title')}
-      </Typography>
+      <PageTitle>{t('health.title')}</PageTitle>
       <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2, maxWidth: 720 }}>
         {t('health.intro')}
       </Typography>

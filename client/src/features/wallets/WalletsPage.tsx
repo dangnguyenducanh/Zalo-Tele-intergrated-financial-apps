@@ -27,6 +27,7 @@ import { useAppDispatch } from '@/app/hooks';
 import { showSnackbar } from '@/app/uiSlice';
 import { getAccessToken, setSession } from '@/auth/session';
 import { useAuth } from '@/auth/useAuth';
+import PageTitle from '@/components/PageTitle';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import EmptyState from '@/components/EmptyState';
 import MoneyText from '@/components/MoneyText';
@@ -97,10 +98,8 @@ export default function WalletsPage() {
     <>
       <title>{`${t('title')} · ${t('common:appName')}`}</title>
       <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2, mb: 3 }}>
-        <Typography variant="h4" component="h1" sx={{ typography: { xs: 'h5', sm: 'h4' } }}>
-          {t('title')}
-        </Typography>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+        <PageTitle>{t('title')}</PageTitle>
+        <Button variant="contained" sx={{ ml: 'auto' }} startIcon={<AddIcon />} onClick={() => setEditing('new')}>
           {t('add')}
         </Button>
       </Stack>
@@ -166,7 +165,7 @@ function WalletCard({ wallet, onEdit, onToggleArchive, onDelete }: CardProps) {
           </Stack>
           <Typography sx={{ color: 'text.secondary' }}>{t(`types.${wallet.type}`)}</Typography>
           <Typography variant="h5" component="p" sx={{ mt: 1, color: wallet.balance < 0 ? 'error.main' : 'text.primary' }}>
-            <MoneyText amount={wallet.balance} />
+            <MoneyText amount={wallet.balance} fit />
           </Typography>
           {wallet.aliases.length > 0 && (
             <Stack direction="row" useFlexGap spacing={0.5} sx={{ flexWrap: 'wrap', mt: 1 }}>

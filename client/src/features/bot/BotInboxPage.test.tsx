@@ -5,7 +5,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import type { Category } from '@/features/categories/categoriesApi';
 import type { Wallet } from '@/features/wallets/walletsApi';
 import { LAN, resetFake, server } from '@/test/fakeApi';
-import { renderApp } from '@/test/renderApp';
+import { renderApp, switchLanguage } from '@/test/renderApp';
 import type { ChatLink, Draft } from './botApi';
 import { qrSvgPath } from './qrCode';
 import { resizeImage } from './resizeImage';
@@ -369,14 +369,14 @@ test('TC-F10-06 the receipt status and error switch to English with the rest of 
   await user.upload(screen.getByLabelText('Chọn ảnh hoá đơn'), photo);
   expect(await screen.findByText('Dịch vụ đọc hoá đơn đang tạm ngưng. Vui lòng thử lại sau.')).toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: /Đổi ngôn ngữ sang English/ }));
+  await switchLanguage(user);
   expect(await screen.findByRole('heading', { level: 1, name: 'Bot inbox' })).toBeInTheDocument();
   expect(screen.getByText('The receipt reader is unavailable. Please try again later.')).toBeInTheDocument();
 
   receiptAnswer = () => HttpResponse.json({ transaction: drafts[0] }, { status: 201 });
   await user.upload(screen.getByLabelText('Choose receipt photo'), photo);
   expect(await screen.findByRole('status')).toHaveTextContent('A draft was created from the receipt.');
-  await user.click(screen.getByRole('button', { name: /Change language to Tiếng Việt/ }));
+  await switchLanguage(user);
   expect(await screen.findByRole('status')).toHaveTextContent('Đã tạo bản nháp từ hoá đơn.');
 });
 
@@ -416,7 +416,7 @@ test('TC-F7-06 a failed code request is translated when shown: its message follo
   const linkCard = screen.getByRole('region', { name: CARD });
   expect(await within(linkCard).findByText('Máy chủ gặp sự cố. Vui lòng thử lại sau.')).toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: /Đổi ngôn ngữ sang English/ }));
+  await switchLanguage(user);
   expect(await screen.findByText('The server ran into a problem. Please try again later.')).toBeInTheDocument();
   expect(screen.queryByText('Máy chủ gặp sự cố. Vui lòng thử lại sau.')).not.toBeInTheDocument();
 });

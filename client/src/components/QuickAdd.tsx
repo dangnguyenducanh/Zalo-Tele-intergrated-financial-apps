@@ -28,7 +28,7 @@ type OpenForm = { mode: 'apply'; index: number; draft: ParsedDraft } | { mode: '
 // (POST /transactions/parse, saves nothing) shows a preview; Enter saves every line, Shift+Enter opens the full form.
 // A question ("tháng 10 thu bao nhiêu") is not money: the server answers question: true, the preview becomes a notice,
 // and Enter, Save, Shift+Enter and "Open full form" do nothing (docs/05 §5.10.2). Only the chip that replaces the preview asks it:
-// it opens the "Hỏi Sổ chi tiêu" drawer, mounted in AppLayout so it works here and on Transactions, and sends the text.
+// it opens the "Hỏi Copilot" drawer, mounted in AppLayout so it works here and on Transactions, and sends the text.
 export default function QuickAdd() {
   const { t } = useTranslation('transactions');
   const dispatch = useAppDispatch();

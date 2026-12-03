@@ -24,7 +24,7 @@ export default function EmptyState({ heading, description, icon, action, heading
             borderColor: 'divider',
             display: 'grid',
             placeItems: 'center',
-            bgcolor: 'panel2',
+            bgcolor: 'sunken',
             color: 'text.secondary',
             '& .MuiSvgIcon-root': { fontSize: 24 },
           }}

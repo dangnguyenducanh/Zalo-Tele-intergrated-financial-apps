@@ -5,7 +5,7 @@ import { useAppDispatch } from '@/app/hooks';
 import { applyThemeMode, showSnackbar } from '@/app/uiSlice';
 import { useAuth } from '@/auth/useAuth';
 import { useUpdateMeMutation } from '@/auth/usersApi';
-import { squareButtonSx, useColorScheme } from '@/theme/theme';
+import { useColorScheme } from '@/theme/theme';
 import type { ThemeMode } from '@/types/api';
 
 // Two-state toggle (modern-web-guidance `dark-mode-toggle`): it always switches to the opposite of
@@ -32,8 +32,8 @@ export default function ThemeToggle() {
 
   return (
     <Tooltip title={label}>
-      <IconButton color="inherit" aria-label={label} onClick={toggle} sx={squareButtonSx}>
-        {target === 'dark' ? <Moon size={17} strokeWidth={1.75} aria-hidden /> : <Sun size={17} strokeWidth={1.75} aria-hidden />}
+      <IconButton color="inherit" aria-label={label} onClick={toggle} sx={{ width: 36, height: 36, color: 'text.secondary' }}>
+        {target === 'dark' ? <Moon size={18} strokeWidth={1.75} aria-hidden /> : <Sun size={18} strokeWidth={1.75} aria-hidden />}
       </IconButton>
     </Tooltip>
   );

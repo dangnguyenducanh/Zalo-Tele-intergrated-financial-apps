@@ -33,7 +33,7 @@ function ChartFigure({ title, aside, children, summary }: { title: string; aside
           component="figcaption"
           sx={{ mt: 'auto', pt: 1.5, borderTop: 1, borderColor: 'divider', color: 'text.secondary', typography: 'body2', display: 'flex', gap: 1, alignItems: 'flex-start' }}
         >
-          <Box component="span" aria-hidden sx={{ color: 'primary.light', display: 'flex', mt: '2px' }}>
+          <Box component="span" aria-hidden sx={{ color: 'primary.main', display: 'flex', mt: '2px' }}>
             <Sparkles size={16} strokeWidth={1.75} />
           </Box>
           <span>{summary}</span>
@@ -80,9 +80,9 @@ export function MonthCompare({ month, today, days, previousDays }: { month: stri
   const totalBefore = sumDays(previousDays, flow, range.previous);
   const empty = [...now, ...before].every((value) => value === 0); // the columns show nothing: judged on the whole months, not the same days
   const chartBox = useNoTabStops<HTMLDivElement>();
-  const color = flow === 'expense' ? palette.spend : palette.income;
-  // Last month in a neutral slate that keeps 3:1 against the card (WCAG 1.4.11), this month in its own colour.
-  const previous = palette.mode === 'dark' ? '#7a8aa3' : '#64748b';
+  const color = flow === 'expense' ? palette.primary.main : palette.income; // this month: the accent, or the income colour on the income switch
+  // Last month in the neutral ink3 (3:1 and more against the card, WCAG 1.4.11), this month in its own colour.
+  const previous = palette.ink3;
   const money = (amount: number) => formatMoney(amount, language);
   const data = now.map((value, i) => ({ week: t('compare.week', { n: i + 1 }), now: value, before: before[i] }));
   const peak = now.indexOf(Math.max(...now));
@@ -110,7 +110,7 @@ export function MonthCompare({ month, today, days, previousDays }: { month: stri
     >
       <Stack direction="row" sx={{ alignItems: 'flex-end', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
         <Box>
-          <Typography component="p" sx={{ ...moneySx, fontSize: { xs: '1.75rem', sm: '2rem' }, fontWeight: 400, lineHeight: 1.15, color }}>
+          <Typography component="p" sx={{ ...moneySx, fontSize: { xs: '1.75rem', sm: '2rem' }, fontWeight: 500, lineHeight: 1.15, color }}>
             {money(total)}
           </Typography>
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
@@ -148,14 +148,14 @@ export function MonthCompare({ month, today, days, previousDays }: { month: stri
             tickFormatter={(value: number) => new Intl.NumberFormat(language === 'vi' ? 'vi-VN' : 'en-US', { notation: 'compact' }).format(value)}
           />
           <Tooltip
-            cursor={{ fill: alpha(color, 0.08), radius: 10 }}
-            contentStyle={{ backgroundColor: '#0f2a5f', border: 0, borderRadius: 12, color: '#fff', fontSize: 12 }}
-            labelStyle={{ color: '#bae6fd' }}
-            itemStyle={{ color: '#fff' }}
+            cursor={{ fill: alpha(color, 0.08), radius: 6 }}
+            contentStyle={{ backgroundColor: palette.text.primary, border: 0, borderRadius: 6, color: palette.background.default, fontSize: 12 }}
+            labelStyle={{ color: palette.background.default }}
+            itemStyle={{ color: palette.background.default }}
             formatter={(value) => money(Number(value))}
           />
-          <Bar dataKey="before" name={t('compare.lastMonth')} fill={previous} radius={[8, 8, 8, 8]} maxBarSize={22} />
-          <Bar dataKey="now" name={t('compare.thisMonth')} fill={color} radius={[8, 8, 8, 8]} maxBarSize={22} />
+          <Bar dataKey="before" name={t('compare.lastMonth')} fill={previous} radius={[4, 4, 4, 4]} maxBarSize={22} />
+          <Bar dataKey="now" name={t('compare.thisMonth')} fill={color} radius={[4, 4, 4, 4]} maxBarSize={22} />
         </BarChart>
       </Box>
     </ChartFigure>
@@ -208,8 +208,8 @@ export function CategoryBreakdown({ rows }: { rows: CategoryTotal[] }) {
                   </Box>
                 </Box>
               </Box>
-              <Box aria-hidden sx={{ ml: '19px', mt: 0.75, height: 6, borderRadius: 3, bgcolor: 'track', overflow: 'hidden' }}>
-                <Box sx={{ width: `${(row.total / max) * 100}%`, height: '100%', borderRadius: 3, bgcolor: colors[i] }} />
+              <Box aria-hidden sx={{ ml: '19px', mt: 0.75, height: 4, borderRadius: '2px', bgcolor: 'track', overflow: 'hidden' }}>
+                <Box sx={{ width: `${(row.total / max) * 100}%`, height: '100%', borderRadius: '2px', bgcolor: colors[i] }} />
               </Box>
             </Box>
           ))}

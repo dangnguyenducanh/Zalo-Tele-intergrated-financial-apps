@@ -1,5 +1,4 @@
 import { Button } from '@mui/material';
-import { Languages } from '@/components/icons';
 import { useTranslation } from 'react-i18next';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { applyLanguage, showSnackbar } from '@/app/uiSlice';
@@ -28,8 +27,7 @@ export default function LanguageSwitch() {
   const label = next.toUpperCase();
   // WCAG 2.5.3 Label in Name: the accessible name starts with the visible text, so "click EN" works by voice.
   return (
-    <Button variant="outlined" aria-label={`${label} – ${t('language.switch')}`} onClick={change} sx={{ minWidth: 48, height: 34, gap: 0.75 }}>
-      <Languages size={15} strokeWidth={1.75} aria-hidden />
+    <Button aria-label={`${label} – ${t('language.switch')}`} onClick={change} sx={{ minWidth: 36, width: 36, height: 36, px: 0, fontSize: '0.8125rem', fontWeight: 600 }}>
       {label}
     </Button>
   );

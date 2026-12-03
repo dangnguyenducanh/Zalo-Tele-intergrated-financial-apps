@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import telegramLogo from '@/assets/telegram.svg'; // the real Telegram mark (SVG Logos, CC0)
 import Brand from '@/components/BrandMark';
 import LanguageSwitch from '@/components/LanguageSwitch';
-import { GRADIENT, moneySx } from '@/theme/theme';
+import { moneySx } from '@/theme/theme';
 import ThemeToggle from '@/components/ThemeToggle';
 
 // Login and register: the form on the page ground on the left; on wide screens the product itself on the right
@@ -49,30 +49,32 @@ function Showcase() {
     <Box
       component="aside"
       aria-labelledby={titleId}
-      sx={(theme) => ({
+      sx={{
         display: { xs: 'none', md: 'flex' },
         flexDirection: 'column',
         justifyContent: 'center',
         gap: 4,
         m: 1.5,
         p: { md: 5, lg: 7 },
-        borderRadius: '28px',
+        borderRadius: '12px',
         border: 1,
-        borderColor: theme.palette.mode === 'light' ? 'transparent' : 'divider',
-        color: '#ffffff',
-        backgroundImage: GRADIENT,
+        borderColor: 'divider',
+        bgcolor: 'sidebar',
+        color: 'text.primary',
         overflow: 'hidden',
-      })}
+      }}
     >
       <Box sx={{ maxWidth: 480 }}>
-        <Typography id={titleId} component="p" sx={{ fontSize: { md: '1.75rem', lg: '2.125rem' }, fontWeight: 500, letterSpacing: '-0.025em', lineHeight: 1.15 }}>
+        <Typography id={titleId} component="p" sx={{ fontSize: { md: '1.375rem', lg: '1.75rem' }, fontWeight: 500, letterSpacing: '-0.015em', lineHeight: 1.3, textWrap: 'balance' }}>
           {t('showcase.title')}
         </Typography>
-        <Typography sx={{ mt: 2, color: 'rgba(255, 255, 255, 0.8)', fontSize: '1.0625rem' }}>{t('showcase.body')}</Typography>
+        <Typography sx={{ mt: 2, color: 'text.secondary', fontSize: '1rem' }}>{t('showcase.body')}</Typography>
         <Stack component="ul" spacing={1} sx={{ listStyle: 'none', p: 0, m: 0, mt: 3 }}>
           {points.map((point) => (
             <Stack component="li" key={point} direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
-              <Check size={16} strokeWidth={2} color="#7da6ff" aria-hidden />
+              <Box component="span" aria-hidden sx={{ display: 'flex', color: 'primary.main' }}>
+                <Check size={16} strokeWidth={2} />
+              </Box>
               <Typography component="span">{point}</Typography>
             </Stack>
           ))}
@@ -81,12 +83,12 @@ function Showcase() {
 
       {/* The product at work, built from the app's own pieces; decorative for screen readers (the text above says it). */}
       <Box aria-hidden sx={{ display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: 2, maxWidth: 560, color: 'text.primary' }}>
-        <Paper variant="outlined" sx={{ p: 2.5, borderRadius: '18px', gridRow: 'span 2', display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <Paper variant="outlined" sx={{ p: 2.5, gridRow: 'span 2', display: 'flex', flexDirection: 'column', gap: 2 }}>
           <Box>
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
               {t('showcase.month')}
             </Typography>
-            <Typography sx={{ ...moneySx, fontSize: '1.625rem', fontWeight: 500, letterSpacing: '-0.02em', color: 'text.primary' }}>{t('showcase.spentAmount')}</Typography>
+            <Typography sx={{ ...moneySx, fontSize: '1.625rem', fontWeight: 500, color: 'text.primary' }}>{t('showcase.spentAmount')}</Typography>
           </Box>
           <MiniBars />
           <Box>
@@ -101,7 +103,7 @@ function Showcase() {
             <LinearProgress variant="determinate" value={81} />
           </Box>
         </Paper>
-        <Paper variant="outlined" sx={{ p: 2, borderRadius: '18px', display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+        <Paper variant="outlined" sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             <Box component="img" src={telegramLogo} alt="" sx={{ width: 18, height: 18 }} />
             <Typography variant="body2" sx={{ fontWeight: 500 }}>
@@ -111,7 +113,7 @@ function Showcase() {
           <Bubble mine>{t('showcase.chatUser')}</Bubble>
           <Bubble>{t('showcase.chatBot')}</Bubble>
         </Paper>
-        <Paper variant="outlined" sx={{ p: 2, borderRadius: '18px' }}>
+        <Paper variant="outlined" sx={{ p: 2 }}>
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
             {t('showcase.income')}
           </Typography>
@@ -130,9 +132,9 @@ function Bubble({ mine = false, children }: { mine?: boolean; children: ReactNod
         maxWidth: '92%',
         px: 1.5,
         py: 0.75,
-        borderRadius: '4px',
+        borderRadius: '8px',
         fontSize: '0.8125rem',
-        bgcolor: mine ? theme.palette.primary.main : theme.palette.panel2,
+        bgcolor: mine ? theme.palette.primary.main : theme.palette.sunken,
         color: mine ? theme.palette.primary.contrastText : theme.palette.text.primary,
       })}
     >

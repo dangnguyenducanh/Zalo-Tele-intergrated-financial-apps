@@ -2,6 +2,7 @@ import { Alert, Box, Button, Skeleton, Stack, Typography, useMediaQuery, useThem
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { errorMessage } from '@/i18n/errors';
+import PageTitle from '@/components/PageTitle';
 import { ChevronLeft } from '@/components/icons';
 import { TRACE_FILTER_KEYS, useGetTracesQuery, type TraceFilters as Filters } from './adminApi';
 import TraceDetail from './TraceDetail';
@@ -44,9 +45,7 @@ export default function TracesPage() {
   return (
     <>
       <title>{`${t('traces.title')} · ${t('common:appName')}`}</title>
-      <Typography variant="h4" component="h1" sx={{ mb: 0.5 }}>
-        {t('traces.title')}
-      </Typography>
+      <PageTitle>{t('traces.title')}</PageTitle>
       <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2, maxWidth: 720 }}>
         {t('traces.intro')}
       </Typography>

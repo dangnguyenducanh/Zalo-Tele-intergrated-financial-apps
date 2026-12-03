@@ -7,7 +7,7 @@ import type { Category } from '@/features/categories/categoriesApi';
 import type { Transaction } from '@/features/transactions/transactionsApi';
 import i18n from '@/i18n';
 import { fake, LAN, resetFake, server } from '@/test/fakeApi';
-import { renderApp } from '@/test/renderApp';
+import { renderApp, switchLanguage } from '@/test/renderApp';
 import type { CategoryTotal, DayTotal, MonthSummary } from './statsApi';
 
 // An in-memory /api/stats, /transactions, /categories and /wallets (MSW) with the docs/04 shapes.
@@ -189,7 +189,7 @@ test('TC-F12-04 switching to English reloads the category names the server sends
   const pie = await screen.findByRole('figure', { name: 'Chi tiêu theo danh mục' });
   await within(pie).findByText('Ăn uống');
 
-  await user.click(screen.getByRole('button', { name: /^EN/ }));
+  await switchLanguage(user);
 
   const englishPie = await screen.findByRole('figure', { name: 'Spending by category' });
   expect(await within(englishPie).findByText('Food & drinks')).toBeInTheDocument();

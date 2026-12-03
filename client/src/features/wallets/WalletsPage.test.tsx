@@ -69,7 +69,7 @@ test('TC-F2-06 wallets page shows a card per wallet with its computed balance; a
   expect(within(cash).getByText('tm')).toBeInTheDocument(); // bot aliases as chips
 
   const archived = screen.getByRole('region', { name: 'Ví đã lưu trữ' });
-  expect(within(archived).getByRole('article', { name: 'Thẻ cũ' })).toHaveTextContent(/-50\.000\s₫/);
+  expect(within(archived).getByRole('article', { name: 'Thẻ cũ' })).toHaveTextContent(/−50\.000\s₫/);
 });
 
 test('TC-F2-06 add wallet: validates, sends type, opening balance and normalised aliases; the new card appears', async () => {
@@ -149,7 +149,7 @@ test('TC-F4-13 an opening balance beyond ±10^13 ₫ is marked at the field with
   await user.type(balance, '-10000000000001');
   await user.click(within(dialog).getByRole('button', { name: 'Lưu' }));
 
-  expect(balance).toHaveAccessibleDescription(/^Từ -10\.000\.000\.000\.000\s₫ đến 10\.000\.000\.000\.000\s₫$/);
+  expect(balance).toHaveAccessibleDescription(/^Từ −10\.000\.000\.000\.000\s₫ đến 10\.000\.000\.000\.000\s₫$/);
   expect(balance).toHaveFocus();
   expect(sent).toEqual([]);
 });

@@ -17,12 +17,12 @@ import {
   Stack,
   Tab,
   Tabs,
-  Typography,
 } from '@mui/material';
 import { createElement, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { showSnackbar } from '@/app/uiSlice';
+import PageTitle from '@/components/PageTitle';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { categoryName, useDeleteCategoryMutation, useGetCategoriesQuery, type Category, type CategoryType } from './categoriesApi';
 import CategoryDialog from './CategoryDialog';
@@ -59,10 +59,8 @@ export default function CategoriesPage() {
     <>
       <title>{`${t('title')} · ${t('common:appName')}`}</title>
       <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2, mb: 2 }}>
-        <Typography variant="h4" component="h1" sx={{ typography: { xs: 'h5', sm: 'h4' } }}>
-          {t('title')}
-        </Typography>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+        <PageTitle>{t('title')}</PageTitle>
+        <Button variant="contained" sx={{ ml: 'auto' }} startIcon={<AddIcon />} onClick={() => setEditing('new')}>
           {t('add')}
         </Button>
       </Stack>

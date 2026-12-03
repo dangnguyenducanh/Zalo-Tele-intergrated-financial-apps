@@ -4,9 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { Link as RouterLink } from 'react-router';
 import { useAppSelector } from '@/app/hooks';
 import { useAuth } from '@/auth/useAuth';
-import AssistantButton from '@/features/assistant/AssistantButton';
+import PageTitle from '@/components/PageTitle';
 import MoneyText from '@/components/MoneyText';
-import MonthPicker from '@/components/MonthPicker';
 import QuickAdd from '@/components/QuickAdd';
 import { budgetLevel, useGetBudgetsQuery, type Budget } from '@/features/budgets/budgetsApi';
 import { categoryName, useGetCategoriesQuery } from '@/features/categories/categoriesApi';
@@ -15,15 +14,15 @@ import { signedMoney } from '@/features/transactions/helpers';
 import { useGetTransactionsQuery, type Transaction } from '@/features/transactions/transactionsApi';
 import { useGetWalletsQuery, type Wallet } from '@/features/wallets/walletsApi';
 import { formatDate, formatMoney } from '@/i18n/format';
-import { GRADIENT, moneySx } from '@/theme/theme';
+import { moneySx } from '@/theme/theme';
 import { vnToday } from '@/utils/vnToday';
 import { CategoryBreakdown, MonthCompare } from './Charts';
 import NoticeBanner from './NoticeBanner';
 import { useGetByCategoryQuery, useGetDailyQuery, useGetSummaryQuery, type MonthSummary } from './statsApi';
 import { previousMonth } from './weekly';
 
-// "/" (docs/05 §5.7, draft 3): greeting and the shared MonthPicker, quick add, a "drafts waiting" banner, the total
-// balance on a gradient card beside the month's four figures, this month against last month in weekly columns
+// "/" (docs/05 §5.7): the greeting (the page title, drawn in the top bar with the shared MonthPicker), quick add, a "drafts waiting" banner, the total
+// balance on a panel beside the month's four figures, this month against last month in weekly columns
 // (spending or income) with a ranked category breakdown, and the latest 5 transactions. Every query is tagged, so a
 // quick add, a budget change or a new month refreshes the numbers by itself.
 // A chat or another device changes the same data and no web mutation tag covers it (BUG-046), so every query the page
@@ -52,15 +51,7 @@ export default function DashboardPage() {
   return (
     <>
       <title>{`${t('title')} · ${t('common:appName')}`}</title>
-      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5, mb: 2.5 }}>
-        <Typography variant="h4" component="h1" sx={{ typography: { xs: 'h5', sm: 'h4' } }}>
-          {t('common:home.title', { name: user?.name })}
-        </Typography>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-          <AssistantButton />
-          <MonthPicker />
-        </Stack>
-      </Stack>
+      <PageTitle>{t('common:home.title', { name: user?.name })}</PageTitle>
 
       <QuickAdd />
 
@@ -116,8 +107,7 @@ export default function DashboardPage() {
   );
 }
 
-// The total of every active wallet on the brand gradient, with the month's money in and out underneath.
-// Its text is white on a gradient that keeps 4.5:1 everywhere (theme GRADIENT).
+// The total of every active wallet, with the month's money in and out underneath.
 function BalanceCard({ summary, wallets }: { summary: MonthSummary; wallets: Wallet[] }) {
   const { t } = useTranslation('dashboard');
   const language = useAppSelector((s) => s.ui.language);
@@ -132,42 +122,37 @@ function BalanceCard({ summary, wallets }: { summary: MonthSummary; wallets: Wal
       component="section"
       aria-labelledby={titleId}
       sx={{
-        position: 'relative',
         overflow: 'hidden',
         height: '100%',
         minHeight: 196,
-        borderRadius: '24px',
+        borderRadius: '12px',
+        border: 1,
+        borderColor: 'divider',
+        bgcolor: 'background.paper',
         p: { xs: 2.25, sm: 2.75 },
-        color: '#ffffff',
-        backgroundImage: GRADIENT,
-        boxShadow: '0 18px 36px -20px rgba(190, 24, 93, 0.6)',
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'space-between',
         gap: 2,
-        // two soft light discs, decoration only
-        '&::before, &::after': { content: '""', position: 'absolute', borderRadius: '50%', bgcolor: 'rgba(255,255,255,0.06)', pointerEvents: 'none' }, // faint enough that white text stays ≥ 4.5:1
-        '&::before': { width: 260, height: 260, right: -90, top: -120 },
-        '&::after': { width: 200, height: 200, right: 20, bottom: -140 },
       }}
     >
-      <Stack direction="row" sx={{ justifyContent: 'space-between', fontSize: '0.8125rem', position: 'relative' }}>
+      <Stack direction="row" sx={{ justifyContent: 'space-between', fontSize: '0.8125rem', color: 'text.secondary' }}>
         <span id={titleId}>{t('wallet.title')}</span>
         <span>{t('wallet.count', { count: active.length })}</span>
       </Stack>
-      <Box sx={{ position: 'relative', containerType: 'inline-size' }}>
+      <Box sx={{ containerType: 'inline-size' }}>
         <Typography
           component="p"
-          sx={{ ...moneySx, whiteSpace: 'nowrap', fontSize: { xs: `min(2rem, ${fit})`, sm: `min(2.375rem, ${fit})` }, fontWeight: 400, lineHeight: 1.1 }}
+          sx={{ ...moneySx, fontSize: { xs: `min(1.75rem, ${fit})`, sm: `min(2rem, ${fit})` }, fontWeight: 500, lineHeight: 1.15 }}
         >
           {total}
         </Typography>
-        <Typography noWrap sx={{ fontSize: '0.8125rem', mt: 0.5 }}>
+        <Typography noWrap sx={{ fontSize: '0.8125rem', mt: 0.5, color: 'text.secondary' }}>
           {active.map((wallet) => wallet.name).join(' · ')}
         </Typography>
       </Box>
       {/* Each half keeps its words together; on a narrow card "chi" moves down with its amount, never alone. */}
-      <Stack direction="row" sx={{ justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 2, fontSize: '0.8125rem', position: 'relative', whiteSpace: 'nowrap', ...moneySx }}>
+      <Stack direction="row" sx={{ justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 2, fontSize: '0.8125rem', color: 'text.secondary', ...moneySx }}>
         <span>
           {t('wallet.month')} +{formatMoney(summary.income, language)} {t('wallet.in')}
         </span>
@@ -190,7 +175,7 @@ function SummaryCards({ summary }: { summary: MonthSummary }) {
     // One column on phones: in a 2×2 grid a card leaves about 100 px for a 10-digit amount (BUG-021).
     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2, height: '100%' }}>
       <Figure label={t('cards.income')} amount={summary.income} color="income" />
-      <Figure label={t('cards.expense')} amount={summary.expense} color="spend" />
+      <Figure label={t('cards.expense')} amount={summary.expense} />
       <Figure label={t('cards.net')} amount={summary.net} color={summary.net < 0 ? 'error.main' : undefined} />
       <Figure label={t('cards.budgetLeft')} amount={left} color={left !== null && left < 0 ? 'error.main' : undefined}>
         {budget ? (
@@ -275,7 +260,7 @@ function Figure({ label, amount, color, children }: FigureProps) {
         {label}
       </Typography>
       {amount !== null && (
-        <Typography component="p" sx={{ fontSize: { xs: '1.125rem', sm: '1.375rem' }, fontWeight: 400, lineHeight: 1.35, mt: 0.5, color }}>
+        <Typography component="p" sx={{ fontSize: { xs: '1.125rem', sm: '1.375rem' }, fontWeight: 500, lineHeight: 1.35, mt: 0.5, color }}>
           <MoneyText amount={amount} />
         </Typography>
       )}
@@ -327,9 +312,8 @@ function LatestTransactions({ transactions, wallets }: { transactions?: Transact
                   py: 1.25,
                   border: 1,
                   borderColor: 'divider',
-                  borderRadius: '16px',
-                  transition: 'background-color 140ms',
-                  '&:hover': { bgcolor: 'panel2' },
+                  borderRadius: '8px',
+                  '&:hover': { bgcolor: 'sunken' },
                 }}
               >
                 <Box aria-hidden sx={{ width: 40, height: 40, borderRadius: '50%', display: 'grid', placeItems: 'center', bgcolor: alpha(tint, 0.14), color: tint }}>
@@ -344,7 +328,7 @@ function LatestTransactions({ transactions, wallets }: { transactions?: Transact
                   </Typography>
                 </Box>
                 <Box sx={{ textAlign: 'right' }}>
-                  <Box component="span" sx={{ ...moneySx, display: 'block', fontWeight: 500, fontSize: '0.875rem', whiteSpace: 'nowrap', color: income ? 'income' : 'text.primary' }}>
+                  <Box component="span" sx={{ ...moneySx, display: 'block', fontWeight: 500, fontSize: '0.875rem', color: income ? 'income' : 'text.primary' }}>
                     {signedMoney(transaction.type, transaction.amount, language)}
                   </Box>
                   <Box component="span" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>

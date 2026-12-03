@@ -1,5 +1,5 @@
 {
-  "appName": "Sổ chi tiêu",
+  "appName": "Finance Copilot",
   "loading": "Đang tải…",
   "skipToContent": "Bỏ qua tới nội dung chính",
   "close": "Đóng",
@@ -24,7 +24,10 @@
     "adminPrompts": "Prompt",
     "adminSkills": "Kỹ năng & công cụ",
     "more": "Thêm",
-    "moreTitle": "Các mục khác"
+    "moreTitle": "Các mục khác",
+    "botShort": "Hộp thư",
+    "pending_one": "{{count}} bản nháp đang chờ",
+    "pending_other": "{{count}} bản nháp đang chờ"
   },
   "theme": {
     "toDark": "Chuyển sang giao diện tối",
@@ -49,5 +52,13 @@
   "month": {
     "previous": "Tháng trước",
     "next": "Tháng sau"
+  },
+  "budgetBar": {
+    "ok": "Đã dùng {{percent}}% hạn mức: {{spent}} trên {{limit}}",
+    "warn": "Đã dùng {{percent}}% hạn mức, sắp hết: {{spent}} trên {{limit}}",
+    "over": "Đã dùng {{percent}}% hạn mức, vượt {{over}}: {{spent}} trên {{limit}}",
+    "pace": "Vạch đánh dấu mức chi dự kiến đến hôm nay: ngày {{day}} trên {{days}} ngày của tháng, khoảng {{amount}}",
+    "used": "Đã dùng {{percent}}%",
+    "paceLabel": "Dự kiến đến hôm nay"
   }
 }

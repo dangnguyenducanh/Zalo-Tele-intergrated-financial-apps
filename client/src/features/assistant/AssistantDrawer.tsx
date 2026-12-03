@@ -12,8 +12,8 @@ import { useChatMutation, useClearThreadMutation, useGetThreadQuery, type Fact, 
 import ActionCard, { DeleteUndo } from './ActionCard';
 import CaptureCard from './CaptureCard';
 
-// The "Hỏi Sổ chi tiêu" drawer (docs/05 §5.10.1, docs/02 §2.11.5). It is mounted once in AppLayout and opened by the Dashboard button
-// or the QuickAdd question chip. Express is the only API it talks to; the answers, facts, sources and follow-ups are written by the
+// The "Hỏi Copilot" drawer (docs/05 §5.10.1, docs/02 §2.11.5). It is mounted once in AppLayout and opened by the "Hỏi Copilot" entry of the shell
+// (the drawer foot, the phone top bar, the "/" key) or the QuickAdd question chip. Express is the only API it talks to; the answers, facts, sources and follow-ups are written by the
 // server in the user's language, so the client formats nothing inside an answer.
 export default function AssistantDrawer() {
   const dispatch = useAppDispatch();
@@ -191,7 +191,7 @@ function Panel({ titleId, inputRef }: { titleId: string; inputRef: RefObject<HTM
 
       {modelOff && (
         // A quiet line, not an error: questions are still sent and answered from templates. When this user's own switch is the reason, a link to it.
-        <Typography variant="caption" component="p" sx={{ m: 0, px: 2, py: 0.75, color: 'text.secondary', bgcolor: 'panel2', borderBottom: 1, borderColor: 'divider' }}>
+        <Typography variant="caption" component="p" sx={{ m: 0, px: 2, py: 0.75, color: 'text.secondary', bgcolor: 'sunken', borderBottom: 1, borderColor: 'divider' }}>
           {user?.assistantOn === false ? (
             <>
               {t('modelOff.user')}{' '}
@@ -299,13 +299,13 @@ function Panel({ titleId, inputRef }: { titleId: string; inputRef: RefObject<HTM
   );
 }
 
-const bubbleSx = { p: 1.5, maxWidth: '100%', bgcolor: 'panel2', borderRadius: '16px', overflowWrap: 'anywhere' } as const;
+const bubbleSx = { p: 1.5, maxWidth: '100%', bgcolor: 'sunken', borderRadius: '12px', overflowWrap: 'anywhere' } as const;
 // No spinner animation for people who asked for less motion; the text beside it says the answer is on its way.
 const calmSx = { '@media (prefers-reduced-motion: reduce)': { animation: 'none', '& .MuiCircularProgress-circle': { animation: 'none' } } } as const;
 
 function UserBubble({ text }: { text: string }) {
   return (
-    <Box sx={{ alignSelf: 'flex-end', maxWidth: '85%', px: 1.5, py: 1, borderRadius: '16px', bgcolor: 'primary.main', color: 'primary.contrastText', whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
+    <Box sx={{ alignSelf: 'flex-end', maxWidth: '85%', px: 1.5, py: 1, borderRadius: '12px', bgcolor: 'primary.main', color: 'primary.contrastText', whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
       {text}
     </Box>
   );
@@ -344,7 +344,7 @@ function Answer({ turn, active, onAsk, onDeleted }: { turn: ThreadTurn; active: 
   return (
     <Paper variant="outlined" sx={bubbleSx}>
       <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
-        <Box component="span" sx={{ px: 1, border: 1, borderColor: 'divider', borderRadius: 999, fontSize: '0.6875rem', fontWeight: 600, color: ai ? 'primary.main' : 'text.secondary' }}>
+        <Box component="span" sx={{ px: 1, border: 1, borderColor: 'divider', borderRadius: '6px', fontSize: '0.6875rem', fontWeight: 600, color: ai ? 'primary.main' : 'text.secondary' }}>
           {ai ? t(turn.model === 'haiku' ? 'badge.haiku' : 'badge.ai') : t('badge.template')}
         </Box>
         {ai && <Box component="span" sx={visuallyHidden}>{t(turn.model === 'haiku' ? 'badge.haikuDescription' : 'badge.aiDescription')}</Box>}
