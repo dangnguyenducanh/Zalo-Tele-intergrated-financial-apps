@@ -77,3 +77,24 @@ test('TC-F19-09 fit puts the figure in a block that measures its own width, so a
   expect(box).toHaveAttribute('data-fit', 'true');
   expect(text.getAttribute('style') ?? '').toMatch(/--money-fit: ?\d+(\.\d+)?cqi/); // 160 / 20 characters of the width, up to the size of the text around it
 });
+
+test('TC-F19-09 fit also works in a flex row: the block takes the room the other items leave and may shrink to 0, instead of collapsing to no width', () => {
+  const store = makeStore();
+  render(
+    <Provider store={store}>
+      <ThemeProvider theme={getTheme('light')}>
+        <div data-testid="row" style={{ display: 'flex', justifyContent: 'space-between', gap: 8, textAlign: 'right' }}>
+          <span>Số dư</span>
+          <MoneyText amount={-9_999_999_999_999} fit />
+        </div>
+      </ThemeProvider>
+    </Provider>,
+  );
+  const box = screen.getByText(`−9.999.999.999.999${NB}₫`).parentElement!;
+  expect(box.parentElement).toBe(screen.getByTestId('row'));
+  const style = getComputedStyle(box);
+  expect(style.display).toBe('block');
+  expect(style.containerType).toBe('inline-size'); // it still measures its own width ...
+  expect(style.flex).toBe('1 1 auto'); // ... which a flex row gives it by growing it, since a contained box has no width of its own
+  expect(style.minWidth).toBe('0px'); // and the figure may be wider than the room, so it shrinks instead of pushing the row out
+});

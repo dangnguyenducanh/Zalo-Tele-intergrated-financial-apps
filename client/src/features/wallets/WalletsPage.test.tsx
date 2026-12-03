@@ -176,6 +176,23 @@ test('TC-F2-11 a negative opening balance is marked at the field unless the type
   expect(sent).toEqual([{ method: 'POST', body: { name: 'Di net', type: 'credit', initialBalance: -999000, aliases: [] } }]);
 });
 
+test('TC-F19-08 the figure the screen shows for a negative balance, with its true minus, is accepted in a credit wallet opening balance', async () => {
+  const user = userEvent.setup();
+  renderApp('/wallets');
+
+  await user.click(await screen.findByRole('button', { name: 'Thêm ví' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Thêm ví' });
+  await user.type(within(dialog).getByRole('textbox', { name: 'Tên ví' }), 'Thẻ mới');
+  await user.click(within(dialog).getByRole('radio', { name: 'Thẻ tín dụng' }));
+  const balance = within(dialog).getByRole('textbox', { name: 'Số dư ban đầu (₫)' });
+  await user.click(balance);
+  await user.paste('−5.000.000'); // U+2212, as the wallet card writes it
+  await user.click(within(dialog).getByRole('button', { name: 'Lưu' }));
+
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(sent).toEqual([{ method: 'POST', body: { name: 'Thẻ mới', type: 'credit', initialBalance: -5000000, aliases: [] } }]);
+});
+
 test('TC-F2-11 a wallet saved below zero before the rule can still be renamed; a new negative value or type is still marked (BUG-038)', async () => {
   wallets.push(
     wallet({ id: 'w3', name: 'Di net', type: 'ewallet', initialBalance: -999000, balance: -999000 }),

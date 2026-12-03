@@ -18,6 +18,10 @@ type Props = {
 //   <MoneyText amount={15000000} type="income" />          +15.000.000 ₫ in the income colour
 //   <MoneyText amount={212000} type="expense" draft />     −212.000 ₫ in ink3
 //   <MoneyText amount={balance} fit />                     never wider than the block it sits in
+//
+// `fit` measures the width of its parent (a container query), so the parent must give it one: a block does, and so does a flex row, where the
+// block takes the room the other items leave (flex: 1 1 auto, min-width: 0) and the row's text-align puts the figure at its start or end. The
+// block has no width of its own, so never put it in a shrink-to-fit parent (an inline-flex, a float, an auto table column).
 export default function MoneyText({ amount, type, draft = false, fit = false }: Props) {
   const language = useAppSelector((s) => s.ui.language);
   // With a type the amount is positive and the type gives the sign; without one formatMoney writes the minus of a negative.
@@ -35,7 +39,7 @@ export default function MoneyText({ amount, type, draft = false, fit = false }: 
   );
   // The block that measures the width the figure may use; cqi is a share of its width.
   return fit ? (
-    <Box component="span" data-fit="true" sx={{ display: 'block', containerType: 'inline-size' }}>
+    <Box component="span" data-fit="true" sx={{ display: 'block', containerType: 'inline-size', flex: '1 1 auto', minWidth: 0 }}>
       {figure}
     </Box>
   ) : (

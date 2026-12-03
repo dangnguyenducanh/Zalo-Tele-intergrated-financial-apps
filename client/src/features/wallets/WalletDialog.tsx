@@ -26,9 +26,10 @@ import { useCreateWalletMutation, useUpdateWalletMutation, type Wallet, type Wal
 
 const WALLET_TYPES: WalletType[] = ['cash', 'bank', 'ewallet', 'credit'];
 
-// "200.000", "200,000" or "-1 500 000" → whole VND; null when it is not a whole number.
+// "200.000", "200,000" or "-1 500 000" → whole VND; null when it is not a whole number. The screen writes a negative with a true minus
+// ("−5.000.000", U+2212, the same sign formatMoney prints), so a figure copied from it is read as the hyphen it stands for.
 function parseVnd(text: string): number | null {
-  const digits = text.replace(/[\s.,]/g, '');
+  const digits = text.replace(/\u2212/g, '-').replace(/[\s.,]/g, '');
   if (digits === '') return 0;
   return /^-?\d+$/.test(digits) ? Number(digits) : null;
 }
