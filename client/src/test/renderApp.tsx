@@ -1,5 +1,7 @@
-import { render } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, type RouteObject } from 'react-router';
+import { expect } from 'vitest';
 import App from '@/App';
 import { makeStore } from '@/app/store';
 import { routes } from '@/router';
@@ -24,4 +26,19 @@ export function renderApp(path = '/', routeTable: RouteObject[] = routes) {
   const store = makeStore();
   const router = createMemoryRouter(routeTable, { initialEntries: [path] });
   return { store, router, ...render(<App store={store} router={router} />) };
+}
+
+// jsdom has no media queries, so the app shows its phone shell, where the account, the theme and the language buttons sit in the "Thêm" (More)
+// sheet, not in the top bar. This opens the sheet and returns it.
+export async function openMore(user = userEvent.setup()) {
+  await user.click(await screen.findByRole('button', { name: /^(Thêm|More)$/ }));
+  return screen.findByRole('dialog', { name: /^(Các mục khác|More pages)$/ });
+}
+
+// Presses the language button of the "Thêm" sheet, then closes the sheet: an open modal hides the page behind it from role queries.
+export async function switchLanguage(user = userEvent.setup()) {
+  const sheet = await openMore(user);
+  await user.click(within(sheet).getByRole('button', { name: /^(EN|VI) – / }));
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: /^(Các mục khác|More pages)$/ })).not.toBeInTheDocument());
 }

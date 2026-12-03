@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { beforeEach, expect, test } from 'vitest';
 import i18n from '@/i18n';
 import { fake, LAN, PASSWORD, resetFake, server } from '@/test/fakeApi';
-import { renderApp } from '@/test/renderApp';
+import { openMore, renderApp } from '@/test/renderApp';
 import { describeDevice } from './device';
 import type { Session } from './settingsApi';
 
@@ -154,9 +154,8 @@ test('TC-F1-18 profile: the name is checked, then name and default wallet are sa
   expect(await screen.findByText('Đã lưu hồ sơ')).toBeInTheDocument();
   expect(fake.patches).toEqual([{ name: 'Lan Anh', defaultWalletId: 'w2' }]);
 
-  // AuthContext got the saved user, so the app bar shows the new name without logging in again.
-  await user.click(screen.getByRole('button', { name: 'Tài khoản' }));
-  expect(within(await screen.findByRole('menu')).getByText('Lan Anh')).toBeInTheDocument();
+  // AuthContext got the saved user, so the shell shows the new name without logging in again (the phone shell: in the "Thêm" sheet).
+  expect(within(await openMore(user)).getByText('Lan Anh')).toBeInTheDocument();
 });
 
 test('TC-F1-18 password: fields are checked, a wrong current password is shown on its field, success clears the form and the device list', async () => {
@@ -215,13 +214,15 @@ test('TC-F12-01 settings: Dark applies only on Save, then at once, in localStora
   await user.click(within(form).getByRole('button', { name: 'Lưu tuỳ chọn' }));
   expect(store.getState().ui.themeMode).toBe('dark');
   expect(localStorage.getItem('themeMode')).toBe('dark');
-  expect(screen.getByRole('button', { name: 'Chuyển sang giao diện sáng' })).toBeInTheDocument();
   await waitFor(() => expect(fake.patches).toEqual([{ language: 'vi', theme: 'dark' }]));
   expect(await screen.findByText('Đã lưu tuỳ chọn')).toBeInTheDocument();
 
-  // The app bar toggle changes the same setting, and the radios follow it.
+  // The shell's theme toggle (the phone shell: in the "Thêm" sheet) shows the saved choice and changes the same setting.
+  await openMore(user);
   await user.click(screen.getByRole('button', { name: 'Chuyển sang giao diện sáng' }));
-  expect(within(themes).getByRole('radio', { name: 'Theo hệ thống' })).toBeChecked();
+  expect(store.getState().ui.themeMode).toBe('system');
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(within(themes).getByRole('radio', { name: 'Theo hệ thống' })).toBeChecked()); // the radios follow it
 });
 
 test('TC-F12-02 settings: English translates the page on Save and saves the language to the profile', async () => {

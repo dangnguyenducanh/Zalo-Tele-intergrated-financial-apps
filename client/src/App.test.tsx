@@ -6,7 +6,7 @@ import AdminRoute from '@/auth/AdminRoute';
 import ProtectedRoute from '@/auth/ProtectedRoute';
 import { authRoutes } from '@/features/auth/routes';
 import { fake, LAN, PASSWORD, resetFake, server } from '@/test/fakeApi';
-import { renderApp } from '@/test/renderApp';
+import { openMore, renderApp, switchLanguage } from '@/test/renderApp';
 
 // A route table with one protected page and one admin page, to test the guards on their own.
 const guardedRoutes = [
@@ -51,8 +51,7 @@ test('TC-F1-08 without a session the app shows /login; logging in opens the app,
   expect(await screen.findByRole('heading', { level: 1, name: 'Xin chào, Lan' })).toBeInTheDocument();
   expect(router.state.location.pathname).toBe('/');
 
-  await user.click(screen.getByRole('button', { name: 'Tài khoản' }));
-  await user.click(await screen.findByRole('menuitem', { name: 'Đăng xuất' }));
+  await user.click(within(await openMore(user)).getByRole('button', { name: 'Đăng xuất' })); // jsdom shows the phone shell: log out is in the "Thêm" sheet
   expect(await screen.findByRole('heading', { level: 1, name: 'Đăng nhập' })).toBeInTheDocument();
   expect(fake.loggedIn).toBe(false); // the server session was revoked too
 });
@@ -72,8 +71,7 @@ test('TC-F1-25 after a logout the next user to log in starts at /, not on the pr
   const user = userEvent.setup();
   resetFake(LAN, true);
   const { router } = renderApp('/transactions?walletId=w1');
-  await user.click(await screen.findByRole('button', { name: 'Tài khoản' }));
-  await user.click(await screen.findByRole('menuitem', { name: 'Đăng xuất' }));
+  await user.click(within(await openMore(user)).getByRole('button', { name: 'Đăng xuất' }));
   expect(await screen.findByRole('heading', { level: 1, name: 'Đăng nhập' })).toBeInTheDocument();
 
   resetFake({ ...LAN, id: 'u2', name: 'Minh', email: 'minh@example.com' });
@@ -118,6 +116,7 @@ test('TC-F12-01 the theme toggle switches to dark, remembers it in localStorage 
   resetFake(LAN, true);
   renderApp('/');
 
+  await openMore(user); // the theme button is in the phone shell's "Thêm" sheet
   await user.click(await screen.findByRole('button', { name: 'Chuyển sang giao diện tối' }));
 
   expect(screen.getByRole('button', { name: 'Chuyển sang giao diện sáng' })).toBeInTheDocument();
@@ -134,6 +133,7 @@ test('TC-F12-01 the theme saved in the profile is applied after login (follows t
   resetFake({ ...LAN, theme: 'dark' }, true);
   renderApp('/');
 
+  await openMore();
   expect(await screen.findByRole('button', { name: 'Chuyển sang giao diện sáng' })).toBeInTheDocument();
   expect(localStorage.getItem('themeMode')).toBe('dark');
 });
@@ -143,7 +143,7 @@ test('TC-F12-02 switching to English translates the UI, sets <html lang> and sav
   resetFake(LAN, true);
   renderApp('/');
 
-  await user.click(await screen.findByRole('button', { name: /Đổi ngôn ngữ sang English/ }));
+  await switchLanguage(user);
 
   expect(await screen.findByRole('heading', { level: 1, name: 'Hello, Lan' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Dashboard' })).toBeInTheDocument();
@@ -164,6 +164,7 @@ test('TC-F12-01 a theme change survives the token refresh it triggers (the refre
   const user = userEvent.setup();
   resetFake(LAN, true);
   renderApp('/');
+  await openMore(user);
   const toDark = await screen.findByRole('button', { name: 'Chuyển sang giao diện tối' });
   expireFirstPatch();
 
@@ -178,10 +179,9 @@ test('TC-F12-02 a language change survives the token refresh it triggers', async
   const user = userEvent.setup();
   resetFake(LAN, true);
   renderApp('/');
-  const switchToEnglish = await screen.findByRole('button', { name: /Đổi ngôn ngữ sang English/ });
   expireFirstPatch();
 
-  await user.click(switchToEnglish);
+  await switchLanguage(user);
 
   await waitFor(() => expect(fake.patches).toEqual([{ language: 'en' }]));
   expect(screen.getByRole('heading', { level: 1, name: 'Hello, Lan' })).toBeInTheDocument();
@@ -194,6 +194,7 @@ test('TC-NF-03 the language button is named starting with its visible text, in b
   resetFake(LAN, true);
   renderApp('/');
 
+  await openMore(user);
   const toEnglish = await screen.findByRole('button', { name: 'EN – Đổi ngôn ngữ sang English' });
   expect(toEnglish).toHaveTextContent(/^EN$/);
   await user.click(toEnglish);
@@ -209,12 +210,14 @@ test('TC-F12-07 when saving a theme to the profile fails, the warning says it la
   resetFake(LAN, true);
   const first = renderApp('/');
 
+  await openMore(user);
   await user.click(await screen.findByRole('button', { name: 'Chuyển sang giao diện tối' }));
   expect(await screen.findByText('Không lưu được lựa chọn vào tài khoản. Lựa chọn chỉ có hiệu lực đến khi tải lại trang – vui lòng thử lại.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Chuyển sang giao diện sáng' })).toBeInTheDocument();
 
   first.unmount(); // "reload": the saved profile (theme: system) is applied again
   renderApp('/');
+  await openMore();
   expect(await screen.findByRole('button', { name: 'Chuyển sang giao diện tối' })).toBeInTheDocument();
 });
 

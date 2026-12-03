@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
-import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import { setSession } from './auth/session';
 import i18n from './i18n';
 import { resetFake, server } from './test/fakeApi';
@@ -21,5 +21,6 @@ beforeEach(async () => {
 // Vitest globals are off, so React Testing Library cannot register its own cleanup.
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals(); // stubDesktop() (src/test/viewport.ts) replaces matchMedia for one test only
   server.resetHandlers();
 });

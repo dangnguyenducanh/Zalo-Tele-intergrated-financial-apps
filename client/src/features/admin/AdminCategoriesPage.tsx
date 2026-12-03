@@ -4,6 +4,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppDispatch } from '@/app/hooks';
 import { showSnackbar } from '@/app/uiSlice';
+import PageTitle from '@/components/PageTitle';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { errorMessage } from '@/i18n/errors';
 import { errorCodeOf, useDeleteTemplateMutation, useGetTemplatesQuery, type CategoryTemplate, type CategoryType } from './adminApi';
@@ -39,9 +40,7 @@ export default function AdminCategoriesPage() {
   return (
     <>
       <title>{`${t('categories.title')} · ${t('common:appName')}`}</title>
-      <Typography variant="h4" component="h1" gutterBottom>
-        {t('categories.title')}
-      </Typography>
+      <PageTitle>{t('categories.title')}</PageTitle>
       <Typography sx={{ color: 'text.secondary', mb: 2 }}>{t('categories.intro')}</Typography>
 
       <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 1 }}>

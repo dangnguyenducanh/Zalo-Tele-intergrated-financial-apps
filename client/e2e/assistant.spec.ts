@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addTransaction, createAccount, drawerSettled, logIn, noHorizontalScroll, type Account } from './helpers';
 
-// The "Hỏi Sổ chi tiêu" drawer in a real browser against the real API (docs/07 §7.9.5 *drawer E2E*). The E2E API server answers the
+// The "Hỏi Copilot" drawer in a real browser against the real API (docs/07 §7.9.5 *drawer E2E*). The E2E API server answers the
 // agent service with canned texts and writes its agentTurns rows like the real agent (server/test/helpers/bot-api-stub.js): these
 // specs prove the screens and the real Express code, not the numbers. A spec switches the stub to a 503 by writing a word to a file.
 test.use({ locale: 'vi-VN', reducedMotion: 'reduce' });
@@ -22,7 +22,7 @@ const setAgent = (account: Account, mode: 'down' | 'busy' | 'ok') => {
 test.afterEach(() => switched.splice(0).forEach((account) => setAgent(account, 'ok'))); // a failed spec must not leave its account's agent down
 
 const QUESTION = 'tháng 10 thu bao nhiêu';
-const CHIP = 'Đây là câu hỏi · Hỏi Sổ chi tiêu ›';
+const CHIP = 'Đây là câu hỏi · Hỏi Copilot ›';
 const ANSWER = 'Tháng 10 bạn thu 15.000.000 ₫.';
 const DOWN = 'Trợ lý đang bận bảo trì, thử lại sau';
 
@@ -31,7 +31,7 @@ async function countSaved(request: APIRequestContext, account: Account) {
   return ((await (await request.get('/api/transactions', { headers: account.headers })).json()) as { total: number }).total;
 }
 
-const drawer = (page: Page) => page.getByRole('dialog', { name: 'Hỏi Sổ chi tiêu' });
+const drawer = (page: Page) => page.getByRole('dialog', { name: 'Hỏi Copilot' });
 const askBox = (dialog: Locator) => dialog.getByRole('textbox', { name: 'Câu hỏi của bạn' });
 // Text of the thread. The visually hidden live region repeats each answer and error once, so a plain search of the dialog finds it twice.
 const said = (dialog: Locator, text: string, exact = true) => dialog.getByRole('log').getByText(text, { exact });
@@ -122,7 +122,7 @@ test('TC-F14-117 ask-back in the drawer: options are buttons with their full lab
   await page.setViewportSize({ width: 375, height: 812 });
   await logIn(page, account.email);
 
-  const opener = page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' });
+  const opener = page.getByRole('button', { name: 'Hỏi Copilot' });
   await expect(opener).toHaveText('', { useInnerText: true }); // icon only on a phone: the name is its aria-label
   await page.screenshot({ path: testInfo.outputPath('dashboard-button-375.png'), clip: { x: 0, y: 0, width: 375, height: 200 }, animations: 'disabled' });
   await opener.click();
@@ -167,8 +167,8 @@ test('TC-F14-117 ask-back in the drawer: options are buttons with their full lab
 test('TC-F14-118 the thread reloads, Xoá hides it and keeps the count, and the count is the server\'s', async ({ page, request }, testInfo) => {
   const account = await createAccount(request);
   await logIn(page, account.email);
-  const opener = page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' });
-  await expect(opener).toHaveText('Hỏi Sổ chi tiêu', { useInnerText: true }); // the text shows from sm up
+  const opener = page.getByRole('button', { name: 'Hỏi Copilot' });
+  await expect(opener).toHaveText(/^Hỏi Copilot\s*\/$/, { useInnerText: true }); // the sidebar button: its name and the / key hint
   await page.screenshot({ path: testInfo.outputPath('dashboard-button-1280.png'), clip: { x: 232, y: 64, width: 1048, height: 120 }, animations: 'disabled' });
   await opener.click();
   let dialog = drawer(page);
@@ -246,7 +246,7 @@ test('TC-F14-119 with the agent service stopped the app still works: the bubble 
   // Back up: a question is answered again, no redeploy and no reload of the server.
   setAgent(account, 'ok');
   await page.goto('/');
-  await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).click();
+  await page.getByRole('button', { name: 'Hỏi Copilot' }).click();
   await ask(drawer(page), 'số dư các ví');
   await expect(said(drawer(page), 'Mình trả lời được các câu hỏi về thu chi của bạn, ví dụ:', false)).toBeVisible();
 });
@@ -275,7 +275,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await addTransaction(request, account, 45_000, 'Ăn uống', 'phở bò');
     await logIn(page, account.email);
-    await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).click();
+    await page.getByRole('button', { name: 'Hỏi Copilot' }).click();
     const dialog = drawer(page);
     await drawerSettled(dialog); // the card is measured at 375 px: not while the drawer is still sliding in (BUG-047)
     const budgetsSet = async () => ((await (await request.get('/api/budgets', { headers: account.headers })).json()) as unknown[]).length;
@@ -321,16 +321,16 @@ for (const scheme of ['light', 'dark'] as const) {
 test('TC-F17-23 a Vietnamese app asks an English question: the thread shows the English answer, facts, sources and chips while the app\'s own text stays Vietnamese, and a reload keeps the thread', async ({ page, request }) => {
   const account = await createAccount(request);
   await logIn(page, account.email);
-  await page.getByRole('button', { name: /Hỏi Sổ chi tiêu/ }).first().click();
+  await page.getByRole('button', { name: /Hỏi Copilot/ }).first().click();
   const dialog = drawer(page);
   await ask(dialog, 'how much did I spend on food this month?');
   await expect(said(dialog, 'You spent ₫45,000 on food this month.')).toBeVisible();
   await expect(said(dialog, 'Source: Confirmed transactions this month')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'And last month?' })).toBeVisible(); // the chip is the answer's language
-  await expect(dialog.getByRole('heading', { name: 'Hỏi Sổ chi tiêu' })).toBeVisible(); // the app's own text is the user's setting
+  await expect(dialog.getByRole('heading', { name: 'Hỏi Copilot' })).toBeVisible(); // the app's own text is the user's setting
   await expect(askBox(dialog)).toBeVisible();
   await page.reload();
-  await page.getByRole('button', { name: /Hỏi Sổ chi tiêu/ }).first().click();
+  await page.getByRole('button', { name: /Hỏi Copilot/ }).first().click();
   await expect(said(drawer(page), 'You spent ₫45,000 on food this month.')).toBeVisible();
   expect(await violations(page)).toEqual([]);
 });
@@ -340,7 +340,7 @@ for (const [width, height] of [[1280, 800], [375, 812]] as const) {
     const account = await createAccount(request);
     await page.setViewportSize({ width, height });
     await logIn(page, account.email);
-    await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).first().click();
+    await page.getByRole('button', { name: 'Hỏi Copilot' }).first().click();
     const dialog = drawer(page);
     await expect(askBox(dialog)).toBeVisible();
     await expect(dialog.getByText('Câu trả lời do Claude (Anthropic) tạo ra.')).toBeVisible();
@@ -351,7 +351,7 @@ for (const [width, height] of [[1280, 800], [375, 812]] as const) {
     await expect(said(dialog, 'Claude Haiku 5.5 trả lời câu này.')).toBeVisible(); // the stub agent's model answer
     await expect(dialog.getByRole('log').getByText('AI · Haiku')).toBeVisible();
     await page.reload();
-    await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).first().click();
+    await page.getByRole('button', { name: 'Hỏi Copilot' }).first().click();
     await expect(drawer(page).getByRole('log').getByText('AI · Haiku')).toBeVisible();
     expect(await violations(page)).toEqual([]);
   });

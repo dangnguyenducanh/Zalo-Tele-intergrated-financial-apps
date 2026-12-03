@@ -9,7 +9,7 @@ import { LAN, resetFake, server } from '@/test/fakeApi';
 import { renderApp } from '@/test/renderApp';
 import type { Action, ActionResult, ChatInput, ChatAnswer, ThreadTurn } from './assistantApi';
 
-// The "Hỏi Sổ chi tiêu" drawer on the Dashboard, against an in-memory /api/assistant (MSW) with the docs/04 §4.4 shapes
+// The "Hỏi Copilot" drawer on the Dashboard, against an in-memory /api/assistant (MSW) with the docs/04 §4.4 shapes
 // (docs/07 §7.9.5 *drawer*, *drawer errors*, ask-back). The Dashboard's own requests answer with empty data.
 
 const THIS_MONTH = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).slice(0, 7);
@@ -133,9 +133,9 @@ const question = () => screen.getByRole('textbox', { name: 'Câu hỏi của b�
 async function openDrawer() {
   const user = userEvent.setup();
   renderApp('/');
-  const opener = await screen.findByRole('button', { name: 'Hỏi Sổ chi tiêu' });
+  const opener = await screen.findByRole('button', { name: 'Hỏi Copilot' });
   await user.click(opener);
-  const dialog = await screen.findByRole('dialog', { name: 'Hỏi Sổ chi tiêu' });
+  const dialog = await screen.findByRole('dialog', { name: 'Hỏi Copilot' });
   await within(dialog).findByRole('group', { name: 'Câu hỏi gợi ý' }); // the thread has loaded (empty)
   return { user, opener, dialog };
 }
@@ -143,7 +143,7 @@ async function openDrawer() {
 test('TC-F14-111 the drawer opens from the Dashboard button: titled, the input is focused, 4 starter chips, a starter sends its text with the month and a requestId', async () => {
   const { user, dialog } = await openDrawer();
 
-  expect(within(dialog).getByRole('heading', { name: 'Hỏi Sổ chi tiêu' })).toBeInTheDocument();
+  expect(within(dialog).getByRole('heading', { name: 'Hỏi Copilot' })).toBeInTheDocument();
   expect(question()).toHaveFocus();
   expect(question()).toHaveAttribute('placeholder', 'Hỏi về chi tiêu của bạn…');
   expect(question()).toHaveAccessibleDescription('Enter để gửi, Shift+Enter để xuống dòng.');
@@ -177,7 +177,7 @@ test('TC-F14-111 an answer shows its badge, its numbers behind a "Số liệu" b
   remaining = 28;
   renderApp('/');
   const user = userEvent.setup();
-  await user.click(await screen.findByRole('button', { name: 'Hỏi Sổ chi tiêu' }));
+  await user.click(await screen.findByRole('button', { name: 'Hỏi Copilot' }));
   const log = await screen.findByRole('log', { name: 'Cuộc trò chuyện' });
   await within(log).findByText('tóm tắt tuần này'); // the log is there before the thread has loaded
 
@@ -247,8 +247,8 @@ test('TC-F14-111 Xoá calls DELETE /assistant/thread, empties the drawer to its 
   remaining = 27;
   renderApp('/');
   const user = userEvent.setup();
-  await user.click(await screen.findByRole('button', { name: 'Hỏi Sổ chi tiêu' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Hỏi Sổ chi tiêu' });
+  await user.click(await screen.findByRole('button', { name: 'Hỏi Copilot' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Hỏi Copilot' });
   expect(await within(dialog).findByText('Trả lời cho "số dư các ví"')).toBeInTheDocument();
 
   await user.click(within(dialog).getByRole('button', { name: 'Xoá' }));
@@ -306,9 +306,9 @@ test('TC-F14-111 Esc closes the drawer and focus goes back to the button that op
   const { user, opener, dialog } = await (async () => {
     const user = userEvent.setup();
     renderApp('/');
-    const opener = await screen.findByRole('button', { name: 'Hỏi Sổ chi tiêu' });
+    const opener = await screen.findByRole('button', { name: 'Hỏi Copilot' });
     await user.click(opener);
-    return { user, opener, dialog: await screen.findByRole('dialog', { name: 'Hỏi Sổ chi tiêu' }) };
+    return { user, opener, dialog: await screen.findByRole('dialog', { name: 'Hỏi Copilot' }) };
   })();
   await within(dialog).findByText('Tổng số dư: 1.000.000 ₫');
   const live = within(dialog).getByRole('status'); // the one visually hidden polite live region
@@ -321,7 +321,7 @@ test('TC-F14-111 Esc closes the drawer and focus goes back to the button that op
   expect(screen.getByRole('log', { name: 'Cuộc trò chuyện' })).toHaveAttribute('aria-live', 'off'); // the live region speaks, so the list does not read it twice
 
   await user.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Hỏi Sổ chi tiêu' })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Hỏi Copilot' })).not.toBeInTheDocument());
   expect(opener).toHaveFocus();
 });
 
@@ -343,8 +343,8 @@ test('TC-F14-111 the drawer is in English for an English user: button, title, st
   remaining = 1;
   renderApp('/');
   const user = userEvent.setup();
-  await user.click(await screen.findByRole('button', { name: 'Ask Sổ chi tiêu' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Ask Sổ chi tiêu' });
+  await user.click(await screen.findByRole('button', { name: 'Ask Copilot' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Ask Copilot' });
   expect(await within(dialog).findByText('Total balance: 1,000,000 ₫')).toBeInTheDocument();
   expect(within(dialog).getByText('Template')).toBeInTheDocument();
   expect(within(dialog).getByText('Source: Wallets 25/11/2026')).toBeInTheDocument();
@@ -457,8 +457,8 @@ test('TC-F14-112 a thread that does not load says so with Thử lại, which loa
   );
   const user = userEvent.setup();
   renderApp('/');
-  await user.click(await screen.findByRole('button', { name: 'Hỏi Sổ chi tiêu' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Hỏi Sổ chi tiêu' });
+  await user.click(await screen.findByRole('button', { name: 'Hỏi Copilot' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Hỏi Copilot' });
   expect(await within(dialog).findByText('Không tải được các câu hỏi trước đó.')).toBeInTheDocument();
   expect(within(dialog).queryByText(/câu hỏi hôm nay/)).not.toBeInTheDocument(); // no made-up count
 
@@ -475,8 +475,8 @@ test('TC-F14-112 an answer still shows when the thread did not load, and a langu
   reply = (body) => (body.message === 'số dư các ví' ? answer() : failure(503, 'AGENT_UNAVAILABLE'));
   const user = userEvent.setup();
   renderApp('/');
-  await user.click(await screen.findByRole('button', { name: 'Hỏi Sổ chi tiêu' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Hỏi Sổ chi tiêu' });
+  await user.click(await screen.findByRole('button', { name: 'Hỏi Copilot' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Hỏi Copilot' });
   await user.type(await within(dialog).findByRole('textbox', { name: 'Câu hỏi của bạn' }), 'số dư các ví{Enter}');
   expect(await within(dialog).findByText('Tháng 11 bạn chi 2.150.000 ₫ cho ăn uống.')).toBeInTheDocument(); // the cache is started by the answer
   expect(within(dialog).getByText('Còn 29 câu hỏi hôm nay')).toBeInTheDocument();
@@ -493,8 +493,8 @@ test('TC-F14-112 the error bubbles are in English for an English user', async ()
   reply = () => failure(503, 'AGENT_UNAVAILABLE');
   const user = userEvent.setup();
   renderApp('/');
-  await user.click(await screen.findByRole('button', { name: 'Ask Sổ chi tiêu' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Ask Sổ chi tiêu' });
+  await user.click(await screen.findByRole('button', { name: 'Ask Copilot' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Ask Copilot' });
   await user.type(await within(dialog).findByRole('textbox', { name: 'Your question' }), 'wallet balances{Enter}');
   expect(await within(dialog).findByText('The assistant is under maintenance, please try again later')).toBeInTheDocument();
   expect(within(dialog).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
@@ -542,8 +542,8 @@ test('TC-F14-113 an ask-back that comes back with the reloaded thread shows its 
   thread = [oldAsk, newAsk];
   renderApp('/');
   const user = userEvent.setup();
-  await user.click(await screen.findByRole('button', { name: 'Hỏi Sổ chi tiêu' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Hỏi Sổ chi tiêu' });
+  await user.click(await screen.findByRole('button', { name: 'Hỏi Copilot' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Hỏi Copilot' });
 
   await user.click(await within(dialog).findByRole('button', { name: 'Ngân sách ăn uống' }));
   await waitFor(() => expect(chats.map((chat) => chat.message)).toEqual(['2']));
@@ -580,7 +580,7 @@ test('TC-F14-113 the ask-back buttons have English labels too and send their num
   thread = [turn('a1', 'spending', { text: 'Which one do you mean?\n1. Income and spending\n2. Spending by category', card: { kind: 'ask_back', options: [{ n: 1, label: 'Income and spending' }, { n: 2, label: 'Spending by category' }] } })];
   const user = userEvent.setup();
   renderApp('/');
-  await user.click(await screen.findByRole('button', { name: 'Ask Sổ chi tiêu' }));
+  await user.click(await screen.findByRole('button', { name: 'Ask Copilot' }));
   const choices = await screen.findByRole('group', { name: 'Pick one' });
   await user.click(within(choices).getByRole('button', { name: 'Income and spending' }));
   await waitFor(() => expect(chats.map((chat) => chat.message)).toEqual(['1']));
@@ -599,7 +599,7 @@ test('TC-F14-208 a budget tip answer has a link to the Budgets page and no butto
   expect(link).toHaveAttribute('href', '/budgets');
   expect(within(dialog).queryByRole('button', { name: /Đặt \d|Đồng ý/ })).not.toBeInTheDocument(); // one tap on a tip never writes (D24)
   await user.click(link);
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Hỏi Sổ chi tiêu' })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Hỏi Copilot' })).not.toBeInTheDocument());
   expect(await screen.findByRole('heading', { name: 'Ngân sách' })).toBeInTheDocument();
 });
 
@@ -608,8 +608,8 @@ test('TC-F14-208 the tip link is on a reloaded thread too (every tip, not only t
   thread = [tipTurn('a1'), tipTurn('a2', { card: { kind: 'ask_back', options: [{ n: 1, label: 'One' }] } }), tipTurn('a3')];
   const user = userEvent.setup();
   renderApp('/');
-  await user.click(await screen.findByRole('button', { name: 'Ask Sổ chi tiêu' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Ask Sổ chi tiêu' });
+  await user.click(await screen.findByRole('button', { name: 'Ask Copilot' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Ask Copilot' });
   expect(await within(dialog).findAllByRole('link', { name: 'Set a budget on the Budgets page' })).toHaveLength(2);
 });
 
@@ -650,7 +650,7 @@ test('TC-F14-229 the user\'s own "Trợ lý" off: a quiet line under the title s
   expect(within(dialog).getByText('Theo mẫu')).toBeInTheDocument();
 
   await user.click(link);
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Hỏi Sổ chi tiêu' })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Hỏi Copilot' })).not.toBeInTheDocument());
   expect(await screen.findByRole('heading', { level: 1, name: 'Cài đặt' })).toBeInTheDocument();
 });
 
@@ -667,7 +667,7 @@ test('TC-F14-229 no model-off line when ai.on is true, or when an older server d
   const first = await openDrawer();
   expect(first.dialog).not.toHaveTextContent(/Trợ lý AI đang/);
   await first.user.click(within(first.dialog).getByRole('button', { name: 'Đóng' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Hỏi Sổ chi tiêu' })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Hỏi Copilot' })).not.toBeInTheDocument());
   cleanup();
 
   aiOn = undefined;
@@ -681,16 +681,16 @@ test('TC-F14-229 the model-off lines in English', async () => {
   resetFake({ ...LAN, language: 'en', assistantOn: false }, true);
   const user = userEvent.setup();
   const first = renderApp('/');
-  await user.click(await screen.findByRole('button', { name: 'Ask Sổ chi tiêu' }));
-  let dialog = await screen.findByRole('dialog', { name: 'Ask Sổ chi tiêu' });
+  await user.click(await screen.findByRole('button', { name: 'Ask Copilot' }));
+  let dialog = await screen.findByRole('dialog', { name: 'Ask Copilot' });
   expect(await within(dialog).findByText(/The AI assistant is off: answers follow templates only/)).toBeInTheDocument();
   expect(within(dialog).getByRole('link', { name: 'Turn it on in Settings' })).toHaveAttribute('href', '/settings');
   first.unmount();
 
   resetFake({ ...LAN, language: 'en' }, true);
   renderApp('/');
-  await user.click(await screen.findByRole('button', { name: 'Ask Sổ chi tiêu' }));
-  dialog = await screen.findByRole('dialog', { name: 'Ask Sổ chi tiêu' });
+  await user.click(await screen.findByRole('button', { name: 'Ask Copilot' }));
+  dialog = await screen.findByRole('dialog', { name: 'Ask Copilot' });
   expect(await within(dialog).findByText('The AI assistant is off for now: answers follow templates only')).toBeInTheDocument();
   expect(within(dialog).queryByRole('link')).not.toBeInTheDocument();
 });
@@ -728,8 +728,8 @@ test('TC-F18-41 the drawer says under its title that the answers are made by Cla
   resetFake({ ...LAN, language: 'en' }, true);
   const user = userEvent.setup();
   renderApp('/');
-  await user.click(await screen.findByRole('button', { name: 'Ask Sổ chi tiêu' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Ask Sổ chi tiêu' });
+  await user.click(await screen.findByRole('button', { name: 'Ask Copilot' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Ask Copilot' });
   expect(await within(dialog).findByText('Answers are made by Claude (Anthropic).')).toBeInTheDocument();
 });
 
@@ -740,7 +740,7 @@ test('TC-F18-44 a model answer shows "AI · Haiku" with its description for a sc
     turn('t1', 'câu ba', { route: 'rules', model: null }),
   ];
   renderApp('/');
-  await userEvent.setup().click(await screen.findByRole('button', { name: 'Hỏi Sổ chi tiêu' }));
+  await userEvent.setup().click(await screen.findByRole('button', { name: 'Hỏi Copilot' }));
   const log = await screen.findByRole('log', { name: 'Cuộc trò chuyện' });
   await within(log).findByText('Trả lời cũ.');
   expect(within(log).getByText('AI · Haiku')).toBeInTheDocument();
@@ -886,8 +886,8 @@ test('TC-F14-269 a reloaded thread shows each card in its state: pending has the
   ];
   const user = userEvent.setup();
   renderApp('/');
-  await user.click(await screen.findByRole('button', { name: 'Hỏi Sổ chi tiêu' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Hỏi Sổ chi tiêu' });
+  await user.click(await screen.findByRole('button', { name: 'Hỏi Copilot' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Hỏi Copilot' });
   const groups = await within(dialog).findAllByRole('group', { name: 'Đề xuất của trợ lý' });
   expect(groups).toHaveLength(4);
   expect(within(groups[0]!).getByRole('button', { name: yesName(BUDGET_SUMMARY) })).toBeInTheDocument();
@@ -908,8 +908,8 @@ test('TC-F14-269 the card is in English for an English user: label, buttons with
   };
   const user = userEvent.setup();
   renderApp('/');
-  await user.click(await screen.findByRole('button', { name: 'Ask Sổ chi tiêu' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Ask Sổ chi tiêu' });
+  await user.click(await screen.findByRole('button', { name: 'Ask Copilot' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Ask Copilot' });
   await within(dialog).findByRole('group', { name: 'Suggested questions' });
   await user.type(screen.getByRole('textbox', { name: 'Your question' }), '? set the food budget to 600k{Enter}');
   const card = await within(dialog).findByRole('group', { name: "Assistant's suggestion" });

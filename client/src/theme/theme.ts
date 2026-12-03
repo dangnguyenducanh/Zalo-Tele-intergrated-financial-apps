@@ -1,182 +1,184 @@
-import { alpha, createTheme, useMediaQuery, type Theme } from '@mui/material';
+import { createTheme, useMediaQuery, type Theme } from '@mui/material';
 import { useAppSelector } from '@/app/hooks';
+import { TOKENS } from './tokens';
 
 export type ColorScheme = 'light' | 'dark';
 
+// The calm-notebook tokens (tokens.ts) that have no MUI palette slot of their own. The rest map onto MUI's:
+// canvas → background.default, surface → background.paper, ink → text.primary, ink2 → text.secondary, rule → divider,
+// accent → primary.main, accentHover → primary.dark, onAccent → primary.contrastText, danger → error.main, warn → warning.main.
 declare module '@mui/material/styles' {
   interface Palette {
-    sidebar: string; // the side drawer
-    panel2: string; // a soft step above a card: tiles, hover rows, chips
-    track: string; // empty part of a progress bar or chart
-    spend: string; // money going out (draft 3: pink)
-    income: string; // money coming in (draft 3: sky)
+    sidebar: string; // the side drawer and the bottom nav
+    sunken: string; // day rows, chips, hover rows
+    ink3: string; // labels, placeholders, drafts
+    border: string; // control outlines (3:1)
+    accentSoft: string; // the selected nav item, a notice
+    income: string; // money in
+    dangerSoft: string; // the error ring around a field
+    warnBar: string; // the fill of a bar at 80 % and over
+    warnSoft: string; // an estimate or a note that needs a look
+    track: string; // the empty part of a bar
   }
   interface PaletteOptions {
     sidebar?: string;
-    panel2?: string;
-    track?: string;
-    spend?: string;
+    sunken?: string;
+    ink3?: string;
+    border?: string;
+    accentSoft?: string;
     income?: string;
+    dangerSoft?: string;
+    warnBar?: string;
+    warnSoft?: string;
+    track?: string;
   }
 }
 
-// Self-hosted Be Vietnam Pro (main.tsx imports 300–600); its Vietnamese subset draws every diacritic.
+// Self-hosted Be Vietnam Pro (main.tsx imports 400, 500 and 600); its Vietnamese subset draws every diacritic.
 export const FONT_SANS = '"Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 export const FONT_MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
 
-// Draft 3 (T18): soft, rounded consumer-finance look. Inputs 12px, cards 20px, buttons and chips are pills.
-export const RADIUS = { control: 12, panel: 20, pill: 999 } as const;
+// Corners: 6 px chips, 8 px controls and buttons, 12 px panels.
+export const RADIUS = { chip: 6, control: 8, panel: 12 } as const;
 
-// The brand gradient, sky to pink. Deep enough that white text on it keeps 4.5:1 in both themes;
-// the pastel version is only used behind large text or as decoration.
-export const GRADIENT = 'linear-gradient(120deg, #0369a1 0%, #2563eb 50%, #be185d 100%)';
-export const GRADIENT_SOFT = 'linear-gradient(120deg, #38bdf8 0%, #f472b6 100%)';
+// The type scale, fixed: lead 28/36·500, title 22/28·600, section 15/22·600, body 14/20·400, small 13/18·400, label 12/16·500.
+// The line height is a ratio (36 / 28), not a length, so a size set beside a variant (a 26 px figure in a body paragraph) keeps its leading.
+const lead = { fontSize: '1.75rem', lineHeight: 36 / 28, fontWeight: 500, letterSpacing: '-0.015em' } as const;
+const title = { fontSize: '1.375rem', lineHeight: 28 / 22, fontWeight: 600, letterSpacing: '-0.01em' } as const;
+const section = { fontSize: '0.9375rem', lineHeight: 22 / 15, fontWeight: 600, letterSpacing: 0 } as const;
+const body = { fontSize: '0.875rem', lineHeight: 20 / 14, fontWeight: 400, letterSpacing: 0 } as const;
+const small = { fontSize: '0.8125rem', lineHeight: 18 / 13, fontWeight: 400, letterSpacing: 0 } as const;
+const label = { fontSize: '0.75rem', lineHeight: 16 / 12, fontWeight: 500, letterSpacing: 0 } as const;
 
-// Amounts use tabular digits, so columns of money line up.
-export const moneySx = { fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.01em' } as const;
+// Amounts use tabular figures, so columns of money line up, and never wrap (BUG-021).
+export const moneySx = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' } as const;
 
-// The round outlined icon buttons of the app bar.
-export const squareButtonSx = { width: 36, height: 36, borderRadius: '50%', border: 1, borderColor: (theme: Theme) => strongLine(theme), bgcolor: 'background.paper' } as const;
+// Motion: 160 ms ease-out-quart, for a change of state only (hover, press, selection). With prefers-reduced-motion
+// every transition and animation is instant (CssBaseline below).
+export const MOTION = { duration: 160, easing: 'cubic-bezier(0.25, 1, 0.5, 1)' } as const;
+const change = (theme: Theme, props: string[]) => theme.transitions.create(props, MOTION);
 
-// Motion tokens: quick to answer the pointer, a little slower to let go (design-taste-frontend motion.md).
-const EASE = 'cubic-bezier(.2,.8,.2,1)';
-const HOVER_MS = 140;
-const PRESS_MS = 90;
-// Spatial hover/press moves only for a fine pointer and only when the user has not asked for less motion;
-// colour changes stay on for everyone (modern-web-guidance `motion`, `natural-interactions`).
-export const POINTER_MOTION = '@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)';
+// The 2 px accent ring on the keyboard focus of any control, 2 px away from it (3:1 against canvas and surface).
+const focusRing = (theme: Theme) => ({ outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: 2 });
 
-// Light: white cards on a pale sky ground. Dark: navy cards on a deep navy ground. Same roles in both.
-// Every text colour keeps 4.5:1 on its ground (checked by the axe suite, TC-NF-03).
-const PALETTES = {
-  light: {
-    primary: { main: '#0369a1', dark: '#075985', light: '#0ea5e9', contrastText: '#ffffff' },
-    secondary: { main: '#475569' },
-    success: { main: '#047857' },
-    error: { main: '#dc2626' },
-    warning: { main: '#b45309' },
-    info: { main: '#0369a1' },
-    background: { default: '#f3f8fd', paper: '#ffffff' },
-    sidebar: '#eaf4fc',
-    panel2: '#f1f6fb',
-    track: '#e2e8f0',
-    spend: '#db2777',
-    income: '#0369a1',
-    text: { primary: '#0f172a', secondary: '#475569' },
-    divider: '#e2e8f0',
-  },
-  dark: {
-    primary: { main: '#38bdf8', dark: '#0ea5e9', light: '#7dd3fc', contrastText: '#082f49' },
-    secondary: { main: '#94a3b8' },
-    success: { main: '#34d399' },
-    error: { main: '#f87171' },
-    warning: { main: '#fbbf24' },
-    info: { main: '#7dd3fc' },
-    background: { default: '#0a1222', paper: '#111b2e' },
-    sidebar: '#0d1628',
-    panel2: '#17233b',
-    track: '#1e2a40',
-    spend: '#f472b6',
-    income: '#38bdf8',
-    text: { primary: '#e2e8f0', secondary: '#94a3b8' },
-    divider: '#1e2a40',
-  },
-} as const;
-
-// Text-coloured links and selected states: deep sky on light grounds, light sky on navy.
-export const linkColor = (theme: Theme) => (theme.palette.mode === 'dark' ? theme.palette.primary.light : theme.palette.primary.main);
-export const strongLine = (theme: Theme) => (theme.palette.mode === 'dark' ? '#2a3a57' : '#cbd5e1');
-
-const softShadow = (theme: Theme) =>
-  theme.palette.mode === 'light' ? '0 10px 30px -18px rgba(15, 23, 42, 0.25)' : '0 10px 30px -14px rgba(0, 0, 0, 0.6)';
-const popupShadow = (theme: Theme) =>
-  theme.palette.mode === 'light' ? '0 18px 40px -16px rgba(15, 23, 42, 0.28)' : '0 18px 40px -12px rgba(0, 0, 0, 0.75)';
+export const POPUP_SHADOW = { light: '0 8px 24px rgba(30, 29, 45, 0.12)', dark: '0 8px 24px rgba(0, 0, 0, 0.5)' } as const;
 
 export function getTheme(mode: ColorScheme) {
+  const t = TOKENS[mode];
   return createTheme({
-    palette: { mode, ...PALETTES[mode] },
+    palette: {
+      mode,
+      primary: { main: t.accent, dark: t.accentHover, contrastText: t.onAccent },
+      secondary: { main: t.ink2 },
+      success: { main: t.income },
+      error: { main: t.danger },
+      warning: { main: t.warn },
+      info: { main: t.accent },
+      background: { default: t.canvas, paper: t.surface },
+      text: { primary: t.ink, secondary: t.ink2, disabled: t.ink3 },
+      divider: t.rule,
+      sidebar: t.sidebar,
+      sunken: t.sunken,
+      ink3: t.ink3,
+      border: t.border,
+      accentSoft: t.accentSoft,
+      income: t.income,
+      dangerSoft: t.dangerSoft,
+      warnBar: t.warnBar,
+      warnSoft: t.warnSoft,
+      track: t.track,
+    },
     shape: { borderRadius: RADIUS.control },
     typography: {
       fontFamily: FONT_SANS,
       fontSize: 14,
-      h1: { fontWeight: 300, letterSpacing: '-0.025em' },
-      h2: { fontWeight: 300, letterSpacing: '-0.02em' },
-      h3: { fontWeight: 300, letterSpacing: '-0.02em' },
-      h4: { fontWeight: 300, fontSize: '2rem', letterSpacing: '-0.02em', lineHeight: 1.2 },
-      h5: { fontWeight: 300, fontSize: '1.625rem', letterSpacing: '-0.02em', lineHeight: 1.25 },
-      h6: { fontWeight: 500, fontSize: '0.9375rem', letterSpacing: '0', lineHeight: 1.4 },
-      subtitle1: { fontWeight: 500 },
-      subtitle2: { fontWeight: 500 },
-      body2: { fontSize: '0.8125rem' },
-      button: { textTransform: 'none', fontWeight: 500, letterSpacing: 0 },
-      overline: { fontWeight: 600, letterSpacing: '0.06em', fontSize: '0.71875rem', lineHeight: 1.6 },
+      fontWeightLight: 400,
+      fontWeightRegular: 400,
+      fontWeightMedium: 500,
+      fontWeightBold: 600,
+      h1: lead,
+      h2: title,
+      h3: section,
+      h4: title,
+      h5: title,
+      h6: section,
+      subtitle1: { ...body, fontWeight: 500 },
+      subtitle2: { ...small, fontWeight: 500 },
+      body1: body,
+      body2: small,
+      caption: { ...label, fontWeight: 400 },
+      overline: { ...label, textTransform: 'none' },
+      button: { ...body, lineHeight: 1, fontWeight: 500, textTransform: 'none' },
     },
     components: {
       MuiCssBaseline: {
         styleOverrides: (theme) => ({
           ':root': { '--font-mono': FONT_MONO },
           body: {
-            // A pale sky wash behind the top of every page (light) or a navy one (dark), like the draft.
-            backgroundImage:
-              theme.palette.mode === 'light'
-                ? 'linear-gradient(180deg, #e3f1fd 0, #f3f8fd 360px)'
-                : 'linear-gradient(180deg, #0f1d36 0, #0a1222 360px)',
-            backgroundRepeat: 'no-repeat',
             // The fallback is scaled to Be Vietnam Pro's x-height, so text does not jump when the font arrives
             // (modern-web-guidance `visually-stable-font-fallbacks`).
             fontSizeAdjust: 'from-font',
             WebkitFontSmoothing: 'antialiased',
           },
-          '::selection': { backgroundColor: alpha(theme.palette.primary.main, 0.3) },
+          '::selection': { backgroundColor: theme.palette.accentSoft },
           // One visible focus ring for plain links and focusable regions; MUI controls get theirs from MuiButtonBase.
-          'a:focus-visible, [tabindex]:focus-visible': { outline: `2px solid ${linkColor(theme)}`, outlineOffset: 2 },
+          'a:focus-visible, [tabindex]:focus-visible': focusRing(theme),
+          // Reduced motion: a change of state is instant (every transition, which also covers MUI's slide and fade of drawers and dialogs)
+          // and nothing scrolls smoothly. Animations are left alone: a spinner still has to turn to say that work is going on
+          // (modern-web-guidance `motion`: do not zero every animation duration).
+          '@media (prefers-reduced-motion: reduce)': {
+            '*, *::before, *::after': { transitionDuration: '0s !important', transitionDelay: '0s !important', scrollBehavior: 'auto !important' },
+          },
         }),
       },
       MuiButtonBase: {
         defaultProps: { disableRipple: true },
-        styleOverrides: {
-          // With the ripple off, keyboard focus needs its own ring (WCAG 2.4.7, 3:1 against the ground).
-          root: ({ theme }) => ({ '&.Mui-focusVisible': { outline: `2px solid ${linkColor(theme)}`, outlineOffset: 2 } }),
-        },
+        // With the ripple off, keyboard focus needs its own ring (WCAG 2.4.7).
+        styleOverrides: { root: ({ theme }) => ({ '&.Mui-focusVisible': focusRing(theme) }) },
       },
       MuiButton: {
         defaultProps: { disableElevation: true },
         styleOverrides: {
           root: ({ theme }) => ({
-            borderRadius: RADIUS.pill,
-            paddingInline: 16,
-            minHeight: 38,
-            transition: theme.transitions.create(['background-color', 'border-color', 'color', 'box-shadow', 'transform'], { duration: HOVER_MS, easing: EASE }),
-            [POINTER_MOTION]: {
-              '&:hover': { transform: 'translateY(-1px)' },
-              '&:active': { transform: 'translateY(1px) scale(0.985)', transitionDuration: `${PRESS_MS}ms` },
-            },
+            borderRadius: RADIUS.control,
+            paddingInline: 14,
+            minHeight: 36,
+            transition: change(theme, ['background-color', 'border-color', 'color']),
           }),
-          // The main action carries the brand gradient with white text in both themes.
-          contained: ({ ownerState }) =>
-            (ownerState.color ?? 'primary') === 'primary'
-              ? {
-                  backgroundImage: GRADIENT,
-                  backgroundColor: '#0369a1',
-                  color: '#ffffff',
-                  boxShadow: '0 8px 20px -10px rgba(190, 24, 93, 0.55)',
-                  '&:hover': { backgroundColor: '#0369a1', boxShadow: '0 10px 24px -10px rgba(190, 24, 93, 0.7)' },
-                  // loading/disabled: plain grey, so the spinner and the disabled state stay visible
-                  '&.Mui-disabled': { backgroundImage: 'none', boxShadow: 'none' },
-                }
-              : {},
-          sizeSmall: { minHeight: 30, paddingInline: 12, fontSize: '0.8125rem' },
-          sizeLarge: { minHeight: 46, fontSize: '0.9375rem' },
-          outlined: ({ theme }) => ({ borderColor: theme.palette.mode === 'dark' ? '#2a3a57' : '#7dd3fc', color: linkColor(theme), backgroundColor: theme.palette.background.paper }),
-          text: ({ theme }) => ({ color: linkColor(theme) }),
+          // Primary: solid accent with onAccent text; hover accentHover (MUI's primary.dark). Disabled: track and ink3.
+          contained: ({ theme }) => ({
+            boxShadow: 'none',
+            '&:hover': { boxShadow: 'none' },
+            '&.Mui-disabled': { backgroundColor: theme.palette.track, color: theme.palette.ink3 },
+          }),
+          // Secondary: surface and the border token, ink text. Only the default (primary) colour is restyled: a button that says
+          // `color="error"` keeps its danger colour, with a dangerSoft wash on hover, and `inherit` keeps MUI's.
+          outlined: ({ theme, ownerState }) => ({
+            backgroundColor: theme.palette.background.paper,
+            ...(ownerState.color === 'primary' && {
+              borderColor: theme.palette.border,
+              color: theme.palette.text.primary,
+              '&:hover': { borderColor: theme.palette.border, backgroundColor: theme.palette.sunken },
+            }),
+            ...(ownerState.color === 'error' && {
+              borderColor: theme.palette.error.main,
+              color: theme.palette.error.main,
+              '&:hover': { borderColor: theme.palette.error.main, backgroundColor: theme.palette.dangerSoft },
+            }),
+            '&.Mui-disabled': { borderColor: theme.palette.divider, color: theme.palette.ink3 },
+          }),
+          // Quiet: ink2 text, a sunken background on hover; danger text with a dangerSoft hover for `color="error"`.
+          text: ({ theme, ownerState }) => ({
+            ...(ownerState.color === 'primary' && { color: theme.palette.text.secondary }),
+            '&:hover': { backgroundColor: ownerState.color === 'error' ? theme.palette.dangerSoft : theme.palette.sunken },
+          }),
+          sizeSmall: { minHeight: 32, paddingInline: 12, fontSize: '0.8125rem' },
+          sizeLarge: { minHeight: 44, fontSize: '0.875rem' },
         },
       },
       MuiIconButton: {
         styleOverrides: {
-          root: ({ theme }) => ({
-            transition: theme.transitions.create(['background-color', 'color', 'transform'], { duration: HOVER_MS, easing: EASE }),
-            [POINTER_MOTION]: { '&:active': { transform: 'scale(0.94)', transitionDuration: `${PRESS_MS}ms` } },
-          }),
+          root: ({ theme }) => ({ borderRadius: RADIUS.control, transition: change(theme, ['background-color', 'color']), '&:hover': { backgroundColor: theme.palette.sunken } }),
         },
       },
       MuiPaper: {
@@ -184,52 +186,64 @@ export function getTheme(mode: ColorScheme) {
         styleOverrides: {
           root: { backgroundImage: 'none' },
           rounded: { borderRadius: RADIUS.panel },
-          outlined: ({ theme }) => ({ borderColor: theme.palette.divider, boxShadow: softShadow(theme) }),
+          // A panel is the surface and a 1 px rule border, no shadow.
+          outlined: ({ theme }) => ({ borderColor: theme.palette.divider, boxShadow: 'none' }),
         },
       },
       MuiCard: { defaultProps: { variant: 'outlined' } },
-      MuiCardContent: { styleOverrides: { root: { padding: 18, '&:last-child': { paddingBottom: 18 } } } },
+      MuiCardContent: { styleOverrides: { root: { padding: 20, '&:last-child': { paddingBottom: 20 } } } },
       MuiAppBar: {
-        styleOverrides: {
-          root: ({ theme }) => ({
-            backgroundColor: alpha(theme.palette.background.default, 0.82),
-            backdropFilter: 'saturate(1.4) blur(10px)',
-            color: theme.palette.text.primary,
-          }),
-        },
+        defaultProps: { elevation: 0 },
+        styleOverrides: { root: ({ theme }) => ({ backgroundColor: theme.palette.background.default, color: theme.palette.text.primary, boxShadow: 'none', backgroundImage: 'none' }) },
       },
-      MuiToolbar: { styleOverrides: { root: { minHeight: 64, '@media (min-width:600px)': { minHeight: 64 } } } },
-      MuiDrawer: { styleOverrides: { paper: ({ theme }) => ({ backgroundColor: theme.palette.sidebar, borderColor: theme.palette.divider }) } },
-      MuiListItemButton: { styleOverrides: { root: { borderRadius: RADIUS.pill } } },
+      MuiToolbar: { styleOverrides: { root: { minHeight: 56, '@media (min-width:900px)': { minHeight: 64 } } } },
+      MuiDrawer: { styleOverrides: { paper: ({ theme }) => ({ backgroundColor: theme.palette.sidebar, borderColor: theme.palette.divider, backgroundImage: 'none' }) } },
+      MuiListItemButton: { styleOverrides: { root: ({ theme }) => ({ borderRadius: RADIUS.control, transition: change(theme, ['background-color', 'color']) }) } },
       MuiListItemIcon: { styleOverrides: { root: { minWidth: 32 } } },
-      MuiMenu: { styleOverrides: { paper: ({ theme }) => ({ marginTop: 6, borderRadius: 16, boxShadow: popupShadow(theme), border: `1px solid ${theme.palette.divider}` }) } },
-      MuiPopover: { styleOverrides: { paper: ({ theme }) => ({ boxShadow: popupShadow(theme), border: `1px solid ${theme.palette.divider}` }) } },
-      MuiMenuItem: { styleOverrides: { root: { borderRadius: 10, marginInline: 6, minHeight: 38, fontSize: '0.875rem' } } },
-      MuiDialog: { styleOverrides: { paper: ({ theme }) => ({ borderRadius: 24, boxShadow: popupShadow(theme), border: `1px solid ${theme.palette.divider}` }) } },
-      MuiDialogTitle: { styleOverrides: { root: { fontWeight: 400, fontSize: '1.25rem', letterSpacing: '-0.01em' } } },
+      MuiMenu: {
+        styleOverrides: { paper: ({ theme }) => ({ marginTop: 6, borderRadius: RADIUS.panel, boxShadow: POPUP_SHADOW[theme.palette.mode], border: `1px solid ${theme.palette.divider}` }) },
+      },
+      MuiPopover: { styleOverrides: { paper: ({ theme }) => ({ boxShadow: POPUP_SHADOW[theme.palette.mode], border: `1px solid ${theme.palette.divider}` }) } },
+      MuiMenuItem: { styleOverrides: { root: { borderRadius: RADIUS.chip, marginInline: 6, minHeight: 36, fontSize: '0.875rem' } } },
+      MuiDialog: {
+        styleOverrides: { paper: ({ theme }) => ({ borderRadius: RADIUS.panel, boxShadow: POPUP_SHADOW[theme.palette.mode], border: `1px solid ${theme.palette.divider}` }) },
+      },
+      MuiDialogTitle: { styleOverrides: { root: { ...title } } },
+      MuiInputBase: {
+        // Placeholders are text: ink3, at full strength (MUI fades them to 42 %, below 4.5:1).
+        styleOverrides: { root: ({ theme }) => ({ '& input::placeholder, & textarea::placeholder': { color: theme.palette.ink3, opacity: 1 } }) },
+      },
       MuiOutlinedInput: {
         styleOverrides: {
           root: ({ theme }) => ({
             borderRadius: RADIUS.control,
-            backgroundColor: theme.palette.mode === 'light' ? theme.palette.panel2 : theme.palette.background.paper,
-            '& .MuiOutlinedInput-notchedOutline': { borderColor: theme.palette.divider },
-            '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: strongLine(theme) },
-            '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderWidth: 1, borderColor: linkColor(theme) },
-            '&.Mui-focused': { boxShadow: `0 0 0 3px ${alpha(theme.palette.primary.light, 0.25)}` },
+            backgroundColor: theme.palette.background.paper,
+            transition: change(theme, ['border-color', 'box-shadow']),
+            '& .MuiOutlinedInput-notchedOutline': { borderColor: theme.palette.border, transition: change(theme, ['border-color']) },
+            '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: theme.palette.border },
+            // Focus: the accent border and a 3 px accentSoft ring.
+            '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderWidth: 1, borderColor: theme.palette.primary.main },
+            '&.Mui-focused': { boxShadow: `0 0 0 3px ${theme.palette.accentSoft}` },
+            // Error: the danger border and a dangerSoft ring, focused or not.
+            '&.Mui-error .MuiOutlinedInput-notchedOutline': { borderColor: theme.palette.error.main },
+            '&.Mui-error': { boxShadow: `0 0 0 3px ${theme.palette.dangerSoft}` },
+            '&.Mui-disabled': { backgroundColor: theme.palette.sunken },
+            '&.Mui-disabled .MuiOutlinedInput-notchedOutline': { borderColor: theme.palette.divider },
           }),
         },
       },
       MuiTableCell: {
         styleOverrides: {
           root: ({ theme }) => ({ borderBottomColor: theme.palette.divider, fontSize: '0.8125rem', paddingBlock: 12 }),
-          head: ({ theme }) => ({ fontWeight: 600, fontSize: '0.71875rem', letterSpacing: '0.06em', textTransform: 'uppercase', color: theme.palette.text.secondary, backgroundColor: theme.palette.background.paper }),
+          // A header is a label: 12/16 medium in ink3, not capitals.
+          head: ({ theme }) => ({ ...label, color: theme.palette.ink3, backgroundColor: theme.palette.background.paper }),
         },
       },
       MuiTableRow: {
         styleOverrides: {
           root: ({ theme }) => ({
-            transition: theme.transitions.create('background-color', { duration: HOVER_MS }),
-            'tbody &:hover': { backgroundColor: theme.palette.panel2 },
+            transition: change(theme, ['background-color']),
+            'tbody &:hover': { backgroundColor: theme.palette.sunken },
             'tbody &:last-of-type > td': { borderBottom: 0 },
           }),
         },
@@ -237,70 +251,89 @@ export function getTheme(mode: ColorScheme) {
       MuiChip: {
         styleOverrides: {
           root: ({ theme }) => ({
-            borderRadius: RADIUS.pill,
-            fontWeight: 500,
+            borderRadius: RADIUS.chip,
+            ...label,
             height: 24,
-            fontSize: '0.75rem',
-            '&.MuiChip-colorPrimary.MuiChip-outlined, &.MuiChip-outlinedPrimary': { color: linkColor(theme), borderColor: linkColor(theme) },
+            // A chip is sunken with a hairline; the tones below say what it means.
+            '&.MuiChip-filled': { backgroundColor: theme.palette.sunken, border: `1px solid ${theme.palette.divider}`, color: theme.palette.text.primary },
+            '&.MuiChip-filled.MuiChip-colorPrimary': { backgroundColor: theme.palette.accentSoft, borderColor: 'transparent', color: theme.palette.primary.main },
+            '&.MuiChip-filled.MuiChip-colorWarning': { backgroundColor: theme.palette.warnSoft, borderColor: 'transparent', color: theme.palette.warning.main },
+            '&.MuiChip-filled.MuiChip-colorError': { backgroundColor: theme.palette.dangerSoft, borderColor: 'transparent', color: theme.palette.error.main },
+            '&.MuiChip-filled.MuiChip-colorSuccess': { color: theme.palette.income },
+            '&.MuiChip-outlined': { borderColor: theme.palette.border, color: theme.palette.text.primary },
+            '&.MuiChip-outlined.MuiChip-colorPrimary': { borderColor: theme.palette.primary.main, color: theme.palette.primary.main },
           }),
           label: { paddingInline: 8 },
         },
       },
       MuiAlert: {
         styleOverrides: {
-          root: ({ theme, ownerState }) => ({
-            borderRadius: 16,
-            border: `1px solid ${alpha(theme.palette[ownerState.severity ?? 'info'].main, 0.35)}`,
-            alignItems: 'center',
-          }),
+          // A notice is a soft panel: accentSoft for news, warnSoft and dangerSoft where it needs a look, sunken for good news.
+          root: ({ theme, ownerState }) => {
+            const severity = ownerState.severity ?? 'info';
+            const soft = { info: theme.palette.accentSoft, success: theme.palette.sunken, warning: theme.palette.warnSoft, error: theme.palette.dangerSoft }[severity];
+            const text = severity === 'warning' ? theme.palette.warning.main : severity === 'error' ? theme.palette.error.main : theme.palette.text.primary;
+            return {
+              borderRadius: RADIUS.panel,
+              border: 0,
+              backgroundColor: soft,
+              color: text,
+              alignItems: 'center',
+              '& .MuiAlert-icon': { color: severity === 'success' ? theme.palette.income : theme.palette[severity].main },
+            };
+          },
         },
       },
       MuiLinearProgress: {
         styleOverrides: {
-          root: ({ theme }) => ({ height: 6, borderRadius: 3, backgroundColor: theme.palette.track }),
-          bar: { borderRadius: 3 },
+          root: ({ theme }) => ({ height: 8, borderRadius: 4, backgroundColor: theme.palette.track }),
+          bar: { borderRadius: 4 },
         },
       },
       MuiTooltip: {
         styleOverrides: {
-          tooltip: { backgroundColor: '#0f2a5f', color: '#ffffff', fontSize: '0.75rem', fontWeight: 400, borderRadius: 10 },
+          tooltip: ({ theme }) => ({ backgroundColor: theme.palette.text.primary, color: theme.palette.background.default, ...label, fontWeight: 400, borderRadius: RADIUS.chip }),
         },
       },
       MuiLink: {
         defaultProps: { underline: 'hover' },
         styleOverrides: {
           root: ({ theme }) => ({
-            color: linkColor(theme),
+            color: theme.palette.primary.main,
             fontWeight: 500,
             textUnderlineOffset: 3,
-            transition: theme.transitions.create('text-decoration-color', { duration: HOVER_MS, easing: EASE }),
+            transition: change(theme, ['text-decoration-color', 'color']),
           }),
         },
       },
       MuiAvatar: { styleOverrides: { root: { fontWeight: 600 } } },
-      MuiBottomNavigation: { styleOverrides: { root: { backgroundColor: 'transparent', height: 64 } } },
-      MuiBottomNavigationAction: {
-        styleOverrides: { root: ({ theme }) => ({ color: theme.palette.text.secondary, '&.Mui-selected': { color: '#ffffff' } }) },
+      // The bottom nav is BottomNav's own bar; these only keep MUI's defaults from fighting it.
+      MuiBottomNavigation: { styleOverrides: { root: { backgroundColor: 'transparent', height: 'auto' } } },
+      // A segmented control: a bordered track, the selected segment accentSoft with accent text.
+      MuiToggleButtonGroup: {
+        styleOverrides: {
+          root: ({ theme }) => ({ backgroundColor: theme.palette.background.paper, border: `1px solid ${theme.palette.border}`, borderRadius: RADIUS.control, padding: 3, gap: 2 }),
+        },
       },
-      MuiToggleButtonGroup: { styleOverrides: { root: ({ theme }) => ({ backgroundColor: theme.palette.panel2, borderRadius: RADIUS.pill, padding: 3, gap: 2 }) } },
       MuiToggleButton: {
         styleOverrides: {
           root: ({ theme }) => ({
             textTransform: 'none',
             fontWeight: 500,
             border: 0,
-            borderRadius: `${RADIUS.pill}px !important`,
+            borderRadius: `${RADIUS.chip - 1}px !important`,
             paddingBlock: 5,
             paddingInline: 14,
             color: theme.palette.text.secondary,
-            '&.Mui-selected': { color: linkColor(theme), backgroundColor: theme.palette.background.paper, boxShadow: softShadow(theme) },
-            '&.Mui-selected:hover': { backgroundColor: theme.palette.background.paper },
+            transition: change(theme, ['background-color', 'color']),
+            '&:hover': { backgroundColor: theme.palette.sunken },
+            '&.Mui-selected, &.Mui-selected:hover': { color: theme.palette.primary.main, backgroundColor: theme.palette.accentSoft, fontWeight: 600 },
           }),
         },
       },
-      MuiTab: { styleOverrides: { root: ({ theme }) => ({ textTransform: 'none', fontWeight: 500, '&.Mui-selected': { color: linkColor(theme) } }) } },
-      // Small text in the accent colour (focused labels) uses the readable sky on navy.
-      MuiFormLabel: { styleOverrides: { root: ({ theme }) => ({ '&.Mui-focused': { color: linkColor(theme) } }) } },
+      MuiTab: { styleOverrides: { root: ({ theme }) => ({ textTransform: 'none', fontWeight: 500, '&.Mui-selected': { color: theme.palette.primary.main } }) } },
+      // Small text in the accent colour (focused labels).
+      MuiFormLabel: { styleOverrides: { root: ({ theme }) => ({ '&.Mui-focused': { color: theme.palette.primary.main } }) } },
     },
   });
 }

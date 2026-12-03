@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, expect, test } from 'vitest';
 import { LAN, resetFake, server } from '@/test/fakeApi';
-import { renderApp } from '@/test/renderApp';
+import { renderApp, switchLanguage } from '@/test/renderApp';
 import type { Category } from './categoriesApi';
 
 // An in-memory /api/categories (MSW). Default copies have names {vi, en}; user-made ones have a name.
@@ -94,7 +94,7 @@ test('TC-F3-06 tabs split expense and income; defaults show names in the UI lang
   expect(await screen.findByRole('listitem', { name: 'Lương' })).toBeInTheDocument();
   expect(screen.queryByRole('listitem', { name: 'Ăn uống' })).not.toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: /Đổi ngôn ngữ sang English/ }));
+  await switchLanguage(user);
   expect(await screen.findByRole('listitem', { name: 'Salary' })).toBeInTheDocument();
 });
 

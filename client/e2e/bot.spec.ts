@@ -26,7 +26,7 @@ async function logIn(page: Page, email: string) {
   await page.getByRole('textbox', { name: 'Email' }).fill(email);
   await page.getByLabel(/^Mật khẩu/).fill(PASSWORD);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
-  await expect(page.getByRole('button', { name: 'Tài khoản' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Điều hướng chính' })).toBeVisible(); // the shell: its account button is in the drawer foot on a desktop and in the "Thêm" sheet on a phone
 }
 
 const drafts = async (request: APIRequestContext, headers: Record<string, string>) =>
@@ -42,7 +42,7 @@ test('TC-F9-01 link Telegram with the code on the page, then correct and confirm
   const { email, headers } = await createAccount(request);
   await page.setViewportSize({ width: 375, height: 812 });
   await logIn(page, email);
-  await page.getByRole('link', { name: 'Hộp thư bot' }).first().click();
+  await page.getByRole('link', { name: /^Hộp thư/ }).first().click(); // the phone's tab is "Hộp thư"
   await expect(page.getByRole('heading', { level: 1, name: 'Hộp thư bot' })).toBeVisible();
   await expect(page.getByText('Không có bản nháp nào.', { exact: false })).toBeVisible();
 

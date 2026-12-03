@@ -2,23 +2,26 @@ import { Activity, CircleAlert, FileText, Gauge, HeartPulse, Inbox, LayoutDashbo
 import type { ReactElement } from 'react';
 import type { User } from '@/types/api';
 
-// Line icons, one weight everywhere (draft 2: no filled glyphs).
+// Line icons, one weight everywhere (no filled glyphs).
 export const ICON = { size: 18, strokeWidth: 1.75, 'aria-hidden': true } as const;
 
 export type NavItem = {
   to: string;
   labelKey: string; // key in i18n common.json
+  shortKey?: string; // the shorter name a phone tab has room for
   icon: ReactElement;
-  inBottomNav?: boolean; // one of the four phone tabs (docs/05 §5.4); the rest go under "More"
+  inBottomNav?: boolean; // one of the four phone tabs (docs/05 §5.4); the rest go under "Thêm" (More)
+  month?: boolean; // the page works on the shared month, so the top bar shows the month switcher
   adminOnly?: boolean;
+  drafts?: boolean; // carries the count of drafts waiting
 };
 
 // Every page in the side drawer, in order (docs/05 §5.2).
 const NAV_ITEMS: NavItem[] = [
-  { to: '/', labelKey: 'nav.dashboard', icon: <LayoutDashboard {...ICON} />, inBottomNav: true },
-  { to: '/transactions', labelKey: 'nav.transactions', icon: <ReceiptText {...ICON} />, inBottomNav: true },
-  { to: '/bot', labelKey: 'nav.bot', icon: <Inbox {...ICON} />, inBottomNav: true },
-  { to: '/budgets', labelKey: 'nav.budgets', icon: <Gauge {...ICON} />, inBottomNav: true },
+  { to: '/', labelKey: 'nav.dashboard', icon: <LayoutDashboard {...ICON} />, inBottomNav: true, month: true },
+  { to: '/transactions', labelKey: 'nav.transactions', shortKey: 'nav.transactionsShort', icon: <ReceiptText {...ICON} />, inBottomNav: true },
+  { to: '/bot', labelKey: 'nav.bot', shortKey: 'nav.botShort', icon: <Inbox {...ICON} />, inBottomNav: true, drafts: true },
+  { to: '/budgets', labelKey: 'nav.budgets', icon: <Gauge {...ICON} />, inBottomNav: true, month: true },
   { to: '/wallets', labelKey: 'nav.wallets', icon: <Wallet {...ICON} /> },
   { to: '/categories', labelKey: 'nav.categories', icon: <Tags {...ICON} /> },
   { to: '/settings', labelKey: 'nav.settings', icon: <Settings {...ICON} /> },

@@ -1,5 +1,5 @@
 {
-  "appName": "Sổ chi tiêu",
+  "appName": "Finance Copilot",
   "loading": "Loading…",
   "skipToContent": "Skip to main content",
   "close": "Close",
@@ -24,7 +24,11 @@
     "adminPrompts": "Prompts",
     "adminSkills": "Skills & tools",
     "more": "More",
-    "moreTitle": "More pages"
+    "moreTitle": "More pages",
+    "botShort": "Inbox",
+    "transactionsShort": "Activity",
+    "pending_one": "{{count}} draft waiting",
+    "pending_other": "{{count}} drafts waiting"
   },
   "theme": {
     "toDark": "Switch to dark theme",
@@ -49,5 +53,13 @@
   "month": {
     "previous": "Previous month",
     "next": "Next month"
+  },
+  "budgetBar": {
+    "ok": "{{percent}}% of the limit used: {{spent}} of {{limit}}",
+    "warn": "{{percent}}% of the limit used, nearly out: {{spent}} of {{limit}}",
+    "over": "{{percent}}% of the limit used, over by {{over}}: {{spent}} of {{limit}}",
+    "pace": "Mark for the spending expected by today: day {{day}} of {{days}} in the month, about {{amount}}",
+    "used": "{{percent}}% used",
+    "paceLabel": "Expected by today"
   }
 }

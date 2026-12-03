@@ -78,7 +78,7 @@ beforeEach(() => {
     http.get('*/api/categories', () => HttpResponse.json(categories)),
     http.get('*/api/transactions', ({ request }) => {
       const query = new URL(request.url).searchParams;
-      listQueries.push(query);
+      if (!(query.size === 1 && query.get('status') === 'draft')) listQueries.push(query); // the shell's own count of the drafts waiting is not the page's query
       const shown = transactions.filter(
         (t) =>
           !t.deleted &&
@@ -326,7 +326,7 @@ test('TC-F13-06 quick add names a line with no amount, or past the 10th, and sav
   expect(posted()).toEqual([]);
 });
 
-const QUESTION_CHIP = 'Đây là câu hỏi · Hỏi Sổ chi tiêu ›'; // docs/05 §5.10.2: pressing it opens the drawer and sends the text
+const QUESTION_CHIP = 'Đây là câu hỏi · Hỏi Copilot ›'; // docs/05 §5.10.2: pressing it opens the drawer and sends the text
 
 // The server answers a question like this (docs/04 §4.4); the stand-in recognises "bao nhiêu", "?" and rule 7b (a single line with a letter and no number) and lets every other text fall
 // through to the parse handler of beforeEach.
@@ -398,7 +398,7 @@ test('TC-F13-09 quick add: the question chip and its hint are in English too', a
   const box = await screen.findByRole('textbox', { name: 'Quick add' });
 
   await user.type(box, 'how much did I spend in October');
-  expect(await screen.findByRole('button', { name: 'This is a question · Ask Sổ chi tiêu ›' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'This is a question · Ask Copilot ›' })).toBeInTheDocument();
   expect(box).toHaveAccessibleDescription('A question is not saved as a transaction: Enter and Save store nothing.');
   await user.keyboard('{Enter}');
   await user.click(screen.getByRole('button', { name: 'Open full form' }));
@@ -522,15 +522,14 @@ test('TC-F14-110 the question chip on Transactions opens the drawer and sends th
   const chats: { message: string; month?: string; requestId: string }[] = [];
   serveAssistant(chats);
   const user = userEvent.setup();
-  renderApp('/transactions'); // the button is on the Dashboard only: the chip has to work here too
+  renderApp('/transactions'); // the shell's own "Hỏi Copilot" icon is there too: the chip has to send the text, which the icon does not
   await screen.findByRole('row', { name: /grab/ });
-  expect(screen.queryByRole('button', { name: 'Hỏi Sổ chi tiêu' })).not.toBeInTheDocument();
 
   await user.type(quickAdd(), 'tháng 10 thu bao nhiêu');
   const chip = await screen.findByRole('button', { name: QUESTION_CHIP });
   await user.click(chip);
 
-  const dialog = await screen.findByRole('dialog', { name: 'Hỏi Sổ chi tiêu' });
+  const dialog = await screen.findByRole('dialog', { name: 'Hỏi Copilot' });
   expect(await within(dialog).findByText('Tháng 10 bạn thu 15.000.000 ₫.')).toBeInTheDocument();
   expect(chats).toHaveLength(1);
   expect(chats[0]).toMatchObject({ message: 'tháng 10 thu bao nhiêu', requestId: expect.any(String) });
@@ -580,7 +579,7 @@ test('TC-F14-110 the question chip is a button with its own name, and the drawer
   const chip = await screen.findByRole('button', { name: QUESTION_CHIP });
   chip.focus();
   await user.keyboard('{Enter}'); // reachable and usable from the keyboard
-  expect(await screen.findByRole('dialog', { name: 'Hỏi Sổ chi tiêu' })).toBeInTheDocument();
+  expect(await screen.findByRole('dialog', { name: 'Hỏi Copilot' })).toBeInTheDocument();
 });
 
 test('TC-F17-88 quick add: "xin chào", "phở" and "abc" after the pause show the question chip and its hint; Enter, Save, Shift+Enter and "Mở form đầy đủ" save nothing; a number turns it into the preview (several lines are unchanged: TC-F13-04)', async () => {

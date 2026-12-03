@@ -132,6 +132,8 @@ export const server = setupServer(
     return new HttpResponse(null, { status: 204 });
   }),
   http.get('*/api/notices/latest', () => HttpResponse.json(fake.notice)),
+  // The shell counts the bot drafts waiting (the badge on "Hộp thư bot") on every page; a test that cares answers its own list (server.use).
+  http.get('*/api/transactions', () => HttpResponse.json({ items: [], page: 1, limit: 20, total: 0 })),
   http.post('*/api/notices/:id/seen', ({ params }) => {
     fake.seen.push(String(params.id));
     fake.notice = null; // the server marks it and every older one seen

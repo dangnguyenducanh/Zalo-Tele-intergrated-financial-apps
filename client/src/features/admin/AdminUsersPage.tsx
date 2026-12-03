@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useAppDispatch } from '@/app/hooks';
 import { showSnackbar } from '@/app/uiSlice';
 import { useAuth } from '@/auth/useAuth';
+import PageTitle from '@/components/PageTitle';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { errorMessage } from '@/i18n/errors';
 import type { User } from '@/types/api';
@@ -70,10 +71,8 @@ export default function AdminUsersPage() {
     <>
       <title>{`${t('users.title')} · ${t('common:appName')}`}</title>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'flex-start' }, justifyContent: 'space-between', mb: 2 }}>
-        <Typography variant="h4" component="h1">
-          {t('users.title')}
-        </Typography>
-        <Stack spacing={2} sx={{ maxWidth: { sm: 360 } }}>
+        <PageTitle>{t('users.title')}</PageTitle>
+        <Stack spacing={2} sx={{ maxWidth: { sm: 360 }, ml: { sm: 'auto' } }}>
           <RunDailyCron />
           <ModelSwitch />
         </Stack>

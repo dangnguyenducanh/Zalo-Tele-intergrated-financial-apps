@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { useAppDispatch } from '@/app/hooks';
 import { showSnackbar } from '@/app/uiSlice';
+import PageTitle from '@/components/PageTitle';
 import EmptyState from '@/components/EmptyState';
 import QuickAdd from '@/components/QuickAdd';
 import { apiErrorMessage } from '@/features/categories/helpers';
@@ -119,10 +120,8 @@ export default function TransactionsPage() {
     <>
       <title>{`${t('title')} · ${t('common:appName')}`}</title>
       <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2, mb: 3 }}>
-        <Typography ref={heading} tabIndex={-1} variant="h4" component="h1" sx={{ typography: { xs: 'h5', sm: 'h4' }, outline: 'none' }}>
-          {t('title')}
-        </Typography>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+        <PageTitle ref={heading} tabIndex={-1}>{t('title')}</PageTitle>
+        <Button variant="contained" sx={{ ml: 'auto' }} startIcon={<AddIcon />} onClick={() => setEditing('new')}>
           {t('add')}
         </Button>
       </Stack>

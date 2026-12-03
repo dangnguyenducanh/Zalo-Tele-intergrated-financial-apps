@@ -7,6 +7,7 @@ import { formatDate } from '@/i18n/format';
 import type { Language } from '@/types/api';
 import { useGetErrorsQuery, type ErrorGroup } from './adminApi';
 import { tableWrapperSx } from './tableSx';
+import PageTitle from '@/components/PageTitle';
 
 // /admin/errors (docs/05 §5.12.3): failed requests grouped by status + reason, and degraded spans (the request answered, a part failed) by node + reason, over a time range
 // (default the last 24 h). Three cards on top. Each group links to the traces list with its filter in the URL.
@@ -37,9 +38,7 @@ export default function ErrorsPage() {
   return (
     <>
       <title>{`${t('errors.title')} · ${t('common:appName')}`}</title>
-      <Typography variant="h4" component="h1" sx={{ mb: 0.5 }}>
-        {t('errors.title')}
-      </Typography>
+      <PageTitle>{t('errors.title')}</PageTitle>
       <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2, maxWidth: 720 }}>
         {t('errors.intro')}
       </Typography>

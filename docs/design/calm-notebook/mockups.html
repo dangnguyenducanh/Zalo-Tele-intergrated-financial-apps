@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finance Copilot · Calm notebook mockups</title>
+<link rel="stylesheet" href="fonts/400.css">
+<link rel="stylesheet" href="fonts/500.css">
+<link rel="stylesheet" href="fonts/600.css">
+<style>
+/* Tokens: OKLCH hue 285 ("mực tím", the violet ink of Vietnamese school notebooks), converted to hex.
+   Every text colour is ≥ 4.5:1 on canvas, surface and sidebar; border is ≥ 3:1. */
+:root {
+  --canvas:#fbfbfd; --sidebar:#f2f2f7; --surface:#ffffff; --sunken:#f5f5f9;
+  --ink:#1e1d2d; --ink2:#565764; --ink3:#6d6d79; --rule:#e2e2e7; --border:#91919b;
+  --accent:#4e3da5; --accent-hover:#413190; --accent-soft:#eaebff; --on-accent:#ffffff;
+  --income:#167645; --danger:#be2f2c; --danger-soft:#ffece9; --warn:#9f5c0c; --warn-bar:#ba6900; --warn-soft:#fff1da;
+  --track:#e7e7ed;
+  --font:"Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.dark {
+  --canvas:#121218; --sidebar:#0d0d12; --surface:#191920; --sunken:#0f0f15;
+  --ink:#ececf2; --ink2:#b0b0bb; --ink3:#9797a2; --rule:#292931; --border:#6a6b76;
+  --accent:#aaa7f4; --accent-hover:#bdbcfd; --accent-soft:#27263e; --on-accent:#141327;
+  --income:#73ce95; --danger:#f87f73; --danger-soft:#3a1d1a; --warn:#ebb25f; --warn-bar:#e4a249; --warn-soft:#342611;
+  --track:#2a2a32; color-scheme:dark;
+}
+* { box-sizing:border-box; margin:0; padding:0 }
+body { background:#d4d4da; font-family:var(--font); padding:56px; -webkit-font-smoothing:antialiased }
+#board { display:grid; grid-template-columns:1440px 390px; gap:72px 56px; align-items:start; width:max-content }
+figure { display:flex; flex-direction:column; gap:14px }
+figcaption { font:600 15px/1.2 var(--font); color:#2b2b35 }
+figcaption span { font-weight:400; color:#55555f }
+.frame { background:var(--canvas); color:var(--ink); font-size:14px; line-height:20px; overflow:hidden; box-shadow:0 1px 3px rgba(20,20,40,.12) }
+.w-desk { width:1440px } .w-phone { width:390px } .span2 { grid-column:1 / -1 }
+a { color:inherit; text-decoration:none }
+.ic { flex:none; display:block }
+.num { font-variant-numeric:tabular-nums; white-space:nowrap }
+.amt { font-weight:500 }
+.muted { color:var(--ink2) } .faint { color:var(--ink3) } .in { color:var(--income) } .bad { color:var(--danger) } .warn { color:var(--warn) }
+.ink { color:var(--ink) } .strong { font-weight:600 } .med { font-weight:500 }
+.small { font-size:13px; line-height:18px } .tiny { font-size:12px; line-height:16px }
+.sp { flex:1 } .grow { flex:1; min-width:0 }
+h1 { font-size:22px; line-height:28px; font-weight:600; letter-spacing:-.01em }
+h2 { font-size:15px; line-height:22px; font-weight:600 }
+h3 { font-size:13px; line-height:18px; font-weight:600; color:var(--ink2) }
+.link { display:inline-flex; align-items:center; gap:4px; color:var(--accent); font-weight:500 }
+
+/* desktop shell */
+.app { display:grid; grid-template-columns:240px minmax(0,1fr); min-height:960px }
+.side { background:var(--sidebar); border-right:1px solid var(--rule); padding:20px 12px 16px; display:flex; flex-direction:column }
+.brand { display:flex; align-items:center; gap:10px; padding:2px 10px 24px; font-weight:600; font-size:15px; letter-spacing:-.01em }
+.nav { display:flex; flex-direction:column; gap:2px }
+.nav a { display:flex; align-items:center; gap:12px; height:36px; padding:0 10px; border-radius:8px; color:var(--ink2); font-weight:500 }
+.nav a.on { background:var(--accent-soft); color:var(--accent); font-weight:600 }
+.nav .count { margin-left:auto; min-width:20px; height:20px; padding:0 6px; border-radius:10px; background:var(--accent); color:var(--on-accent); font-size:12px; line-height:20px; font-weight:600; text-align:center }
+.side-foot { margin-top:auto; display:flex; flex-direction:column; gap:14px; padding-top:14px; border-top:1px solid var(--rule) }
+.ask { display:flex; align-items:center; gap:10px; height:40px; padding:0 10px 0 12px; border-radius:8px; border:1px solid var(--border); background:var(--surface); font-weight:500 }
+.ask .ic { color:var(--accent) }
+kbd { margin-left:auto; font:500 11px/1 var(--font); color:var(--ink2); border:1px solid var(--rule); border-bottom-width:2px; border-radius:4px; padding:3px 6px; background:var(--surface) }
+.me { display:flex; align-items:center; gap:10px; padding:0 4px }
+.avatar { width:32px; height:32px; border-radius:50%; background:var(--accent-soft); color:var(--accent); display:grid; place-items:center; font-weight:600; font-size:12px; flex:none }
+.top { height:64px; display:flex; align-items:center; gap:12px; padding:0 40px; border-bottom:1px solid var(--rule) }
+.month { display:inline-flex; align-items:center; height:36px; border:1px solid var(--border); border-radius:8px; background:var(--surface) }
+.month > span:not(.mb) { padding:0 4px; font-weight:500; min-width:116px; text-align:center }
+.mb { display:grid; place-items:center; width:34px; height:34px; color:var(--ink2) }
+.iconbtn { display:grid; place-items:center; width:36px; height:36px; border-radius:8px; color:var(--ink2); flex:none; font-weight:600; font-size:13px }
+.content { padding:32px 40px 56px; display:flex; flex-direction:column; gap:32px }
+
+/* building blocks */
+.g2 { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:32px; align-items:start }
+.g2.stretch { align-items:stretch }
+.stack { display:flex; flex-direction:column; gap:16px }
+.panel { background:var(--surface); border:1px solid var(--rule); border-radius:12px; overflow:hidden }
+.ph { display:flex; align-items:baseline; justify-content:space-between; gap:16px; padding:16px 20px 12px }
+.pb { padding:0 20px 18px }
+.pf { padding:12px 20px 14px; border-top:1px solid var(--rule); display:flex; align-items:center; gap:12px }
+.btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; height:36px; padding:0 14px; border-radius:8px; font:500 14px/1 var(--font); border:1px solid transparent; white-space:nowrap }
+.btn.primary { background:var(--accent); color:var(--on-accent) }
+.btn.secondary { background:var(--surface); border-color:var(--border); color:var(--ink) }
+.btn.quiet { color:var(--ink2) }
+.btn.sm { height:32px; padding:0 12px; font-size:13px }
+.btn.block { width:100% }
+.field { display:flex; align-items:center; gap:10px; height:44px; padding:0 12px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--ink); min-width:0 }
+.field > .ic { color:var(--ink2) }
+.field.focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft) }
+.field.focus > .ic { color:var(--accent) }
+.field.err { border-color:var(--danger); box-shadow:0 0 0 3px var(--danger-soft) }
+.field.sm { height:36px; padding:0 10px; gap:8px }
+.field.select { justify-content:space-between }
+.field.warnf { border-color:var(--warn-bar); box-shadow:0 0 0 3px var(--warn-soft) }
+.hint { color:var(--ink3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.caret { width:1.5px; height:20px; background:var(--accent); margin-left:-9px }
+.seg { display:inline-flex; height:36px; padding:3px; border:1px solid var(--border); border-radius:8px; background:var(--surface); flex:none }
+.seg span { display:grid; place-items:center; padding:0 14px; border-radius:5px; color:var(--ink2); font-weight:500 }
+.seg .on { background:var(--accent-soft); color:var(--accent); font-weight:600 }
+.dot { width:8px; height:8px; border-radius:50%; flex:none }
+.cat { display:inline-flex; align-items:center; gap:8px; white-space:nowrap }
+.src { display:inline-flex; align-items:center; gap:6px; color:var(--ink2); font-size:13px; white-space:nowrap }
+.badge { display:inline-flex; align-items:center; height:20px; padding:0 6px; border-radius:4px; font-size:12px; line-height:16px; font-weight:500; white-space:nowrap }
+.badge.pending { background:var(--warn-soft); color:var(--warn) }
+
+/* bars */
+.bar { position:relative; height:8px; border-radius:4px; background:var(--track) }
+.bar.thin { height:4px; border-radius:2px }
+.bar .fill { position:absolute; left:0; top:0; bottom:0; border-radius:inherit; background:var(--accent) }
+.bar.w .fill { background:var(--warn-bar) } .bar.o .fill { background:var(--danger) }
+.bar .tick { position:absolute; top:-5px; bottom:-5px; width:2px; margin-left:-1px; border-radius:1px; background:var(--ink) }
+.scale { position:relative; display:flex; justify-content:space-between; margin-top:8px }
+.scale .pace { position:absolute; transform:translateX(-50%); white-space:nowrap }
+
+/* dashboard */
+.mline .lead { font-size:28px; line-height:36px; font-weight:500; letter-spacing:-.015em; margin:6px 0 8px; text-wrap:balance }
+.mline .lead b { font-weight:600 }
+.mline .support { max-width:62ch; text-wrap:pretty }
+.mline .bar { margin-top:22px }
+.wrow { display:flex; justify-content:space-between; align-items:center; gap:12px; height:40px; padding:0 20px; border-top:1px solid var(--rule) }
+.qa-label { display:block; margin-bottom:6px; font-weight:500 }
+.preview { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:10px }
+.pchip { display:inline-flex; align-items:center; gap:6px; height:24px; padding:0 8px; border-radius:6px; background:var(--sunken); border:1px solid var(--rule); font-weight:500 }
+.notice { display:flex; align-items:center; gap:12px; padding:14px 16px; border-radius:12px; background:var(--accent-soft) }
+.notice > .ic { color:var(--accent) }
+.legend { display:flex; gap:16px; align-items:center }
+.lg { display:inline-block; width:16px; vertical-align:middle; margin-right:6px; border-top:2.5px solid var(--accent) }
+.lg.b { border-top:1.5px dashed var(--ink3) } .lg.c { border-top:1px dashed var(--ink2) }
+.chart { display:block }
+.chart text { font:400 11px var(--font); fill:var(--ink3) }
+.chart .gl { stroke:var(--rule) } .chart .gl-budget { stroke:var(--ink2); stroke-dasharray:4 4 }
+.chart .ln-last { fill:none; stroke:var(--ink3); stroke-width:1.5; stroke-dasharray:5 4 }
+.chart .ln-now { fill:none; stroke:var(--accent); stroke-width:2.5; stroke-linejoin:round; stroke-linecap:round }
+.chart .ar-now { fill:var(--accent); opacity:.08 }
+.chart .pt-now { fill:var(--accent); stroke:var(--surface); stroke-width:2 }
+.chart .t-now { fill:var(--accent); font-weight:600; font-size:12px }
+.chart .t-budget { fill:var(--ink2); font-weight:500 }
+.crow { padding:10px 20px 12px; border-top:1px solid var(--rule) }
+.crow-top { display:flex; align-items:center; gap:10px; margin-bottom:8px }
+.over { display:flex; align-items:center; gap:6px; margin-top:8px; font-weight:500 }
+
+/* transactions */
+.cols { display:grid; grid-template-columns:52px minmax(0,1fr) 150px 130px 150px 168px; align-items:center; gap:16px; padding:0 20px }
+.thead { height:36px; font-size:12px; line-height:16px; font-weight:500; color:var(--ink3) }
+.tx { height:44px; border-top:1px solid var(--rule) }
+.tx .note { display:flex; align-items:center; gap:8px; font-weight:500; min-width:0 }
+.tx .right { display:flex; justify-content:flex-end; align-items:center; gap:10px }
+.tx.hover { background:var(--sunken) }
+.tx.draftrow .amt { color:var(--ink3) }
+.acts { display:flex; gap:2px; color:var(--ink2) } .acts span { display:grid; place-items:center; width:28px; height:28px; border-radius:6px }
+.day { display:flex; justify-content:space-between; align-items:center; height:36px; padding:0 20px; background:var(--sunken); border-top:1px solid var(--rule); font-size:13px; font-weight:600; color:var(--ink2) }
+.day .amt { font-weight:600 }
+.toolbar { display:flex; align-items:center; gap:12px }
+.pager { display:flex; align-items:center; gap:4px; padding:8px 12px 8px 20px; border-top:1px solid var(--rule) }
+
+/* bot inbox */
+.intro { text-wrap:pretty }
+.draft { padding:16px 20px 16px; display:flex; flex-direction:column; gap:14px }
+.dhead { display:flex; align-items:center; gap:6px }
+.bubble { align-self:flex-start; background:var(--sunken); border:1px solid var(--rule); border-radius:12px 12px 12px 4px; padding:8px 12px; font-weight:500 }
+.bubble.sm { padding:4px 10px; font-size:13px; line-height:18px }
+.dfields { display:grid; grid-template-columns:92px 140px minmax(0,1fr) minmax(0,1fr) 118px; gap:10px }
+.fbox { display:flex; flex-direction:column; gap:4px; min-width:0 }
+.flabel { font-size:12px; line-height:16px; color:var(--ink2); font-weight:500; white-space:nowrap }
+.dfoot { display:flex; align-items:center; gap:8px }
+.receipt { display:flex; gap:16px }
+.thumb { width:64px; height:84px; border-radius:8px; background:var(--sunken); border:1px solid var(--rule); display:grid; place-items:center; color:var(--ink3); flex:none }
+.rhead { display:flex; align-items:baseline; gap:8px; margin-bottom:6px }
+.irow { display:flex; justify-content:space-between; gap:12px; padding:5px 0; border-bottom:1px dashed var(--rule); color:var(--ink2) }
+.rcheck { display:flex; align-items:center; gap:6px; margin-top:8px; font-weight:500 }
+.rwarn { display:flex; gap:8px; align-items:flex-start; margin-top:10px; padding:10px 12px; border-radius:8px; background:var(--warn-soft); color:var(--warn); font-weight:500 }
+.conn { display:flex; align-items:center; gap:12px; padding:12px 16px 12px 20px; border-top:1px solid var(--rule) }
+.cicon { width:36px; height:36px; border-radius:8px; background:var(--sunken); display:grid; place-items:center; color:var(--ink2); flex:none }
+.status { display:inline-flex; align-items:center; gap:4px }
+.qr { display:flex; gap:14px; align-items:center; padding:14px 20px 16px; border-top:1px solid var(--rule) }
+.qrbox { width:72px; height:72px; border:1px solid var(--rule); border-radius:8px; display:grid; place-items:center; flex:none }
+.drop .small { text-wrap:balance }
+.drop { border:1.5px dashed var(--border); border-radius:10px; padding:20px; display:flex; flex-direction:column; align-items:center; gap:4px; text-align:center }
+.drop > .ic { color:var(--ink2); margin-bottom:6px }
+.drop .btn { margin-top:10px }
+.ex { display:flex; flex-direction:column; align-items:flex-start; gap:6px; padding:12px 20px; border-top:1px solid var(--rule) }
+
+/* budgets */
+.bcols { display:grid; grid-template-columns:160px minmax(0,1fr) 220px 160px 36px; gap:24px; align-items:center; padding:0 12px 0 20px }
+.brow { height:56px; border-top:1px solid var(--rule) }
+.bstat { display:inline-flex; align-items:center; justify-content:flex-end; gap:6px; font-weight:500; white-space:nowrap }
+.alertnote { display:flex; gap:12px; padding:16px 18px; border-radius:12px; background:var(--sunken); border:1px solid var(--rule) }
+.alertnote > .ic { color:var(--ink2); margin-top:1px }
+
+/* phone shell */
+.pshell { display:flex; flex-direction:column; min-height:844px }
+.ptop { height:56px; display:flex; align-items:center; gap:8px; padding:0 12px 0 20px; border-bottom:1px solid var(--rule); flex:none }
+.ptop h1 { font-size:18px; line-height:24px }
+.chipbtn { display:inline-flex; align-items:center; gap:4px; height:32px; padding:0 8px 0 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); font-size:13px; font-weight:500 }
+.pbody { flex:1; padding:20px 0 28px; display:flex; flex-direction:column; gap:24px }
+.pad { padding-left:20px; padding-right:20px }
+.sh { display:flex; justify-content:space-between; align-items:baseline; gap:12px; margin-bottom:8px }
+.lead.p { font-size:22px; line-height:30px }
+.ptx { padding:11px 20px 12px; border-top:1px solid var(--rule) }
+.ptx-main { display:flex; justify-content:space-between; gap:12px; font-weight:500 }
+.ptx-meta { display:flex; align-items:center; flex-wrap:wrap; gap:4px 6px; margin-top:3px; font-size:13px; line-height:18px; color:var(--ink2) }
+.rowlink { display:flex; align-items:center; gap:12px; padding:12px 14px 12px 16px; border:1px solid var(--rule); border-radius:12px; background:var(--surface) }
+.rowlink > .ic:last-child { color:var(--ink3) }
+.pnav { display:grid; grid-template-columns:repeat(5,1fr); height:68px; border-top:1px solid var(--rule); background:var(--sidebar); padding:8px 4px 10px; flex:none }
+.pnav a { position:relative; display:flex; flex-direction:column; align-items:center; gap:4px; font-size:11px; line-height:14px; font-weight:500; color:var(--ink2) }
+.pnav .pi { display:grid; place-items:center; width:48px; height:28px; border-radius:8px }
+.pnav a.on { color:var(--accent); font-weight:600 } .pnav a.on .pi { background:var(--accent-soft) }
+.pnav .nb { position:absolute; top:-3px; left:calc(50% + 8px); min-width:17px; height:17px; padding:0 4px; border-radius:9px; background:var(--accent); color:var(--on-accent); font-size:10px; line-height:17px; font-weight:600; text-align:center }
+.draft.p .dfields { grid-template-columns:1fr 1fr }
+.draft.p .dfoot { flex-wrap:wrap }
+.draft.p .dfoot .why { flex-basis:100% }
+.draft.p .dfoot .btn { flex:1 } .draft.p .dfoot .btn.primary { flex:2 }
+.draft.p .thumb { width:44px; height:58px }
+.draft.p .rhead { flex-direction:column; align-items:flex-start; gap:2px }
+.draft.p .rhead .sp { display:none }
+.draft.p .dfields > :nth-child(2) { grid-column:1 / -1; order:-1 }
+.bprow { padding:12px 20px 14px; border-top:1px solid var(--rule); display:flex; flex-direction:column; gap:8px }
+.bp-top { display:flex; align-items:center; gap:10px }
+
+/* foundations */
+.fd { padding:48px 56px 64px; display:flex; flex-direction:column; gap:44px }
+.fd-h { display:flex; align-items:flex-end; justify-content:space-between; gap:24px; padding-bottom:28px; border-bottom:1px solid var(--rule) }
+.fd-h .brand { padding:0; font-size:26px; gap:14px }
+.fd section { display:flex; flex-direction:column; gap:16px }
+.sw-grid { display:grid; grid-template-columns:repeat(6, 1fr); gap:20px 24px }
+.sw .chips { display:flex; height:44px; border-radius:8px; overflow:hidden; border:1px solid var(--rule); margin-bottom:8px }
+.sw .chips span { flex:1 }
+.typerow { display:grid; grid-template-columns:200px minmax(0,1fr); align-items:baseline; gap:24px; padding:10px 0; border-top:1px solid var(--rule) }
+.comp { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:24px }
+.cbox { border:1px solid var(--rule); border-radius:12px; background:var(--surface); padding:18px 20px; display:flex; flex-direction:column; gap:14px }
+.crow3 { display:flex; flex-wrap:wrap; align-items:center; gap:10px }
+.btn.hov { background:var(--accent-hover) } .btn.foc { outline:2px solid var(--accent); outline-offset:2px } .btn.dis { background:var(--track); color:var(--ink3) }
+.space { display:flex; align-items:flex-end; gap:16px }
+.space i { display:block; background:var(--accent-soft); border:1px solid var(--accent); border-radius:2px }
+.narrow { width:360px; border:1px dashed var(--border); border-radius:8px; padding:16px 20px }
+</style>
+<script src="icons.js"></script>
+</head>
+<body>
+<main id="board"></main>
+<script>
+const ic = (n, s = 18, w = 1.75) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
+const NB = ' ';
+const grp = n => String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+// Vietnamese money: 1.180.000 ₫, a true minus sign, the ₫ held to the number by a no-break space.
+const vnd = (n, plus = false) => (n < 0 ? '−' : plus && n > 0 ? '+' : '') + grp(n) + NB + '₫';
+const amt = (n, plus = false) => `<span class="num amt${plus && n > 0 ? ' in' : ''}">${vnd(n, plus)}</span>`;
+const MARK = (s = 24) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="var(--accent)"/><path d="M8.5 17.5v-11h7M8.5 12h5" fill="none" stroke="var(--on-accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="17" cy="16.6" r="1.7" fill="var(--on-accent)"/></svg>`;
+
+const CAT = { an: ['Ăn uống', '#c2562f'], di: ['Đi lại', '#2f6fb0'], mua: ['Mua sắm', '#8a4fb5'], hd: ['Hoá đơn', '#3d8a7a'], cf: ['Cà phê', '#8b6a3e'], khac: ['Khác', '#7c7c88'], luong: ['Lương', '#2e8a57'], gt: ['Giải trí', '#b0457a'] };
+const cat = k => `<span class="cat"><span class="dot" style="background:${CAT[k][1]}"></span>${CAT[k][0]}</span>`;
+const WAL = { cash: 'Tiền mặt', tcb: 'Techcombank', momo: 'MoMo', vib: 'Thẻ VIB' };
+const SRC = { tg: ['send', 'Telegram'], zl: ['message-circle', 'Zalo'], web: ['pencil', 'Web'], rc: ['camera', 'Ảnh hoá đơn'] };
+const src = k => `<span class="src">${ic(SRC[k][0], 14)}${SRC[k][1]}</span>`;
+
+const DAYS = [
+  { d: 'Thứ sáu, 20/11', tag: 'Hôm nay', total: -213000, rows: [
+    ['12:40', 'Phở bò', 'an', 'cash', 'tg', -45000],
+    ['10:05', 'Bách Hoá Xanh', 'an', 'cash', 'rc', -212000, 'draft'],
+    ['08:15', 'Grab đi làm', 'di', 'momo', 'zl', -32000],
+    ['07:50', 'Highlands Coffee', 'cf', 'momo', 'web', -55000],
+    ['07:10', 'Circle K', 'an', 'cash', 'rc', -81000]] },
+  { d: 'Thứ năm, 19/11', tag: 'Hôm qua', total: 14753000, rows: [
+    ['20:30', 'Bún chả', 'an', 'cash', 'tg', -80000],
+    ['18:02', 'Lương tháng 11', 'luong', 'tcb', 'web', 15000000],
+    ['12:15', 'Cơm tấm', 'an', 'cash', 'tg', -40000],
+    ['09:00', 'Tiền điện tháng 10', 'hd', 'tcb', 'web', -127000]] },
+  { d: 'Thứ tư, 18/11', total: -250000, rows: [
+    ['21:10', 'Shopee · tai nghe', 'mua', 'vib', 'web', -189000],
+    ['08:20', 'Grab', 'di', 'momo', 'zl', -36000],
+    ['07:45', 'Bánh mì', 'an', 'cash', 'tg', -25000]] },
+];
+const CATS = [['an', 1940000, 40, 140000], ['di', 860000, 18], ['mua', 720000, 15], ['hd', 650000, 13], ['cf', 410000, 9], ['khac', 240000, 5]];
+const BUD = [['an', 1940000, 1800000], ['hd', 650000, 700000], ['di', 860000, 1000000], ['cf', 410000, 500000], ['mua', 720000, 1500000], ['gt', 0, 400000]];
+// Daily spending in thousands: Nov days 1–20, Oct days 1–30.
+const THIS = [180, 240, 150, 320, 210, 190, 560, 230, 170, 260, 200, 240, 180, 410, 220, 190, 160, 250, 247, 213];
+const LAST = [200, 210, 180, 260, 240, 170, 450, 220, 190, 230, 240, 210, 200, 330, 210, 180, 230, 190, 250, 160, 120, 90, 150, 80, 110, 130, 90, 100, 110, 120];
+const DRAFTS = [
+  { src: 'tg', when: 'Hôm nay, 12:41', msg: 'grab 32k hôm qua mm', type: 'Chi', amt: 32000, cat: 'di', wal: 'MoMo', date: '19/11/2026', why: '“mm” là ví MoMo · “hôm qua” là 19/11' },
+  { src: 'zl', when: 'Hôm nay, 11:20', msg: 'cafe 30k', type: 'Chi', amt: 30000, cat: 'cf', wal: 'Tiền mặt', date: '20/11/2026', why: 'Tin nhắn không ghi ví, dùng ví mặc định Tiền mặt' },
+  { src: 'tg', when: 'Hôm nay, 10:05', receipt: { name: 'Bách Hoá Xanh', total: 212000, items: [['Sữa tươi Vinamilk 1L × 2', 64000], ['Trứng gà (10 quả)', 32000], ['Rau muống', 15000], ['Thịt ba chỉ 300 g', 101000]] }, type: 'Chi', amt: 212000, cat: 'an', wal: 'Tiền mặt', date: '20/11/2026' },
+  { src: 'zl', when: 'Hôm nay, 09:12', receipt: { name: 'Quán Bà Tư', total: null, items: [['Bún bò Huế × 2', 110000], ['Trà đá × 2', 6000], ['Chả cua', 40000]] }, type: 'Chi', amt: 156000, cat: 'an', wal: 'Tiền mặt', date: '20/11/2026' },
+];
+
+/* ---------- shells ---------- */
+const NAV = [['layout-dashboard', 'Tổng quan', 'dash'], ['receipt-text', 'Giao dịch', 'tx'], ['inbox', 'Hộp thư bot', 'bot', 4], ['gauge', 'Ngân sách', 'bud'], ['wallet', 'Ví', 'wal'], ['tags', 'Danh mục', 'cat'], ['settings', 'Cài đặt', 'set']];
+const MONTH = `<span class="month"><span class="mb">${ic('chevron-left')}</span><span>Tháng 11, 2026</span><span class="mb">${ic('chevron-right')}</span></span>`;
+const desk = (title, active, body, actions = '') => `<div class="app">
+  <aside class="side">
+    <div class="brand">${MARK()}<span>Finance Copilot</span></div>
+    <nav class="nav">${NAV.map(([i, l, k, c]) => `<a class="${k === active ? 'on' : ''}">${ic(i)}<span>${l}</span>${c ? `<span class="count num">${c}</span>` : ''}</a>`).join('')}</nav>
+    <div class="side-foot">
+      <a class="ask">${ic('sparkles')}<span>Hỏi Copilot</span><kbd>/</kbd></a>
+      <div class="me"><span class="avatar">LN</span><div class="grow"><div class="med">Lan Nguyễn</div><div class="tiny faint">lan.nguyen@example.com</div></div></div>
+    </div>
+  </aside>
+  <div>
+    <header class="top"><h1>${title}</h1><span class="sp"></span>${actions}${MONTH}<span class="iconbtn">${ic('sun')}</span><span class="iconbtn">VI</span></header>
+    <main class="content">${body}</main>
+  </div>
+</div>`;
+const PNAV = [['layout-dashboard', 'Tổng quan', 'dash'], ['receipt-text', 'Giao dịch', 'tx'], ['inbox', 'Hộp thư', 'bot', 4], ['gauge', 'Ngân sách', 'bud'], ['ellipsis', 'Thêm', 'more']];
+const MONTHCHIP = `<span class="chipbtn">Th 11${ic('chevron-down', 16)}</span>`;
+const phone = (title, active, body, right = '') => `<div class="pshell">
+  <header class="ptop"><h1>${title}</h1><span class="sp"></span>${right}</header>
+  <main class="pbody">${body}</main>
+  <nav class="pnav">${PNAV.map(([i, l, k, c]) => `<a class="${k === active ? 'on' : ''}"><span class="pi">${ic(i, 20)}</span>${l}${c ? `<span class="nb num">${c}</span>` : ''}</a>`).join('')}</nav>
+</div>`;
+
+/* ---------- shared pieces ---------- */
+const budgetBar = (pct, tone, pace = 66.7, paceLabel = 'Dự kiến đến hôm nay') => `<div class="bar ${tone}"><span class="fill" style="width:${Math.min(pct, 100)}%"></span><span class="tick" style="left:${pace}%"></span></div>
+  <div class="scale tiny faint"><span>Đã dùng ${Math.round(pct)}%</span><span class="pace" style="left:${pace}%">${paceLabel}</span><span class="num">${vnd(6000000)}</span></div>`;
+const quickAdd = typed => `<section><label class="small muted qa-label">Thêm nhanh</label>
+  <div class="field${typed ? ' focus' : ''}">${ic('plus')}${typed ? `<span class="med">trà sữa 39k mm</span><span class="caret"></span>` : `<span class="hint">phở 45k, grab 32k hôm qua mm…</span>`}<span class="sp"></span><kbd>Enter</kbd></div>
+  ${typed ? `<div class="preview small"><span class="muted">Sẽ lưu</span><span class="pchip">Chi</span><span class="pchip num">${vnd(39000)}</span><span class="pchip">${cat('an')}</span><span class="pchip">MoMo</span><span class="pchip">Hôm nay</span><span class="faint">· Shift+Enter mở form đầy đủ</span></div>` : ''}
+</section>`;
+const dayHead = g => `<div class="day"><span>${g.d}${g.tag ? ` · ${g.tag}` : ''}</span>${amt(g.total, true)}</div>`;
+const txRow = (r, hover = false) => `<div class="cols tx${hover ? ' hover' : ''}${r[6] ? ' draftrow' : ''}"><span class="num faint">${r[0]}</span><span class="note"><span>${r[1]}</span>${r[6] ? '<span class="badge pending">Nháp · chưa tính</span>' : ''}</span>${cat(r[2])}<span class="muted">${WAL[r[3]]}</span>${src(r[4])}<span class="right">${hover ? `<span class="acts"><span>${ic('pencil', 16)}</span><span>${ic('x', 16)}</span></span>` : ''}${amt(r[5], true)}</span></div>`;
+const txRowP = r => `<div class="ptx"><div class="ptx-main"><span>${r[1]}</span>${r[6] ? `<span class="num amt faint">${vnd(r[5])}</span>` : amt(r[5], true)}</div><div class="ptx-meta">${cat(r[2])}<span>·</span><span>${WAL[r[3]]}</span><span>·</span><span>${SRC[r[4]][1]}</span><span>·</span><span class="num">${r[0]}</span>${r[6] ? '<span class="badge pending">Nháp · chưa tính</span>' : ''}</div></div>`;
+const catRow = ([k, v, p, over]) => `<div class="crow"><div class="crow-top">${cat(k)}<span class="sp"></span><span class="tiny faint num">${p}%</span><span class="num amt">${vnd(v)}</span></div>
+  <div class="bar thin"><span class="fill" style="width:${p / 40 * 100}%;background:var(${over ? '--danger' : '--border'})"></span></div>
+  ${over ? `<div class="over small bad">${ic('circle-alert', 14, 2)}Vượt hạn mức ${vnd(over)}</div>` : ''}</div>`;
+
+function chartSvg(W, H = 232, compact = false) {
+  const L = compact ? 34 : 40, R = 8, T = 22, B = 26, pw = W - L - R, phh = H - T - B, max = 6500000;
+  const x = d => L + (d - 1) / 29 * pw, y = v => T + phh - v / max * phh;
+  const cum = a => a.reduce((o, v, i) => (o.push((o[i - 1] || 0) + v * 1000), o), []);
+  const now = cum(THIS), last = cum(LAST);
+  const path = a => a.map((v, i) => `${i ? 'L' : 'M'}${x(i + 1).toFixed(1)} ${y(v).toFixed(1)}`).join('');
+  const grid = [0, 2e6, 4e6, 6e6].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="${v === 6e6 ? 'gl-budget' : 'gl'}"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v ? v / 1e6 + ' tr' : '0'}</text>`).join('');
+  const xt = (compact ? [1, 10, 20, 30] : [1, 5, 10, 15, 20, 25, 30]).map(d => `<text x="${x(d)}" y="${H - 6}" text-anchor="middle">${d === 1 ? '1/11' : d}</text>`).join('');
+  const ex = x(20), ey = y(now[19]);
+  return `<svg class="chart" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Chi tiêu cộng dồn tháng 11 so với tháng 10 và hạn mức">${grid}${xt}
+    <text x="${W - R}" y="${y(6e6) - 7}" text-anchor="end" class="t-budget">Hạn mức</text>
+    <path d="${path(last)}" class="ln-last"/><path d="${path(now)}L${ex} ${y(0)}L${x(1)} ${y(0)}Z" class="ar-now"/><path d="${path(now)}" class="ln-now"/>
+    <circle cx="${ex}" cy="${ey}" r="4.5" class="pt-now"/><text x="${ex}" y="${ey - 12}" text-anchor="middle" class="t-now">4,82 tr</text></svg>`;
+}
+
+/* ---------- dashboard ---------- */
+const monthLine = (phoneSize = false) => `<section class="mline${phoneSize ? ' pad' : ''}">
+  <div class="small muted">Tháng 11 · còn 10 ngày</div>
+  <p class="lead${phoneSize ? ' p' : ''}">Còn <b class="num">${vnd(1180000)}</b> <span class="num">để chi tiêu tháng này</span></p>
+  <p class="muted support">Đã chi ${vnd(4820000)} trên hạn mức ${vnd(6000000)}. Bạn đang chi <span class="warn med">nhanh hơn dự kiến ${vnd(820000)}</span>${phoneSize ? '.' : `, giữ khoảng ${vnd(118000)} mỗi ngày để đủ đến cuối tháng.`}</p>
+  ${budgetBar(80.3, 'w', 66.7, phoneSize ? 'Dự kiến' : 'Dự kiến đến hôm nay')}
+</section>`;
+const walletPanel = () => `<section class="panel"><div class="ph"><h2>Số dư các ví</h2><span class="num strong">${vnd(17820000)}</span></div>
+  ${[['Tiền mặt', 1250000], ['Techcombank', 18400000], ['MoMo', 320000], ['Thẻ VIB · tín dụng', -2150000]].map(([n, v]) => `<div class="wrow"><span>${n}</span>${amt(v)}</div>`).join('')}
+  <div class="pf"><a class="link small">Quản lý ví ${ic('arrow-right', 16)}</a></div></section>`;
+const draftNotice = () => `<a class="notice">${ic('inbox', 20)}<div class="grow"><div class="strong">4 bản nháp từ bot đang chờ</div><div class="small muted">2 từ Telegram, 2 từ Zalo · chưa tính vào số liệu</div></div><span class="btn secondary sm">Xem</span></a>`;
+const chartPanel = () => `<section class="panel"><div class="ph"><h2>Chi tiêu cộng dồn</h2><div class="legend tiny muted"><span><i class="lg"></i>Tháng này</span><span><i class="lg b"></i>Tháng trước</span><span><i class="lg c"></i>Hạn mức</span></div></div>
+  <div class="pb">${chartSvg(686, 318)}<p class="small muted" style="margin-top:12px">Đến ngày 20, bạn đã chi <span class="med ink">nhiều hơn cùng kỳ tháng trước ${vnd(270000)} (6%)</span>. Tuần chi nhiều nhất: tuần 1 (1–7/11), ${vnd(1850000)}.</p></div></section>`;
+const catPanel = () => `<section class="panel"><div class="ph"><h2>Theo danh mục</h2><span class="num small muted">${vnd(4820000)}</span></div>${CATS.map(catRow).join('')}
+  <div class="pf"><a class="link small">Xem ngân sách ${ic('arrow-right', 16)}</a></div></section>`;
+const recentPanel = () => `<section class="panel"><div class="ph"><h2>Giao dịch gần đây</h2><a class="link small">Xem tất cả ${ic('arrow-right', 16)}</a></div>
+  ${DAYS.slice(0, 2).map(g => dayHead(g) + g.rows.filter(r => !r[6]).map(r => txRow(r)).join('')).join('')}</section>`;
+const dashDesk = () => desk('Tổng quan', 'dash', `
+  <div class="g2"><div class="stack" style="gap:36px">${monthLine()}${quickAdd(true)}</div><div class="stack">${walletPanel()}${draftNotice()}</div></div>
+  <div class="g2 stretch">${chartPanel()}${catPanel()}</div>
+  ${recentPanel()}`);
+const dashPhone = () => phone('Tổng quan', 'dash', `
+  ${monthLine(true)}
+  <div class="pad">${quickAdd(false)}</div>
+  <div class="pad">${draftNotice()}</div>
+  <section><div class="sh pad"><h2>Theo danh mục</h2><span class="num small muted">${vnd(4820000)}</span></div>${CATS.slice(0, 4).map(catRow).join('')}<div class="pf"><a class="link small">Xem cả 6 danh mục ${ic('arrow-right', 16)}</a></div></section>
+  <section><div class="sh pad"><h2>Giao dịch gần đây</h2><a class="link small">Tất cả</a></div>${dayHead(DAYS[0])}${DAYS[0].rows.filter(r => !r[6]).map(txRowP).join('')}</section>
+  <div class="pad"><a class="rowlink">${ic('wallet', 20)}<span class="grow med">Số dư các ví</span><span class="num strong">${vnd(17820000)}</span>${ic('chevron-right')}</a></div>`,
+  `${MONTHCHIP}<span class="iconbtn">${ic('sparkles', 20)}</span>`);
+
+/* ---------- transactions ---------- */
+const sel = (l, v) => `<span class="field sm select" style="flex:none"><span class="faint">${l}</span><span class="med">${v}</span>${ic('chevron-down', 16)}</span>`;
+const txDesk = () => desk('Giao dịch', 'tx', `
+  <div class="toolbar"><div class="field sm" style="width:300px">${ic('search', 16)}<span class="hint">Tìm theo ghi chú hoặc số tiền</span></div>
+    <div class="seg"><span class="on">Tất cả</span><span>Chi</span><span>Thu</span></div>${sel('Ví', 'Tất cả')}${sel('Danh mục', 'Tất cả')}${sel('Nguồn', 'Tất cả')}</div>
+  <section class="panel">
+    <div class="ph"><p class="muted">64 giao dịch trong tháng 11 · chi <span class="num med ink">${vnd(4820000)}</span> · thu <span class="num med in">${vnd(15300000)}</span> · 1 bản nháp chưa tính</p></div>
+    <div class="cols thead"><span>Giờ</span><span>Nội dung</span><span>Danh mục</span><span>Ví</span><span>Nguồn</span><span style="text-align:right">Số tiền</span></div>
+    ${DAYS.map((g, gi) => dayHead(g) + g.rows.map((r, i) => txRow(r, gi === 1 && i === 1)).join('')).join('')}
+    <div class="pager small muted"><span>1–12 trong 64</span><span class="sp"></span><span class="iconbtn">${ic('chevron-left')}</span><span class="iconbtn">${ic('chevron-right')}</span></div>
+  </section>`, `<a class="btn primary">${ic('plus')}Thêm giao dịch</a>`);
+const txPhone = () => phone('Giao dịch', 'tx', `
+  <div class="pad stack" style="gap:10px"><div class="field sm">${ic('search', 16)}<span class="hint">Tìm theo ghi chú hoặc số tiền</span></div>
+    <div style="display:flex;gap:8px"><div class="seg" style="flex:1"><span class="on" style="flex:1">Tất cả</span><span style="flex:1">Chi</span><span style="flex:1">Thu</span></div><span class="field sm" style="flex:none">${ic('sliders-horizontal', 16)}<span class="med">Lọc</span></span></div>
+    <p class="small muted">64 giao dịch · chi <span class="num med ink">${vnd(4820000)}</span> · thu <span class="num med in">${vnd(15300000)}</span></p></div>
+  <section>${DAYS.map(g => dayHead(g) + g.rows.map(txRowP).join('')).join('')}</section>`,
+  `${MONTHCHIP}<span class="iconbtn">${ic('plus', 20)}</span>`);
+
+/* ---------- bot inbox ---------- */
+const fieldBox = (label, value, o = {}) => `<label class="fbox"><span class="flabel">${label}</span><span class="field sm${o.sel ? ' select' : ''}${o.warn ? ' warnf' : ''}"><span style="min-width:0;overflow:hidden">${value}</span>${o.sel ? ic('chevron-down', 16) : ''}</span></label>`;
+const receiptBlock = d => { const r = d.receipt; return `<div class="receipt"><div class="thumb">${ic('receipt-text', 26, 1.5)}</div><div class="grow">
+  <div class="rhead"><span class="strong">${r.name}</span><span class="sp"></span>${r.total ? `<span class="small muted">Tổng thanh toán</span><span class="num strong">${vnd(r.total)}</span>` : '<span class="small warn med">Không đọc được dòng tổng</span>'}</div>
+  <div>${r.items.map(([n, v]) => `<div class="irow small"><span>${n}</span><span class="num">${vnd(v)}</span></div>`).join('')}</div>
+  ${r.total ? `<div class="rcheck small in">${ic('check', 14, 2.25)}Tổng ${r.items.length} món khớp với tổng thanh toán</div>` : `<div class="rwarn small">${ic('circle-alert', 16)}<span>${vnd(d.amt)} là tổng các món, chỉ là ước tính. Kiểm tra lại số tiền trước khi lưu.</span></div>`}
+</div></div>`; };
+const draftCard = (d, p = false) => `<article class="panel draft${p ? ' p' : ''}">
+  <header class="dhead">${d.receipt ? `<span class="src">${ic('camera', 14)}Ảnh hoá đơn qua ${SRC[d.src][1]}</span>` : src(d.src)}<span class="small faint">· ${d.when}</span></header>
+  ${d.msg ? `<div class="bubble">${d.msg}</div>` : receiptBlock(d)}
+  <div class="dfields">${fieldBox('Loại', d.type, { sel: true })}${fieldBox(d.receipt && !d.receipt.total ? 'Số tiền (ước tính)' : 'Số tiền', `<span class="num">${vnd(d.amt)}</span>`, { warn: d.receipt && !d.receipt.total })}${fieldBox('Danh mục', cat(d.cat), { sel: true })}${fieldBox('Ví', d.wal, { sel: true })}${fieldBox('Ngày', `<span class="num">${d.date}</span>`)}</div>
+  <footer class="dfoot">${d.why ? `<span class="small faint why">${d.why}</span>` : ''}<span class="sp"></span><a class="btn ${p ? 'secondary' : 'quiet'}">Huỷ</a><a class="btn primary">${ic('check', 16, 2)}Lưu</a></footer>
+</article>`;
+const connPanel = () => `<section class="panel"><div class="ph"><h2>Kết nối chat</h2></div>
+  ${[['send', 'Telegram', '@lan_nguyen', 1], ['message-circle', 'Zalo', 'Lan Nguyễn', 1], ['message-circle', 'WhatsApp', '', 0]].map(([i, n, who, on]) => `<div class="conn"><span class="cicon">${ic(i)}</span><div class="grow"><div><span class="med">${n}</span>${on ? `<span class="small muted"> · ${who}</span>` : ''}</div><div class="small">${on ? `<span class="status in med">${ic('check', 14, 2.25)}Đã kết nối</span>` : '<span class="faint">Chưa kết nối</span>'}</div></div>${on ? '<a class="btn quiet sm">Huỷ kết nối</a>' : '<a class="btn secondary sm">Kết nối</a>'}</div>`).join('')}
+  <div class="qr"><div class="qrbox">${ic('qr-code', 52, 1.25)}</div><p class="small muted">Đang cầm điện thoại? Quét mã để mở bot và kết nối bằng một chạm.</p></div></section>`;
+const uploadPanel = () => `<section class="panel"><div class="ph"><h2>Gửi ảnh hoá đơn</h2></div><div class="pb"><div class="drop">${ic('upload', 22)}<div class="med">Kéo ảnh vào đây</div><div class="small muted">JPEG hoặc PNG, ảnh được thu nhỏ trước khi gửi</div><a class="btn secondary sm">${ic('camera', 16)}Chọn ảnh</a></div></div></section>`;
+const examplesPanel = () => `<section class="panel"><div class="ph"><h2>Nhắn cho bot như thế này</h2></div>
+  ${[['phở 45k', `Chi ${vnd(45000)} · Ăn uống · hôm nay`], ['grab 32k hôm qua mm', `Chi ${vnd(32000)} · Đi lại · ví MoMo · hôm qua`], ['+lương 15tr', `Thu ${vnd(15000000)} · Lương`]].map(([m, r]) => `<div class="ex"><span class="bubble sm">${m}</span><span class="small muted">${r}</span></div>`).join('')}</section>`;
+const botDesk = () => desk('Hộp thư bot', 'bot', `
+  <p class="muted intro">4 bản nháp đang chờ. Không khoản nào được lưu cho đến khi bạn bấm Lưu, ở đây hoặc trong chat.</p>
+  <div class="g2"><div class="stack">${DRAFTS.map(d => draftCard(d)).join('')}</div><div class="stack">${connPanel()}${uploadPanel()}${examplesPanel()}</div></div>`);
+const botPhone = () => phone('Hộp thư bot', 'bot', `
+  <p class="pad muted">4 bản nháp đang chờ. Không khoản nào được lưu cho đến khi bạn bấm Lưu.</p>
+  <div class="pad"><a class="rowlink"><span class="cicon">${ic('send', 16)}</span><div class="grow small"><div class="med ink">Telegram, Zalo đã kết nối</div><div class="faint">WhatsApp chưa kết nối</div></div>${ic('chevron-right')}</a></div>
+  <div class="pad stack">${draftCard(DRAFTS[0], true)}${draftCard(DRAFTS[3], true)}<p class="small muted" style="text-align:center">Còn 2 bản nháp nữa</p></div>
+  <div class="pad"><a class="btn secondary block">${ic('camera', 16)}Gửi ảnh hoá đơn</a></div>`);
+
+/* ---------- budgets ---------- */
+const budStat = (spent, lim) => { const p = spent / lim * 100, left = lim - spent;
+  if (p > 100) return `<span class="bstat bad">${ic('circle-alert', 16, 2)}Vượt ${vnd(-left)}</span>`;
+  if (!spent) return '<span class="bstat faint">Chưa chi khoản nào</span>';
+  return `<span class="bstat ${p >= 80 ? 'warn' : 'muted'}">Còn ${vnd(left)}</span>`; };
+const tone = (spent, lim) => spent > lim ? 'o' : spent / lim >= .8 ? 'w' : '';
+const budRow = ([k, s, l]) => `<div class="bcols brow">${cat(k)}<div class="bar ${tone(s, l)}"><span class="fill" style="width:${Math.min(s / l * 100, 100)}%"></span><span class="tick" style="left:66.7%"></span></div>
+  <span class="num small" style="text-align:right"><span class="med">${vnd(s)}</span><span class="faint"> / ${vnd(l)}</span></span>${budStat(s, l)}<span class="iconbtn">${ic('pencil', 16)}</span></div>`;
+const budRowP = ([k, s, l]) => `<div class="bprow"><div class="bp-top">${cat(k)}<span class="sp"></span>${budStat(s, l)}</div><div class="bar ${tone(s, l)}"><span class="fill" style="width:${Math.min(s / l * 100, 100)}%"></span><span class="tick" style="left:66.7%"></span></div><div class="tiny faint num">${vnd(s)} / ${vnd(l)}</div></div>`;
+const budTop = p => `<section class="mline${p ? ' pad' : ''}"><div class="small muted">Tháng 11 · còn 10 ngày</div><p class="lead${p ? ' p' : ''}">Đã dùng 80% hạn mức tháng</p>
+  <p class="muted support"><span class="num med ink">${vnd(4820000)}</span> trên ${vnd(6000000)}, còn ${vnd(1180000)}.${p ? '' : ' Một danh mục đã vượt hạn mức, ba danh mục đã dùng quá 80%.'}</p>${budgetBar(80.3, 'w', 66.7, p ? 'Dự kiến' : 'Dự kiến đến hôm nay')}</section>`;
+const budDesk = () => desk('Ngân sách', 'bud', `
+  <div class="g2">${budTop(false)}<div class="alertnote">${ic('message-circle')}<div><div class="med">Bot nhắc khi chạm 80% và 100%</div><p class="small muted" style="margin-top:4px">Lần nhắc gần nhất: Ăn uống vượt hạn mức, hôm qua lúc 20:30 trên Telegram.</p></div></div></div>
+  <section class="panel"><div class="ph"><h2>Hạn mức theo danh mục</h2><span class="small faint">Xếp theo mức đã dùng · vạch đen là mức dự kiến đến hôm nay</span></div>
+    <div class="bcols thead"><span>Danh mục</span><span>Mức đã dùng</span><span style="text-align:right">Đã chi / hạn mức</span><span style="text-align:right">Còn lại</span><span></span></div>
+    ${BUD.map(budRow).join('')}
+    <div class="pf"><span class="small muted">Chưa có hạn mức:</span>${cat('khac')}<span class="small muted">đã chi ${vnd(240000)}</span><span class="sp"></span><a class="btn quiet sm">${ic('plus', 16)}Đặt hạn mức</a></div></section>`,
+  `<a class="btn primary">${ic('plus')}Thêm hạn mức</a>`);
+const budPhone = () => phone('Ngân sách', 'bud', `
+  ${budTop(true)}
+  <section><div class="sh pad"><h2>Theo danh mục</h2><span class="tiny faint">vạch đen: dự kiến hôm nay</span></div>${BUD.map(budRowP).join('')}
+    <div class="pf"><span class="small muted grow">Khác chưa có hạn mức (đã chi ${vnd(240000)})</span><a class="btn quiet sm">${ic('plus', 16)}Đặt</a></div></section>
+  <div class="pad"><div class="alertnote">${ic('message-circle')}<p class="small muted">Bot nhắn bạn khi một danh mục chạm 80% và 100% hạn mức.</p></div></div>`,
+  `<span class="iconbtn">${ic('plus', 20)}</span>`);
+
+/* ---------- foundations ---------- */
+const LT = { canvas: '#fbfbfd', sidebar: '#f2f2f7', surface: '#ffffff', sunken: '#f5f5f9', ink: '#1e1d2d', ink2: '#565764', ink3: '#6d6d79', rule: '#e2e2e7', border: '#91919b', accent: '#4e3da5', 'accent-soft': '#eaebff', income: '#167645', danger: '#be2f2c', warn: '#9f5c0c', 'warn-bar': '#ba6900', track: '#e7e7ed', 'warn-soft': '#fff1da', 'danger-soft': '#ffece9' };
+const DK = { canvas: '#121218', sidebar: '#0d0d12', surface: '#191920', sunken: '#0f0f15', ink: '#ececf2', ink2: '#b0b0bb', ink3: '#9797a2', rule: '#292931', border: '#6a6b76', accent: '#aaa7f4', 'accent-soft': '#27263e', income: '#73ce95', danger: '#f87f73', warn: '#ebb25f', 'warn-bar': '#e4a249', track: '#2a2a32', 'warn-soft': '#342611', 'danger-soft': '#3a1d1a' };
+const ROLE = { canvas: 'Page', sidebar: 'Side and bottom nav', surface: 'Panels, inputs', sunken: 'Day rows, chips, hover', ink: 'Text', ink2: 'Secondary text', ink3: 'Labels, placeholders', rule: 'Hairlines', border: 'Control outlines, 3:1', accent: 'Primary action, selection', 'accent-soft': 'Selected background', income: 'Money in', danger: 'Over budget, errors', warn: '80 % and over, text', 'warn-bar': '80 % and over, bars', track: 'Empty bar', 'warn-soft': 'Estimate notes', 'danger-soft': 'Error focus ring' };
+const foundations = () => `<div class="fd">
+  <header class="fd-h"><div><div class="brand">${MARK(36)}<span>Finance Copilot</span></div><p class="muted" style="margin-top:12px;max-width:60ch">Calm notebook. Numbers first, colour only where it means something. One typeface, Be Vietnam Pro. Colours are OKLCH around hue 285, <i>mực tím</i>, the violet ink of a Vietnamese school notebook.</p></div>
+    <p class="small faint" style="text-align:right">Foundations draft · 4 Dec 2026<br>Left half of each swatch is light, right half is dark</p></header>
+  <section><h3>Colour</h3><div class="sw-grid">${Object.keys(LT).map(k => `<div class="sw"><div class="chips"><span style="background:${LT[k]}"></span><span style="background:${DK[k]}"></span></div><div class="med small">${k}</div><div class="tiny muted">${ROLE[k]}</div><div class="tiny faint num">${LT[k]} · ${DK[k]}</div></div>`).join('')}</div></section>
+  <section><h3>Type · Be Vietnam Pro, fixed rem scale, tabular figures for money</h3><div>${[
+    ['Lead · 28/36 · 500', `<span style="font-size:28px;line-height:36px;font-weight:500;letter-spacing:-.015em">Còn <b class="num" style="font-weight:600">${vnd(1180000)}</b> để chi tiêu tháng này</span>`],
+    ['Title · 22/28 · 600', '<span style="font-size:22px;line-height:28px;font-weight:600">Hộp thư bot</span>'],
+    ['Section · 15/22 · 600', '<span style="font-size:15px;font-weight:600">Giao dịch gần đây</span>'],
+    ['Body · 14/20 · 400', `<span>Đã chi ${vnd(4820000)} trên hạn mức ${vnd(6000000)}.</span>`],
+    ['Small · 13/18 · 400', '<span class="small muted">“mm” là ví MoMo · “hôm qua” là 19/11</span>'],
+    ['Label · 12/16 · 500', '<span class="tiny med muted">Số tiền (ước tính)</span>'],
+    ['Amounts · 14 · 500', `<span style="display:flex;gap:24px">${amt(-45000, true)}${amt(15000000, true)}<span class="num amt faint">${vnd(212000)}</span><span class="small faint">spend in ink with −, income in green with +, drafts in grey</span></span>`]].map(([a, b]) => `<div class="typerow"><span class="small faint">${a}</span>${b}</div>`).join('')}</div></section>
+  <section><h3>Components and states</h3><div class="comp">
+    <div class="cbox"><div class="small med">Buttons</div><div class="crow3"><span class="btn primary">Lưu</span><span class="btn primary hov">Hover</span><span class="btn primary foc">Focus</span><span class="btn dis">Đang lưu…</span></div><div class="crow3"><span class="btn secondary">Kết nối</span><span class="btn quiet">Huỷ</span><span class="btn secondary sm">${ic('camera', 16)}Chọn ảnh</span></div><p class="tiny faint">8 px corners, no gradients, no pills. One primary action per area.</p></div>
+    <div class="cbox"><div class="small med">Fields</div><div class="field sm">${ic('search', 16)}<span class="hint">Tìm theo ghi chú hoặc số tiền</span></div><div class="field sm focus"><span class="num med">45.000</span><span class="caret" style="margin-left:-6px"></span><span class="sp"></span><span class="faint">₫</span></div>
+      <div><div class="field sm err"><span class="num">100.000.000.000.000</span><span class="sp"></span><span class="faint">₫</span></div><p class="tiny bad med" style="margin-top:6px">Số tiền phải từ 1 đến ${vnd(10000000000000)}</p></div></div>
+    <div class="cbox"><div class="small med">Budget bars · the black tick is today's expected pace</div>
+      <div>${[['Mua sắm', 48, ''], ['Đi lại', 86, 'w'], ['Ăn uống', 100, 'o']].map(([n, p, t]) => `<div style="margin-bottom:16px"><div class="small" style="display:flex;justify-content:space-between;margin-bottom:8px"><span>${n}</span><span class="${t === 'o' ? 'bad' : t === 'w' ? 'warn' : 'muted'} med">${t === 'o' ? 'Vượt ' + vnd(140000) : 'Còn ' + (t ? vnd(140000) : vnd(780000))}</span></div><div class="bar ${t}"><span class="fill" style="width:${p}%"></span><span class="tick" style="left:66.7%"></span></div></div>`).join('')}</div></div>
+    <div class="cbox"><div class="small med">Navigation</div><nav class="nav" style="background:var(--sidebar);padding:8px;border-radius:10px"><a>${ic('layout-dashboard')}<span>Tổng quan</span></a><a class="on">${ic('inbox')}<span>Hộp thư bot</span><span class="count num">4</span></a></nav><div class="seg" style="align-self:flex-start"><span class="on">Tất cả</span><span>Chi</span><span>Thu</span></div></div>
+    <div class="cbox"><div class="small med">Notes and badges</div><div class="crow3"><span class="badge pending">Nháp · chưa tính</span><span class="small in med status">${ic('check', 14, 2.25)}Đã kết nối</span><span class="small bad med status">${ic('circle-alert', 14, 2)}Vượt hạn mức</span></div><div class="rwarn small" style="margin:0">${ic('circle-alert', 16)}<span>Estimates and guesses are always labelled.</span></div></div>
+    <div class="cbox"><div class="small med">Longest amount at 360 px</div><div class="narrow"><div class="small muted">Còn lại</div><div class="num" style="font-size:28px;line-height:36px;font-weight:600;letter-spacing:-.015em">−${grp(9999999999999)}${NB}₫</div></div><p class="tiny faint">14 digits fit at lead size; nothing clips or wraps between digits.</p></div>
+  </div></section>
+  <section><h3>Space, corners, motion</h3><div style="display:flex;gap:64px;align-items:flex-end">
+    <div class="space">${[4, 8, 12, 16, 20, 24, 32, 40].map(s => `<div style="text-align:center"><i style="width:${s}px;height:${s}px;margin:0 auto 6px"></i><span class="tiny faint num">${s}</span></div>`).join('')}</div>
+    <div class="crow3">${[[6, 'chips'], [8, 'controls'], [12, 'panels']].map(([r, n]) => `<div style="text-align:center"><div style="width:56px;height:40px;border:1.5px solid var(--border);border-radius:${r}px;margin-bottom:6px"></div><span class="tiny faint">${r} · ${n}</span></div>`).join('')}</div>
+    <p class="small muted" style="max-width:56ch">Motion only shows a change of state: 160 ms ease-out-quart on hover, press and selection; no page-load choreography; with reduced motion every transition is instant.</p></div></section>
+</div>`;
+
+/* ---------- board ---------- */
+const FRAMES = [
+  ['foundations', 'Foundations', '', 'w-desk span2', foundations],
+  ['dashboard-desktop', 'Dashboard', '1440 · light', 'w-desk', dashDesk], ['dashboard-phone', 'Dashboard', '390', 'w-phone', dashPhone],
+  ['transactions-desktop', 'Transactions', '1440', 'w-desk', txDesk], ['transactions-phone', 'Transactions', '390', 'w-phone', txPhone],
+  ['bot-inbox-desktop', 'Bot inbox', '1440', 'w-desk', botDesk], ['bot-inbox-phone', 'Bot inbox', '390', 'w-phone', botPhone],
+  ['budgets-desktop', 'Budgets', '1440', 'w-desk', budDesk], ['budgets-phone', 'Budgets', '390', 'w-phone', budPhone],
+  ['dashboard-desktop-dark', 'Dashboard', '1440 · dark', 'w-desk dark', dashDesk], ['dashboard-phone-dark', 'Dashboard', '390 · dark', 'w-phone dark', dashPhone],
+];
+document.getElementById('board').innerHTML = FRAMES.map(([id, name, sub, cls, fn]) =>
+  `<figure class="${cls.includes('span2') ? 'span2' : ''}"><figcaption>${name} <span>${sub}</span></figcaption><section class="frame ${cls.replace('span2', '')}" id="${id}">${fn()}</section></figure>`).join('');
+</script>
+</body>
+</html>

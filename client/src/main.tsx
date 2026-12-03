@@ -1,5 +1,4 @@
-// Be Vietnam Pro, self-hosted; each weight's subsets (Vietnamese included) download only when their glyphs appear.
-import '@fontsource/be-vietnam-pro/300.css';
+// Be Vietnam Pro 400, 500 and 600 (the only weights the design uses), self-hosted; each weight's subsets (Vietnamese included) download only when their glyphs appear.
 import '@fontsource/be-vietnam-pro/400.css';
 import '@fontsource/be-vietnam-pro/500.css';
 import '@fontsource/be-vietnam-pro/600.css';

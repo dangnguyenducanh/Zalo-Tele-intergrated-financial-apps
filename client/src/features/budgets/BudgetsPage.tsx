@@ -2,21 +2,20 @@ import AddIcon from '@mui/icons-material/Add';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import DeleteIcon from '@mui/icons-material/Delete';
 import EditIcon from '@mui/icons-material/Edit';
-import { alpha, Alert, Box, Button, Card, CardActions, CardContent, Chip, CircularProgress, Grid, IconButton, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardActions, CardContent, Chip, CircularProgress, Grid, IconButton, Stack, Typography } from '@mui/material';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { showSnackbar } from '@/app/uiSlice';
+import PageTitle from '@/components/PageTitle';
+import { budgetTone } from '@/components/budgetTone';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import EmptyState from '@/components/EmptyState';
-import MonthPicker from '@/components/MonthPicker';
 import { categoryName, useGetCategoriesQuery } from '@/features/categories/categoriesApi';
 import { apiErrorMessage } from '@/features/categories/helpers';
 import { formatMoney } from '@/i18n/format';
 import BudgetDialog from './BudgetDialog';
 import { budgetLevel, useCopyBudgetsMutation, useDeleteBudgetMutation, useGetBudgetsQuery, type Budget } from './budgetsApi';
-
-const LEVEL_COLOR = { ok: 'success', warn: 'warning', over: 'error' } as const; // theme palette keys
 
 // "2026-11" → "2026-10" (January goes back to December of the year before).
 function previousMonth(month: string): string {
@@ -68,12 +67,7 @@ export default function BudgetsPage() {
   return (
     <>
       <title>{`${t('title')} · ${t('common:appName')}`}</title>
-      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2, mb: 2 }}>
-        <Typography variant="h4" component="h1" sx={{ typography: { xs: 'h5', sm: 'h4' } }}>
-          {t('title')}
-        </Typography>
-        <MonthPicker />
-      </Stack>
+      <PageTitle>{t('title')}</PageTitle>
       <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 1, mb: 3 }}>
         <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
           {t('add')}
@@ -149,9 +143,9 @@ function BudgetCard({ budget, name, onEdit, onDelete }: CardProps) {
             <Stack
               direction="row"
               spacing={0.75}
-              sx={{ alignItems: 'center', flexShrink: 0, px: 1.25, py: 0.25, borderRadius: '999px', bgcolor: 'panel2' }}
+              sx={{ alignItems: 'center', flexShrink: 0, px: 1.25, py: 0.25, borderRadius: '6px', bgcolor: 'sunken' }}
             >
-              <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: `${LEVEL_COLOR[level]}.main` }} />
+              <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: (theme) => budgetTone(theme.palette, level) }} />
               <Typography variant="body2" sx={{ fontWeight: 500 }}>
                 {t(`level.${level}`)}
               </Typography>
@@ -166,22 +160,22 @@ function BudgetCard({ budget, name, onEdit, onDelete }: CardProps) {
             aria-labelledby={nameId}
             aria-describedby={`${nameId}-usage`}
             sx={(theme) => {
-              const fill = theme.palette[LEVEL_COLOR[level]].main;
-              const track = alpha(theme.palette.text.primary, 0.08);
+              const fill = budgetTone(theme.palette, level);
+              const track = theme.palette.track;
               return {
                 display: 'block',
                 width: '100%',
                 height: 8,
                 my: 1.75,
                 border: 0,
-                borderRadius: '999px',
+                borderRadius: '4px',
                 overflow: 'hidden',
                 appearance: 'none',
                 accentColor: fill,
                 bgcolor: track,
-                '&::-webkit-progress-bar': { backgroundColor: track, borderRadius: '999px' },
-                '&::-webkit-progress-value': { backgroundColor: fill, borderRadius: '999px' },
-                '&::-moz-progress-bar': { backgroundColor: fill, borderRadius: '999px' },
+                '&::-webkit-progress-bar': { backgroundColor: track, borderRadius: '4px' },
+                '&::-webkit-progress-value': { backgroundColor: fill, borderRadius: '4px' },
+                '&::-moz-progress-bar': { backgroundColor: fill, borderRadius: '4px' },
               };
             }}
           />

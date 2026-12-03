@@ -42,7 +42,7 @@ async function logIn(page: Page, email: string) {
   await page.getByRole('textbox', { name: 'Email' }).fill(email);
   await page.getByLabel(/^Mật khẩu/).fill(PASSWORD);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
-  await expect(page.getByRole('button', { name: 'Tài khoản' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Điều hướng chính' })).toBeVisible(); // the shell: its account button is in the drawer foot on a desktop and in the "Thêm" sheet on a phone
 }
 
 test('TC-F6-04 dashboard cards and charts, with text summaries, update after a quick add and a month switch', async ({ page, request }, testInfo) => {
@@ -150,15 +150,15 @@ test('TC-F5-04 budget bars are green, amber and red with text labels; "Copy from
   const food = page.getByRole('article', { name: 'Ăn uống' });
   await expect(food).toContainText('Trong hạn mức');
   await expect(food).toContainText(/Đã chi 500\.000\s₫ \/ 1\.000\.000\s₫ \(50%\)/);
-  await expect(food.getByRole('progressbar', { name: 'Ăn uống' })).toHaveCSS('accent-color', 'rgb(4, 120, 87)'); // green
+  await expect(food.getByRole('progressbar', { name: 'Ăn uống' })).toHaveCSS('accent-color', 'rgb(78, 61, 165)'); // the accent, below 80 %
   const transport = page.getByRole('article', { name: 'Đi lại' });
   await expect(transport).toContainText('Sắp hết');
   await expect(transport).toContainText('(90%)');
-  await expect(transport.getByRole('progressbar')).toHaveCSS('accent-color', 'rgb(180, 83, 9)'); // amber
+  await expect(transport.getByRole('progressbar')).toHaveCSS('accent-color', 'rgb(186, 105, 0)'); // amber (warn): the bar's amber, warnBar #ba6900, not the text amber #9f5c0c
   const overall = page.getByRole('article', { name: 'Tổng chi tiêu' });
   await expect(overall).toContainText('Vượt ngân sách');
   await expect(overall).toContainText(/Vượt 400\.000\s₫/);
-  await expect(overall.getByRole('progressbar')).toHaveCSS('accent-color', 'rgb(220, 38, 38)'); // red
+  await expect(overall.getByRole('progressbar')).toHaveCSS('accent-color', 'rgb(190, 47, 44)'); // red (danger)
 
   const copied = page.waitForResponse((res) => res.url().endsWith('/api/budgets/copy'));
   await page.getByRole('button', { name: 'Chép từ tháng trước' }).click();
@@ -187,7 +187,7 @@ test('TC-NF-16 at 375 px a 10-digit amount stays on one line in every figure car
   await page.setViewportSize({ width: 375, height: 812 });
   await logIn(page, email);
 
-  await expect(page.getByRole('article', { name: 'Chênh lệch (thu − chi)' })).toContainText(/-1\.234\.567\.890\s₫/);
+  await expect(page.getByRole('article', { name: 'Chênh lệch (thu − chi)' })).toContainText(/−1\.234\.567\.890\s₫/);
   for (const card of ['Thu nhập', 'Chi tiêu', 'Chênh lệch (thu − chi)', 'Ngân sách còn lại']) expect(await amountLines(page, card), card).toBe(1);
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
@@ -196,7 +196,7 @@ test('TC-NF-16 at 375 px a 10-digit amount stays on one line in every figure car
 
   expect((await request.patch('/api/users/me', { headers, data: { language: 'en' } })).status()).toBe(200);
   await page.reload();
-  await expect(page.getByRole('article', { name: 'Net (income − expenses)' })).toContainText('-₫1,234,567,890');
+  await expect(page.getByRole('article', { name: 'Net (income − expenses)' })).toContainText('−₫1,234,567,890');
   for (const card of ['Income', 'Expenses', 'Net (income − expenses)', 'Budget left']) expect(await amountLines(page, card), card).toBe(1);
   await expect.poll(() => page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), { message: 'no sideways scroll' }).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('dashboard-375-light-en.png'), fullPage: true, animations: 'disabled' });
@@ -226,7 +226,7 @@ test('TC-NF-18 at 360 and 390 px a 14-digit total balance reads in full on one l
   await logIn(page, email);
   for (const width of [390, 360]) {
     await page.setViewportSize({ width, height: 844 });
-    await balanceFits('Tổng số dư', /^-30\.000\.000\.000\.000\s₫$/, 'Tháng này', 'chi');
+    await balanceFits('Tổng số dư', /^−30\.000\.000\.000\.000\s₫$/, 'Tháng này', 'chi');
     await page.screenshot({ path: testInfo.outputPath(`balance-${width}-vi.png`), animations: 'disabled' });
   }
 
@@ -234,7 +234,7 @@ test('TC-NF-18 at 360 and 390 px a 14-digit total balance reads in full on one l
   await page.reload();
   for (const width of [360, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    await balanceFits('Total balance', /^-₫30,000,000,000,000$/, 'This month', 'out');
+    await balanceFits('Total balance', /^−₫30,000,000,000,000$/, 'This month', 'out');
     await page.screenshot({ path: testInfo.outputPath(`balance-${width}-en.png`), animations: 'disabled' });
   }
 });

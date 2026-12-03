@@ -5,7 +5,7 @@ import { beforeEach, expect, test } from 'vitest';
 import { forgetClaimToken, readClaimToken, takeClaimTokenFromAddressBar } from '@/auth/claimToken';
 import type { ChatLink } from '@/features/bot/botApi';
 import { LAN, PASSWORD, resetFake, server } from '@/test/fakeApi';
-import { renderApp } from '@/test/renderApp';
+import { openMore, renderApp } from '@/test/renderApp';
 
 // /link (docs/05 §5.9.2) and the "Not you? [Unlink]" notice on /bot (§5.9.3) against the docs/04 claim endpoints (MSW).
 
@@ -176,8 +176,7 @@ test('TC-F7-20 an explicit logout forgets a pending claim token, so the next per
   sessionStorage.setItem('claimToken', TOKEN);
   const user = userEvent.setup();
   renderApp('/bot');
-  await user.click(await screen.findByRole('button', { name: 'Tài khoản' }));
-  await user.click(await screen.findByRole('menuitem', { name: 'Đăng xuất' }));
+  await user.click(within(await openMore(user)).getByRole('button', { name: 'Đăng xuất' })); // the phone shell keeps Log out in the "Thêm" sheet
   expect(await heading('Đăng nhập')).toBeInTheDocument();
   expect(readClaimToken()).toBeNull();
 });

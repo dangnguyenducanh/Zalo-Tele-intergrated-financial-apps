@@ -8,7 +8,8 @@ import tseslint from 'typescript-eslint';
 const unusedVars = ['error', { argsIgnorePattern: '^_' }];
 
 export default defineConfig([
-  globalIgnores(['**/dist', '**/test-results', '**/playwright-report', '**/node_modules', '**/.venv', '**/venv']),
+  // docs/design/calm-notebook is the design reference as the designer left it (a mockup page and its render script): not app code.
+  globalIgnores(['**/dist', '**/test-results', '**/playwright-report', '**/node_modules', '**/.venv', '**/venv', 'docs/design/**']),
   {
     files: ['**/*.{js,mjs}'],
     extends: [js.configs.recommended],
