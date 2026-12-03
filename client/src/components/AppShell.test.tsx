@@ -112,6 +112,23 @@ test('TC-F19-12 the / key opens the assistant, but not while the user types in a
   expect(await screen.findByRole('dialog', { name: 'Hỏi Copilot' })).toBeInTheDocument();
 });
 
+test('TC-F19-12 the / key does not open the assistant over an open menu, and does again once the menu is closed', async () => {
+  stubDesktop();
+  const user = userEvent.setup();
+  const { store } = renderApp('/wallets');
+  await screen.findByRole('heading', { level: 1, name: 'Ví' });
+
+  await user.click(screen.getByRole('button', { name: /– Tài khoản$/ })); // the account menu at the foot of the drawer
+  expect(await screen.findByRole('menu')).toBeInTheDocument();
+  await user.keyboard('/');
+  expect(store.getState().ui.assistant.open).toBe(false);
+
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+  await user.keyboard('/');
+  expect(store.getState().ui.assistant.open).toBe(true);
+});
+
 test('TC-F19-12 typing a slash into a text field does not open the assistant', async () => {
   stubDesktop();
   const user = userEvent.setup();

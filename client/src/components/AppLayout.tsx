@@ -19,14 +19,18 @@ import ThemeToggle from './ThemeToggle';
 // What the "/" key leaves alone: a field the user may be typing into.
 const TYPING = 'input, textarea, select, [contenteditable], [role="textbox"], [role="combobox"], [role="searchbox"], [role="spinbutton"]';
 
-// "/" opens the assistant from anywhere, unless the user is typing in a field, a dialog is open (the assistant itself, or a form) or a
-// modifier is held (so the browser's own shortcuts keep working).
+// What the "/" key also leaves alone: something already open on top of the page that has the keyboard (the assistant itself, a form dialog, the
+// account menu, a select's list). Opening the drawer over a menu would stack the two.
+const OPEN_OVERLAY = '[role="dialog"], [role="menu"], [role="listbox"]';
+
+// "/" opens the assistant from anywhere, unless the user is typing in a field, a dialog, menu or list is open or a modifier is held (so the
+// browser's own shortcuts keep working).
 function useSlashOpensAssistant() {
   const dispatch = useAppDispatch();
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== '/' || event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
-      if ((event.target as Element | null)?.closest?.(TYPING) || document.querySelector('[role="dialog"]')) return;
+      if ((event.target as Element | null)?.closest?.(TYPING) || document.querySelector(OPEN_OVERLAY)) return;
       event.preventDefault(); // no "quick find" in Firefox
       dispatch(assistantOpened());
     };
