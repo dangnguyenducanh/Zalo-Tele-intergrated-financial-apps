@@ -1,7 +1,11 @@
-import { Button, Chip, Paper, ThemeProvider } from '@mui/material';
+import { Alert, Button, Chip, Paper, ThemeProvider } from '@mui/material';
 import { render, screen } from '@testing-library/react';
+import { Provider } from 'react-redux';
 import { describe, expect, test } from 'vitest';
-import { getTheme } from './theme';
+import { makeStore } from '@/app/store';
+import { showSnackbar } from '@/app/uiSlice';
+import AppSnackbar from '@/components/AppSnackbar';
+import { getTheme, POPUP_SHADOW } from './theme';
 import { TOKENS } from './tokens';
 
 const rgb = (hex: string) => {
@@ -90,6 +94,59 @@ describe('TC-F19-04 type, shape, buttons and motion follow the Foundations frame
     expect(panel.borderRadius).toBe('12px');
     expect(panel.borderColor).toBe(rgb(tokens.rule));
     expect(panel.boxShadow).toBe('none');
+  });
+
+  test('a button that says color="error" keeps its danger colour, quiet or outlined; the default ones stay ink2 and ink', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const tokens = TOKENS[mode];
+      const { unmount } = render(
+        <ThemeProvider theme={getTheme(mode)}>
+          <Button color="error">Bỏ</Button>
+          <Button>Huỷ</Button>
+          <Button variant="outlined" color="error">
+            Đăng xuất các thiết bị khác
+          </Button>
+          <Button variant="outlined">Kết nối</Button>
+          <Button variant="contained" color="error">
+            Xoá
+          </Button>
+        </ThemeProvider>,
+      );
+      const style = (name: string) => getComputedStyle(screen.getByRole('button', { name }));
+      expect(style('Bỏ').color, `${mode} quiet danger`).toBe(rgb(tokens.danger));
+      expect(style('Huỷ').color, `${mode} quiet`).toBe(rgb(tokens.ink2));
+      expect(style('Đăng xuất các thiết bị khác').color, `${mode} outlined danger`).toBe(rgb(tokens.danger));
+      expect(style('Đăng xuất các thiết bị khác').borderColor, `${mode} outlined danger border`).toBe(rgb(tokens.danger));
+      expect(style('Kết nối').color, `${mode} outlined`).toBe(rgb(tokens.ink));
+      expect(style('Kết nối').borderColor, `${mode} outlined border`).toBe(rgb(tokens.border));
+      expect(style('Xoá').backgroundColor, `${mode} contained danger`).toBe(rgb(tokens.danger)); // the confirm dialog's button, the same intent
+      unmount();
+    }
+  });
+
+  test('a toast has an edge: the popup shadow and a 1 px rule border, in both themes; a notice in the page stays flat', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const store = makeStore();
+      store.dispatch(showSnackbar({ message: 'Đã lưu', severity: 'success' }));
+      const { unmount } = render(
+        <Provider store={store}>
+          <ThemeProvider theme={getTheme(mode)}>
+            <AppSnackbar />
+            <Alert severity="info">Ghi chú trong trang</Alert>
+          </ThemeProvider>
+        </Provider>,
+      );
+      const probe = document.createElement('div'); // the browser's own spelling of the same shadow
+      probe.style.boxShadow = POPUP_SHADOW[mode];
+      const toast = getComputedStyle(screen.getByText('Đã lưu').closest('[role="alert"]')!);
+      expect(toast.boxShadow, mode).toBe(probe.style.boxShadow);
+      expect(toast.borderTopWidth, mode).toBe('1px');
+      expect(toast.borderTopColor, mode).toBe(rgb(TOKENS[mode].rule));
+      const notice = getComputedStyle(screen.getByText('Ghi chú trong trang').closest('[role="alert"]')!);
+      expect(notice.borderTopWidth, mode).toBe('0px');
+      expect(notice.boxShadow, mode).not.toBe(probe.style.boxShadow);
+      unmount();
+    }
   });
 
   test('state changes take 160 ms with ease-out-quart', () => {

@@ -61,7 +61,7 @@ const change = (theme: Theme, props: string[]) => theme.transitions.create(props
 // The 2 px accent ring on the keyboard focus of any control, 2 px away from it (3:1 against canvas and surface).
 const focusRing = (theme: Theme) => ({ outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: 2 });
 
-const POPUP_SHADOW = { light: '0 8px 24px rgba(30, 29, 45, 0.12)', dark: '0 8px 24px rgba(0, 0, 0, 0.5)' } as const;
+export const POPUP_SHADOW = { light: '0 8px 24px rgba(30, 29, 45, 0.12)', dark: '0 8px 24px rgba(0, 0, 0, 0.5)' } as const;
 
 export function getTheme(mode: ColorScheme) {
   const t = TOKENS[mode];
@@ -151,16 +151,27 @@ export function getTheme(mode: ColorScheme) {
             '&:hover': { boxShadow: 'none' },
             '&.Mui-disabled': { backgroundColor: theme.palette.track, color: theme.palette.ink3 },
           }),
-          // Secondary: surface and the border token, ink text.
-          outlined: ({ theme }) => ({
-            borderColor: theme.palette.border,
-            color: theme.palette.text.primary,
+          // Secondary: surface and the border token, ink text. Only the default (primary) colour is restyled: a button that says
+          // `color="error"` keeps its danger colour, with a dangerSoft wash on hover, and `inherit` keeps MUI's.
+          outlined: ({ theme, ownerState }) => ({
             backgroundColor: theme.palette.background.paper,
-            '&:hover': { borderColor: theme.palette.border, backgroundColor: theme.palette.sunken },
+            ...(ownerState.color === 'primary' && {
+              borderColor: theme.palette.border,
+              color: theme.palette.text.primary,
+              '&:hover': { borderColor: theme.palette.border, backgroundColor: theme.palette.sunken },
+            }),
+            ...(ownerState.color === 'error' && {
+              borderColor: theme.palette.error.main,
+              color: theme.palette.error.main,
+              '&:hover': { borderColor: theme.palette.error.main, backgroundColor: theme.palette.dangerSoft },
+            }),
             '&.Mui-disabled': { borderColor: theme.palette.divider, color: theme.palette.ink3 },
           }),
-          // Quiet: ink2 text, a sunken background on hover.
-          text: ({ theme }) => ({ color: theme.palette.text.secondary, '&:hover': { backgroundColor: theme.palette.sunken } }),
+          // Quiet: ink2 text, a sunken background on hover; danger text with a dangerSoft hover for `color="error"`.
+          text: ({ theme, ownerState }) => ({
+            ...(ownerState.color === 'primary' && { color: theme.palette.text.secondary }),
+            '&:hover': { backgroundColor: ownerState.color === 'error' ? theme.palette.dangerSoft : theme.palette.sunken },
+          }),
           sizeSmall: { minHeight: 32, paddingInline: 12, fontSize: '0.8125rem' },
           sizeLarge: { minHeight: 44, fontSize: '0.875rem' },
         },
