@@ -71,7 +71,7 @@ Your data leaves your device. Here's what's actually stored and where:
 - Questions never become drafts: `/hoi` and question detection in the bots and quick add
 - Split the bill with `chia N`, and short check hints inside each draft
 - Verified sign-up and password reset by emailed 6-digit code ([docs/02 §2.12](docs/02-features.md))
-- The assistant core in `agent/`; Claude Haiku 5.5 (the only model, no GPU needed) answers questions and reads receipt photos
+- The assistant core in `agent/`; Claude Haiku 5.5 (the only chat model; bge-m3 runs on the GPU) answers questions and reads receipt photos
 
 **Planned** ([docs/02 §2.11](docs/02-features.md), [docs/09](docs/09-agent-features.md))
 - An assistant that answers questions about your own money in chat and in a Dashboard drawer, rules first, then Claude Haiku 5.5. It may propose a change; you confirm it
@@ -169,7 +169,7 @@ One member did every part: requirements and design, frontend, backend, database,
 - **Frontend:** React 19 + **TypeScript**, Vite, React Router, Redux Toolkit (RTK Query), MUI, Recharts, Lucide icons, Be Vietnam Pro, react-i18next
 - **Backend:** Node.js 22, Express 5 (one Vercel Function), Mongoose, JWT + bcrypt
 - **Database:** MongoDB Atlas (free cluster)
-- **Agent service (in progress):** `agent/`, Python 3.12 + FastAPI, on any host with Docker (no GPU), calling Claude Haiku 5.5. The question engine, receipts and categories are built; the agent has a bearer-token auth, a least-privilege database role and a setup command ([docs/01 §1.9](docs/01-architecture.md), [docs/06 §6.13](docs/06-deployment.md)).
+- **Agent service (in progress):** `agent/`, Python 3.12 + FastAPI, on a host with Docker and an NVIDIA GPU (for bge-m3 only), calling Claude Haiku 5.5. The question engine, receipts and categories are built; the agent has a bearer-token auth, a least-privilege database role and a setup command ([docs/01 §1.9](docs/01-architecture.md), [docs/06 §6.13](docs/06-deployment.md)).
 - **Bots:** Telegram Bot API, Zalo Bot Platform and the WhatsApp Cloud API, all through webhooks
 - **Receipt reading:** [Document-Intelligence-KIE](https://github.com/NguyenVanVuongDev/Document-Intelligence-KIE), used with the author's permission. It runs as a separate Docker service (PaddleOCR + spatial KIE).
 - **Hosting:** Vercel (Hobby) for web and API, Atlas for data, KIE on a machine reached through a Cloudflare Tunnel
