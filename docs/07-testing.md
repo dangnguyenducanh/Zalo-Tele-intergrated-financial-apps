@@ -1285,6 +1285,7 @@ Each row of [02-features.md §2.14.6](02-features.md#2146-acceptance-checks) is 
 - The assistant is "Hỏi Copilot" / "Ask Copilot" and sits in the shell, not in the Dashboard header; every test and end-to-end spec that named it, or the QuickAdd question chip, says so.
 - A negative amount has a true minus ("−2.150.000 ₫"): the Wallets, Dashboard and money-range assertions use it.
 - The budget bar's colours are the new tokens (accent below 80 %, `#9f5c0c` amber, `#be2f2c` red: `dashboard-budgets.spec.ts`); the end-to-end specs that waited for the "Tài khoản" button now wait for the main navigation (the button is in the drawer foot on a desktop and in the "Thêm" sheet on a phone); `design.spec.ts` TC-NF-13 loads the 500 weight (300 is no longer shipped).
+- The agent test TC-F17-84 (`agent/tests/test_small_talk.py`) read the web screen title out of `client/src/i18n/vi/assistant.json` to prove that the bot's names do not rename the screen; the screen is now "Hỏi Copilot" (T92), so it expects that. Nothing else of the agent changes.
 - ESLint ignores `docs/design/**` (the designer's mockup page and its render script are not app code).
 
 ### 7.14.1 Cases

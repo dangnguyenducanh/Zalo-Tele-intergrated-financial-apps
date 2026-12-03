@@ -168,7 +168,7 @@ def test_with_the_model_off_a_direct_hit_answers_from_the_templates_in_the_langu
 
 
 def test_the_assistant_name_follows_the_language_of_the_answer_not_the_apps(desk):
-    """TC-F17-84 "xin chào" in a Vietnamese app is answered as Chi Tiêu Bot, "hello" in a Vietnamese app as Financial Bot (the model names English), in the template and in the wording; screen titles are not changed"""
+    """TC-F17-84 "xin chào" in a Vietnamese app is answered as Chi Tiêu Bot, "hello" in a Vietnamese app as Financial Bot (the model names English), in the template and in the wording; the web screen title is not the bot's name"""
     vietnamese(desk, 'en')
     desk.claude.fail, desk.claude.fail_on = 'status', {'word', 'step'}  # the model names the language and then cannot word it: the template of that language answers
     hello = say(desk, 'hello', requestId='h')
@@ -176,7 +176,7 @@ def test_the_assistant_name_follows_the_language_of_the_answer_not_the_apps(desk
     vietnamese(desk, 'vi')
     assert 'Chi Tiêu Bot' in say(desk, 'xin chào', requestId='x', language='en')['text']  # an English app, a Vietnamese greeting
     assert 'Chi Tiêu Bot' in prompts.load('tro_chuyen') and 'Financial Bot' in prompts.load('tro_chuyen') and 'Financial Bot' in prompts.load('generate_answer')
-    assert json.loads(open(FOLDER.parent.parent / 'client' / 'src' / 'i18n' / 'vi' / 'assistant.json', encoding='utf-8').read())['title'] == 'Hỏi Sổ chi tiêu'
+    assert json.loads(open(FOLDER.parent.parent / 'client' / 'src' / 'i18n' / 'vi' / 'assistant.json', encoding='utf-8').read())['title'] == 'Hỏi Copilot'  # the bot names do not rename the web screen (T92 renamed it, not T90)
 
 
 def test_a_text_with_no_amount_ends_with_the_line_about_the_amount(desk):
