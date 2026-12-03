@@ -16,6 +16,11 @@ TASKS = {'Language': 'language', 'Rewrite': 'rewrite', 'Wording': 'word', 'Choic
 FAILS = {'status': '500'}  # a word the tests use for "an error status"
 
 
+def window_over(app):
+    """The short wait that follows a timeout or a refused connection (agent.llm.DOWN_SECONDS) is over: the model asks again. A test calls it where "Anthropic is back" and the next call must go out."""
+    app.state.deps.haiku.down_until = 0.0
+
+
 def task_of(body):
     return TASKS[body['output_config']['format']['schema']['title']]
 

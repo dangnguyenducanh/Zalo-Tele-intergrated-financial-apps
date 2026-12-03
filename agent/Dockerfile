@@ -3,11 +3,9 @@
 FROM python:3.12.13-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
-# Only this image installs requirements-model.txt (sentence-transformers and torch); CI never does. torch comes first from PyTorch's CPU index: the agent needs no GPU (docs/02 §2.15), so the image
-# carries no CUDA libraries and sentence-transformers finds torch already installed.
+# Only this image installs requirements-model.txt (sentence-transformers and torch); CI never does.
 COPY requirements.txt requirements-model.txt agent/
-RUN pip install --index-url https://download.pytorch.org/whl/cpu torch \
-    && pip install -r agent/requirements.txt -r agent/requirements-model.txt
+RUN pip install -r agent/requirements.txt -r agent/requirements-model.txt
 COPY . agent/
 # Not root: the service needs no right of its own (compose also drops every capability and mounts the root read-only).
 # a+rX so a checkout made under a strict umask is still readable by this user. Uid 10001 must be able to write HF_HOME

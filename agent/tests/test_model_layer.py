@@ -361,6 +361,7 @@ def test_a_command_a_schedule_and_an_ask_back_reply_never_reach_the_model(desk, 
 def test_a_model_that_fails_leaves_the_rules_answer_for_both_nodes(desk, agent_db, caplog, fail):
     """TC-F14-214 A timeout, a 503, text that is not JSON, JSON of another shape or a reply cut at the token limit: `choose` asks back and a follow-up is read as typed; the turn is a 200 with route rules, the log has the node and the class and nothing the user wrote"""
     desk.claude.fail = fail
+    desk.app.state.deps.haiku.clock = lambda: 100.0  # a frozen clock: after a timeout the wait of TC-F18-22 lasts the whole test, whatever the host's load
     desk.claude.script['choose'] = desk.claude.script['rewrite'] = {'skill': 'so_du_vi', 'categoryIds': [], 'walletIds': [], 'period': 'unspecified'}
     with caplog.at_level(logging.INFO, logger='uvicorn.error'):
         picked = say(desk, CHOOSE, requestId='choose')
@@ -375,7 +376,9 @@ def test_a_model_that_fails_leaves_the_rules_answer_for_both_nodes(desk, agent_d
     assert turn_row(agent_db, desk.user, 'follow')['standalone'] == 'còn tuần trước?'
     reason = fail if fail in ('timeout', 'status') else 'not_json'
     lines = [r.getMessage() for r in caplog.records if 'error=' in r.getMessage()]
-    assert any('node=decide' in l and f'error={reason}' in l for l in lines) and any('node=rewrite_question' in l and f'error={reason}' in l for l in lines)
+    later = 'down' if fail == 'timeout' else reason  # the first call that timed out says `timeout` (the language detection), the calls after it make no request and say `down` (TC-F18-22)
+    assert fail != 'timeout' or any('node=detect_language' in l and 'error=timeout' in l for l in lines)
+    assert any('node=decide' in l and f'error={later}' in l for l in lines) and any('node=rewrite_question' in l and f'error={later}' in l for l in lines)
     assert not any(word in r.getMessage() for r in caplog.records for word in ('số dư', 'tuần trước', 'Bạn là', 'so_du_vi'))
 
 

@@ -13,7 +13,7 @@ import agent.app
 
 
 def test_health_needs_no_secret_and_shows_nothing_else(make_app, monkeypatch):
-    """TC-F14-04 GET /health answers without a secret with only embedder, model and haiku (no vllm, no gpuFreeMb: the agent has no GPU and no local model)"""
+    """TC-F14-04 GET /health answers without a secret with only embedder, model and haiku (no vllm, no gpuFreeMb: there is no local chat model, and the GPU serves bge-m3 only)"""
     client = TestClient(make_app())
     response = client.get('/health')
     assert response.status_code == 200

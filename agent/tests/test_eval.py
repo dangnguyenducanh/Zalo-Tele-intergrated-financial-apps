@@ -1,6 +1,6 @@
 # T67: the skill eval and the load test (docs/07 §7.9.6, §7.9.7, TC-F14-240…249). CI tests the RUNNERS, not the real model: the shipped cases run through the real app with
 # the model closed (the eval's own `--rules-only`), a few model paths run against the fake Anthropic, a case that must fail is shown to fail, and the gate and metric arithmetic is
-# walked row by row. Nothing here reaches a GPU, a real model or another host. The scored run on the real Qwen3.5-2B is the reviewer's (L5) and the owner's.
+# walked row by row. Nothing here reaches a real model or another host. The scored run on Haiku 5.5 is the reviewer's (L5) and the owner's.
 import json
 import subprocess
 import time

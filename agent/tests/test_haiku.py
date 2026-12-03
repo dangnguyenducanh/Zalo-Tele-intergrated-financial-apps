@@ -22,7 +22,7 @@ from pymongo.errors import OperationFailure
 
 from agent import graph, llm, prompts
 from agent.config import Settings
-from agent.llm import HaikuModel, HaikuTurn, ModelFailed
+from agent.llm import DOWN_SECONDS, HaikuModel, HaikuTurn, ModelFailed
 from agent.model_input import note
 from agent.model_nodes import Language, Wording, choice_model
 from agent.schemas import CategorizeRequest, ReceiptRequest, TurnRequest
@@ -30,7 +30,7 @@ from agent.setup import main as setup_main
 from agent.tools import read_receipt as receipt_tool
 from agent.usage import Usage, cost
 from conftest import DB, SECRET, mongo_uri
-from fake_anthropic import KEY, MODEL as HAIKU, TASKS, FakeAnthropic, task_of
+from fake_anthropic import KEY, MODEL as HAIKU, TASKS, FakeAnthropic, task_of, window_over
 from test_agent_mode import DONE, FREE, Near, step
 from test_categorizer import NOTE, categorize, category, id_of, make_categories, said, start as start_categorizer, text_of
 from test_receipt import CLEAN, JPEG_B64, answers, body_of, reading
@@ -41,6 +41,11 @@ CHOOSE = 'số dư tháng này tiêu bao nhiêu'  # two skills fit: with the gat
 PICK = {'skill': 'so_du_vi', 'categoryIds': [], 'walletIds': [], 'period': 'unspecified'}
 NO_TOTAL = reading(None, ('Tiền khách đưa', 200_000), ('Tiền thừa', 100_000))  # no payable total on the paper: check_total says NO_TOTAL
 OLD_NAME = 'vl' + 'lm'  # spelled in two pieces so that this file is not a hit of its own search
+
+
+def tracked(*paths):
+    """What git tracks under these paths: a worktree can still hold ignored leftovers (a __pycache__ or .pytest_cache from an old run), which are not part of the code"""
+    return subprocess.run(['git', 'ls-files', '--', *paths], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
 
 
 def tasks(fx):
@@ -200,34 +205,35 @@ def test_the_only_model_client_is_haiku_and_nothing_of_the_old_ones_is_left_in_t
     code = ['agent', 'server/src', 'client/src', 'tools', '.github', '.env.example', 'package.json', 'playwright.config.ts', ':!agent/tests', ':!client/src/**/*.test.*']  # the tests that assert the absence name it
     hits = subprocess.run(['git', 'grep', '-il', OLD_NAME, '--', *code], cwd=ROOT, capture_output=True, text=True)
     assert hits.stdout.split() == [], 'the local model server is gone from the code'
-    assert not (ROOT / 'agent' / 'tests' / f'fake_{OLD_NAME}.py').exists() and not (ROOT / 'agent' / 'receipts').exists()
+    assert tracked(f'agent/tests/fake_{OLD_NAME}.py', 'agent/receipts') == []
 
 
-def test_the_compose_project_has_no_model_server_and_reserves_no_gpu_anywhere():
-    """TC-F18-02 agent/docker-compose.yml has the services agent, tunnel and monitor and no other; none of them reserves a device or the nvidia driver; the agent keeps its read-only root and dropped capabilities; the image installs the CPU build of torch"""
+def test_the_compose_project_has_no_model_server_and_only_the_agent_keeps_the_gpu_for_bge_m3():
+    """TC-F18-02 agent/docker-compose.yml has the services agent, tunnel and monitor and no other (no vLLM); only the agent reserves the nvidia GPU (bge-m3 runs on it) and the tunnel and the monitor reserve none; the agent keeps its read-only root and dropped capabilities; the image installs torch the normal way, with no PyTorch CPU index"""
     compose = yaml.safe_load((ROOT / 'agent' / 'docker-compose.yml').read_text(encoding='utf-8'))
     assert set(compose['services']) == {'agent', 'tunnel', 'monitor'}
     for name, service in compose['services'].items():
-        assert 'deploy' not in service and 'devices' not in json.dumps(service) and 'nvidia' not in json.dumps(service), name
+        assert ('nvidia' in json.dumps(service)) == (name == 'agent'), name
     agent = compose['services']['agent']
+    assert agent['deploy']['resources']['reservations']['devices'] == [{'driver': 'nvidia', 'count': 'all', 'capabilities': ['gpu']}]
     assert agent['read_only'] is True and agent['cap_drop'] == ['ALL'] and 'depends_on' not in agent
     dockerfile = (ROOT / 'agent' / 'Dockerfile').read_text(encoding='utf-8')
-    assert 'whl/cpu' in dockerfile and dockerfile.index('whl/cpu') < dockerfile.index('pip install -r')  # torch from the CPU index comes before sentence-transformers asks for it
+    assert 'pytorch.org' not in dockerfile and 'whl/cpu' not in dockerfile and 'pip install -r agent/requirements.txt -r agent/requirements-model.txt' in dockerfile
     assert 'nvidia' not in (ROOT / 'agent' / 'requirements-model.txt').read_text().lower()
 
 
 def test_ci_has_no_receipt_service_step_and_the_picker_lives_in_the_agent():
-    """TC-F18-03 .github/workflows/ci.yml has no step for agent/receipts, no receipts-pytest result and no requirements-ci.txt; agent/receipts does not exist; the picker is agent.receipt_picker (its tests run in the agent suite); the image ignores only secrets, caches and tests"""
+    """TC-F18-03 .github/workflows/ci.yml has no step for agent/receipts, no receipts-pytest result and no requirements-ci.txt; nothing of agent/receipts is tracked by git; the picker is agent.receipt_picker (its tests run in the agent suite); the image ignores only secrets, caches and tests"""
     ci = (ROOT / '.github' / 'workflows' / 'ci.yml').read_text(encoding='utf-8')
     assert 'agent/receipts' not in ci and 'receipts-pytest' not in ci and 'requirements-ci' not in ci and 'npm run test:agent' in ci
-    assert not (ROOT / 'agent' / 'receipts').exists() and (ROOT / 'agent' / 'receipt_picker.py').is_file() and (ROOT / 'agent' / 'tests' / 'test_picker.py').is_file()
+    assert tracked('agent/receipts') == [] and (ROOT / 'agent' / 'receipt_picker.py').is_file() and (ROOT / 'agent' / 'tests' / 'test_picker.py').is_file()
     from agent.receipt_picker import choose_total  # noqa: F401  (the receipt graph's check_total reads it from here)
     ignored = (ROOT / 'agent' / '.dockerignore').read_text(encoding='utf-8').split()
     assert 'receipts' not in ignored and not any(line.startswith('!') for line in ignored)
 
 
-def test_the_embedder_is_loaded_on_the_cpu(monkeypatch):
-    """TC-F18-04 BgeM3Embedder asks sentence-transformers for device cpu, so nothing in the agent needs CUDA (a host with a GPU is not used by it)"""
+def test_the_embedder_is_loaded_with_no_device_so_it_uses_cuda_when_there_is_one_and_the_cpu_otherwise(monkeypatch):
+    """TC-F18-04 BgeM3Embedder asks sentence-transformers for the pinned revision and gives no device, so bge-m3 runs on the GPU when CUDA is there and falls back to the CPU by itself"""
     import sys
     import types
 
@@ -236,7 +242,7 @@ def test_the_embedder_is_loaded_on_the_cpu(monkeypatch):
     from agent.embedder import BgeM3Embedder
 
     BgeM3Embedder('BAAI/bge-m3', 'a' * 40)
-    assert loaded == [(('BAAI/bge-m3',), {'revision': 'a' * 40, 'device': 'cpu'})]
+    assert loaded == [(('BAAI/bge-m3',), {'revision': 'a' * 40})]
 
 
 def test_the_settings_are_a_key_a_model_name_and_nothing_of_the_old_design(monkeypatch):
@@ -297,6 +303,59 @@ def test_when_haiku_cannot_answer_the_templates_and_the_rules_do_with_one_reques
     assert len(lab.fx.requests) <= 1 and lab.fx.strangers == []
     lab.fx.fail, lab.fx.up = None, True
     assert say(lab, 'tháng này thu bao nhiêu', requestId='rules')['facts']  # the rules still answer when Haiku is out
+
+
+def test_a_timeout_or_a_refused_connection_is_remembered_for_a_few_seconds_and_the_calls_in_that_time_make_no_request():
+    """TC-F18-22 after a call that timed out or could not connect, the next calls within DOWN_SECONDS raise ModelFailed down with no request even if Anthropic is back, and the first call after that goes out again; an error status, a refusal or a text that is not JSON starts no such time"""
+    for fail in ('timeout', 'down'):
+        fx, clock = FakeAnthropic(), {'now': 100.0}
+        model = HaikuModel(KEY, HAIKU, http_client=fx.client, clock=lambda: clock['now'])
+
+        def ask():
+            return model.ask('language', Language, '', '{"message": "a", "fallbackLanguage": "vi"}', time.monotonic() + 30)
+
+        fx.up, fx.fail = fail != 'down', None if fail == 'down' else fail
+        with pytest.raises(ModelFailed) as first:
+            ask()
+        assert first.value.reason == fail
+        sent = len(fx.raw)  # the timed-out request went out; a refused connection sent none
+        fx.up, fx.fail = True, None  # Anthropic is back, the model does not know it yet
+        clock['now'] = 100.0 + DOWN_SECONDS - 0.5
+        for _ in range(3):
+            with pytest.raises(ModelFailed) as waiting:
+                ask()
+            assert waiting.value.reason == 'down' and len(fx.raw) == sent
+        clock['now'] = 100.0 + DOWN_SECONDS
+        assert ask().value.lang == 'vi' and len(fx.raw) == sent + 1
+    fx = FakeAnthropic()
+    model = HaikuModel(KEY, HAIKU, http_client=fx.client, clock=lambda: 100.0)
+    for fail in ('500', '401', '429', 'refusal', 'not_json'):
+        fx.fail = fail
+        with pytest.raises(ModelFailed) as refused:
+            model.ask('language', Language, '', '{"message": "a", "fallbackLanguage": "vi"}', time.monotonic() + 30)
+        assert refused.value.reason != 'down'
+        fx.fail = None
+        model.ask('language', Language, '', '{"message": "a", "fallbackLanguage": "vi"}', time.monotonic() + 30)  # asked at once: no waiting time was started
+    assert len(fx.raw) == 10
+
+
+def test_with_every_call_timing_out_the_first_question_waits_for_one_timeout_and_the_next_ones_and_a_receipt_for_none(lab):
+    """TC-F18-23 Anthropic answering nothing: the first question makes one request (the language detection that timed out) and its choice is not asked, the next question and a receipt within the time make no request, each answer is the one the model-off turn gives, and the receipt is 503 AGENT_UNAVAILABLE with no row"""
+    lab.fx.script.update(answers(CLEAN))
+    clock = {'now': 100.0}
+    lab.app.state.deps.haiku.clock = lambda: clock['now']  # the window is as long as the test says, whatever the host's load
+    lab.fx.fail = 'timeout'
+    first = say(lab, CHOOSE, requestId='first')
+    assert first['route'] == 'rules' and first['card']['kind'] == 'ask_back' and tasks(lab.fx) == ['language']
+    degraded = [one['reason'] for one in lab.db['turnTraces'].find_one({'requestId': 'first'})['degraded']]
+    assert 'ModelFailed: timeout' in degraded and 'ModelFailed: down' in degraded
+    lab.fx.fail = None  # Anthropic is back, but the window of a few seconds is not over
+    second = say(lab, CHOOSE, requestId='second')
+    assert second['route'] == 'rules' and second['card']['kind'] == 'ask_back' and tasks(lab.fx) == ['language']
+    refused = read(lab, requestId='photo')
+    assert refused.status_code == 503 and refused.json()['error']['code'] == 'AGENT_UNAVAILABLE' and lab.db['receiptReads'].count_documents({}) == 0 and tasks(lab.fx) == ['language']
+    clock['now'] += DOWN_SECONDS  # the window is over
+    assert say(lab, CHOOSE, requestId='later')['route'] == 'agent' and read(lab, requestId='photo-again').json()['total'] == 100_000
 
 
 def test_a_month_far_over_the_old_limit_still_gets_haiku_answers_and_the_spend_keeps_counting(lab):
@@ -447,6 +506,7 @@ def test_a_receipt_haiku_gives_no_answer_to_is_a_503_with_no_row_so_the_bot_asks
     refused = read(lab, requestId='photo')
     assert refused.status_code == 503 and refused.json()['error']['code'] == 'AGENT_UNAVAILABLE' and lab.db['receiptReads'].count_documents({}) == 0
     lab.fx.fail, lab.fx.up = None, True
+    window_over(lab.app)  # a timeout or a refused connection makes the next calls wait a few seconds (TC-F18-22)
     assert read(lab, requestId='photo-again').json()['total'] == 100_000 and lab.db['receiptReads'].count_documents({}) == 1
 
 

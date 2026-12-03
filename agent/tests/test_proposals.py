@@ -21,7 +21,7 @@ from agent.model_nodes import step_model
 from agent.skills import load_skills
 from agent.tools import default_registry
 from agent.tools.registry import ToolContext
-from fake_anthropic import MODEL, FakeAnthropic
+from fake_anthropic import MODEL, FakeAnthropic, window_over
 from test_agent_mode import FIND, TAIL, ids_of, payload, schema_of, say, step, tasks
 from turn_helpers import NOW, ask, en_money, make_user, seed_budgets, seed_stats, turn_row, vi_money
 
@@ -260,6 +260,7 @@ def test_a_model_that_picks_propose_action_without_a_proposal_that_holds_togethe
     assert tasks(desk) == ['step'] * len(cases) and pending_rows(agent_db) == []
     for fail in ('timeout', 'status', 'not_json'):
         desk.claude.fail, desk.claude.fail_on = fail, {'step'}
+        window_over(desk.client.app)  # a timeout makes the next calls wait a few seconds (TC-F18-22): each way to fail is tried by itself
         body = say(desk, QUESTION, requestId=f'fails-{fail}')
         assert body['route'] == 'fallback' and 'action' not in body and body['text'] == texts.no_proposal('vi'), fail
     assert pending_rows(agent_db) == []
@@ -484,6 +485,7 @@ def test_with_the_model_gate_closed_a_request_to_change_something_gets_no_card_a
     down = say(desk, QUESTION, requestId='down')
     assert 'action' not in down and down['route'] == 'fallback' and turn_row(agent_db, desk.user, 'down')['skill'] == 'de_xuat_thao_tac' and not pending_rows(agent_db)
     desk.claude.up = True
+    window_over(desk.client.app)  # a refused connection makes the next calls wait a few seconds (TC-F18-22)
     desk.claude.script['step'] = [propose('set_budget', limit=600_000, categoryIds=[str(desk.categories['Đi lại'])])]
     assert say(desk, QUESTION, requestId='open')['action']['kind'] == 'set_budget'
     assert len(pending_rows(agent_db)) == 1 and fingerprint(desk.world) == before

@@ -1,7 +1,7 @@
 # T74: the agent suggests one of the user's own categories and remembers what the user confirmed (docs/02 §2.11.4 "Category suggestion", docs/03 §3.7 `agentMemory` and
 # `agentCategoryVectors`, docs/04 §4.11 "Agent service API" and "Receipts and categories", docs/07 §7.9.2 *categorizer choice*, *re-embedding* and §7.9.3 *memory write*).
 # POST /v1/categorize ranks the user's expense categories by embedding and asks the model only for a near tie; an A7 tap arrives as a `trigger: event` turn whose skill `ghi_nho`
-# runs `remember`. A real mongod with auth holds the rows, the real ChatModel runs against fake_anthropic.FakeAnthropic (no GPU, no socket), and the embedder places chosen texts at chosen cosines.
+# runs `remember`. A real mongod with auth holds the rows, the real HaikuModel runs against fake_anthropic.FakeAnthropic (no GPU, no socket), and the embedder places chosen texts at chosen cosines.
 import json
 import logging
 import math

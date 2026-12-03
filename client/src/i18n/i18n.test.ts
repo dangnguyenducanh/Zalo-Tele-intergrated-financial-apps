@@ -42,10 +42,10 @@ test('TC-F12-03 every backend error code has errors.<CODE> in both languages', (
   }
 });
 
-test('TC-F18-46 Qwen, vLLM, the GPU host, the model picker, the consent dialog, the Haiku switch and MODEL_UNAVAILABLE have no text left in either language, and the Claude lines exist in both', () => {
+test('TC-F18-46 Qwen, vLLM, the model picker, the consent dialog, the Haiku switch and MODEL_UNAVAILABLE have no text left in either language, and the Claude lines exist in both', () => {
   for (const lang of ['vi', 'en']) {
     const all = resources[lang]!;
-    expect(JSON.stringify(all), lang).not.toMatch(/Qwen|vLLM|GPU|Tự động hoặc Haiku|Auto or Haiku/);
+    expect(JSON.stringify(all), lang).not.toMatch(/Qwen|vLLM|Tự động hoặc Haiku|Auto or Haiku/);
     const assistant = keysOf(all.assistant!);
     expect(assistant.filter((key) => /^(picker|consent)\./.test(key) || key === 'badge.qwen'), lang).toEqual([]);
     expect(keysOf(all.admin!).filter((key) => key.startsWith('users.haiku')), lang).toEqual([]);

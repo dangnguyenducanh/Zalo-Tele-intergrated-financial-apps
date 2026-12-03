@@ -13,6 +13,7 @@ from pydantic import BaseModel, ValidationError
 MAX_TOKENS = 512
 CALL_SECONDS = 10  # one call never waits longer than this, whatever the turn has left
 RECEIPT_CALL_SECONDS = 45  # one ask of a receipt read (docs/02 §2.6): a photo takes longer than a sentence; the read has 60 s in all
+DOWN_SECONDS = 10  # after a call that timed out or could not connect, the next calls fail at once, with no request, for this long (the ChatModel of the old design did the same for a stopped Qwen)
 MIN_LEFT = 2  # with less of the turn's time left than this, the model is not asked
 logging.getLogger('anthropic').setLevel(logging.WARNING)  # the SDK's own DEBUG log writes the whole request, prompt included: off, even when someone turns DEBUG on for the rest
 ANTHROPIC_URL = 'https://api.anthropic.com'  # fixed here, never read from ANTHROPIC_BASE_URL: no setting can send a prompt anywhere else
@@ -55,15 +56,19 @@ class HaikuModel:
     """Claude Haiku 5.5 (docs/02 §2.15.2). `usage` (usage.Usage) counts every call that answered, for the Health page's spend; nothing reads it to refuse a call."""
     provider = 'anthropic'
 
-    def __init__(self, api_key, model, usage=None, *, http_client=None):
+    def __init__(self, api_key, model, usage=None, *, http_client=None, down_seconds=DOWN_SECONDS, clock=time.monotonic):
         self.model, self.usage = model, usage
+        self.down_seconds, self.clock, self.down_until = down_seconds, clock, 0.0  # the short memory of "Anthropic is not answering": without it every question waits for its own timeout
         self.client = anthropic.Anthropic(api_key=api_key, base_url=ANTHROPIC_URL, max_retries=0, timeout=CALL_SECONDS,
                                           http_client=http_client or anthropic.DefaultHttpxClient(trust_env=False))  # trust_env False: HTTPS_PROXY and the like are never read, so no setting sends the key and the prompts through another host
 
     def ask(self, task, schema, system, user, deadline, *, max_tokens=MAX_TOKENS, call_seconds=CALL_SECONDS):
         """One structured completion. `task` names the schema for the trace, `schema` is the pydantic class the answer must fit, `deadline` is a time.monotonic() value (the turn's). `user` is a text, or the
         content parts of a message (a receipt read sends the photo and its instructions as parts, with no system message). An empty `system` leaves the system message out. Haiku 5.5 refuses a
-        `temperature` or `top_p`, so none is sent. Raises ModelFailed: down, timeout, status (any 4xx or 5xx, a bad key included), refusal, not_json (the text is not the schema; the raw text is kept for the trace) or deadline."""
+        `temperature` or `top_p`, so none is sent. Raises ModelFailed: down, timeout, status (any 4xx or 5xx, a bad key included), refusal, not_json (the text is not the schema; the raw text is kept for the trace) or deadline.
+        A call that timed out or could not connect makes the next ones within DOWN_SECONDS raise `down` at once, with no request, so a turn does not wait for a second timeout and the next turns do not wait for one."""
+        if self.clock() < self.down_until:
+            raise ModelFailed('down')
         left = deadline - time.monotonic()
         if left < MIN_LEFT:
             raise ModelFailed('deadline')
@@ -72,8 +77,10 @@ class HaikuModel:
                 model=self.model, max_tokens=max_tokens, timeout=min(left, call_seconds), **({'system': system} if system else {}), messages=[{'role': 'user', 'content': blocks(user)}],
                 output_config={'format': {'type': 'json_schema', 'schema': anthropic.transform_schema(schema.model_json_schema())}, 'effort': 'low'})
         except anthropic.APITimeoutError:
+            self.down_until = self.clock() + self.down_seconds
             raise ModelFailed('timeout') from None
         except anthropic.APIConnectionError:
+            self.down_until = self.clock() + self.down_seconds
             raise ModelFailed('down') from None
         except anthropic.AnthropicError:  # an error status (the SDK raises APIStatusError, a subclass), a bad key included
             raise ModelFailed('status') from None

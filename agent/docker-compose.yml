@@ -1,5 +1,5 @@
 # The agent service, its tunnel and `monitor` on the agent host (runbook: docs/06 §6.13). All three use the host network and listen on loopback only, so no port is published.
-# No GPU is reserved or needed: bge-m3 runs on the CPU, and the only chat model is Claude Haiku 5.5 at Anthropic (docs/02 §2.15). With no ANTHROPIC_API_KEY the agent still starts and the rules answer.
+# The GPU serves bge-m3 only (docs/02 §2.15): sentence-transformers uses CUDA when it is there and falls back to the CPU by itself. The only chat model is Claude Haiku 5.5 at Anthropic. With no ANTHROPIC_API_KEY the agent still starts and the rules answer.
 name: sochitieu-agent
 
 services:
@@ -14,6 +14,10 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }] # bge-m3 runs on the GPU
     restart: unless-stopped
 
   tunnel:
@@ -28,7 +32,7 @@ services:
 
   monitor:
     # docs/02 §2.13.5: every 60 s it checks the agent as users reach it (<PROD_URL>/api/health/agent), Express and MongoDB (<PROD_URL>/api/health) and the agent and the
-    # embedder here on loopback, and writes one row to agentHealthChecks. The agent image, so no second build; no tunnel URL (it never needs it), no Docker socket and no
+    # embedder here on loopback, and writes one row to agentHealthChecks. The agent image, so no second build; no GPU, no tunnel URL (it never needs it), no Docker socket and no
     # AGENT_SECRET: it gets only the variables below, from agent/.env (an unset one makes it say so once, naming the variable, and wait (an exit would be restarted for ever by `restart: unless-stopped`); the other services are not affected).
     build: .
     image: sochitieu/agent:local

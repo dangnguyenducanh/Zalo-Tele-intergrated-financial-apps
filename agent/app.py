@@ -294,7 +294,7 @@ def create_app(settings=None, embedder=None, *, now=None, skills=None, queue=Non
     @app.get('/health')
     def health():
         # `haiku` (docs/02 §2.15.2): `ok` with a key, `not_configured` without one. It makes no call to Anthropic and does not test the key. `embedder` is `ok` once the service has started (it loads
-        # bge-m3 on the CPU before it serves). No user data and no secret here, ever.
+        # bge-m3, on the GPU when there is one, before it serves). No user data and no secret here, ever.
         return {'embedder': 'ok', 'model': settings.haiku_model, 'haiku': 'not_configured' if deps.haiku is None else 'ok'}
 
     return app

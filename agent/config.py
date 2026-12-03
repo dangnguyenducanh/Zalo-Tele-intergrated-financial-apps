@@ -46,4 +46,3 @@ class Settings:
             haiku_model=env.get('HAIKU_MODEL', '').strip() or cls.haiku_model,
             trace_max_mb=trace_max,
         )
-

@@ -1,5 +1,5 @@
 # T71: the agent reads a receipt (docs/02 §2.6 steps 2-5 and §2.11.4, docs/04 §4.11 "Agent service API", docs/07 §7.9.2 *check_total* and *caps*, §7.9.3 *receipt path*).
-# The real agent.llm.ChatModel runs against fake_anthropic.FakeAnthropic, so the request we send and the answer we read are the real ones; no GPU, no weights, no socket.
+# The real agent.llm.HaikuModel runs against fake_anthropic.FakeAnthropic, so the request we send and the answer we read are the real ones; no GPU, no weights, no socket.
 # A read is four asks of the model at once (agent/tools/read_receipt.py): the direct read (`Reading`: the shop, the date, the items, the payable total as the model read
 # it), a copy of the printed money lines with their labels, a verbatim transcript and the printed numbers. `reading()` below is what the fake model "sees" on the paper;
 # `script_read()` turns it into the four answers. Which total is shown is code's call (`check_total`), never the model's.
@@ -24,7 +24,7 @@ from agent.tools import default_registry
 from agent.tools.read_receipt import Lines, Numbers, Reading, Transcript
 from agent.tools.registry import ToolContext
 from agent.turn_queue import TurnQueue
-from fake_anthropic import MODEL, FakeAnthropic, task_of
+from fake_anthropic import MODEL, FakeAnthropic, task_of, window_over
 from turn_helpers import NOW, make_user
 
 JPEG = b'\xff\xd8\xff\xe0\x00\x10JFIF\x00' + b'photo of a receipt ' * 40
@@ -249,6 +249,7 @@ def test_one_ask_that_is_not_the_asked_json_shows_nothing_and_one_that_gets_no_a
     for task in ('receipt', 'lines', 'transcript', 'numbers'):
         for how in ('timeout', 'status'):
             desk.claude.fail, desk.claude.fail_on = how, {task}
+            window_over(desk.app)  # each ask is tried by itself: a timeout makes the next calls wait a few seconds (TC-F18-22)
             response = read(desk, fileRef=f'{task}-{how}')
             assert (response.status_code, code_of(response)) == (503, 'AGENT_UNAVAILABLE'), (task, how)
     assert len(rows(agent_db)) == before
@@ -342,17 +343,19 @@ def test_a_model_that_is_down_slow_or_refusing_is_503_with_no_row_and_the_queue_
     desk.claude.up = True
     for how in ('timeout', 'status'):
         desk.claude.fail = how
+        window_over(desk.app)  # the refused connection and the timeout each make the next calls wait a few seconds (TC-F18-22): Anthropic is asked again here
         response = read(desk)
         assert (response.status_code, code_of(response)) == (503, 'AGENT_UNAVAILABLE'), how
     desk.claude.fail = None
-    assert rows(agent_db) == [] and len(desk.claude.requests) == 2 * ASKS  # the refused connection made no request; the other two made the four asks each
+    sent = len(desk.claude.requests)  # the refused connection made no request and the error status made the four asks; the four asks of the timeout start together, and one that starts after the first timeout says `down` with no request (TC-F18-22)
+    assert rows(agent_db) == [] and ASKS < sent <= 2 * ASKS
     with pytest.raises(ReaderUnavailable):
         through(desk, started=time.monotonic() - 59)  # 1 s of the 60 left
-    assert len(desk.claude.requests) == 2 * ASKS and rows(agent_db) == []
+    assert len(desk.claude.requests) == sent and rows(agent_db) == []
     small = TestClient(desk.make(model=desk.claude, queue=TurnQueue(running=1, waiting=0)))
     with small.app.state.queue.slot():  # a turn is running
         busy = small.post('/v1/receipt', json=body_of(desk.user), headers=desk.auth)
-        assert (busy.status_code, code_of(busy)) == (503, 'AGENT_BUSY') and len(desk.claude.requests) == 2 * ASKS
+        assert (busy.status_code, code_of(busy)) == (503, 'AGENT_BUSY') and len(desk.claude.requests) == sent
     assert small.post('/v1/receipt', json=body_of(desk.user), headers=desk.auth).status_code == 200 and len(rows(agent_db)) == 1
     assert small.app.state.queue.inside == 0  # the slot is given back after a read, a refusal or a failure
 
@@ -415,6 +418,7 @@ def test_the_photo_is_never_stored_and_the_log_holds_ids_nodes_and_error_words_o
         desk.claude.fail = 'timeout'
         assert read(desk, fileRef='third-photo').status_code == 503
         desk.claude.fail = 'not_json'
+        window_over(desk.app)  # the timeout makes the next calls wait a few seconds (TC-F18-22)
         assert read(desk, fileRef='fourth-photo').json() == {'error': 'UNREADABLE'}
     dump = ''.join(json_util.dumps(list(desk.world[name].find())) for name in desk.world.list_collection_names() if not name.startswith('system.'))
     assert JPEG_B64[:60] not in dump and 'photo of a receipt' not in dump and 'data:image' not in dump

@@ -48,7 +48,7 @@ def test_bge_loader_is_lazy_pinned_and_normalised(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, 'sentence_transformers', types.SimpleNamespace(SentenceTransformer=SentenceTransformer))
     embedder = BgeM3Embedder('BAAI/bge-m3', pinned_revision('BAAI/bge-m3', lock))
     assert embedder.encode(['x']) == [[0.6, 0.8]]
-    assert loaded == [(('BAAI/bge-m3',), {'revision': HASH, 'device': 'cpu'}), ('encode', ['x'], {'normalize_embeddings': True})]  # TC-F18-04: the agent needs no GPU
+    assert loaded == [(('BAAI/bge-m3',), {'revision': HASH}), ('encode', ['x'], {'normalize_embeddings': True})]  # TC-F18-04: no device is given, so sentence-transformers uses CUDA when it is there
 
 
 def test_committed_models_lock_lists_the_embedder_only():

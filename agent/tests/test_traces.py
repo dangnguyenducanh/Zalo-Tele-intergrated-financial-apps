@@ -22,7 +22,7 @@ from agent.setup import main as setup_main
 from agent.trace import BATCH, LIMIT, Trace, TraceStore, cap, clean, image_note
 from agent.turn_queue import TurnQueue
 from conftest import SECRET, mongo_uri
-from fake_anthropic import MODEL, FakeAnthropic
+from fake_anthropic import MODEL, FakeAnthropic, window_over
 from turn_helpers import NOW, ask, make_user, seed_stats, turn_body
 
 JPEG = b'\xff\xd8\xff\xe0\x00\x10JFIF\x00' + b'photo of a receipt ' * 40
@@ -217,8 +217,8 @@ def test_a_part_that_failed_while_the_request_still_answered_is_degraded_and_the
     assert body['card']['kind'] == 'ask_back'  # the model timed out and the turn asked back by rules
     row = trace_of(agent_db, 'degraded-1')
     assert (row['status'], row['reason']) == ('ok', None)
-    assert row['degraded'] == [{'node': 'detect_language', 'reason': 'ModelFailed: timeout'}, {'node': 'decide', 'reason': 'ModelFailed: timeout'}]  # T88: the language call fails first
-    assert (span_of(row, 'decide')['status'], span_of(row, 'decide')['error']) == ('degraded', 'ModelFailed: timeout')
+    assert row['degraded'] == [{'node': 'detect_language', 'reason': 'ModelFailed: timeout'}, {'node': 'decide', 'reason': 'ModelFailed: down'}]  # T88: the language call fails first; T91: it starts a short wait, so the choice makes no request and says `down` (TC-F18-22)
+    assert (span_of(row, 'decide')['status'], span_of(row, 'decide')['error']) == ('degraded', 'ModelFailed: down')
     assert span_of(row, 'ingress')['status'] == 'ok'
     assert row['route'] == 'rules' and row['model'] is None and (row['promptTokens'], row['completionTokens']) == (0, 0)  # nothing the model said was used
 
@@ -425,7 +425,7 @@ def test_a_receipt_that_cannot_be_read_and_one_over_the_daily_cap_leave_their_ro
     assert desk.client.post('/v1/receipt', json=body | {'allowLlm': True, 'requestId': 'down'}, headers=desk.auth).status_code == 503
     down = trace_of(agent_db, 'down')
     assert (down['status'], down['reason']) == ('AGENT_UNAVAILABLE', 'ReaderUnavailable') and span_of(down, 'read_receipt')['status'] == 'error' and span_of(down, 'read_receipt')['error'] == 'ReaderUnavailable'
-    assert down['spans'][1]['prompt'][0]['error'] == 'ModelFailed: timeout' and 'ingress' == down['spans'][0]['node']
+    assert 'ModelFailed: timeout' in [call['error'] for call in down['spans'][1]['prompt']] and 'ingress' == down['spans'][0]['node']  # the four asks start together: the first to time out makes the others say `down` (TC-F18-22)
     assert desk.world['receiptReads'].count_documents({}) == 0
 
     desk.claude.fail = None
@@ -514,6 +514,7 @@ def test_the_log_holds_none_of_the_question_the_figure_or_the_prompt_whatever_th
         desk.claude.fail = 'timeout'
         ask(desk.client, desk.auth, desk.user, text=secret_question, requestId='log-2', allowLlm=True)  # the model fails
         desk.claude.fail = None
+        window_over(desk.app)  # the timeout makes the next calls wait a few seconds (TC-F18-22)
         ask(desk.client, desk.auth, desk.user, text=secret_question, requestId='log-2')  # a repeat: an error the agent answers itself
         desk.claude.script.update({'receipt': CLEAN | {'merchant': 'SENTINEL-SHOP'}, 'lines': {'lines': []}, 'transcript': {'text_lines': []}, 'numbers': {'numbers': []}})
         desk.client.post('/v1/receipt', json={'userId': str(desk.user), 'image': JPEG_B64, 'mime': 'image/jpeg', 'platform': 'web', 'fileRef': 'SENTINEL-REF', 'allowLlm': True, 'requestId': 'log-3'}, headers=desk.auth)

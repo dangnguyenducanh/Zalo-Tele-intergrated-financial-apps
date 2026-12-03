@@ -1,6 +1,6 @@
 # T74: the categorizer eval (docs/07 §7.9.6 "Categorizer eval", TC-F14-308). CI tests the RUNNER, not the real model or the real embeddings: the 100 shipped notes run through the real app
 # with an embedder that puts every note next to its own category (so the numbers are known), the gate arithmetic is walked row by row, and a run that must fail is shown to fail.
-# Nothing here reaches a GPU or another host; the scored run on bge-m3 and Qwen3.5-2B is the reviewer's (L5) and the owner's.
+# Nothing here reaches a real model or another host; the scored run on bge-m3 and Haiku 5.5 is the reviewer's (L5) and the owner's.
 import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
