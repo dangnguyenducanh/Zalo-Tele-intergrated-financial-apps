@@ -1,6 +1,6 @@
-// Receipt photos (docs/02 §2.6, docs/04 §4.8): image → the agent service's POST /v1/receipt (Qwen) → a draft transaction.
+// Receipt photos (docs/02 §2.6, docs/04 §4.8): image → the agent service's POST /v1/receipt (Claude Haiku 5.5) → a draft transaction.
 // Used by the web upload (POST /api/receipts) and by the bots (a photo sent in the chat).
-// Qwen reads every photo (the owner's choice of 2026-11-30). analyzeReceipt and receiptToDraft below are the KIE reader's client, kept but not called.
+// The agent reads every photo (the owner's choice of 2026-11-30; Haiku since T91). analyzeReceipt and receiptToDraft below are the KIE reader's client, kept but not called.
 import { bestCategory, onDay } from '../bot/parser.js';
 import { env } from '../config/env.js';
 import { Category } from '../models/Category.js';
@@ -87,7 +87,7 @@ export function receiptDate(text, now) {
   return (m && onDay(now, Number(m[3]), Number(m[2]), Number(m[1]))) || now;
 }
 
-// A receipt photo → the agent's Qwen read → a draft on the user's default wallet, which the user then confirms or discards.
+// A receipt photo → the agent's read → a draft on the user's default wallet, which the user then confirms or discards.
 // `source` is 'receipt' for a web upload, or the chat platform (with its chatRef and file reference) for a bot photo.
 // The agent down, busy or too slow throws AGENT_UNAVAILABLE or AGENT_BUSY, no total or an unreadable photo RECEIPT_UNREADABLE, the day's cap RATE_LIMITED: no other reader steps in.
 export async function createReceiptDraft(userId, bytes, { source = 'receipt', chatRef, fileRef } = {}) {

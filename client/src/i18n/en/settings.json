@@ -47,7 +47,7 @@
     "title": "Assistant",
     "intro": "Turn it on and the assistant may use the AI model to answer your questions. Turn it off and it still answers, but only from ready-made templates.",
     "label": "Assistant",
-    "privacy": "Questions are answered on Sổ chi tiêu's own server and never sent to a third party. Admins may review questions and answers to fix problems. If you choose Auto or Haiku 5.5 in the chat bar, Anthropic may answer instead of our server.",
+    "privacy": "The assistant's answers are made by Claude (Anthropic). Your question, the figures needed to answer it and your receipt photos are sent to Anthropic; your name, email and phone number never are. Admins may review questions and answers to fix problems.",
     "saved": "Assistant setting saved"
   },
   "password": {

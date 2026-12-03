@@ -3,7 +3,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { addTransaction, createAccount, drawerSettled, E2E_ADMIN, logIn, noHorizontalScroll, type Account } from './helpers';
+import { addTransaction, createAccount, drawerSettled, logIn, noHorizontalScroll, type Account } from './helpers';
 
 // The "Hỏi Sổ chi tiêu" drawer in a real browser against the real API (docs/07 §7.9.5 *drawer E2E*). The E2E API server answers the
 // agent service with canned texts and writes its agentTurns rows like the real agent (server/test/helpers/bot-api-stub.js): these
@@ -335,56 +335,25 @@ test('TC-F17-23 a Vietnamese app asks an English question: the thread shows the 
   expect(await violations(page)).toEqual([]);
 });
 
-// The admin's two switches through the API (the pages are TC-F17-67): "Cho phép Haiku 5.5" is global, so every spec that turns it on puts it back.
-async function haikuSwitch(request: APIRequestContext, on: boolean) {
-  const login = await request.post('/api/auth/login', { data: { email: E2E_ADMIN.email, password: E2E_ADMIN.password } });
-  const { accessToken } = (await login.json()) as { accessToken: string };
-  const done = await request.patch('/api/admin/assistant', { headers: { Authorization: `Bearer ${accessToken}` }, data: { haikuEnabled: on } });
-  expect(done.status()).toBe(200);
-}
-
 for (const [width, height] of [[1280, 800], [375, 812]] as const) {
-  test(`TC-F17-68 at ${width}x${height}: pick Haiku 5.5 and agree, the answer says "AI · Haiku" and the stub saw haiku, a reload keeps the choice, then the admin turns the switch off: the options are greyed and the next question carries qwen`, async ({ page, request }) => {
+  test(`TC-F18-50 at ${width}x${height}: the drawer has no model picker and no consent dialog, says under its title that the answers are made by Claude (Anthropic), shows "AI · Haiku" on a model answer and keeps it after a reload, with no axe violation and no sideways scroll`, async ({ page, request }) => {
     const account = await createAccount(request);
-    await haikuSwitch(request, true);
-    try {
-      await page.setViewportSize({ width, height });
-      await logIn(page, account.email);
-      await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).first().click();
-      const dialog = drawer(page);
-      const picker = dialog.getByRole('combobox', { name: 'Mô hình trả lời' });
-      await expect(picker).toBeEnabled();
-      await expect(picker).toContainText('Qwen');
-      expect(await noHorizontalScroll(page)).toBe(true);
-      await picker.click();
-      await page.getByRole('option', { name: 'Haiku 5.5' }).click();
-      const consent = page.getByRole('dialog', { name: 'Gửi tới Anthropic?' });
-      await expect(consent).toBeVisible();
-      expect(await violations(page)).toEqual([]);
-      await consent.getByRole('button', { name: 'Đồng ý' }).click();
-      await expect(picker).toContainText('Haiku 5.5');
-      await ask(dialog, 'mô hình nào trả lời?');
-      await expect(said(dialog, 'Bạn đã chọn mô hình: haiku.')).toBeVisible(); // what the stub agent was sent
-      await expect(dialog.getByRole('log').getByText('AI · Haiku')).toBeVisible();
-      await page.reload();
-      await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).first().click();
-      await expect(drawer(page).getByRole('combobox', { name: 'Mô hình trả lời' })).toContainText('Haiku 5.5'); // the choice is the user's, not the page's
-      await expect(drawer(page).getByRole('log').getByText('AI · Haiku')).toBeVisible();
-      await haikuSwitch(request, false); // the admin turns it off
-      await page.reload();
-      await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).first().click();
-      const again = drawer(page).getByRole('combobox', { name: 'Mô hình trả lời' });
-      await expect(again).toBeEnabled();
-      await again.click();
-      await expect(page.getByRole('option', { name: /^Tự động/ })).toHaveAttribute('aria-disabled', 'true');
-      await expect(page.getByRole('option', { name: /^Haiku 5\.5/ })).toContainText('Chưa bật');
-      await page.keyboard.press('Escape');
-      await ask(drawer(page), 'mô hình nào trả lời?');
-      await expect(said(drawer(page), 'Bạn đã chọn mô hình: qwen.')).toBeVisible(); // Express sends qwen while the switch is off, whatever the user chose
-      expect(await violations(page)).toEqual([]);
-    } finally {
-      await haikuSwitch(request, false);
-    }
+    await page.setViewportSize({ width, height });
+    await logIn(page, account.email);
+    await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).first().click();
+    const dialog = drawer(page);
+    await expect(askBox(dialog)).toBeVisible();
+    await expect(dialog.getByText('Câu trả lời do Claude (Anthropic) tạo ra.')).toBeVisible();
+    await expect(dialog.getByRole('combobox')).toHaveCount(0); // the model is not the user's to choose
+    await expect(page.getByRole('dialog', { name: 'Gửi tới Anthropic?' })).toHaveCount(0);
+    expect(await noHorizontalScroll(page)).toBe(true);
+    await ask(dialog, 'mô hình nào trả lời?');
+    await expect(said(dialog, 'Claude Haiku 5.5 trả lời câu này.')).toBeVisible(); // the stub agent's model answer
+    await expect(dialog.getByRole('log').getByText('AI · Haiku')).toBeVisible();
+    await page.reload();
+    await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).first().click();
+    await expect(drawer(page).getByRole('log').getByText('AI · Haiku')).toBeVisible();
+    expect(await violations(page)).toEqual([]);
   });
 }
 

@@ -217,14 +217,18 @@ test('TC-F16-43 /admin/health shows every part with its word, the live check and
   await expect(page.getByRole('heading', { level: 1, name: 'Tình trạng' })).toBeVisible();
   const now = page.getByRole('region', { name: 'Bây giờ' });
   for (const part of ['Express', 'MongoDB', 'Trợ lý (qua địa chỉ công khai)']) await expect(now.locator('div', { has: page.getByRole('heading', { name: part }) }).filter({ hasText: 'Ổn' }).first()).toBeVisible();
-  await expect(now.getByText('Trên máy GPU: Ổn')).toBeVisible(); // the GPU host's own line, from the newest row
+  await expect(now.getByText('Trên máy chủ riêng: Ổn')).toBeVisible(); // the agent host's own line, from the newest row
   await expect(now.getByText('Không rõ')).toHaveCount(0);
   const history = page.getByRole('region', { name: 'Lịch sử 24 giờ' });
   await expect(history.getByText(/^Express, 24 giờ qua: \d+ ổn, 0 một phần, 0 lỗi, \d+ không có dữ liệu$/)).toBeVisible();
-  // The tunnel died for 20 minutes an hour ago (the rows e2e-server.js writes): the public address has red boxes, the agent on the GPU host none.
+  // The tunnel died for 20 minutes an hour ago (the rows e2e-server.js writes): the public address has red boxes, the agent on its own host none.
   await expect(history.getByText(/^Trợ lý \(qua địa chỉ công khai\), 24 giờ qua: \d+ ổn, \d+ một phần, [1-9]\d* lỗi/)).toBeVisible();
-  await expect(history.getByText(/^Trợ lý trên máy GPU, 24 giờ qua: \d+ ổn, 0 một phần, 0 lỗi/)).toBeVisible();
+  await expect(history.getByText(/^Trợ lý trên máy chủ riêng, 24 giờ qua: \d+ ổn, 0 một phần, 0 lỗi/)).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0); // checks arrive every 20 s: no "no data" banner
+  const haiku = page.getByRole('region', { name: 'Haiku 5.5' }); // T91: the one model, with this month's spend and no vLLM row
+  await expect(haiku.getByText('Bật')).toBeVisible();
+  await expect(haiku).toContainText('31.000 vào / 8.000 ra');
+  await expect(page.getByText(/vLLM/)).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('health.png'), fullPage: true });
 });
 

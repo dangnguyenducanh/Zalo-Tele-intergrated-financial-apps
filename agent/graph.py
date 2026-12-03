@@ -9,7 +9,7 @@
 #
 # `detect_language` (T88, docs/02 §2.14.1) names the language the turn answers in (`lang`): one small model call when the gate is open, else the app's `language`; a confirm turn uses the
 # `lang` of the card it confirms, a schedule or event turn `language`. Every template, chip, ask-back option and the model's wording of the turn is in `lang`.
-# The model (T63, T66) is used in four places, and only when the gate is open (model_nodes.model_open): `rewrite_question` turns a follow-up into a
+# The model (T63, T66; Claude Haiku 5.5 since T91) is used in four places, and only when the gate is open (model_nodes.model_open): `rewrite_question` turns a follow-up into a
 # question that stands alone, `decide` picks among the top 3 skills of a `choose`, and, when no skill fits (`none`), AGENT MODE runs the skill `hoi_tu_do`: `decide` and
 # `act` go round at most `maxSteps` (4) times, the model picking one of the 6 closest read tools each round and our code building the arguments (agent_args), then
 # `generate_answer` asks it to word the facts with [[factId]] placeholders and `guard_output` (guard.py) sends that wording only if it is clean; any failure, or a wording
@@ -34,7 +34,7 @@ from langgraph.graph import END, START, StateGraph
 from pymongo.errors import DuplicateKeyError
 
 from . import askback, digest, followup, guard, lexicon, model_input, model_nodes, routing, texts
-from .llm import Models
+from .llm import HaikuTurn
 from .trace import attach, result_summary
 from .routing import cosine
 from .tools.period import VN, count_in, day_period, default_period, find_period, meaning, period_in, unit_of, week_period, words_of
@@ -81,9 +81,8 @@ class TurnState(TypedDict, total=False):
     today: Any  # the Vietnam date
     month: str | None
     allowLlm: bool
-    assistantModel: str  # the user's choice (qwen | auto | haiku), as Express sent it
-    models: Any  # llm.Ordered: the models this request asks, in the user's order, and which one answered last
-    provider: str | None  # local | anthropic: of the model that answered
+    haiku: Any  # llm.HaikuTurn: the model this request asks (None inside: no key), and which model answered last
+    provider: str | None  # anthropic: of the model that answered
     event: dict | None  # a `trigger: event` turn's event: {kind, word, categoryId}
     deadline: float  # time.monotonic() value
     command: bool  # a chat turn with a skill given: it does not count against the daily limit
@@ -136,14 +135,13 @@ class TurnState(TypedDict, total=False):
 
 @dataclass
 class Deps:
-    """What the nodes use: the database, the skills and tools, the clock and (from T46 and T63) the embedder and the chat model (None: no model, the rules answer)."""
+    """What the nodes use: the database, the skills and tools, the clock and (from T46 and T63) the embedder and the model (Haiku; None: no model, the rules answer)."""
     db: Any
     skills: dict
     registry: Any
     now: Callable
     embedder: Any = None
-    chat_model: Any = None
-    haiku: Any = None  # llm.HaikuModel; None: no key, so Haiku is not available (docs/02 §2.14.2)
+    haiku: Any = None  # llm.HaikuModel, the only model; None: no key, so the rules answer (docs/02 §2.15)
     usage: Any = None  # usage.Usage: this month's Haiku spend
     vectors: dict = field(default_factory=dict)  # {skill code: embedding}, filled by sync.py when the service starts
     tool_vectors: dict = field(default_factory=dict)  # {tool name: embedding}, the same: agent mode offers the tools closest to the question
@@ -155,7 +153,7 @@ def new_state(request, turn_id, deps, started=None, trace=None):
     return TurnState(
         turnId=turn_id, userId=ObjectId(request.userId), channel=request.channel, threadKey=request.threadKey, requestId=request.requestId,
         trigger=request.trigger, text=request.text, actionId=ObjectId(request.actionId) if request.actionId else None, skill=request.skill or (EVENT_SKILL if request.event else None),
-        language=request.language, lang=request.language, today=request.today, month=request.month, allowLlm=request.allowLlm, assistantModel=request.assistantModel, models=Models(deps.chat_model, deps.haiku).turn(request.assistantModel, trace), provider=None,
+        language=request.language, lang=request.language, today=request.today, month=request.month, allowLlm=request.allowLlm, haiku=HaikuTurn(deps.haiku, trace), provider=None,
         event=request.event.model_dump() if request.event else None,
         deadline=started + BUDGET_SECONDS.get(request.channel, 25), command=False, blocked=None, user=None, categories=[], wallets=[],
         history=[], pendingAction=None, standalone=None, period=None, periodNamed=False, count=None, entities=[], ties=[], reply=None, queryVector=None,
@@ -225,7 +223,7 @@ def ingress(state, deps):
         used = deps.db['agentTurns'].count_documents(
             {'userId': state['userId'], 'channel': state['channel'], 'trigger': 'chat', 'command': {'$ne': True}, 'createdAt': {'$gte': day_start(now)}},
             maxTimeMS=MAX_TIME_MS)
-        # ponytail: two turns racing at cap-1 can both pass, because count and insert are not one step; fine for a GPU guard
+        # ponytail: two turns racing at cap-1 can both pass, because count and insert are not one step; fine for a rate guard
         blocked = 'capped' if used > CAPS[state['channel']] else 'too_long' if too_long else 'empty' if text is None else None
     elif too_long:
         blocked = 'too_long'
@@ -284,8 +282,8 @@ def rewrite_question(state, deps):
     if carried and model_nodes.model_open(state, deps):
         typed = read_words(text, state, deps)
         tokens = None
-        for attempt in range(ASKS):  # the second ask is sampled (a little hotter): the first one gave the same question, or one that lost what the user named
-            question, spent = model_nodes.rewrite(state, deps, carried, sampled=bool(attempt))
+        for attempt in range(ASKS):  # the second ask is another try: the first one gave the same question, or one that lost what the user named
+            question, spent = model_nodes.rewrite(state, deps, carried)
             if spent is None:  # the model failed: it is not asked again
                 break
             tokens = [a + b for a, b in zip(tokens or (0, 0), spent)]
@@ -331,7 +329,7 @@ def bare_category(state):
 
 def find_skills(state, deps):
     """The hybrid search of routing.py over the enabled pipeline skills: the top 3 with scores, and `direct`, `choose` or `none`. A `none` goes to agent mode (the skill
-    hoi_tu_do) when the model gate is open (model_open: the health check comes last, so a closed gate never touches vLLM), else to the help text. The row keeps `none`.
+    hoi_tu_do) when the model gate is open (model_open: a closed gate never touches the model), else to the help text. The row keeps `none`.
     A question whose own words hold a change verb ("đặt ngân sách đi lại 600k") goes to the proposal skill instead, whatever the search found, and only when the gate is open: with it
     shut the rules answer as they always did. The row keeps what the search said. The verb only routes: whether a card is shown is Express's check (decision D27).
     The trace keeps the scores of every skill that scored and the decision with its reason, what followed, and the time of the embedding and of the ranking (docs/02 §2.13.2);

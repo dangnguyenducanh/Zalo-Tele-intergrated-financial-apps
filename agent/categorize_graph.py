@@ -20,7 +20,7 @@ from pydantic import ConfigDict, create_model
 
 from . import model_input, model_nodes
 from .graph import traced
-from .llm import Models
+from .llm import HaikuTurn
 from .tools.period import VN
 from .tools.registry import ToolContext
 from .tools.scope import MAX_TIME_MS
@@ -45,8 +45,7 @@ class CategorizeState(TypedDict, total=False):
     merchant: str | None
     items: list
     allowLlm: bool
-    assistantModel: str  # the user's choice (qwen | auto | haiku)
-    models: Any  # llm.Ordered (docs/02 §2.14.2)
+    haiku: Any  # llm.HaikuTurn (docs/02 §2.15.2)
     provider: str | None
     started: float
     deadline: float
@@ -62,12 +61,12 @@ class CategorizeState(TypedDict, total=False):
     timingsMs: list
 
 
-def new_categorize_state(request, started=None, turn_id=None, trace=None, models=None):
+def new_categorize_state(request, started=None, turn_id=None, trace=None, haiku=None):
     """The first state of a suggestion, from a CategorizeRequest. `started` is when the request arrived: its SECONDS run from there. `turn_id` is the id the log lines carry (the
-    request's own, so the node lines and the http line of one suggestion match); a made-up one when none is given. `trace` is the request's trace (trace.py), `models` its llm.Ordered."""
+    request's own, so the node lines and the http line of one suggestion match); a made-up one when none is given. `trace` is the request's trace (trace.py), `haiku` its llm.HaikuTurn."""
     started = started if started is not None else time.monotonic()
     return CategorizeState(turnId=turn_id or uuid.uuid4().hex, userId=ObjectId(request.userId), note=request.note, merchant=request.merchant, items=request.items or [], allowLlm=request.allowLlm,
-                           assistantModel=request.assistantModel, models=models, provider=None, started=started, deadline=started + SECONDS, ranked=[], toolCalls=[], choice=None, model=None, promptTokens=0, completionTokens=0, reply=None, steps=[], timingsMs=[], trace=trace)
+                           haiku=haiku, provider=None, started=started, deadline=started + SECONDS, ranked=[], toolCalls=[], choice=None, model=None, promptTokens=0, completionTokens=0, reply=None, steps=[], timingsMs=[], trace=trace)
 
 
 def is_tie(ranked):
@@ -90,11 +89,11 @@ def nearest_category(state, deps):
 
 def llm_choose(state, deps):
     """The model's pick among the user's own categories, or nothing when the gate is shut or the model failed: then the embedding's winner stands. The gate is the one of a question's
-    model calls (model_nodes.model_open: Express's `allowLlm`, the user's own switch, time left, vLLM answering); the daily question cap does not apply, a suggestion is not a question.
+    model calls (model_nodes.model_open: Express's `allowLlm`, the user's own switch, time left, a key); the daily question cap does not apply, a suggestion is not a question.
     The schema's enum holds only the ids of the user's own candidate categories (the nearest 60) and "none", so the model cannot name anything else; an answer outside it is a failed call."""
     user = deps.db['usersForAgent'].find_one({'_id': state['userId']}, {'assistantOn': 1}, max_time_ms=MAX_TIME_MS) or {}
-    models = state.get('models') or Models(deps.chat_model, deps.haiku).turn(state['assistantModel'], state.get('trace'))
-    gate = {**state, 'blocked': None, 'language': None, 'models': models, 'user': {'assistantOn': user.get('assistantOn', True)}}
+    haiku = state.get('haiku') or HaikuTurn(deps.haiku, state.get('trace'))
+    gate = {**state, 'blocked': None, 'language': None, 'haiku': haiku, 'user': {'assistantOn': user.get('assistantOn', True)}}
     if not model_nodes.model_open(gate, deps):
         return {}
     shown = state['ranked'][:model_nodes.MAX_ROWS]  # ponytail: a user with more than 60 expense categories gives the model the 60 nearest

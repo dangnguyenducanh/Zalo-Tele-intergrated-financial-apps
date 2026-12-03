@@ -49,12 +49,6 @@
       "last": "Last page",
       "next": "Next page",
       "previous": "Previous page"
-    },
-    "haiku": {
-      "label": "Allow Haiku 5.5",
-      "help": "Lets users choose Auto or Haiku 5.5 in the chat bar: when Qwen cannot answer, Anthropic's Claude Haiku 5.5 answers instead. While off, every question goes to Qwen only.",
-      "on": "Haiku 5.5 is allowed.",
-      "off": "Haiku 5.5 is off: every question goes to Qwen only."
     }
   },
   "stats": {

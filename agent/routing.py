@@ -19,7 +19,7 @@ from .tools.period import find_period, normalize, words_of
 RRF_K = 60
 BEST = 2 / (RRF_K + 1)
 GAP = 0.15  # the first place's lead over the second, after dividing by BEST
-MIN_COSINE = 0.5  # ponytail: a first guess for bge-m3; the skill eval on the GPU host (docs/07 §7.9.6) tunes it
+MIN_COSINE = 0.5  # ponytail: a first guess for bge-m3; the skill eval on the agent host (docs/07 §7.9.6) tunes it
 
 
 def fold(text):

@@ -110,7 +110,7 @@ def judge(result, busy_ms=2000):
         check('no more than the queue holds is answered', len(answered) <= QUEUE, f'{len(answered)} answered, the queue holds {QUEUE}'),
         check('the service answers again after the burst', result['recovery']['status'] == 200, f"status {result['recovery']['status']}"),
         check('no question was answered with the daily-cap line', not capped, f'{len(capped)} capped'),
-        check('/health stays ok', result['mode'] == 'rules-only' or all(one.get('vllm') == 'ok' for one in health), f'{health}' if health else 'not asked'),
+        check('/health stays ok', result['mode'] == 'rules-only' or all(one.get('haiku') == 'ok' for one in health), f'{health}' if health else 'not asked'),
     ]
     result['passed'] = all(one['pass'] for one in result['checks'])
     return result

@@ -1,7 +1,7 @@
 # T84: routing scores and model choices in the trace (docs/02 §2.13.2, docs/04 §4.11, docs/09 Part 4.2, docs/07 §7.11.2 TC-F16-23…30).
 # `routing.ranking` returns, for every enabled skill that scored, what the fusion worked out (cosine, words, fused score, rank, why not chosen) and the decision with its reason;
 # `routing.rank` keeps its two-value answer, so every decision of §7.9.2 is unchanged. find_skills, recall_memory and the nodes where the model chooses put what they looked at
-# into their span's `retrieval`. The embedder is the fake one and the model the real ChatModel on fake_vllm.
+# into their span's `retrieval`. The embedder is the fake one and the model the real HaikuModel on fake_anthropic.
 import math
 import os
 from dataclasses import replace
@@ -14,7 +14,7 @@ from agent import routing
 from agent.embedder import FakeEmbedder
 from agent.skills import load_skills
 from agent.tools import default_registry
-from fake_vllm import MODEL, FakeVllm
+from fake_anthropic import MODEL, FakeAnthropic
 from test_agent_mode import DONE, FREE, Near, step
 from test_categorizer import KEYWORDS, Placed, make_categories, placed_at, text_of
 from test_proposals import QUESTION as PROPOSAL, propose
@@ -135,14 +135,14 @@ def test_the_extra_fields_change_no_decision_and_no_score(text, entities, query)
 
 @pytest.fixture
 def desk(turn_app, world, auth):
-    """A user with the fixture's November and two wallets, an app whose model is the fake vLLM, and the traces as the agent's own user reads them."""
+    """A user with the fixture's November and two wallets, an app whose model is the fake Anthropic, and the traces as the agent's own user reads them."""
     user = make_user(world)
     made = seed_stats(world, user)
     wallets = seed_wallets(world, user)
-    vllm = FakeVllm()
-    vllm.script['choose'] = PICK
-    return SimpleNamespace(user=user, wallets=wallets, categories=made['categories'], vllm=vllm, auth=auth, world=world, make=turn_app,
-                           client=TestClient(turn_app(chat_model=vllm.chat_model())))
+    claude = FakeAnthropic()
+    claude.script['choose'] = PICK
+    return SimpleNamespace(user=user, wallets=wallets, categories=made['categories'], claude=claude, auth=auth, world=world, make=turn_app,
+                           client=TestClient(turn_app(model=claude)))
 
 
 def trace_of(agent_db, request_id):
@@ -171,13 +171,13 @@ def test_the_decision_has_the_time_of_the_embedding_and_of_the_ranking(desk, age
 
 def test_a_question_nothing_fits_says_agent_mode_or_help_text_and_what_followed(desk, agent_db):
     """TC-F16-26 The decision for `none`: "no match → agent mode" when the model is on, "no match → help text" when it is not, and what followed"""
-    desk.vllm.script['step'] = [DONE]
-    app = desk.make(chat_model=desk.vllm.chat_model(), embedder=Near(FREE, 'get_period_summary'))
+    desk.claude.script['step'] = [DONE]
+    app = desk.make(model=desk.claude, embedder=Near(FREE, 'get_period_summary'))
     client = TestClient(app)
     ask(client, desk.auth, desk.user, text=FREE, requestId='none-model', allowLlm=True)
     on = scores_of(trace_of(agent_db, 'none-model'))['decision']
     assert (on['retrieval'], on['reason'], on['followed']) == ('none', 'no match → hoi_tu_do or tro_chuyen', 'agent mode, the model chooses')  # T90: both agent skills are on, so decide chooses between them
-    one = TestClient(desk.make(chat_model=desk.vllm.chat_model(), embedder=Near(FREE, 'get_period_summary'), skills={code: skill for code, skill in load_skills(default_registry()).items() if code != 'tro_chuyen'}))
+    one = TestClient(desk.make(model=desk.claude, embedder=Near(FREE, 'get_period_summary'), skills={code: skill for code, skill in load_skills(default_registry()).items() if code != 'tro_chuyen'}))
     ask(one, desk.auth, desk.user, text=FREE, requestId='none-one', allowLlm=True)  # with tro_chuyen off the only agent skill answers, as before T90
     alone = scores_of(trace_of(agent_db, 'none-one'))['decision']
     assert (alone['reason'], alone['followed']) == ('no match → agent mode', 'agent mode')
@@ -191,7 +191,7 @@ def test_a_category_and_a_period_alone_and_a_change_verb_have_their_own_reasons(
     ask(desk.client, desk.auth, desk.user, text='ăn uống tháng này', requestId='bare-1')
     bare = scores_of(trace_of(agent_db, 'bare-1'))['decision']
     assert (bare['retrieval'], bare['reason'], bare['followed']) == ('direct', 'bare category + period', 'rules answered')
-    desk.vllm.script['step'] = [propose('none', tool='answer')]
+    desk.claude.script['step'] = [propose('none', tool='answer')]
     ask(desk.client, desk.auth, desk.user, text=PROPOSAL, requestId='change-1', allowLlm=True)
     change = scores_of(trace_of(agent_db, 'change-1'))['decision']
     assert change['reason'] == 'change verb → de_xuat_thao_tac' and change['followed'] == 'proposal skill'
@@ -255,7 +255,7 @@ def test_decide_keeps_the_skills_it_was_offered_with_their_cosine_what_it_picked
 
 def test_decide_with_a_model_that_failed_keeps_the_options_and_no_pick(desk, agent_db):
     """TC-F16-28 A model that failed leaves the options and picked None"""
-    desk.vllm.fail = 'timeout'
+    desk.claude.fail = 'timeout'
     ask(desk.client, desk.auth, desk.user, text=CHOOSE, requestId='dec-2', allowLlm=True)
     choice = scores_of(trace_of(agent_db, 'dec-2'), 'decide')
     assert choice['picked'] is None and len(choice['options']) == 3 and choice['arguments'] == {}
@@ -263,8 +263,8 @@ def test_decide_with_a_model_that_failed_keeps_the_options_and_no_pick(desk, age
 
 def test_decide_agent_keeps_the_six_tools_it_was_offered_with_their_cosine_and_each_round_s_pick(desk, agent_db):
     """TC-F16-28 decide_agent keeps the 6 closest tools with their cosine, the tool it picked and the arguments it filled, a round at a time"""
-    desk.vllm.script['step'] = [step('get_period_summary'), DONE]
-    client = TestClient(desk.make(chat_model=desk.vllm.chat_model(), embedder=Near(FREE, 'get_period_summary')))
+    desk.claude.script['step'] = [step('get_period_summary'), DONE]
+    client = TestClient(desk.make(model=desk.claude, embedder=Near(FREE, 'get_period_summary')))
     ask(client, desk.auth, desk.user, text=FREE, requestId='agent-1', allowLlm=True)
     row = trace_of(agent_db, 'agent-1')
     rounds = [span['retrieval'] for span in row['spans'] if span['node'] == 'decide']
@@ -277,7 +277,7 @@ def test_decide_agent_keeps_the_six_tools_it_was_offered_with_their_cosine_and_e
 def test_decide_propose_keeps_its_options_pick_and_arguments(desk, agent_db):
     """TC-F16-28 decide_propose (a change card) keeps the options it was offered, the tool it picked and what it filled for the proposal"""
     category = str(desk.categories['Đi lại'])
-    desk.vllm.script['step'] = [propose('set_budget', limit=600_000, categoryIds=[category])]
+    desk.claude.script['step'] = [propose('set_budget', limit=600_000, categoryIds=[category])]
     ask(desk.client, desk.auth, desk.user, text=PROPOSAL, requestId='prop-1', allowLlm=True)
     row = trace_of(agent_db, 'prop-1')
     [choice] = [span['retrieval'] for span in row['spans'] if span['node'] == 'decide']
@@ -293,9 +293,9 @@ def test_llm_choose_keeps_the_categories_it_was_offered_with_their_cosine_and_it
     note = 'cafe với bạn'
     base = FakeEmbedder._vector(note)
     embedder = Placed({note: base} | {texts[name]: placed_at(base, cosine) for name, cosine in {'Ăn uống': 0.80, 'Đi lại': 0.75, 'Mua sắm': 0.30, 'Giải trí': 0.10}.items()})
-    vllm = FakeVllm()
-    vllm.script['category'] = {'categoryId': str(ids['Đi lại'])}
-    client = TestClient(turn_app(embedder=embedder, chat_model=vllm.chat_model()))
+    claude = FakeAnthropic()
+    claude.script['category'] = {'categoryId': str(ids['Đi lại'])}
+    client = TestClient(turn_app(embedder=embedder, model=claude))
     response = client.post('/v1/categorize', json={'userId': str(user), 'note': note, 'allowLlm': True, 'requestId': 'cat-1'}, headers=auth)
     assert response.status_code == 200 and response.json()['method'] == 'llm'
     row = trace_of(agent_db, 'cat-1')

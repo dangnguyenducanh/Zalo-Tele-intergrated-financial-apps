@@ -16,7 +16,7 @@ delete process.env.GMAIL_APP_PASSWORD;
 // The agent service is a stub here (bot-api-stub.js) on a made-up host, whatever the shell or a copied server/.env holds.
 process.env.AGENT_URL = AGENT_URL;
 process.env.AGENT_SECRET = AGENT_SECRET;
-// The model gate is open here (T89): the model picker (docs/05 §5.10.12) is only offered, and `assistantModel` only sent, to a user whose model gate is open. The stub agent is the "model".
+// The model gate is open here: a question of a user whose own switch is on reaches the stub agent, which is the "model" (Claude Haiku 5.5 in production).
 process.env.ASSISTANT_ENABLED = 'true';
 
 if (!process.env.MONGODB_URI) {
@@ -32,7 +32,7 @@ await (await import('../../src/services/users.js')).seedUsers({ SEED_ADMIN_EMAIL
 // What `monitor` on the GPU host would have written (docs/02 §2.13.5), so /admin/health has a history: three hours of one row a minute with a 20-minute dip of the public address an hour ago
 // (the tunnel dying: the agent itself stayed fine), then a row every 20 s while the server runs, so the page shows no "no data" banner. Express never writes this collection.
 const checks = (await import('mongoose')).default.connection.collection('agentHealthChecks');
-const checkRow = (at) => ({ at: new Date(at), parts: { agentPublic: 'ok', agentLocal: 'ok', express: 'ok', mongo: 'ok', vllm: 'ok', embedder: 'ok' }, ms: 90 });
+const checkRow = (at) => ({ at: new Date(at), parts: { agentPublic: 'ok', agentLocal: 'ok', express: 'ok', mongo: 'ok', embedder: 'ok' }, ms: 90 });
 const startedAt = Date.now();
 await checks.insertMany(
   Array.from({ length: 180 }, (_, i) => {
@@ -42,6 +42,8 @@ await checks.insertMany(
   }),
 );
 setInterval(() => checks.insertOne(checkRow(Date.now())).catch(() => {}), 20_000).unref();
+// What the agent would have counted for Claude Haiku 5.5 this Vietnam month (docs/02 §2.15.3), so the Health page has a spend to show. Express never writes this collection either.
+await (await import('mongoose')).default.connection.collection('modelUsage').insertOne({ month: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).slice(0, 7), provider: 'anthropic', inputTokens: 31_000, outputTokens: 8_000, usd: 0.42, calls: 120 });
 // What the agent writes on start (docs/02 §2.13.4): the version-0 row of each prompt file (the real ones, read from agent/prompts), of a few real skills and tools the stub traces name, and of
 // 16 scratch ones per kind, one per Playwright worker (`parallelIndex`), so the specs that save and roll back do not step on each other; plus the agentSkills and agentTools rows the pages read.
 const versions = (await import('mongoose')).default.connection.collection('agentConfigVersions');

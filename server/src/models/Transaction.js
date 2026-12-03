@@ -20,7 +20,7 @@ const chatRefSchema = new mongoose.Schema(
   { _id: false },
 );
 
-// What the reader (the agent's Qwen, docs/04 §4.8) read from a receipt photo. Only receipt drafts have it.
+// What the reader (the agent, Claude Haiku 5.5, docs/04 §4.8) read from a receipt photo. Only receipt drafts have it.
 const receiptSchema = new mongoose.Schema(
   {
     merchant: { type: String, set: nfc },

@@ -297,7 +297,7 @@ test('TC-F14-228 users page: the model switch shows the saved state, sends only 
 
 test('TC-F14-228 users page: with ASSISTANT_ENABLED false on the server the page says the model stays off whatever the switch says, and the switch can still be set', async () => {
   const user = userEvent.setup();
-  fake.assistant = { assistantEnabled: false, haikuEnabled: false, envEnabled: false };
+  fake.assistant = { assistantEnabled: false, envEnabled: false };
   renderApp('/admin/users');
 
   const toggle = await modelSwitch();
@@ -329,27 +329,12 @@ test('TC-F14-228 users page: a failed change shows the error and the switch goes
   expect(screen.queryByRole('switch', { name: 'Mô hình AI của trợ lý' })).not.toBeInTheDocument();
 });
 
-test('TC-F17-67 the admin switch "Cho phép Haiku 5.5" saves at once, goes back with the error when the change fails, and is hidden when its read fails', async () => {
+test('TC-F18-42 the users page has the one assistant switch and no "Cho phép Haiku 5.5" switch, whatever the server sends', async () => {
   resetFake({ ...LAN, role: 'admin' }, true);
-  const user = userEvent.setup();
+  server.use(http.get('*/api/admin/assistant', () => HttpResponse.json({ assistantEnabled: true, haikuEnabled: true, envEnabled: true })));
   renderApp('/admin/users');
-  const toggle = await screen.findByRole('switch', { name: 'Cho phép Haiku 5.5' });
-  expect(toggle).not.toBeChecked();
-  expect(toggle).toHaveAccessibleDescription(/Tự động hoặc Haiku 5\.5/);
-  await user.click(toggle);
-  await waitFor(() => expect(toggle).toBeChecked());
-  expect(fake.assistantPatches).toEqual([{ haikuEnabled: true }]); // one flag alone
-  expect(await screen.findByText('Đã cho phép Haiku 5.5.')).toBeInTheDocument();
-  server.use(http.patch('*/api/admin/assistant', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x' } }, { status: 500 })));
-  await user.click(toggle);
-  await waitFor(() => expect(screen.getByRole('switch', { name: 'Cho phép Haiku 5.5' })).toBeChecked()); // the saved value again
-  expect(fake.assistant.haikuEnabled).toBe(true); // the failed change saved nothing
-});
-
-test('TC-F17-67 the admin switch is hidden when its read fails', async () => {
-  resetFake({ ...LAN, role: 'admin' }, true);
-  server.use(http.get('*/api/admin/assistant', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x' } }, { status: 500 })));
-  renderApp('/admin/users');
-  expect(await screen.findByRole('heading', { level: 1, name: 'Quản trị người dùng' })).toBeInTheDocument();
-  await waitFor(() => expect(screen.queryByRole('switch', { name: 'Cho phép Haiku 5.5' })).not.toBeInTheDocument());
+  expect(await modelSwitch()).toBeChecked();
+  expect(screen.getAllByRole('switch')).toHaveLength(1);
+  expect(screen.queryByRole('switch', { name: 'Cho phép Haiku 5.5' })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Haiku 5\.5/)).not.toBeInTheDocument(); // not even in its help line: the one switch is the model's, whichever model it is
 });

@@ -11,7 +11,7 @@ import { TurnTrace } from '../models/TurnTrace.js';
 import { User } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
 import { monthKey } from '../utils/vnTime.js';
-import { activateConfig, haikuState, haikuSwitch, probeAgent, runtimeSwitch, saveConfig } from './agent.js';
+import { activateConfig, probeAgent, runtimeSwitch, saveConfig } from './agent.js';
 import { seedCategoryTemplates } from './categories.js';
 import { revokeAllSessions } from './sessions.js';
 
@@ -120,14 +120,13 @@ export async function systemStats() {
   };
 }
 
-// GET /admin/assistant (docs/04 §4.4): the runtime switch for the local model (`appSettings`), and ASSISTANT_ENABLED beside it, the ceiling the switch
-// cannot lift: with `envEnabled` false the model stays off whatever the switch says, so the page can tell the admin. `haikuEnabled` (T89, docs/02 §2.14.2) is the second switch,
-// "Cho phép Haiku 5.5": off until an admin turns it on.
+// GET /admin/assistant (docs/04 §4.4): the runtime switch for the assistant's model (`appSettings`), and ASSISTANT_ENABLED beside it, the ceiling the switch
+// cannot lift: with `envEnabled` false the model stays off whatever the switch says, so the page can tell the admin. It is the only switch (docs/02 §2.15.1).
 export async function getAssistantSwitch() {
-  return { assistantEnabled: await runtimeSwitch(), haikuEnabled: await haikuSwitch(), envEnabled: env.ASSISTANT_ENABLED };
+  return { assistantEnabled: await runtimeSwitch(), envEnabled: env.ASSISTANT_ENABLED };
 }
 
-// PATCH /admin/assistant { assistantEnabled?, haikuEnabled? }: each flag is saved alone or together; the next question sees it, with no redeploy. One document, made by the first change.
+// PATCH /admin/assistant { assistantEnabled }: the next question sees it, with no redeploy. One document, made by the first change.
 export async function setAssistantSwitch(changes) {
   await AppSetting.updateOne({ _id: 'global' }, changes, { upsert: true });
   return getAssistantSwitch();
@@ -267,12 +266,13 @@ export async function getErrors({ from, to }) {
 }
 
 // ---- health (docs/02 §2.13.3 "/admin/health", docs/04 §4.4) ----
-// The checks come from `agentHealthChecks`, which `monitor` on the GPU host writes (Express only reads it), plus one live check made now: Express's own database ping and GET <AGENT_URL>/health.
+// The checks come from `agentHealthChecks`, which `monitor` on the agent host writes (Express only reads it), plus one live check made now: Express's own database ping and GET <AGENT_URL>/health.
 const BOX_MS = 5 * 60 * 1000; // one box of the strip
 const BOXES = (DAY_MS / BOX_MS); // 288: the last 24 hours
 const BANNER_MS = 5 * 60 * 1000; // no row for this long, or the agent unreachable for this long
-// The parts as the API names them → the keys of a row's `parts`. The agent is seen through its public URL (`agentPublic`); the GPU host's own check is `agentLocal`.
-const HEALTH_PARTS = { express: 'express', mongo: 'mongo', agent: 'agentPublic', agentLocal: 'agentLocal', vllm: 'vllm', embedder: 'embedder' };
+// The parts as the API names them → the keys of a row's `parts`. The agent is seen through its public URL (`agentPublic`); the agent host's own check is `agentLocal`. A row from before docs/02 §2.15 may also
+// hold a part that is no longer checked: it is not listed here, so it is ignored.
+const HEALTH_PARTS = { express: 'express', mongo: 'mongo', agent: 'agentPublic', agentLocal: 'agentLocal', embedder: 'embedder' };
 const checksCollection = () => mongoose.connection.collection('agentHealthChecks');
 const percent = (ok, down) => (ok + down === 0 ? null : Math.round((ok / (ok + down)) * 10_000) / 100); // `unknown` counts neither way
 
@@ -305,11 +305,12 @@ function bannerOf(rows, newest, nowMs) {
   return since && nowMs - since.getTime() >= BANNER_MS ? { kind: 'agent_down', since } : null;
 }
 
-// The Haiku line of the health page (docs/02 §2.14.2): the state the picker shows and this month's spend from `modelUsage` (zeros with no row; Express reads the row and never writes it).
-async function haikuLine() {
+// The Haiku line of the health page (docs/02 §2.15.2): `ok` when the agent answers and says it has a key, else `not_configured`, and this month's spend from `modelUsage` (zeros with no row; Express
+// reads the row and never writes it). There is no limit to be reached: the spend is for the admin's eyes, and the limit that matters is the one set in the Anthropic Console.
+async function haikuLine(state) {
   const month = monthKey(new Date());
   const row = await ModelUsage.findOne({ month, provider: 'anthropic' }).lean().catch(() => null);
-  return { state: await haikuState(), month, usd: row?.usd ?? 0, inputTokens: row?.inputTokens ?? 0, outputTokens: row?.outputTokens ?? 0 };
+  return { state, month, usd: row?.usd ?? 0, inputTokens: row?.inputTokens ?? 0, outputTokens: row?.outputTokens ?? 0 };
 }
 
 // GET /admin/health: { now, history, uptime, banner, healed, haiku }. A dead agent is 200 with red parts, never an error.
@@ -319,11 +320,11 @@ export async function getHealth() {
   const start = (Math.floor(nowMs / BOX_MS) + 1) * BOX_MS - BOXES * BOX_MS; // the first box begins 24 h before the end of the box that holds now
   const { rows, week, newest, lastGood } = await healthRows(new Date(start), new Date(nowMs - 7 * DAY_MS));
 
-  const liveState = { express: 'ok', mongo: ping, agent: probe.agent === 'not_configured' ? 'unknown' : probe.agent, vllm: probe.vllm, embedder: probe.embedder };
+  const liveState = { express: 'ok', mongo: ping, agent: probe.agent === 'not_configured' ? 'unknown' : probe.agent, embedder: probe.embedder };
   const now = {};
   for (const part of Object.keys(HEALTH_PARTS)) {
     if (part === 'agentLocal') {
-      // Express cannot see the GPU host itself: the newest row says, with its time.
+      // Express cannot see the agent host itself: the newest row says, with its time.
       now.agentLocal = { state: newest?.parts?.agentLocal ?? 'unknown', lastGoodAt: lastGood.agentLocal, checkedAt: newest?.at ?? null };
     } else {
       now[part] = { state: liveState[part], lastGoodAt: liveState[part] === 'ok' ? new Date(nowMs) : lastGood[part] };
@@ -350,7 +351,7 @@ export async function getHealth() {
   }
   // The times the tunnel was healed in these 24 hours (the heal script's `healed`, copied into a row by `monitor`), oldest first: the drill and the page show that the script acted.
   const healed = rows.filter((row) => row.healed && row.healed.getTime() >= dayAgo).map((row) => row.healed); // `monitor` copies the time of a heal into a row, which can be a row of today for a heal of days ago: only a heal of the last 24 hours counts
-  return { now, history, uptime, banner: bannerOf(rows, newest, nowMs), healed, haiku: await haikuLine() };
+  return { now, history, uptime, banner: bannerOf(rows, newest, nowMs), healed, haiku: await haikuLine(probe.agent === 'ok' ? probe.haiku : 'not_configured') };
 }
 
 // ---- versioned config (docs/02 §2.13.4, docs/04 §4.4): read here, written only by the agent ----

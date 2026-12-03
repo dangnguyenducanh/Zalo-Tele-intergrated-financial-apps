@@ -346,8 +346,8 @@ test('TC-F14-152 reminder: when the save fails the old choice stays, an error sh
 });
 
 // T64 (docs/05 §5.10.4): the "Trợ lý" switch, `assistantOn` (on by default), saved at once with PATCH /users/me like the reminder choice.
-const PRIVACY_VI = 'Câu hỏi được trả lời trên máy chủ của Sổ chi tiêu, không gửi cho bên thứ ba. Quản trị viên có thể xem lại câu hỏi và câu trả lời để sửa lỗi. Nếu bạn chọn Tự động hoặc Haiku 5.5 trong ô hỏi đáp, Anthropic có thể trả lời thay máy chủ của chúng tôi.'; // docs/02 §2.13.6
-const PRIVACY_EN = "Questions are answered on Sổ chi tiêu's own server and never sent to a third party. Admins may review questions and answers to fix problems. If you choose Auto or Haiku 5.5 in the chat bar, Anthropic may answer instead of our server.";
+const PRIVACY_VI = 'Câu trả lời của trợ lý do Claude (Anthropic) tạo ra. Câu hỏi, các con số cần để trả lời và ảnh hoá đơn của bạn được gửi tới Anthropic; tên, email và số điện thoại thì không bao giờ. Quản trị viên có thể xem lại câu hỏi và câu trả lời để sửa lỗi.'; // docs/02 §2.15.2: the Claude line
+const PRIVACY_EN = "The assistant's answers are made by Claude (Anthropic). Your question, the figures needed to answer it and your receipt photos are sent to Anthropic; your name, email and phone number never are. Admins may review questions and answers to fix problems.";
 
 test('TC-F14-227 "Trợ lý": a switch that starts on, is read together with its privacy line, saves at once as { assistantOn } alone, and shows the saved value on the next visit', async () => {
   const user = userEvent.setup();
@@ -369,6 +369,22 @@ test('TC-F14-227 "Trợ lý": a switch that starts on, is read together with its
   resetFake({ ...LAN, assistantOn: false }, true); // a new visit shows the saved choice
   renderApp('/settings');
   expect(await screen.findByRole('switch', { name: 'Trợ lý' })).not.toBeChecked();
+});
+
+test('TC-F18-45 "Trợ lý": the line under the switch says the answers are made by Claude (Anthropic) and what is sent to it, in Vietnamese and English, and no longer says that nothing goes to a third party or offers Auto or Haiku', async () => {
+  const first = renderApp('/settings');
+  const toggle = await screen.findByRole('switch', { name: 'Trợ lý' });
+  expect(toggle).toHaveAccessibleDescription(/do Claude \(Anthropic\) tạo ra/);
+  expect(toggle).toHaveAccessibleDescription(/ảnh hoá đơn của bạn được gửi tới Anthropic; tên, email và số điện thoại thì không bao giờ/);
+  expect(screen.getByRole('region', { name: 'Trợ lý' })).not.toHaveTextContent(/không gửi cho bên thứ ba|Tự động|Haiku/);
+  first.unmount();
+
+  resetFake({ ...LAN, language: 'en' }, true);
+  renderApp('/settings');
+  const english = await screen.findByRole('switch', { name: 'Assistant' });
+  expect(english).toHaveAccessibleDescription(/made by Claude \(Anthropic\)/);
+  expect(english).toHaveAccessibleDescription(/your receipt photos are sent to Anthropic; your name, email and phone number never are/);
+  expect(screen.getByRole('region', { name: 'Assistant' })).not.toHaveTextContent(/never sent to a third party|Auto or Haiku/);
 });
 
 test('TC-F14-227 "Trợ lý" in English, and an account that has no assistantOn yet (an older server) shows it on', async () => {

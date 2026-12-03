@@ -1,5 +1,5 @@
 # T83: traces (docs/02 §2.13.1, docs/03 §3.7 `turnTraces`, docs/04 §4.11 "Traces, versioned config and health", docs/07 §7.11.2 TC-F16-01…14, 69).
-# traced() keeps one span per node; every /v1/turn, /v1/receipt and /v1/categorize leaves one `turnTraces` row when it ends. The real ChatModel runs against fake_vllm.FakeVllm,
+# traced() keeps one span per node; every /v1/turn, /v1/receipt and /v1/categorize leaves one `turnTraces` row when it ends. The real HaikuModel runs against fake_anthropic.FakeAnthropic,
 # the rows are on a throwaway mongod as sochitieu_agent (the role of agent/role.json), and a trace is the one place the text lives: logs still hold none of it.
 import base64
 import json
@@ -22,8 +22,8 @@ from agent.setup import main as setup_main
 from agent.trace import BATCH, LIMIT, Trace, TraceStore, cap, clean, image_note
 from agent.turn_queue import TurnQueue
 from conftest import SECRET, mongo_uri
-from fake_vllm import MODEL, FakeVllm
-from turn_helpers import NOW, FakeChatModel, ask, make_user, seed_stats, turn_body
+from fake_anthropic import MODEL, FakeAnthropic, window_over
+from turn_helpers import NOW, ask, make_user, seed_stats, turn_body
 
 JPEG = b'\xff\xd8\xff\xe0\x00\x10JFIF\x00' + b'photo of a receipt ' * 40
 JPEG_B64 = base64.b64encode(JPEG).decode()
@@ -46,13 +46,13 @@ class Clock:
 
 @pytest.fixture
 def desk(turn_app, world, auth):
-    """A user with the fixture's November, an app whose model is the fake vLLM, and the rows of turnTraces as the agent's own user reads them."""
+    """A user with the fixture's November, an app whose model is the fake Anthropic, and the rows of turnTraces as the agent's own user reads them."""
     user = make_user(world)
     seed_stats(world, user)
-    vllm = FakeVllm()
-    vllm.script['choose'] = PICK
-    app = turn_app(chat_model=vllm.chat_model())
-    return SimpleNamespace(user=user, app=app, client=TestClient(app), vllm=vllm, auth=auth, world=world, make=turn_app)
+    claude = FakeAnthropic()
+    claude.script['choose'] = PICK
+    app = turn_app(model=claude)
+    return SimpleNamespace(user=user, app=app, client=TestClient(app), claude=claude, auth=auth, world=world, make=turn_app)
 
 
 def traces_of(agent_db, **match):
@@ -123,10 +123,10 @@ class Choice(BaseModel):
 
 
 def test_a_node_that_asked_the_model_keeps_the_messages_as_sent_the_schema_name_the_raw_answer_the_tokens_and_the_time():
-    """TC-F16-03 A node that asked vLLM keeps the system and user messages exactly as sent, the JSON schema name, the raw answer text, its tokens and ms"""
-    vllm = FakeVllm()
-    vllm.script['choose'] = {'skill': 'so_du_vi'}
-    model = vllm.chat_model()
+    """TC-F16-03 A node that asked the model keeps the system and user messages exactly as sent, the JSON schema name, the raw answer text, its tokens and ms"""
+    claude = FakeAnthropic()
+    claude.script['choose'] = {'skill': 'so_du_vi'}
+    model = claude.haiku()
     clock = Clock()
     trace, state = start(clock)
 
@@ -139,22 +139,22 @@ def test_a_node_that_asked_the_model_keeps_the_messages_as_sent_the_schema_name_
     assert call['schema'] == 'choose'
     assert call['messages'] == [{'role': 'system', 'content': 'SYSTEM: pick one'}, {'role': 'user', 'content': '{"question": "momo còn bao nhiêu"}'}]
     assert call['raw'] == json.dumps({'skill': 'so_du_vi'}) and (call['promptTokens'], call['completionTokens']) == (120, 18) and isinstance(call['ms'], int)
-    assert vllm.requests[0]['messages'] == call['messages']  # exactly what the model got
+    assert claude.requests[0]['messages'] == call['messages']  # exactly what the model got
     assert state['picked'] == 'so_du_vi'
 
 
 def test_a_model_call_that_failed_is_kept_with_its_reason_and_what_the_model_said():
     """TC-F16-03 A call that failed is in the span too, with the reason as a short word and, for an answer that was not the asked JSON, the text the model said"""
-    vllm = FakeVllm()
-    vllm.script['choose'] = {'skill': 'x'}
-    vllm.fail = 'not_json'
+    claude = FakeAnthropic()
+    claude.script['choose'] = {'skill': 'x'}
+    claude.fail = 'not_json'
     clock = Clock()
     trace, state = start(clock)
 
     def decide(state, deps):
         import time
         try:
-            state['trace'].recording(vllm.chat_model()).ask('choose', Choice, 'SYS', 'USER', time.monotonic() + 5)
+            state['trace'].recording(claude.haiku()).ask('choose', Choice, 'SYS', 'USER', time.monotonic() + 5)
         except Exception:
             pass
         return {}
@@ -193,7 +193,7 @@ def test_a_tool_call_has_its_name_arguments_result_and_time_and_a_failed_one_its
     [call] = span_of(trace_of(agent_db, 'tools-1'), 'act')['toolCalls']
     assert call['tool'] == 'get_period_summary' and call['ok'] is True and isinstance(call['ms'], int) and call['args'] == {'start': '2026-11-01', 'end': '2026-11-30'}
     assert call['resultSummary'] == '3 figures' and 'error' not in call
-    assert body['text'] and desk.vllm.requests == []
+    assert body['text'] and desk.claude.requests == []
 
     tools = desk.app.state.deps.registry.tools
     tools['get_period_summary'] = replace(tools['get_period_summary'], handler=lambda ctx, args: 1 / 0)
@@ -212,13 +212,13 @@ def test_a_listed_tool_says_how_many_rows_it_returned(desk, agent_db):
 
 def test_a_part_that_failed_while_the_request_still_answered_is_degraded_and_the_status_stays_ok(desk, agent_db):
     """TC-F16-07 A span that failed while the request still answered (model timeout, the rules answered; a tool that raised) adds degraded: [{node, reason}] and the status stays ok"""
-    desk.vllm.fail = 'timeout'
+    desk.claude.fail = 'timeout'
     body = ask(desk.client, desk.auth, desk.user, text=CHOOSE, requestId='degraded-1', allowLlm=True).json()
     assert body['card']['kind'] == 'ask_back'  # the model timed out and the turn asked back by rules
     row = trace_of(agent_db, 'degraded-1')
     assert (row['status'], row['reason']) == ('ok', None)
-    assert row['degraded'] == [{'node': 'detect_language', 'reason': 'ModelFailed: timeout'}, {'node': 'decide', 'reason': 'ModelFailed: timeout'}]  # T88: the language call fails first
-    assert (span_of(row, 'decide')['status'], span_of(row, 'decide')['error']) == ('degraded', 'ModelFailed: timeout')
+    assert row['degraded'] == [{'node': 'detect_language', 'reason': 'ModelFailed: timeout'}, {'node': 'decide', 'reason': 'ModelFailed: down'}]  # T88: the language call fails first; T91: it starts a short wait, so the choice makes no request and says `down` (TC-F18-22)
+    assert (span_of(row, 'decide')['status'], span_of(row, 'decide')['error']) == ('degraded', 'ModelFailed: down')
     assert span_of(row, 'ingress')['status'] == 'ok'
     assert row['route'] == 'rules' and row['model'] is None and (row['promptTokens'], row['completionTokens']) == (0, 0)  # nothing the model said was used
 
@@ -250,7 +250,7 @@ def test_the_header_of_a_turn_row(desk, agent_db):
 def test_a_receipt_and_a_category_suggestion_have_no_chat_fields_and_carry_the_request_id_they_were_sent(desk, agent_db):
     """TC-F16-08 trigger, channel, threadKey and language are null for a receipt and a category suggestion; requestId is the uuid Express sent, null only when a call sent none"""
     read = {'merchant': 'Highlands Coffee', 'address': None, 'date': '25/11/2026', 'currency': 'VND', 'total_payable': 100_000, 'items': [], 'confidence': 0.9}
-    desk.vllm.script.update({'receipt': read, 'lines': {'lines': [{'label': a, 'amount': b} for a, b in LINES]}, 'transcript': {'text_lines': ['Tổng cộng 100.000']}, 'numbers': {'numbers': ['100.000']}})
+    desk.claude.script.update({'receipt': read, 'lines': {'lines': [{'label': a, 'amount': b} for a, b in LINES]}, 'transcript': {'text_lines': ['Tổng cộng 100.000']}, 'numbers': {'numbers': ['100.000']}})
     body = {'userId': str(desk.user), 'image': JPEG_B64, 'mime': 'image/jpeg', 'platform': 'web', 'fileRef': 'upload', 'allowLlm': True}
     assert desk.client.post('/v1/receipt', json=body | {'requestId': 'uuid-1'}, headers=desk.auth).status_code == 200
     assert desk.client.post('/v1/receipt', json=body, headers=desk.auth).status_code == 200  # a caller that sent none
@@ -352,16 +352,16 @@ def test_a_turn_that_used_the_model_has_the_prompt_and_the_raw_answer_on_that_no
     assert [name for name in ('prompt' in span and span['node'] for span in row['spans']) if name] == ['detect_language', 'decide']  # T88: the language call is a model call too
     assert (row['route'], row['model'], row['promptTokens'], row['completionTokens'], row['skillCode'], row['retrieval']) == ('model', MODEL, 240, 36, 'so_du_vi', 'choose')
 
-    desk.vllm.requests.clear()
+    desk.claude.requests.clear()
     rules = ask(desk.client, desk.auth, desk.user, text='tháng này thu bao nhiêu?', requestId='rules-1', allowLlm=False).json()
-    assert rules['route'] == 'rules' and desk.vllm.requests == []
+    assert rules['route'] == 'rules' and desk.claude.requests == []
     quiet = trace_of(agent_db, 'rules-1')
     assert quiet['route'] == 'rules' and all('prompt' not in span for span in quiet['spans']) and quiet['model'] is None
 
 
 def test_a_receipt_leaves_a_receipt_row_with_its_four_asks_and_no_photo(desk, agent_db):
     """TC-F16-12 /v1/receipt writes a kind: receipt row with its own spans and no image bytes: the request and the prompts hold the placeholder"""
-    desk.vllm.script.update({'receipt': CLEAN, 'lines': {'lines': [{'label': a, 'amount': b} for a, b in LINES]},
+    desk.claude.script.update({'receipt': CLEAN, 'lines': {'lines': [{'label': a, 'amount': b} for a, b in LINES]},
                              'transcript': {'text_lines': [f'{a} {b:,}'.replace(',', '.') for a, b in LINES]}, 'numbers': {'numbers': ['100.000']}})
     body = {'userId': str(desk.user), 'image': JPEG_B64, 'mime': 'image/jpeg', 'platform': 'telegram', 'fileRef': 'AgACAgUAAxkBAAIB-photo', 'allowLlm': True, 'requestId': 'receipt-uuid'}
     response = desk.client.post('/v1/receipt', json=body, headers=desk.auth)
@@ -421,14 +421,14 @@ def test_a_receipt_that_cannot_be_read_and_one_over_the_daily_cap_leave_their_ro
     assert desk.client.post('/v1/receipt', json=body | {'requestId': 'closed'}, headers=desk.auth).status_code == 503
     assert (trace_of(agent_db, 'closed')['status'], trace_of(agent_db, 'closed')['reason'], trace_of(agent_db, 'closed')['request']['image']) == ('AGENT_UNAVAILABLE', 'ModelOff', '[image, 1 KB, image/jpeg]')
 
-    desk.vllm.fail = 'timeout'
+    desk.claude.fail = 'timeout'
     assert desk.client.post('/v1/receipt', json=body | {'allowLlm': True, 'requestId': 'down'}, headers=desk.auth).status_code == 503
     down = trace_of(agent_db, 'down')
     assert (down['status'], down['reason']) == ('AGENT_UNAVAILABLE', 'ReaderUnavailable') and span_of(down, 'read_receipt')['status'] == 'error' and span_of(down, 'read_receipt')['error'] == 'ReaderUnavailable'
-    assert down['spans'][1]['prompt'][0]['error'] == 'ModelFailed: timeout' and 'ingress' == down['spans'][0]['node']
+    assert 'ModelFailed: timeout' in [call['error'] for call in down['spans'][1]['prompt']] and 'ingress' == down['spans'][0]['node']  # the four asks start together: the first to time out makes the others say `down` (TC-F18-22)
     assert desk.world['receiptReads'].count_documents({}) == 0
 
-    desk.vllm.fail = None
+    desk.claude.fail = None
     desk.world['receiptReads'].insert_many([{'userId': desk.user, 'createdAt': NOW - timedelta(minutes=n)} for n in range(30)])
     assert desk.client.post('/v1/receipt', json=body | {'allowLlm': True, 'requestId': 'capped'}, headers=desk.auth).status_code == 429
     assert (trace_of(agent_db, 'capped')['status'], trace_of(agent_db, 'capped')['reason']) == ('RATE_LIMITED', 'RateLimited')
@@ -511,11 +511,12 @@ def test_the_log_holds_none_of_the_question_the_figure_or_the_prompt_whatever_th
     secret_question = f'SENTINEL-{secrets.token_hex(4)} số dư tháng này tiêu bao nhiêu 7.654.321'
     with caplog.at_level(logging.DEBUG):
         ask(desk.client, desk.auth, desk.user, text=secret_question, requestId='log-1', allowLlm=True)  # the model picks
-        desk.vllm.fail = 'timeout'
+        desk.claude.fail = 'timeout'
         ask(desk.client, desk.auth, desk.user, text=secret_question, requestId='log-2', allowLlm=True)  # the model fails
-        desk.vllm.fail = None
+        desk.claude.fail = None
+        window_over(desk.app)  # the timeout makes the next calls wait a few seconds (TC-F18-22)
         ask(desk.client, desk.auth, desk.user, text=secret_question, requestId='log-2')  # a repeat: an error the agent answers itself
-        desk.vllm.script.update({'receipt': CLEAN | {'merchant': 'SENTINEL-SHOP'}, 'lines': {'lines': []}, 'transcript': {'text_lines': []}, 'numbers': {'numbers': []}})
+        desk.claude.script.update({'receipt': CLEAN | {'merchant': 'SENTINEL-SHOP'}, 'lines': {'lines': []}, 'transcript': {'text_lines': []}, 'numbers': {'numbers': []}})
         desk.client.post('/v1/receipt', json={'userId': str(desk.user), 'image': JPEG_B64, 'mime': 'image/jpeg', 'platform': 'web', 'fileRef': 'SENTINEL-REF', 'allowLlm': True, 'requestId': 'log-3'}, headers=desk.auth)
     for sentinel in ('SENTINEL', '7.654.321', 'tiêu bao nhiêu', JPEG_B64[:40]):
         assert sentinel not in caplog.text, sentinel

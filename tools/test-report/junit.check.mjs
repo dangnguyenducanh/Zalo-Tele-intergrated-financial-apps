@@ -21,7 +21,7 @@ console.log('junit.mjs OK');
 // pytest's own JUnit file (agent/tests, TC-F14-16): its conftest puts the case ID from the docstring at the start of the
 // name, a parametrized test ends with its parameter, and a test with no ID keeps its function name.
 const pytestXml = `<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="1" tests="4" time="2.1">
-<testcase classname="tests.test_http" name="TC-F14-04 GET /health answers without a secret with only vllm, embedder, model and gpuFreeMb" time="0.011" />
+<testcase classname="tests.test_http" name="TC-F14-04 GET /health answers without a secret with only embedder, model and haiku" time="0.011" />
 <testcase classname="tests.test_http" name="TC-F14-05 A missing or wrong bearer is 401 on /v1/* and on every other path except /health [POST-/v1/turn]" time="0.018"><failure message="assert 200 == 401">trace</failure></testcase>
 <testcase classname="tests.test_startup" name="TC-F14-06 With both variables set the service still exits while models.lock holds a placeholder" time="0.2"><skipped type="pytest.skip" message="models.lock is pinned">skip</skipped></testcase>
 <testcase classname="tests.test_x" name="test_without_a_case_id" time="0.001" />

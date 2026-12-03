@@ -6,7 +6,7 @@ import random
 
 import pytest
 
-from picker import choose_total
+from agent.receipt_picker import choose_total
 
 TOTALS = ['Tổng cộng', 'Tổng tiền', 'Total', 'TỔNG CỘNG', 'Tổng thanh toán', 'Cần thanh toán', 'Khách cần trả', 'Tổng cộng tiền thanh toán',
           'Amount due', 'Total payment', 'Phải thanh toán', 'Tiền cần thanh toán']
