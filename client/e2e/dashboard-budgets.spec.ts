@@ -154,7 +154,7 @@ test('TC-F5-04 budget bars are green, amber and red with text labels; "Copy from
   const transport = page.getByRole('article', { name: 'Đi lại' });
   await expect(transport).toContainText('Sắp hết');
   await expect(transport).toContainText('(90%)');
-  await expect(transport.getByRole('progressbar')).toHaveCSS('accent-color', 'rgb(159, 92, 12)'); // amber (warn)
+  await expect(transport.getByRole('progressbar')).toHaveCSS('accent-color', 'rgb(186, 105, 0)'); // amber (warn): the bar's amber, warnBar #ba6900, not the text amber #9f5c0c
   const overall = page.getByRole('article', { name: 'Tổng chi tiêu' });
   await expect(overall).toContainText('Vượt ngân sách');
   await expect(overall).toContainText(/Vượt 400\.000\s₫/);

@@ -8,6 +8,7 @@ import type { Transaction } from '@/features/transactions/transactionsApi';
 import i18n from '@/i18n';
 import { fake, LAN, resetFake, server } from '@/test/fakeApi';
 import { renderApp, switchLanguage } from '@/test/renderApp';
+import { TOKENS } from '@/theme/tokens';
 import type { CategoryTotal, DayTotal, MonthSummary } from './statsApi';
 
 // An in-memory /api/stats, /transactions, /categories and /wallets (MSW) with the docs/04 shapes.
@@ -196,24 +197,26 @@ test('TC-F12-04 switching to English reloads the category names the server sends
   expect(within(englishPie).queryByText('Ăn uống')).not.toBeInTheDocument();
 });
 
-// The class MUI puts on the "budget left" bar for its colour.
+// The colour the "budget left" bar is filled with, as a browser would draw it: the accent, the bar's amber (warnBar, as on the Budgets page)
+// or the danger red.
+const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
 const budgetBarColor = async (budget: MonthSummary['budget']) => {
   server.use(http.get('*/api/stats/summary', () => HttpResponse.json({ ...summary, budget })));
   renderApp('/');
   const card = await screen.findByRole('article', { name: 'Ngân sách còn lại' });
-  return card.querySelector('.MuiLinearProgress-root')?.className.match(/MuiLinearProgress-color(\w+)/)?.[1];
+  return getComputedStyle(card.querySelector('.MuiLinearProgress-bar')!).backgroundColor;
 };
 
 test('TC-F6-06 the budget-left bar turns amber at 84 % (BUG-019)', async () => {
-  expect(await budgetBarColor({ limit: 4_000_000, spent: 3_361_002 })).toBe('Warning');
+  expect(await budgetBarColor({ limit: 4_000_000, spent: 3_361_002 })).toBe(rgb(TOKENS.light.warnBar));
 });
 
 test('TC-F6-06 the budget-left bar turns red just over 100 %, not at a rounded 101 % (BUG-019)', async () => {
-  expect(await budgetBarColor({ limit: 1_000_000, spent: 1_004_000 })).toBe('Error');
+  expect(await budgetBarColor({ limit: 1_000_000, spent: 1_004_000 })).toBe(rgb(TOKENS.light.danger));
 });
 
 test('TC-F6-06 the budget-left bar stays blue just under 80 % (BUG-019)', async () => {
-  expect(await budgetBarColor({ limit: 1_000_000, spent: 799_999 })).toBe('Primary');
+  expect(await budgetBarColor({ limit: 1_000_000, spent: 799_999 })).toBe(rgb(TOKENS.light.accent));
 });
 
 test('TC-F5-07 the dashboard lists category budgets past 80 % and 100 % and links to /budgets (BUG-020)', async () => {

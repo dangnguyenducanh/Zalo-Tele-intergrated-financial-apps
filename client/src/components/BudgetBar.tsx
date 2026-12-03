@@ -2,9 +2,10 @@ import { Box, useTheme } from '@mui/material';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppSelector } from '@/app/hooks';
-import { budgetLevel, type BudgetLevel } from '@/features/budgets/budgetsApi';
+import { budgetLevel } from '@/features/budgets/budgetsApi';
 import { formatMoney } from '@/i18n/format';
 import { visuallyHidden } from './a11y';
+import { budgetTone } from './budgetTone';
 import MoneyText from './MoneyText';
 import { expectedByToday, monthPace } from './monthPace';
 
@@ -32,9 +33,10 @@ export default function BudgetBar({ label, spent, limit, month, today, thin = fa
   const paceId = useId();
   const level = budgetLevel({ spent, limit });
   const percent = limit > 0 ? (spent / limit) * 100 : 0;
-  const rounded = Math.round(percent);
+  // The percent we write is floored, never rounded up: 79.6 % is "79 %" (the bar is still accent and the level is `ok`), and 99.6 % is
+  // "99 %" (not yet at the limit). Rounding would show "80 %" or "100 %" on a bar that has not crossed that line. Integers, so 29 of 100 is 29.
+  const whole = limit > 0 ? Math.floor((spent * 100) / limit) : 0;
   const pace = month ? monthPace(month, today) : null;
-  const tone: Record<BudgetLevel, string> = { ok: theme.palette.primary.main, warn: theme.palette.warnBar, over: theme.palette.error.main };
   const money = (amount: number) => formatMoney(amount, language);
   const trim = (value: number) => `${+value.toFixed(2)}%`; // 66.666… → "66.67%", 80 → "80%"
 
@@ -45,13 +47,13 @@ export default function BudgetBar({ label, spent, limit, month, today, thin = fa
         aria-label={label}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={Math.min(rounded, 100)}
-        aria-valuetext={t(`budgetBar.${level}`, { percent: rounded, spent: money(spent), limit: money(limit), over: money(Math.max(spent - limit, 0)) })}
+        aria-valuenow={Math.min(whole, 100)}
+        aria-valuetext={t(`budgetBar.${level}`, { percent: whole, spent: money(spent), limit: money(limit), over: money(Math.max(spent - limit, 0)) })}
         aria-describedby={pace ? paceId : undefined}
         data-level={level}
         sx={{ position: 'relative', height: thin ? 4 : 8, borderRadius: thin ? '2px' : '4px', bgcolor: 'track' }}
       >
-        <Box data-part="fill" style={{ width: trim(Math.min(percent, 100)) }} sx={{ position: 'absolute', top: 0, bottom: 0, left: 0, borderRadius: 'inherit', bgcolor: tone[level] }} />
+        <Box data-part="fill" style={{ width: trim(Math.min(percent, 100)) }} sx={{ position: 'absolute', top: 0, bottom: 0, left: 0, borderRadius: 'inherit', bgcolor: budgetTone(theme.palette, level) }} />
         {pace && <Box data-part="pace" aria-hidden style={{ left: trim(pace.share * 100) }} sx={{ position: 'absolute', top: -5, bottom: -5, width: 2, ml: '-1px', borderRadius: '1px', bgcolor: 'text.primary' }} />}
       </Box>
       {pace && month && (
@@ -62,7 +64,7 @@ export default function BudgetBar({ label, spent, limit, month, today, thin = fa
       {showScale && (
         <Box sx={{ mt: 1, color: 'ink3', fontSize: '0.75rem', lineHeight: '1rem' }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1.5 }}>
-            <span>{t('budgetBar.used', { percent: rounded })}</span>
+            <span>{t('budgetBar.used', { percent: whole })}</span>
             <MoneyText amount={limit} />
           </Box>
           {pace && (

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link as RouterLink } from 'react-router';
 import { useAppSelector } from '@/app/hooks';
 import { useAuth } from '@/auth/useAuth';
+import { budgetTone } from '@/components/budgetTone';
 import PageTitle from '@/components/PageTitle';
 import MoneyText from '@/components/MoneyText';
 import QuickAdd from '@/components/QuickAdd';
@@ -183,9 +184,9 @@ function SummaryCards({ summary }: { summary: MonthSummary }) {
             <LinearProgress
               variant="determinate"
               value={Math.min(used, 100)}
-              color={BAR_COLOR[budgetLevel(budget)]} // the Budgets page's rule: amber from 80 %, red above 100 %
               aria-hidden // a picture of the line below; its label would say "left" while the value is the share used
-              sx={{ my: 1 }}
+              // The Budgets page's rule and colours: accent below 80 %, amber (the bar's) from 80 %, red above 100 %.
+              sx={(theme) => ({ my: 1, '& .MuiLinearProgress-bar': { backgroundColor: budgetTone(theme.palette, budgetLevel(budget)) } })}
             />
             <Typography variant="body2" sx={{ color: 'text.secondary', fontSize: '0.75rem' }}>
               {left !== null && left < 0 && `${t('cards.budgetOver')} · `}
@@ -206,8 +207,6 @@ function SummaryCards({ summary }: { summary: MonthSummary }) {
     </Box>
   );
 }
-
-const BAR_COLOR = { ok: 'primary', warn: 'warning', over: 'error' } as const;
 
 // Category budgets of the month past 80 % (amber) or 100 % (red): the web side of the bot's budget warning
 // (docs/02 §2.4). The overall budget has its own card. Reuses the Budgets page's strings.

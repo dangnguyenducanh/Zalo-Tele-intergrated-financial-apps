@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { showSnackbar } from '@/app/uiSlice';
 import PageTitle from '@/components/PageTitle';
+import { budgetTone } from '@/components/budgetTone';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import EmptyState from '@/components/EmptyState';
 import { categoryName, useGetCategoriesQuery } from '@/features/categories/categoriesApi';
@@ -15,8 +16,6 @@ import { apiErrorMessage } from '@/features/categories/helpers';
 import { formatMoney } from '@/i18n/format';
 import BudgetDialog from './BudgetDialog';
 import { budgetLevel, useCopyBudgetsMutation, useDeleteBudgetMutation, useGetBudgetsQuery, type Budget } from './budgetsApi';
-
-const LEVEL_COLOR = { ok: 'primary', warn: 'warning', over: 'error' } as const; // theme palette keys
 
 // "2026-11" → "2026-10" (January goes back to December of the year before).
 function previousMonth(month: string): string {
@@ -146,7 +145,7 @@ function BudgetCard({ budget, name, onEdit, onDelete }: CardProps) {
               spacing={0.75}
               sx={{ alignItems: 'center', flexShrink: 0, px: 1.25, py: 0.25, borderRadius: '6px', bgcolor: 'sunken' }}
             >
-              <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: `${LEVEL_COLOR[level]}.main` }} />
+              <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: (theme) => budgetTone(theme.palette, level) }} />
               <Typography variant="body2" sx={{ fontWeight: 500 }}>
                 {t(`level.${level}`)}
               </Typography>
@@ -161,7 +160,7 @@ function BudgetCard({ budget, name, onEdit, onDelete }: CardProps) {
             aria-labelledby={nameId}
             aria-describedby={`${nameId}-usage`}
             sx={(theme) => {
-              const fill = theme.palette[LEVEL_COLOR[level]].main;
+              const fill = budgetTone(theme.palette, level);
               const track = theme.palette.track;
               return {
                 display: 'block',

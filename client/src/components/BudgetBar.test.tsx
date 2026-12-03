@@ -1,5 +1,5 @@
 import { ThemeProvider } from '@mui/material';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { expect, test } from 'vitest';
 import { makeStore } from '@/app/store';
@@ -40,7 +40,29 @@ test.each([
 });
 
 test('TC-F19-06 the tone compares the exact amounts, like budgetLevel: 79.6 % is still accent, 100.4 % is already danger', () => {
-  expect(bar({ spent: 796, limit: 1000 }).color).toBe(rgb(T.accent));
+  const almost = bar({ spent: 796, limit: 1000 });
+  expect(almost.color).toBe(rgb(T.accent));
+  expect(almost.progress).toHaveAttribute('data-level', 'ok');
+  cleanup();
+  const over = bar({ spent: 1004, limit: 1000 });
+  expect(over.color).toBe(rgb(T.danger));
+  expect(over.progress).toHaveAttribute('data-level', 'over');
+});
+
+test.each([
+  [796, 1000, 79, 'ok'], // 79.6 %: still accent, so never "80 %"
+  [4_780_000, 6_000_000, 79, 'ok'], // 79.67 %
+  [996, 1000, 99, 'warn'], // 99.6 %: not yet at the limit, so never "100 %"
+  [29, 100, 29, 'ok'], // integer maths: 0.29 * 100 is 28.999999999999996 in floats
+  [800, 1000, 80, 'warn'],
+  [1004, 1000, 100, 'over'],
+  [6_140_000, 6_000_000, 102, 'over'],
+])('TC-F19-06 the percent written never crosses a line the tone has not crossed: %i of %i reads %i %% (%s)', (spent, limit, percent, level) => {
+  const { progress } = bar({ spent, limit, showScale: true });
+  expect(progress).toHaveAttribute('data-level', level);
+  expect(progress).toHaveAttribute('aria-valuenow', String(Math.min(percent, 100)));
+  expect(progress).toHaveAttribute('aria-valuetext', expect.stringMatching(new RegExp(`^Đã dùng ${percent}%`)));
+  expect(screen.getByText(`Đã dùng ${percent}%`)).toBeVisible(); // the visible line says the same
 });
 
 test('TC-F19-06 the bar is 8 px high, the thin variant 4 px, and the fill is square to the track (a single radius)', () => {
