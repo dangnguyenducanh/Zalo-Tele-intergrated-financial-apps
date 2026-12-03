@@ -19,7 +19,7 @@ export type NavItem = {
 // Every page in the side drawer, in order (docs/05 §5.2).
 const NAV_ITEMS: NavItem[] = [
   { to: '/', labelKey: 'nav.dashboard', icon: <LayoutDashboard {...ICON} />, inBottomNav: true, month: true },
-  { to: '/transactions', labelKey: 'nav.transactions', icon: <ReceiptText {...ICON} />, inBottomNav: true },
+  { to: '/transactions', labelKey: 'nav.transactions', shortKey: 'nav.transactionsShort', icon: <ReceiptText {...ICON} />, inBottomNav: true },
   { to: '/bot', labelKey: 'nav.bot', shortKey: 'nav.botShort', icon: <Inbox {...ICON} />, inBottomNav: true, drafts: true },
   { to: '/budgets', labelKey: 'nav.budgets', icon: <Gauge {...ICON} />, inBottomNav: true, month: true },
   { to: '/wallets', labelKey: 'nav.wallets', icon: <Wallet {...ICON} /> },

@@ -26,6 +26,7 @@
     "more": "Thêm",
     "moreTitle": "Các mục khác",
     "botShort": "Hộp thư",
+    "transactionsShort": "Giao dịch",
     "pending_one": "{{count}} bản nháp đang chờ",
     "pending_other": "{{count}} bản nháp đang chờ"
   },

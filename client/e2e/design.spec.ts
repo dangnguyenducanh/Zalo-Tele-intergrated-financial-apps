@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createAccount, logIn, noHorizontalScroll } from './helpers';
 
 // The design system's fonts in a real browser (docs/05 §5.3): served by the app itself, never by a font CDN,
@@ -105,7 +105,13 @@ for (const [name, viewport] of [['desktop', DESKTOP], ['phone', { width: 390, he
   }
 }
 
-for (const width of [360, 390]) {
+// The names of the tabs that do not fit their cell: a label is one line with an ellipsis, so one wider than its box is cut ("Transactio…").
+const cutLabels = (nav: Locator) =>
+  nav.locator('a, button').evaluateAll((tabs) =>
+    tabs.flatMap((tab) => [...tab.querySelectorAll('span')].filter((span) => span.textContent && !span.getAttribute('aria-hidden') && span.scrollWidth > span.clientWidth).map((span) => span.textContent)),
+  );
+
+for (const width of [360, 375, 390]) {
   test(`TC-F19-17 the bottom nav at ${width} px: five tabs in one row inside the screen, the draft count on Hộp thư, no sideways scroll`, async ({ page, request }) => {
     const account = await createAccount(request);
     await page.setViewportSize({ width, height: 800 });
@@ -129,10 +135,33 @@ for (const width of [360, 390]) {
     await expect(inbox.getByText('1', { exact: true })).toBeVisible();
     await expect(tabs[3]!).toHaveAttribute('aria-current', 'page');
     await expect(nav).toHaveCSS('height', '68px');
+    expect(await cutLabels(nav), 'tab names cut at the cell').toEqual([]);
     expect(await noHorizontalScroll(page)).toBe(true);
     expect(await seriousViolations(page), 'axe with the draft badge on the bottom nav').toEqual([]);
   });
 }
+
+// English names are longer ("Transactions" is 74 px of the 70 a cell has at 360 px), so the phone tab says "Activity" (nav.transactionsShort).
+test('TC-F19-17 in English the five tab names fit their cells at 360, 375 and 390 px, and the page still has its full name', async ({ page, request }) => {
+  const account = await createAccount(request);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await logIn(page, account.email);
+  await oneDraft(page, account.headers);
+  await page.goto('/transactions');
+  await page.getByRole('button', { name: 'Thêm', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^EN – / }).click();
+  await page.keyboard.press('Escape');
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  await expect(page.getByRole('heading', { level: 1, name: 'Transactions' })).toBeVisible();
+  for (const name of ['Dashboard', 'Activity', 'Budgets']) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Inbox, 1 draft waiting' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Activity' })).toHaveAttribute('aria-current', 'page');
+  for (const width of [360, 375, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await cutLabels(nav), `tab names cut at ${width} px`).toEqual([]);
+    expect(await noHorizontalScroll(page)).toBe(true);
+  }
+});
 
 test('TC-F19-18 the current page in the drawer is an accentSoft item with accent text, 36 px high, marked for assistive technology', async ({ page, request }) => {
   const account = await createAccount(request);
