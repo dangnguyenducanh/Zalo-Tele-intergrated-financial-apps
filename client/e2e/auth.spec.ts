@@ -24,7 +24,7 @@ async function logIn(page: Page, email: string) {
   await page.getByLabel(/^(Mật khẩu|Password)/).fill(PASSWORD);
   await page.getByRole('button', { name: /^(Đăng nhập|Log in)$/ }).click();
   // Wait for the app: the login page has its own theme/language switches, and the profile is applied on login.
-  await expect(page.getByRole('button', { name: /^(Tài khoản|Account)$/ })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: /^(Điều hướng chính|Main navigation)$/ })).toBeVisible();
 }
 
 test('TC-F1-08 register, confirm the emailed code, reload (still logged in), log out (back to /login)', async ({ page, context }) => {

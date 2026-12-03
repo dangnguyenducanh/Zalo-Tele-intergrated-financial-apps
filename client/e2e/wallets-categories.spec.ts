@@ -17,7 +17,7 @@ async function logIn(page: Page, email: string) {
   await page.getByRole('textbox', { name: 'Email' }).fill(email);
   await page.getByLabel(/^Mật khẩu/).fill(PASSWORD);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
-  await expect(page.getByRole('button', { name: 'Tài khoản' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Điều hướng chính' })).toBeVisible(); // the shell: its account button is in the drawer foot on a desktop and in the "Thêm" sheet on a phone
 }
 
 test('TC-F2-05 wallet card shows the computed balance and updates after changes (wallet part)', async ({ page, request }, testInfo) => {

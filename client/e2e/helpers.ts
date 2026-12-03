@@ -94,7 +94,7 @@ export async function logIn(page: Page, email: string, password = PASSWORD) {
   await page.getByRole('textbox', { name: 'Email' }).fill(email);
   await page.getByLabel(/^Mật khẩu/).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
-  await expect(page.getByRole('button', { name: 'Tài khoản' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Điều hướng chính' })).toBeVisible(); // the shell: its account button is in the drawer foot on a desktop and in the "Thêm" sheet on a phone
 }
 
 // The side drawer has finished sliding in (BUG-047): its transform is back to none, checked after two painted frames. A box
