@@ -525,7 +525,7 @@ test('TC-F17-21 POST /assistant/chat sends the agent the profile language and no
   expect(asked.body.text).toMatch(/^You spent ₫1,000,000/);
   const [sent] = stub.calls;
   expect(sent.body.language).toBe('vi');
-  expect(Object.keys(sent.body).sort()).toEqual(['allowLlm', 'assistantModel', 'channel', 'language', 'requestId', 'text', 'threadKey', 'today', 'trigger', 'userId']); // no lang, no detected language, no hint
+  expect(Object.keys(sent.body).sort()).toEqual(['allowLlm', 'channel', 'language', 'requestId', 'text', 'threadKey', 'today', 'trigger', 'userId']); // no lang, no detected language, no hint
 });
 
 test('TC-F17-97 after a reload GET /assistant/thread returns the small-talk turn with model (null for a template) and lang; "Xoá" hides it and the daily count does not go back', async () => {

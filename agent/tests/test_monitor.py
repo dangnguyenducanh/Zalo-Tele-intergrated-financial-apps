@@ -25,9 +25,9 @@ class Fake:
 
     def __init__(self, **answers):
         self.answers = {
-            f'{PROD}/api/health/agent': (200, {'agent': 'ok', 'vllm': 'ok'}),
+            f'{PROD}/api/health/agent': (200, {'agent': 'ok'}),
             f'{PROD}/api/health': (200, {'status': 'ok', 'db': 'up'}),
-            LOCAL: (200, {'vllm': 'ok', 'embedder': 'ok', 'model': 'qwen3.5-2b', 'gpuFreeMb': 20000}),
+            LOCAL: (200, {'embedder': 'ok', 'model': 'claude-haiku-5-5', 'haiku': 'ok'}),
         }
         self.calls = []
         self.set(**answers)
@@ -63,15 +63,15 @@ def make(state, fake=None, rows=None, at=AT, **settings):
 
 # ---- TC-F16-40: one row per cycle ----
 
-def test_a_cycle_writes_one_row_with_the_six_parts_and_the_checks_made_the_way_the_spec_says(state):
-    """TC-F16-40 monitor makes one agentHealthChecks row per cycle {at, parts: {agentPublic, agentLocal, express, mongo, vllm, embedder}, ms}: agentPublic from <PROD_URL>/api/health/agent, express and mongo from <PROD_URL>/api/health, agentLocal, vllm and embedder from the local /health (2 s timeouts)"""
+def test_a_cycle_writes_one_row_with_the_five_parts_and_the_checks_made_the_way_the_spec_says(state):
+    """TC-F16-40 monitor makes one agentHealthChecks row per cycle {at, parts: {agentPublic, agentLocal, express, mongo, embedder}, ms} (no vllm part: there is no local model): agentPublic from <PROD_URL>/api/health/agent, express and mongo from <PROD_URL>/api/health, agentLocal and embedder from the local /health (2 s timeouts)"""
     fake, rows = Fake(), Rows()
     row = make(state, fake, rows).cycle()
     assert rows.inserted == [row]
-    assert row == {'at': AT, 'parts': {'agentPublic': 'ok', 'agentLocal': 'ok', 'express': 'ok', 'mongo': 'ok', 'vllm': 'ok', 'embedder': 'ok'}, 'ms': row['ms']}
+    assert row == {'at': AT, 'parts': {'agentPublic': 'ok', 'agentLocal': 'ok', 'express': 'ok', 'mongo': 'ok', 'embedder': 'ok'}, 'ms': row['ms']}
     assert isinstance(row['ms'], int) and row['ms'] == 100  # the fake perf clock moved 0.1 s between the first and the last reading
     assert fake.calls == [(f'{PROD}/api/health/agent', 2), (f'{PROD}/api/health', 2), (LOCAL, 2)]  # never the tunnel URL: it needs none
-    assert list(row['parts']) == ['agentPublic', 'agentLocal', 'express', 'mongo', 'vllm', 'embedder']
+    assert list(row['parts']) == ['agentPublic', 'agentLocal', 'express', 'mongo', 'embedder']
 
 
 def test_the_agents_own_port_and_the_trailing_slash_of_prod_url(state):
@@ -79,10 +79,10 @@ def test_the_agents_own_port_and_the_trailing_slash_of_prod_url(state):
     settings = MonitorSettings.from_env({'MONGODB_URI_AGENT': mongo_uri('u', 'PASTE_pw', '127.0.0.1:1', 'finance'), 'PROD_URL': f'{PROD}/', 'AGENT_LOCAL_PORT': '8399'})
     assert (settings.prod_url, settings.agent_local_port, settings.state_dir) == (PROD, 8399, '/state')
     fake = Fake()
-    fake.answers['http://127.0.0.1:8399/health'] = (200, {'vllm': 'down', 'embedder': 'ok'})
+    fake.answers['http://127.0.0.1:8399/health'] = (200, {'embedder': 'down'})
     row = Monitor(settings, Rows(), http=fake, now=lambda: AT).cycle()
     assert [url for url, _ in fake.calls] == [f'{PROD}/api/health/agent', f'{PROD}/api/health', 'http://127.0.0.1:8399/health']
-    assert row['parts']['vllm'] == 'down' and row['parts']['embedder'] == 'ok'  # the fields the local /health returns
+    assert row['parts']['embedder'] == 'down' and 'vllm' not in row['parts']  # the field the local /health returns
 
 
 def test_agent_public_is_unknown_when_the_route_answers_not_configured(state):
@@ -130,7 +130,7 @@ def test_a_missing_or_unreadable_state_dir_is_no_news_and_stops_nothing(tmp_path
 REFUSED = ConnectionRefusedError('no')
 
 
-@pytest.mark.parametrize('failure', [REFUSED, TimeoutError('slow'), OSError('dns'), (502, None), (500, {'error': 'x'}), (200, None), (200, {'agent': 'down', 'vllm': 'unknown'})], ids=['refused', 'timeout', 'other error', '502 page', '500', 'not JSON', 'agent: down'])
+@pytest.mark.parametrize('failure', [REFUSED, TimeoutError('slow'), OSError('dns'), (502, None), (500, {'error': 'x'}), (200, None), (200, {'agent': 'down'})], ids=['refused', 'timeout', 'other error', '502 page', '500', 'not JSON', 'agent: down'])
 def test_a_public_check_that_failed_is_down(state, failure):
     """TC-F16-41 a check that answered with an error, was refused or timed out (2 s) is recorded down, the agent's own state in the answer included"""
     row = make(state, Fake(public=failure)).cycle()
@@ -138,17 +138,17 @@ def test_a_public_check_that_failed_is_down(state, failure):
     assert row['parts']['agentLocal'] == 'ok' and row['parts']['express'] == 'ok'  # the other parts are checked on their own
 
 
-def test_vllm_and_the_embedder_are_unknown_when_the_agent_is_down(state):
-    """TC-F16-41 a part that could not be checked because one it depends on is down is unknown: vLLM and the embedder when the agent is down"""
+def test_the_embedder_is_unknown_when_the_agent_is_down(state):
+    """TC-F16-41 a part that could not be checked because one it depends on is down is unknown: the embedder when the agent is down"""
     for failure in (REFUSED, TimeoutError('slow'), (503, None)):
         row = make(state, Fake(local=failure)).cycle()
-        assert row['parts'] | {} == {'agentPublic': 'ok', 'agentLocal': 'down', 'express': 'ok', 'mongo': 'ok', 'vllm': 'unknown', 'embedder': 'unknown'}
+        assert row['parts'] | {} == {'agentPublic': 'ok', 'agentLocal': 'down', 'express': 'ok', 'mongo': 'ok', 'embedder': 'unknown'}
 
 
 def test_a_field_the_local_health_does_not_return_is_unknown_not_ok(state):
-    """TC-F16-41 vLLM and the embedder take the fields the local /health returns; a missing or strange one is unknown"""
-    row = make(state, Fake(local=(200, {'embedder': 'ok', 'vllm': 'loading'}))).cycle()
-    assert (row['parts']['agentLocal'], row['parts']['vllm'], row['parts']['embedder']) == ('ok', 'unknown', 'ok')
+    """TC-F16-41 the embedder takes the field the local /health returns; a missing or strange one is unknown"""
+    row = make(state, Fake(local=(200, {'embedder': 'loading'}))).cycle()
+    assert (row['parts']['agentLocal'], row['parts']['embedder']) == ('ok', 'unknown')
 
 
 def test_express_and_mongodb_are_split_from_the_one_health_call(state):
@@ -175,7 +175,7 @@ def test_one_failing_check_never_stops_the_cycle_or_the_loop(state, caplog):
     rows = Broken()
     with caplog.at_level(logging.INFO):
         row = make(state, Fake(public=REFUSED, local=REFUSED, express=REFUSED), rows).cycle()  # every check fails and the insert raises: the row is still made
-    assert row['parts'] == {'agentPublic': 'down', 'agentLocal': 'down', 'express': 'down', 'mongo': 'unknown', 'vllm': 'unknown', 'embedder': 'unknown'}
+    assert row['parts'] == {'agentPublic': 'down', 'agentLocal': 'down', 'express': 'down', 'mongo': 'unknown', 'embedder': 'unknown'}
     assert 'error=RuntimeError' in caplog.text and 'SENTINEL' not in caplog.text
 
     # The loop: a cycle that raises is logged and the next one runs. A stop event ends it.
@@ -203,7 +203,7 @@ def test_the_log_holds_states_and_error_classes_and_never_a_url(state, caplog):
         monitor.cycle()
         monitor.cycle()  # nothing changed: nothing logged
     lines = [r.getMessage() for r in caplog.records]
-    assert lines == ['node=monitor agentPublic=ok agentLocal=ok express=ok mongo=ok vllm=ok embedder=ok']
+    assert lines == ['node=monitor agentPublic=ok agentLocal=ok express=ok mongo=ok embedder=ok']
     assert PROD not in caplog.text and 'http' not in caplog.text
 
 
@@ -285,3 +285,12 @@ def test_the_monitor_writes_a_row_through_the_agents_user_into_the_real_collecti
     [stored] = list(db['agentHealthChecks'].find())
     assert stored['parts'] == row['parts'] and stored['ms'] == row['ms']
     assert stored['at'].replace(tzinfo=timezone.utc) == AT + timedelta(0)
+
+
+def test_monitor_checks_five_parts_and_no_model_server(state):
+    """TC-F18-20 PARTS is agentPublic, agentLocal, express, mongo and embedder: nothing for a model server, a local /health that says nothing of one is not "unknown", and the log line names the five"""
+    from agent.monitor import PARTS
+
+    assert PARTS == ('agentPublic', 'agentLocal', 'express', 'mongo', 'embedder')
+    row = make(state, Fake(local=(200, {'embedder': 'ok', 'model': 'claude-haiku-5-5', 'haiku': 'not_configured'}))).cycle()
+    assert row['parts'] == {'agentPublic': 'ok', 'agentLocal': 'ok', 'express': 'ok', 'mongo': 'ok', 'embedder': 'ok'}  # a missing key for Haiku is not a part that is down

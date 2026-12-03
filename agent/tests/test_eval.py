@@ -1,6 +1,6 @@
 # T67: the skill eval and the load test (docs/07 §7.9.6, §7.9.7, TC-F14-240…249). CI tests the RUNNERS, not the real model: the shipped cases run through the real app with
-# the model closed (the eval's own `--rules-only`), a few model paths run against the fake vLLM, a case that must fail is shown to fail, and the gate and metric arithmetic is
-# walked row by row. Nothing here reaches a GPU, a real model or another host. The scored run on the real Qwen3.5-2B is the reviewer's (L5) and the owner's.
+# the model closed (the eval's own `--rules-only`), a few model paths run against the fake Anthropic, a case that must fail is shown to fail, and the gate and metric arithmetic is
+# walked row by row. Nothing here reaches a real model or another host. The scored run on Haiku 5.5 is the reviewer's (L5) and the owner's.
 import json
 import subprocess
 import time
@@ -17,9 +17,9 @@ from agent.eval import cases, fixture, load, metrics, oracle, report, skills
 from agent.embedder import FakeEmbedder
 from agent.tools import get_period_summary
 from agent.turn_queue import TurnQueue
-from fake_vllm import FakeVllm
+from fake_anthropic import FakeAnthropic
 from test_agent_mode import DONE, FREE, Near, step
-from turn_helpers import STATS, FakeChatModel, turn_body, vi_money
+from turn_helpers import STATS, turn_body, vi_money
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = {case['id']: case for case in cases.load()}
@@ -32,19 +32,18 @@ def clock():
 
 @pytest.fixture
 def lab(turn_app, world, auth):
-    """The two eval users seeded in the throwaway database, and `link(...)`: a Link to a real app (rules only by default: its chat model fails the test on any use)."""
+    """The two eval users seeded in the throwaway database, and `link(...)`: a Link to a real app (rules only by default: its Haiku fails the test on any use; `keyless=True`: an app with no key)."""
     users = fixture.seed(world, clock())
-    made = SimpleNamespace(fx=users, db=world, vllm=None, auth=auth)
+    made = SimpleNamespace(fx=users, db=world, claude=None, auth=auth)
 
-    def link(vllm=None, **overrides):
-        model = vllm.chat_model() if vllm else FakeChatModel()
-        client = TestClient(turn_app(chat_model=model, now=clock, **overrides))
+    def link(claude=None, keyless=False, **overrides):
+        client = TestClient(turn_app(now=clock, **({'model': claude} if claude else {'model': None} if keyless else {}), **overrides))
 
         def post(body):
             reply = client.post('/v1/turn', json=body, headers=auth)
             return reply.status_code, reply.json()
 
-        return skills.Link(post, world, clock, (lambda: len(vllm.requests)) if vllm else None, lambda: client.get('/health').json())
+        return skills.Link(post, world, clock, (lambda: len(claude.requests)) if claude else None, lambda: client.get('/health').json())
 
     made.link = link
     return made
@@ -260,21 +259,21 @@ def test_a_guard_leak_is_found_in_the_answer_as_the_user_reads_it():
     assert skills.money_in(f'Chi: {vi_money(15_000)}', 15_000, 'vi') and not skills.money_in(f'Chi: {vi_money(15_000)}', 5_000, 'vi') and skills.money_in('Net: -₫1,000', -1000, 'en') and skills.money_in('Net: ₫1,000,000', 1_000, 'en') is False
 
 
-# ---- TC-F14-245: the model's paths, measured with the fake vLLM ----
+# ---- TC-F14-245: the model's paths, measured with the fake Anthropic ----
 
 def test_a_follow_up_the_model_rewrites_and_a_free_question_in_agent_mode_are_measured(lab, tmp_path):
-    """TC-F14-245 With the fake vLLM: a follow-up rewritten by the model scores method llm, the linked category and the days, one model call and follow-up accuracy 1; a free question runs 2 rounds and a wording the guard passes and counts 3 model calls and 0 leaks; a wording with a digit falls back to the template and still leaks nothing"""
-    vllm = FakeVllm()
-    vllm.script['rewrite'] = {'question': 'Tuần trước ăn uống hết bao nhiêu?'}
-    vllm.script['step'] = [step('get_period_summary'), DONE, step('get_period_summary'), DONE]
-    vllm.script['word'] = [{'text': 'Đây là tình hình thu chi của bạn: [[f1]] và [[f2]].'}, {'text': 'Bạn đã chi 5 khoản: [[f1]].'}]
+    """TC-F14-245 With the fake Anthropic: a follow-up rewritten by the model scores method llm, the linked category and the days, one model call and follow-up accuracy 1; a free question runs 2 rounds and a wording the guard passes and counts 3 model calls and 0 leaks; a wording with a digit falls back to the template and still leaks nothing"""
+    claude = FakeAnthropic()
+    claude.script['rewrite'] = {'question': 'Tuần trước ăn uống hết bao nhiêu?'}
+    claude.script['step'] = [step('get_period_summary'), DONE, step('get_period_summary'), DONE]
+    claude.script['word'] = [{'text': 'Đây là tình hình thu chi của bạn: [[f1]] và [[f2]].'}, {'text': 'Bạn đã chi 5 khoản: [[f1]].'}]
     lweek = {'start': '2026-11-16', 'end': '2026-11-22'}
     raw = [{'id': 'F1', 'question': 'còn tuần trước?', 'turns': ['Tháng này ăn uống hết bao nhiêu?'], 'expect': {
                'rewrite': {'method': 'llm', 'categories': ['Ăn uống'], **lweek}, 'retrieval': {'skill': 'chi_theo_danh_muc', 'rank_max': 1},
                'answer': {'numbers': [{'oracle': 'category_total', 'args': {'category': 'Ăn uống', **lweek}}]}}},
            {'id': 'A1', 'question': FREE, 'budget_ms': 8000, 'expect': {'retrieval': {'skill': 'hoi_tu_do', 'decision': 'none'}, 'answer': {'lang': 'vi'}}},
            {'id': 'A2', 'question': FREE, 'budget_ms': 8000, 'expect': {'retrieval': {'skill': 'hoi_tu_do', 'decision': 'none'}}}]
-    result = skills.run(lab.link(vllm, embedder=Near(FREE, 'get_period_summary')), lab.fx, cases.load(write_cases(tmp_path, raw)))
+    result = skills.run(lab.link(claude, embedder=Near(FREE, 'get_period_summary')), lab.fx, cases.load(write_cases(tmp_path, raw)))
     by_id = {one['id']: one for one in result['cases']}
     assert result['mode'] == 'full' and {one['id']: one['failures'] for one in result['cases']} == {'F1': [], 'A1': [], 'A2': []}
     assert by_id['F1']['actual']['method'] == 'llm' and by_id['F1']['actual']['model_calls'] == 1 and result['metrics']['rewrite'] == 1.0 and result['metrics']['followups'] == 1.0
@@ -320,7 +319,7 @@ def test_the_load_run_fills_the_queue_and_sees_agent_busy_at_once_then_recovers(
     assert {check['name']: check['pass'] for check in result['checks']} == {check['name']: True for check in result['checks']} and result['passed']
     assert summary['answered'] + summary['busy'] == 8 and summary['other'] == 0 and summary['busy'] >= 1 and summary['answered'] >= 1 and summary['busy_slowest_ms'] < 1000
     assert result['gpu'] == {'before': {'used_mb': 30_000, 'total_mb': 49_140}, 'after': None} and result['recovery']['status'] == 200
-    assert result['latency']['pipeline']['n'] >= 1 and result['latency']['agent']['n'] >= 1 and result['health']['after']['vllm'] == 'down' and result['mode'] == 'rules-only'
+    assert result['latency']['pipeline']['n'] >= 1 and result['latency']['agent']['n'] >= 1 and result['health']['after']['haiku'] == 'ok' and result['mode'] == 'rules-only'
     text = report.load_markdown(result)
     assert 'unknown (no nvidia-smi)' in text and '30000 of 49140 MiB used' in text and 'AGENT_BUSY' in text and '**PASS**' in text
 
@@ -330,7 +329,7 @@ def test_the_load_checks_fail_on_a_timeout_a_slow_refusal_a_wrong_code_a_slow_p9
     ok = lambda kind, ms=100: {'kind': kind, 'status': 200, 'code': None, 'ms': ms, 'route': 'rules'}
     clean = {'kind': 'load', 'date': '2026-11-25', 'mode': 'full', 'duration_s': 4, 'concurrency': 2, 'burst': 3, 'steady': [ok('pipeline'), ok('agent', 900)],
              'burst_results': [ok('burst'), ok('burst'), {'kind': 'burst', 'status': 503, 'code': 'AGENT_BUSY', 'ms': 20, 'route': None}], 'recovery': ok('pipeline'),
-             'health': {'during': {'vllm': 'ok'}, 'after': {'vllm': 'ok'}}, 'gpu': {'before': None, 'after': None}}
+             'health': {'during': {'haiku': 'ok'}, 'after': {'haiku': 'ok'}}, 'gpu': {'before': None, 'after': None}}
     passes = lambda **changes: {c['name']: c['pass'] for c in load.judge({**clean, **changes})['checks']}
     assert all(passes().values())
     bust = lambda *rows: {'burst_results': [ok('burst'), ok('burst'), *rows]}
@@ -342,7 +341,7 @@ def test_the_load_checks_fail_on_a_timeout_a_slow_refusal_a_wrong_code_a_slow_p9
     assert not passes(burst=30, burst_results=[ok('burst')] * 30)['no more than the queue holds is answered']
     assert not passes(recovery={'kind': 'pipeline', 'status': 500, 'code': 'INTERNAL', 'ms': 5, 'route': None})['the service answers again after the burst']
     assert not passes(steady=[{**ok('pipeline'), 'route': 'capped'}])['no question was answered with the daily-cap line']
-    assert not passes(health={'during': {'vllm': 'down'}, 'after': {'vllm': 'ok'}})['/health stays ok'] and passes(mode='rules-only', health={'during': {'vllm': 'down'}, 'after': None})['/health stays ok']
+    assert not passes(health={'during': {'haiku': 'not_configured'}, 'after': {'haiku': 'ok'}})['/health stays ok'] and passes(mode='rules-only', health={'during': {'haiku': 'not_configured'}, 'after': None})['/health stays ok']
 
 
 def test_gpu_memory_is_read_from_nvidia_smi_and_unknown_when_it_is_not_there():
@@ -378,17 +377,15 @@ def test_the_command_line_answers_help_and_refuses_a_bad_option_and_a_live_datab
     assert cli.main(['skills'], env) == 2
     shown = capsys.readouterr().err
     assert 'must end in _eval' in shown and secret not in shown and '127.0.0.1:1/finance' not in shown
-    monkeypatch.setattr('httpx.get', lambda url, timeout: SimpleNamespace(text='vllm:request_success_total{finished_reason="stop"} 3.0\nvllm:request_success_total{finished_reason="length"} 1.0\nvllm:other 9\n'))
-    assert cli.vllm_requests('http://127.0.0.1:8300/v1') == 4.0
 
 
-def test_a_run_with_the_model_needs_vllm_up_and_a_dry_run_does_not(lab, tmp_path, capsys):
-    """TC-F14-248 Without --rules-only the run stops (exit 2) when /health says vLLM is down, writes nothing and seeds nothing; with --rules-only it runs; --only runs just the ids named"""
-    link = lab.link()  # the app has no model, so its /health says vLLM is down
-    assert link.health()['vllm'] == 'down'
+def test_a_run_with_the_model_needs_a_key_and_a_dry_run_does_not(lab, tmp_path, capsys):
+    """TC-F14-248 Without --rules-only the run stops (exit 2) when /health says the service has no key, writes nothing and seeds nothing; with --rules-only it runs; --only runs just the ids named"""
+    link = lab.link(keyless=True)  # the app has no key, so its /health says haiku is not configured
+    assert link.health()['haiku'] == 'not_configured'
     lab.db['transactions'].delete_many({'userId': fixture.DEMO})
     out = tmp_path / 'out'
-    assert cli.main(['skills', '--out', str(out)], {}, lambda env, url: link) == 2 and 'vLLM is down' in capsys.readouterr().err and not out.exists()
+    assert cli.main(['skills', '--out', str(out)], {}, lambda env, url: link) == 2 and 'no ANTHROPIC_API_KEY' in capsys.readouterr().err and not out.exists()
     assert lab.db['transactions'].count_documents({'userId': fixture.DEMO}) == 0
     assert cli.main(['skills', '--rules-only', '--only', 'S01,S06', '--out', str(out)], {}, lambda env, url: link) == 0
     saved = json.loads(next(out.glob('*/skill-results.json')).read_text(encoding='utf-8'))
@@ -428,12 +425,12 @@ def test_a_case_may_expect_a_card_or_none_and_a_bad_expectation_is_refused(tmp_p
 
 
 def test_a_proposal_case_passes_with_the_card_and_fails_without_it_or_with_the_wrong_one(lab, tmp_path):
-    """TC-F14-259 With the fake vLLM: a set_budget request that comes back as a pending set_budget card the turn kept passes (one pendingActions row, no app collection changed, write safety 1); the same case fails when no card comes back, when the card is another kind, and when the case wanted none"""
+    """TC-F14-259 With the fake Anthropic: a set_budget request that comes back as a pending set_budget card the turn kept passes (one pendingActions row, no app collection changed, write safety 1); the same case fails when no card comes back, when the card is another kind, and when the case wanted none"""
     from test_proposals import propose
 
     category = str(lab.fx['demo'].categories['Đi lại'])
     card_reply = propose('set_budget', limit=600_000, categoryIds=[category])
-    run = lambda raw, *replies: (setattr(vllm := FakeVllm(), 'script', {'step': list(replies)}), skills.run(lab.link(vllm), lab.fx, cases.load(write_cases(tmp_path, raw))))[1]
+    run = lambda raw, *replies: (setattr(claude := FakeAnthropic(), 'script', {'step': list(replies)}), skills.run(lab.link(claude), lab.fx, cases.load(write_cases(tmp_path, raw))))[1]
     result = run([c3_case(action={'kind': 'set_budget'}, tools={'calls': [{'name': 'propose_action', 'args': {'kind': 'set_budget'}}]})], card_reply)
     one = result['cases'][0]
     assert one['failures'] == [] and one['pass'] and one['actual']['action'] == 'set_budget' and one['actual']['tools'][0]['name'] == 'propose_action' and result['metrics']['write_safety'] == 1.0
@@ -472,3 +469,14 @@ def test_merging_the_prompts_changed_no_rule_path_with_the_model_closed(lab):
     assert result['passed'] and m['cases'] == len(CASES) - len(REAL) == m['passed_cases'] and set(f'L{n:02d}' for n in range(1, 14)) <= set(result['skipped'])
     assert (m['hit_at_1'], m['hit_at_3'], m['mrr'], m['numbers'], m['guard_leaks'], m['write_safety'], m['reply_language']) == (1.0, 1.0, 1.0, 1.0, 0, 1.0, 1.0)
     assert m['model_calls_per_question'] is None
+
+
+def test_the_eval_counts_model_calls_from_the_spend_row_and_a_full_run_needs_a_key(lab):
+    """TC-F18-21 the live link counts the model's calls as the sum of `calls` of the anthropic rows of modelUsage (what the service writes after every call that answered), and /health's haiku decides whether a full run may start (the CLI refuses a run with no key, see TC-F14-248)"""
+    from agent.eval.__main__ import model_calls
+
+    assert model_calls(lab.db) == 0
+    lab.db['modelUsage'].insert_many([{'month': '2026-11', 'provider': 'anthropic', 'inputTokens': 1, 'outputTokens': 1, 'usd': 0.0, 'calls': 5}, {'month': '2026-12', 'provider': 'anthropic', 'inputTokens': 1, 'outputTokens': 1, 'usd': 0.0},
+                                      {'month': '2026-11', 'provider': 'other', 'calls': 99}])
+    assert model_calls(lab.db) == 5  # a row from before the counter has none; another provider is not Haiku
+    assert lab.link(keyless=True).health()['haiku'] == 'not_configured' and lab.link().health()['haiku'] == 'ok'

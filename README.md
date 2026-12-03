@@ -71,12 +71,12 @@ Your data leaves your device. Here's what's actually stored and where:
 - Questions never become drafts: `/hoi` and question detection in the bots and quick add
 - Split the bill with `chia N`, and short check hints inside each draft
 - Verified sign-up and password reset by emailed 6-digit code ([docs/02 §2.12](docs/02-features.md))
-- The assistant core in `agent/`, and a local Qwen model that reads receipts behind KIE's contract
+- The assistant core in `agent/`; Claude Haiku 5.5 (the only chat model; bge-m3 runs on the GPU) answers questions and reads receipt photos
 
 **Planned** ([docs/02 §2.11](docs/02-features.md), [docs/09](docs/09-agent-features.md))
-- An assistant that answers questions about your own money in chat and in a Dashboard drawer, rules first, then a local model on our own GPU. It may propose a change; you confirm it
+- An assistant that answers questions about your own money in chat and in a Dashboard drawer, rules first, then Claude Haiku 5.5. It may propose a change; you confirm it
 - Opt-in notices: an evening digest, early budget warnings, weekly and monthly reports, recurring bills prepared as drafts
-- Switch receipts from KIE to the local model, only once it reads at least as many true totals as KIE
+- Receipts are read by Claude Haiku 5.5 through the agent service (KIE is kept in the code, unused)
 
 **Kept out on purpose**
 - Transfers between wallets, multiple currencies (VND only), tags, automatically posted recurring transactions, import/export
@@ -169,7 +169,7 @@ One member did every part: requirements and design, frontend, backend, database,
 - **Frontend:** React 19 + **TypeScript**, Vite, React Router, Redux Toolkit (RTK Query), MUI, Recharts, Lucide icons, Be Vietnam Pro, react-i18next
 - **Backend:** Node.js 22, Express 5 (one Vercel Function), Mongoose, JWT + bcrypt
 - **Database:** MongoDB Atlas (free cluster)
-- **Agent service (in progress):** `agent/`, Python 3.12 + FastAPI, on a GPU host next to a local model. Only the scaffold is built so far: health check, bearer-token auth, the least-privilege database role and its setup command ([docs/01 §1.9](docs/01-architecture.md), [docs/06 §6.13](docs/06-deployment.md)).
+- **Agent service (in progress):** `agent/`, Python 3.12 + FastAPI, on a host with Docker and an NVIDIA GPU (for bge-m3 only), calling Claude Haiku 5.5. The question engine, receipts and categories are built; the agent has a bearer-token auth, a least-privilege database role and a setup command ([docs/01 §1.9](docs/01-architecture.md), [docs/06 §6.13](docs/06-deployment.md)).
 - **Bots:** Telegram Bot API, Zalo Bot Platform and the WhatsApp Cloud API, all through webhooks
 - **Receipt reading:** [Document-Intelligence-KIE](https://github.com/NguyenVanVuongDev/Document-Intelligence-KIE), used with the author's permission. It runs as a separate Docker service (PaddleOCR + spatial KIE).
 - **Hosting:** Vercel (Hobby) for web and API, Atlas for data, KIE on a machine reached through a Cloudflare Tunnel

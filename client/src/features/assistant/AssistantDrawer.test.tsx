@@ -186,7 +186,7 @@ test('TC-F14-111 an answer shows its badge, its numbers behind a "Số liệu" b
   expect(text.indexOf('tháng này ăn uống hết bao nhiêu?')).toBeLessThan(text.indexOf('tóm tắt tuần này')); // oldest first
   expect(within(log).getAllByText('Theo mẫu')).toHaveLength(1); // route rules
   expect(within(log).getAllByText('AI')).toHaveLength(1); // route agent
-  expect(within(log).getByText('Trả lời bởi mô hình chạy trên máy chủ của Sổ chi tiêu')).toBeInTheDocument(); // what "AI" means, for a screen reader
+  expect(within(log).getByText('Trả lời bởi một mô hình AI')).toBeInTheDocument(); // what "AI" means, for a screen reader
   expect(within(log).getByText('Nguồn: Giao dịch đã xác nhận 1/11–25/11/2026')).toBeInTheDocument();
   expect(screen.getByText('Còn 28 câu hỏi hôm nay')).toBeInTheDocument();
 
@@ -654,7 +654,7 @@ test('TC-F14-229 the user\'s own "Trợ lý" off: a quiet line under the title s
   expect(await screen.findByRole('heading', { level: 1, name: 'Cài đặt' })).toBeInTheDocument();
 });
 
-test('TC-F14-229 the model off for everyone (the admin switch, or vLLM down): the same line without the Settings link and with "tạm tắt"; the user\'s switch being on makes no difference', async () => {
+test('TC-F14-229 the model off for everyone (the admin switch, or the agent has no key): the same line without the Settings link and with "tạm tắt"; the user\'s switch being on makes no difference', async () => {
   aiOn = false; // LAN has assistantOn true
   const { dialog } = await openDrawer();
   expect(await within(dialog).findByText('Trợ lý AI đang tạm tắt, chỉ trả lời theo mẫu')).toBeInTheDocument();
@@ -693,6 +693,61 @@ test('TC-F14-229 the model-off lines in English', async () => {
   dialog = await screen.findByRole('dialog', { name: 'Ask Sổ chi tiêu' });
   expect(await within(dialog).findByText('The AI assistant is off for now: answers follow templates only')).toBeInTheDocument();
   expect(within(dialog).queryByRole('link')).not.toBeInTheDocument();
+});
+
+// ---- one model: no picker, the Claude line, the badge (docs/02 §2.15, T91) ----
+
+test('TC-F18-40 the chat bar has the question box and the send button and nothing else: no model select, no consent dialog, and nothing asks the server for a model list', async () => {
+  const asked: string[] = [];
+  const listener = ({ request }: { request: Request }) => void asked.push(new URL(request.url).pathname);
+  server.events.on('request:start', listener);
+  const { user, dialog } = await openDrawer();
+  expect(within(dialog).queryByRole('combobox')).not.toBeInTheDocument();
+  expect(within(dialog).queryByText(/Mô hình trả lời|Tự động|Qwen/)).not.toBeInTheDocument();
+  expect(within(dialog).getAllByRole('textbox')).toHaveLength(1);
+  await user.type(question(), 'tháng này tiêu bao nhiêu?{Enter}');
+  expect(await within(dialog).findByText('Tháng 11 bạn chi 2.150.000 ₫ cho ăn uống.')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog', { name: /Gửi tới Anthropic/ })).not.toBeInTheDocument();
+  expect(asked.filter((path) => path.includes('/assistant/models'))).toEqual([]);
+  server.events.removeListener('request:start', listener);
+});
+
+test('TC-F18-41 the drawer says under its title that the answers are made by Claude (Anthropic), in Vietnamese and English, and not while the model is off', async () => {
+  aiOn = true;
+  const first = await openDrawer();
+  expect(await within(first.dialog).findByText('Câu trả lời do Claude (Anthropic) tạo ra.')).toBeInTheDocument();
+  cleanup();
+
+  aiOn = false; // the model is off: the answers are templates, so the line would be untrue
+  const off = await openDrawer();
+  expect(await within(off.dialog).findByText(/Trợ lý AI đang tạm tắt/)).toBeInTheDocument();
+  expect(within(off.dialog).queryByText(/Claude/)).not.toBeInTheDocument();
+  cleanup();
+
+  aiOn = undefined; // an older server does not say: the model is taken as on
+  resetFake({ ...LAN, language: 'en' }, true);
+  const user = userEvent.setup();
+  renderApp('/');
+  await user.click(await screen.findByRole('button', { name: 'Ask Sổ chi tiêu' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Ask Sổ chi tiêu' });
+  expect(await within(dialog).findByText('Answers are made by Claude (Anthropic).')).toBeInTheDocument();
+});
+
+test('TC-F18-44 a model answer shows "AI · Haiku" with its description for a screen reader; an answer a model no longer in use gave (model null) shows the plain "AI"; there is no Qwen badge', async () => {
+  thread = [
+    turn('h1', 'câu một', { route: 'agent', model: 'haiku', text: 'Trả lời của Haiku.' }),
+    turn('o1', 'câu hai', { route: 'agent', model: null, text: 'Trả lời cũ.' }),
+    turn('t1', 'câu ba', { route: 'rules', model: null }),
+  ];
+  renderApp('/');
+  await userEvent.setup().click(await screen.findByRole('button', { name: 'Hỏi Sổ chi tiêu' }));
+  const log = await screen.findByRole('log', { name: 'Cuộc trò chuyện' });
+  await within(log).findByText('Trả lời cũ.');
+  expect(within(log).getByText('AI · Haiku')).toBeInTheDocument();
+  expect(within(log).getByText('Trả lời bởi Claude Haiku 5.5 của Anthropic')).toBeInTheDocument();
+  expect(within(log).getAllByText('AI')).toHaveLength(1);
+  expect(within(log).getAllByText('Theo mẫu')).toHaveLength(1);
+  expect(log).not.toHaveTextContent(/Qwen/);
 });
 
 // ---- the confirm card of a change the model proposed (C3, docs/05 §5.10.1; docs/07 *action card*) ----

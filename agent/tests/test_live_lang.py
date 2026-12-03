@@ -1,4 +1,4 @@
-# TC-F17-24, 25, 26: the reply language on the REAL agent and the REAL Qwen3.5-2B (docs/07 §7.12.3, the reviewer's live run on the GPU host; never part of CI). They run against the agent that
+# TC-F17-24, 25, 26: the reply language on the REAL agent and the REAL Haiku 5.5 (docs/07 §7.12.3, the reviewer's live run on the agent host; never part of CI). They run against the agent that
 # is already running on this host (`AGENT_LIVE_URL`, default http://127.0.0.1:8310) with its own secret and database user: AGENT_SECRET, MONGODB_URI_AGENT (agent/.env) and LIVE_USER_ID, the
 # id of a test account of that database whose app is in Vietnamese. Set GPU_HOST_LIVE=1 to run them. TC-F17-25 is `python -m agent.eval skills` on a throwaway `_eval` database: it needs
 # EVAL_MONGODB_URI and EVAL_AGENT_URL as well (docs/07 §7.9.6). The numbers of a run go in the PR description, not in the repo.
@@ -8,7 +8,7 @@ import uuid
 
 import pytest
 
-LIVE = pytest.mark.skipif(not os.environ.get('GPU_HOST_LIVE'), reason='needs the real agent, vLLM and bge-m3 on the GPU host: set GPU_HOST_LIVE=1 there (docs/07 §7.12.3)')
+LIVE = pytest.mark.skipif(not os.environ.get('GPU_HOST_LIVE'), reason='needs the real agent (with a key) and bge-m3 on the agent host: set GPU_HOST_LIVE=1 there (docs/07 §7.12.3)')
 SET = [('how much did I spend on food this month', 'en'), ('how much is left in my wallets', 'en'), ('tháng này thu bao nhiêu', 'vi'), ('thang nay an uong het bao nhieu', 'vi'),
        ('xin chao ban', 'vi'), ('tháng này spend bao nhiêu on food', 'vi')]
 SHORT = ['ok', '55k', '?', '👍']  # too short to tell: the app's language (vi here)
@@ -34,8 +34,8 @@ def live_agent(monkeypatch):
 
 
 @LIVE
-def test_live_qwen_names_the_language_of_each_message_and_the_short_ones_get_the_fallback(monkeypatch):
-    """TC-F17-24 Real Qwen on the language set: accented and unaccented Vietnamese, English, mixed and the short messages each get the right lang, each short one the fallback"""
+def test_live_haiku_names_the_language_of_each_message_and_the_short_ones_get_the_fallback(monkeypatch):
+    """TC-F17-24 Real Haiku on the language set: accented and unaccented Vietnamese, English, mixed and the short messages each get the right lang, each short one the fallback"""
     _, ask = live_agent(monkeypatch)
     for text, wanted in SET:
         reply, trace = ask(text)

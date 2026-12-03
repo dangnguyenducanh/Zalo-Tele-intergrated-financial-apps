@@ -18,7 +18,7 @@ from agent.skills import load_skills
 from agent.tools import default_registry
 from agent.trace import Trace
 from agent.versions import ConfigInvalid, ConfigStore, NotFound
-from fake_vllm import FakeVllm
+from fake_anthropic import FakeAnthropic
 from turn_helpers import ask, make_user, seed_stats
 
 PICK = {'skill': 'so_du_vi', 'categoryIds': [], 'walletIds': [], 'period': 'unspecified'}
@@ -60,11 +60,11 @@ def clean_overlay():
 def desk(turn_app, world, auth, agent_db):
     user = make_user(world)
     seed_stats(world, user)
-    vllm = FakeVllm()
-    vllm.script['choose'] = PICK
+    claude = FakeAnthropic()
+    claude.script['choose'] = PICK
     clock, embedder = Clock(), Counting()
-    app = turn_app(chat_model=vllm.chat_model(), config_clock=clock, embedder=embedder)
-    return SimpleNamespace(user=user, app=app, client=TestClient(app), vllm=vllm, auth=auth, world=world, agent_db=agent_db, clock=clock, embedder=embedder, config=app.state.config, make=turn_app)
+    app = turn_app(model=claude, config_clock=clock, embedder=embedder)
+    return SimpleNamespace(user=user, app=app, client=TestClient(app), claude=claude, auth=auth, world=world, agent_db=agent_db, clock=clock, embedder=embedder, config=app.state.config, make=turn_app)
 
 
 def rows(desk, **match):
@@ -465,11 +465,11 @@ def test_a_trace_records_the_versions_it_used_after_a_save_a_roll_back_and_a_res
     reload(desk)
     assert turn() == first
     assert desk.agent_db['agentConfigVersions'].count_documents({}) == rows_before + 1  # one row per save: a turn and a reload write none
-    desk.vllm.requests.clear()
+    desk.claude.requests.clear()
     save(desk, 'prompt', 'decide', base + '\nBản 3.')
     reload(desk)
     turn()
-    assert desk.vllm.requests[0]['messages'][0]['content'] == (base + '\nBản 3.').strip()  # the model really got the edited prompt
+    assert desk.claude.requests[0]['messages'][0]['content'] == (base + '\nBản 3.').strip()  # the model really got the edited prompt
 
 
 def test_a_reload_in_the_middle_of_a_turn_does_not_relabel_what_the_turn_already_sent():
@@ -508,7 +508,7 @@ def test_a_skill_version_and_the_receipt_prompts_are_in_configversions_too(desk)
     assert trace_of(desk, 'sk-1')['configVersions'] == {'skill:thu_chi_ky': 1}  # a rules turn asks no prompt
     from test_traces import CLEAN, JPEG_B64, LINES  # the same photo and answers as TC-F16-12
 
-    desk.vllm.script.update({'receipt': CLEAN, 'lines': {'lines': [{'label': a, 'amount': b} for a, b in LINES]}, 'transcript': {'text_lines': [f'{a} {b:,}' for a, b in LINES]}, 'numbers': {'numbers': ['100.000']}})
+    desk.claude.script.update({'receipt': CLEAN, 'lines': {'lines': [{'label': a, 'amount': b} for a, b in LINES]}, 'transcript': {'text_lines': [f'{a} {b:,}' for a, b in LINES]}, 'numbers': {'numbers': ['100.000']}})
     body = {'userId': str(desk.user), 'image': JPEG_B64, 'mime': 'image/jpeg', 'platform': 'telegram', 'fileRef': 'AgACAgUAAxkBAAIB-photo', 'allowLlm': True, 'requestId': 'rc-1'}
     assert desk.client.post('/v1/receipt', json=body, headers=desk.auth).status_code == 200
     assert trace_of(desk, 'rc-1')['configVersions'] == {f'prompt:{name}': 0 for name in ('read_receipt', 'read_receipt_lines', 'read_receipt_numbers', 'read_receipt_transcript')}

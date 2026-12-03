@@ -16,7 +16,8 @@ from agent.tools import default_registry
 from agent.tools.period import count_in, period_in
 from test_new_tools import call as run_tool
 from test_new_tools import category, spend
-from turn_helpers import NOW, FakeChatModel, ask, make_user, make_wallet, seed_budgets, seed_stats, total_between, turn_row, vi_money, vn_day_sums
+from fake_anthropic import FakeAnthropic
+from turn_helpers import NOW, ask, make_user, make_wallet, seed_budgets, seed_stats, total_between, turn_row, vi_money, vn_day_sums
 
 SKILLS = load_skills(default_registry())
 PIPELINE = ['ingress', 'load_context', 'detect_language', 'rewrite_question', 'recall_memory', 'find_skills', 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups',
@@ -32,8 +33,8 @@ def desk(turn_app, world, auth):
     ids = seed_stats(world, user)
     seed_budgets(world, user, ids['categories'])
     wallets = {'MoMo': make_wallet(world, user, 'MoMo', 650_000, aliases=['mm']), 'Tiền mặt': make_wallet(world, user, 'Tiền mặt', 0, aliases=['tm'])}
-    model = FakeChatModel()
-    app = turn_app(chat_model=model, now=lambda: NOW)
+    model = FakeAnthropic()
+    app = turn_app(model=model, now=lambda: NOW)
     return SimpleNamespace(user=user, ids=ids['categories'], wallets=wallets, client=TestClient(app), model=model, auth=auth, make=turn_app, world=world)
 
 

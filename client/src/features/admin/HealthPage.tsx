@@ -5,10 +5,10 @@ import { formatDate } from '@/i18n/format';
 import type { Language } from '@/types/api';
 import { useGetHealthQuery, type BoxState, type HealthPartKey, type HealthResult, type HealthState } from './adminApi';
 
-// /admin/health (docs/05 §5.12.4): now (a live check each time the page opens, plus the GPU host's own line), a 24-hour strip per part with uptime, and a banner when the agent has been
+// /admin/health (docs/05 §5.12.4): now (a live check each time the page opens, plus the agent host's own line), a 24-hour strip per part with uptime, and a banner when the agent has been
 // unreachable or no check has arrived for 5 minutes. Status is never colour alone: a chip has its word, a strip has its text summary.
-const NOW_PARTS: HealthPartKey[] = ['express', 'mongo', 'agent', 'vllm', 'embedder'];
-const STRIP_PARTS: HealthPartKey[] = ['express', 'mongo', 'agent', 'agentLocal', 'vllm', 'embedder'];
+const NOW_PARTS: HealthPartKey[] = ['express', 'mongo', 'agent', 'embedder'];
+const STRIP_PARTS: HealthPartKey[] = ['express', 'mongo', 'agent', 'agentLocal', 'embedder'];
 const CHIP_COLOR = { ok: 'success', down: 'error', unknown: 'warning' } as const satisfies Record<HealthState, string>;
 const BOX_COLOR: Record<BoxState, string> = { ok: 'success.main', partial: 'warning.main', down: 'error.main', none: 'action.disabledBackground' };
 
@@ -151,10 +151,10 @@ function Content({ data }: { data: HealthResult }) {
   );
 }
 
-const HAIKU_COLOR = { ok: 'success', off: 'default', not_configured: 'default' } as const;
+const HAIKU_COLOR = { ok: 'success', not_configured: 'default' } as const;
 
-// Claude Haiku 5.5 (docs/05 §5.12.4, docs/02 §2.14.2): a line under "Now" with a chip and this month's spend. It is not one of the parts `monitor` checks, so it has no history strip, and a Haiku that is off or
-// not set up is not an error: no red, no banner.
+// Claude Haiku 5.5, the only model (docs/05 §5.12.4, docs/02 §2.15.2): a line under "Now" with a chip and this month's spend (no limit: it is for the admin's eyes). It is not one of the parts `monitor` checks,
+// so it has no history strip, and a Haiku that is not set up is not an error: no red, no banner.
 function HaikuLine({ haiku, language }: { haiku: NonNullable<HealthResult['haiku']>; language: Language }) {
   const { t } = useTranslation('monitoring');
   const money = new Intl.NumberFormat(language, { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(haiku.usd);
@@ -168,9 +168,9 @@ function HaikuLine({ haiku, language }: { haiku: NonNullable<HealthResult['haiku
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         {t('health.haiku.spend', { month: `${haiku.month.slice(5)}/${haiku.month.slice(0, 4)}`, usd: money, input: tokens.format(haiku.inputTokens), output: tokens.format(haiku.outputTokens) })}
       </Typography>
-      {haiku.state === 'off' && (
+      {haiku.state === 'not_configured' && (
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-          {t('health.haiku.offHelp')}
+          {t('health.haiku.noKeyHelp')}
         </Typography>
       )}
     </Paper>

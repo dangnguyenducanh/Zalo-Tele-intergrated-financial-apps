@@ -9,6 +9,7 @@ const modelUsageSchema = new mongoose.Schema(
     inputTokens: Number,
     outputTokens: Number,
     usd: Number, // Anthropic's cost (tokens times the price table), not the app's money: a float
+    calls: Number, // the calls that answered (docs/02 §2.15.3); a row from before the field has none
   },
   { collection: 'modelUsage', autoIndex: false, autoCreate: false, versionKey: false },
 );

@@ -56,7 +56,7 @@ async function registerAdmin(overrides) {
 const adminApi = async () => api((await registerAdmin()).accessToken);
 
 const checks = () => mongoose.connection.collection('agentHealthChecks');
-const OK = { agentPublic: 'ok', agentLocal: 'ok', express: 'ok', mongo: 'ok', vllm: 'ok', embedder: 'ok' };
+const OK = { agentPublic: 'ok', agentLocal: 'ok', express: 'ok', mongo: 'ok', embedder: 'ok' };
 const row = (when, parts = {}, extra = {}) => ({ at: when, parts: { ...OK, ...parts }, ms: 80, ...extra });
 // One row a minute from `from` to `to` (both "HH:MM" of 2026-12-01), the parts overridden by `parts(minute)`.
 function minutes(from, to, parts = () => ({}), day = at) {
@@ -66,17 +66,15 @@ function minutes(from, to, parts = () => ({}), day = at) {
 }
 
 describe('TC-F16-36 GET /api/health/agent', () => {
-  test('TC-F16-36 needs no login and answers only {agent, vllm}: the agent is ok when its /health answers 200, and vllm is its own field; nothing else leaks', async () => {
-    stub.health = () => healthAnswer({ vllm: 'down', gpuFreeMb: 1234, model: 'secret-model-name' });
+  test('TC-F16-36 needs no login and answers only {agent}: the agent is ok when its /health answers 200 with its JSON; nothing else leaks, whatever the agent says (T91: no vllm part)', async () => {
+    stub.health = () => healthAnswer({ embedder: 'down', haiku: 'ok', model: 'secret-model-name' });
     const res = await request(app).get('/api/health/agent');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ agent: 'ok', vllm: 'down' });
-    expect(JSON.stringify(res.body)).not.toMatch(/agent\.test|secret|gpu|model|embedder/i);
+    expect(res.body).toEqual({ agent: 'ok' });
+    expect(JSON.stringify(res.body)).not.toMatch(/agent\.test|secret|gpu|model|embedder|vllm|haiku/i);
     expect(stub.healthCalls).toBe(1);
-    stub.health = () => healthAnswer();
-    expect((await request(app).get('/api/health/agent')).body).toEqual({ agent: 'ok', vllm: 'ok' });
-    stub.health = () => ({ embedder: 'ok' }); // an agent that does not say: unknown, not ok
-    expect((await request(app).get('/api/health/agent')).body).toEqual({ agent: 'ok', vllm: 'unknown' });
+    stub.health = () => ({ embedder: 'ok' }); // an agent that says little: still the agent
+    expect((await request(app).get('/api/health/agent')).body).toEqual({ agent: 'ok' });
   });
 
   test.each([
@@ -85,10 +83,10 @@ describe('TC-F16-36 GET /api/health/agent', () => {
     ['a stale URL: a 404 page', () => new HttpResponse('not found', { status: 404 })],
     ['a refused connection', () => HttpResponse.error()],
     ['a 200 that is not the agent\'s JSON', () => new HttpResponse('<html>hello</html>', { status: 200, headers: { 'content-type': 'text/html' } })],
-  ])('TC-F16-36 %s: the agent is down and vllm unknown', async (_name, answer) => {
+  ])('TC-F16-36 %s: the agent is down', async (_name, answer) => {
     stub.health = answer;
     const res = await request(app).get('/api/health/agent');
-    expect([res.status, res.body]).toEqual([200, { agent: 'down', vllm: 'unknown' }]); // the route itself works: only the agent is down
+    expect([res.status, res.body]).toEqual([200, { agent: 'down' }]); // the route itself works: only the agent is down
   });
 
   test('TC-F16-36 an agent slower than 2 s is down', async () => {
@@ -97,7 +95,7 @@ describe('TC-F16-36 GET /api/health/agent', () => {
       return healthAnswer();
     };
     const res = await request(app).get('/api/health/agent');
-    expect(res.body).toEqual({ agent: 'down', vllm: 'unknown' });
+    expect(res.body).toEqual({ agent: 'down' });
   });
 
   test('TC-F16-36 with AGENT_URL unset it answers {agent: "not_configured"} and nothing else, and calls nothing', async () => {
@@ -249,7 +247,7 @@ describe('TC-F16-35 GET /api/admin/errors', () => {
 
 // ---- /admin/health ----
 
-const live = () => healthAnswer({ vllm: 'ok', embedder: 'ok' });
+const live = () => healthAnswer({ embedder: 'ok', haiku: 'ok' });
 
 describe('TC-F16-38 GET /api/admin/health', () => {
   async function seed() {
@@ -264,7 +262,7 @@ describe('TC-F16-38 GET /api/admin/health', () => {
     ]);
   }
 
-  test('TC-F16-38 now: express, mongo, agent (live, through the public URL), agentLocal (the newest row, with its time), vllm and embedder, each with its last good check', async () => {
+  test('TC-F16-38 now: express, mongo, agent (live, through the public URL), agentLocal (the newest row, with its time) and embedder, each with its last good check, and no vllm', async () => {
     await seed();
     stub.health = live;
     const res = await (await adminApi()).get('/admin/health');
@@ -275,25 +273,23 @@ describe('TC-F16-38 GET /api/admin/health', () => {
       mongo: { state: 'ok', lastGoodAt: now },
       agent: { state: 'ok', lastGoodAt: now },
       agentLocal: { state: 'ok', lastGoodAt: at('03:02').toISOString(), checkedAt: at('03:02').toISOString() },
-      vllm: { state: 'ok', lastGoodAt: now },
       embedder: { state: 'ok', lastGoodAt: now },
     });
     expect(stub.healthCalls).toBe(1); // opening the page runs one live check
   });
 
-  test('TC-F16-38 a dead agent is 200 with red parts: the agent is down, vLLM and the embedder unknown, each with the time of its last good check from the rows', async () => {
+  test('TC-F16-38 a dead agent is 200 with red parts: the agent is down, the embedder unknown, each with the time of its last good check from the rows', async () => {
     await seed();
     stub.health = () => HttpResponse.error();
     const res = await (await adminApi()).get('/admin/health');
     expect(res.status).toBe(200);
     expect(res.body.now.agent).toEqual({ state: 'down', lastGoodAt: at('03:02').toISOString() });
-    expect(res.body.now.vllm).toEqual({ state: 'unknown', lastGoodAt: at('03:02').toISOString() });
     expect(res.body.now.embedder).toEqual({ state: 'unknown', lastGoodAt: at('03:02').toISOString() });
     expect(res.body.now.express.state).toBe('ok');
-    expect(res.body.now.agentLocal.state).toBe('ok'); // the GPU host's own check says the agent itself is fine: the tunnel or the URL is what died
+    expect(res.body.now.agentLocal.state).toBe('ok'); // the agent host's own check says the agent itself is fine: the tunnel or the URL is what died
   });
 
-  test('TC-F16-38 the agent answering an error, or slower than 2 s, is down; vLLM and the embedder take the fields its /health returns when it answers', async () => {
+  test('TC-F16-38 the agent answering an error, or slower than 2 s, is down; the embedder takes the field its /health returns when it answers', async () => {
     const admin = await adminApi();
     stub.health = () => HttpResponse.json({ error: { code: 'INTERNAL' } }, { status: 500 });
     expect((await admin.get('/admin/health')).body.now.agent.state).toBe('down');
@@ -302,17 +298,17 @@ describe('TC-F16-38 GET /api/admin/health', () => {
       return live();
     };
     expect((await admin.get('/admin/health')).body.now.agent.state).toBe('down');
-    stub.health = () => healthAnswer({ vllm: 'down', embedder: 'ok' });
+    stub.health = () => healthAnswer({ embedder: 'down' });
     const res = (await admin.get('/admin/health')).body.now;
-    expect([res.agent.state, res.vllm.state, res.embedder.state]).toEqual(['ok', 'down', 'ok']);
-    expect(res.vllm.lastGoodAt).toBeNull(); // no row ever said ok: there is no last good check
+    expect([res.agent.state, res.embedder.state]).toEqual(['ok', 'down']);
+    expect(res.embedder.lastGoodAt).toBeNull(); // no row ever said ok: there is no last good check
   });
 
-  test('TC-F16-38 with AGENT_URL unset the agent, vLLM and the embedder are unknown, and nothing is called', async () => {
+  test('TC-F16-38 with AGENT_URL unset the agent and the embedder are unknown, and nothing is called', async () => {
     env.AGENT_URL = undefined;
     await seed();
     const res = await (await adminApi()).get('/admin/health');
-    expect([res.body.now.agent.state, res.body.now.vllm.state, res.body.now.embedder.state]).toEqual(['unknown', 'unknown', 'unknown']);
+    expect([res.body.now.agent.state, res.body.now.embedder.state]).toEqual(['unknown', 'unknown']);
     expect(stub.healthCalls).toBe(0);
   });
 
@@ -330,7 +326,7 @@ describe('TC-F16-38 GET /api/admin/health', () => {
     await seed();
     stub.health = live;
     const { history } = (await (await adminApi()).get('/admin/health')).body;
-    expect(Object.keys(history)).toEqual(['express', 'mongo', 'agent', 'agentLocal', 'vllm', 'embedder']);
+    expect(Object.keys(history)).toEqual(['express', 'mongo', 'agent', 'agentLocal', 'embedder']);
     const agent = history.agent;
     expect(agent).toHaveLength(288);
     expect(agent[0].at).toBe('2026-11-30T03:05:00.000Z');
@@ -342,12 +338,12 @@ describe('TC-F16-38 GET /api/admin/health', () => {
   });
 
   test('TC-F16-38 an unknown check is not a failure: a part whose boxes hold only unknown rows is grey, and one with ok and unknown rows is green', async () => {
-    await checks().insertMany(minutes('02:00', '02:09', (when) => (when.getUTCMinutes() < 5 ? { vllm: 'unknown', embedder: 'unknown' } : { vllm: when.getUTCMinutes() === 5 ? 'unknown' : 'ok' })));
+    await checks().insertMany(minutes('02:00', '02:09', (when) => (when.getUTCMinutes() < 5 ? { embedder: 'unknown' } : { embedder: when.getUTCMinutes() === 5 ? 'unknown' : 'ok' })));
     stub.health = live;
     const { history, uptime } = (await (await adminApi()).get('/admin/health')).body;
     const box = (part, time) => history[part].find((one) => one.at === at(time).toISOString()).state;
-    expect([box('vllm', '02:00'), box('vllm', '02:05')]).toEqual(['none', 'ok']);
-    expect(uptime.vllm).toEqual({ h24: 100, d7: 100 }); // unknown counts neither way
+    expect([box('embedder', '02:00'), box('embedder', '02:05')]).toEqual(['none', 'ok']);
+    expect(uptime.embedder).toEqual({ h24: 100, d7: 100 }); // unknown counts neither way
   });
 
   test('TC-F16-38 uptime % for 24 h and 7 days from the rows: ok ÷ (ok + down)', async () => {
@@ -357,7 +353,7 @@ describe('TC-F16-38 GET /api/admin/health', () => {
     // 24 h: 61 rows yesterday + 123 today = 184 rows, 6 down (02:10 to 02:14 and 02:17): 178 / 184. 7 days: two more rows, one of them down: 179 / 186.
     expect(uptime.agent).toEqual({ h24: 96.74, d7: 96.24 });
     expect(uptime.express).toEqual({ h24: 100, d7: 100 });
-    expect(Object.keys(uptime)).toEqual(['express', 'mongo', 'agent', 'agentLocal', 'vllm', 'embedder']);
+    expect(Object.keys(uptime)).toEqual(['express', 'mongo', 'agent', 'agentLocal', 'embedder']);
   });
 
   test('TC-F16-38 Express writes nothing to agentHealthChecks: it only reads', async () => {

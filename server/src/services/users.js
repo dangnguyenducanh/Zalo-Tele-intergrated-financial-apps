@@ -1,7 +1,6 @@
 import mongoose from 'mongoose';
 import { User } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
-import { haikuState } from './agent.js';
 import { checkPassword, hashPassword, onUserRegistered } from './auth.js';
 import { revokeOtherSessions } from './sessions.js';
 
@@ -13,18 +12,10 @@ export async function getUser(userId) {
   return user;
 }
 
-// PATCH /users/me, and the bot's /lang, /nhac and /model. `changes` was already filtered by zod to name, language, theme, notify, assistantOn, assistantModel and defaultWalletId.
-// `qwen` is always accepted. `auto` or `haiku` only while Haiku is available (docs/02 §2.14.2): else 409 MODEL_UNAVAILABLE and nothing changes. The first switch away from Qwen sets
-// `haikuConsentAt` (the web asked in a dialog first; `/model` says it in its reply); it is never moved by a later change.
+// PATCH /users/me, and the bot's /lang and /nhac. `changes` was already filtered by zod to name, language, theme, notify, assistantOn and defaultWalletId.
 export async function updateMe(userId, changes) {
   if (changes.defaultWalletId) await assertOwnWallet(userId, changes.defaultWalletId);
-  let user = null;
-  if (changes.assistantModel && changes.assistantModel !== 'qwen') {
-    if ((await haikuState()) !== 'ok') throw new AppError(409, 'MODEL_UNAVAILABLE', 'This model is not available now');
-    // The first switch (no consent yet): the choice and the consent in ONE write, so a failure cannot leave a consent with no choice and parallel switches set it once.
-    user = await User.findOneAndUpdate({ _id: userId, haikuConsentAt: null }, { ...changes, haikuConsentAt: new Date() }, { returnDocument: 'after', runValidators: true });
-  }
-  user ??= await User.findByIdAndUpdate(userId, changes, { returnDocument: 'after', runValidators: true }); // a later change, or one with no model: the consent time is never touched
+  const user = await User.findByIdAndUpdate(userId, changes, { returnDocument: 'after', runValidators: true });
   if (!user) throw userNotFound();
   return user;
 }

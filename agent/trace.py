@@ -137,7 +137,7 @@ def attach(state, **parts):
 
 
 class Recording:
-    """The chat model as a node sees it: `ask` works as before, and every call (what was sent, what came back, the tokens and the time) goes into the trace's list."""
+    """The model as a node sees it: `ask` works as before, and every call (what was sent, what came back, the tokens and the time) goes into the trace's list."""
 
     def __init__(self, model, trace):
         self._model, self._trace = model, trace
@@ -172,21 +172,17 @@ class Trace:
     """One request's trace while it runs: the header it was born with, the spans `traced()` adds, the model calls and notes of the node that is running. `finish` makes the row."""
 
     def __init__(self, kind, turn_id, *, request_id=None, user_id=None, request=None, trigger=None, channel=None, thread_key=None, language=None, action_id=None, now=None,
-                 clock=time.perf_counter, versions=None, assistant_model=None):
+                 clock=time.perf_counter, versions=None):
         self.kind, self.turn_id, self.request_id, self.user_id, self.request = kind, turn_id, request_id, user_id, request
         self.trigger, self.channel, self.thread_key, self.language, self.action_id = trigger, channel, thread_key, language, action_id
         self.clock, self.t0, self.created = clock, clock(), now
         self.spans, self.degraded, self.calls, self.notes, self.model = [], [], [], {}, None
-        self.provider, self.assistant_model = None, assistant_model  # local | anthropic: of the model that answered last; the user's choice (qwen | auto | haiku) at that time
+        self.provider = None  # anthropic: of the model that answered last
         self.versions = versions or (lambda kind, key: 0)  # (kind, key) → the version in use (versions.ConfigStore.version); 0 = from code
         self.used = {}  # {(kind, key): version} of every prompt this request sent and the skill it chose, each noted when it was used: `configVersions` is this
 
     def recording(self, model):
         return Recording(model, self)
-
-    def skipped(self, task, system, user, error):
-        """A model that was known to be down and was not asked: the attempt is still a call of the span, with what would have been sent and why it was not."""
-        self.calls.append({'schema': task, 'messages': [*([{'role': 'system', 'content': system}] if system else []), {'role': 'user', 'content': user}], 'error': error, 'ms': 0})
 
     def begin(self):
         """A node starts: what it asks of the model from here on is its own. Returns the mark `add_span` needs."""
@@ -234,7 +230,7 @@ class Trace:
         action = state.get('action') or {}
         action_id = ObjectId(action['id']) if action.get('id') else state.get('actionId') or self.action_id
         row = {'turnId': self.turn_id, 'requestId': self.request_id, 'kind': self.kind, 'trigger': self.trigger, 'userId': self.user_id, 'channel': self.channel,
-               'threadKey': self.thread_key, 'language': self.language, 'lang': state.get('lang') if self.kind == 'turn' else None, 'provider': self.provider if done else None, 'assistantModel': self.assistant_model, 'route': 'model' if done else 'rules', 'skillCode': state.get('skillCode'),
+               'threadKey': self.thread_key, 'language': self.language, 'lang': state.get('lang') if self.kind == 'turn' else None, 'provider': self.provider if done else None, 'route': 'model' if done else 'rules', 'skillCode': state.get('skillCode'),
                'retrieval': state.get('retrieval') if self.kind == 'turn' else None, 'model': self.model,
                'promptTokens': sum(call.get('promptTokens', 0) for call in self.calls), 'completionTokens': sum(call.get('completionTokens', 0) for call in self.calls),
                'ms': round((self.clock() - self.t0) * 1000), 'status': status, 'reason': reason, 'degraded': clean(self.degraded), 'configVersions': self.config_versions(state),

@@ -17,7 +17,7 @@ import { ChatLink } from '../src/models/ChatLink.js';
 import { LinkCode } from '../src/models/LinkCode.js';
 import { Transaction } from '../src/models/Transaction.js';
 import { User } from '../src/models/User.js';
-import { AGENT_SECRET, AGENT_URL, createAgentStub, healthAnswer, turnAnswer } from './helpers/agent-stub.js';
+import { AGENT_SECRET, AGENT_URL, createAgentStub, turnAnswer } from './helpers/agent-stub.js';
 import { registerUser, resetLoginLimit } from './helpers/auth.js';
 import { clearTestDb, startTestDb, stopTestDb } from './helpers/db.js';
 
@@ -46,7 +46,6 @@ const outbound = setupServer(
   http.get(PHOTO_URL, () => new HttpResponse(PHOTO, { headers: { 'content-type': 'image/jpeg' } })),
   stub.route,
   stub.receiptRoute, // the receipt reader (T72)
-  stub.healthRoute, // the agent's /health: Haiku's state for /model (T89)
 );
 
 const NOW = new Date('2026-11-26T05:00:00Z'); // 12:00 in Vietnam
@@ -713,71 +712,40 @@ for (const p of platforms) {
   });
 }
 
-// ---- T89 (docs/02 §2.14.2): /model, the picker of the chat apps ----
-
-const setHaiku = (haikuEnabled) => AppSetting.updateOne({ _id: 'global' }, { haikuEnabled }, { upsert: true });
-let healthClock = NOW.getTime(); // only ever forward, across tests: the agent's /health is kept for a minute by this module's memory, which outlives a test
-const haikuIs = (state) => {
-  stub.health = () => healthAnswer({ haiku: state });
-  vi.setSystemTime(new Date((healthClock += 120_000))); // the one-minute answer of /health is out of date
-};
+// ---- T91 (docs/02 §2.15): /model, the picker of the chat apps, is gone ----
 
 for (const p of platforms) {
-  test(`TC-F17-60 ${p.name}: /model shows the current choice and the three values; qwen, tudong, auto and haiku set the field the web picker saves, read without case or accents; with Haiku not available they change nothing and say so; the reply carries the Anthropic sentence`, async () => {
+  test(`TC-F18-38 ${p.name}: /model is no command: it is answered like any command the bot does not know, the help text lists no /model in either language, a model choice stored by T89 is neither read nor changed, and nothing reaches the agent`, async () => {
     const user = await linkedUser(p);
-    const current = async () => (await User.findById(user.id).lean()).assistantModel ?? 'qwen';
-    expect(viText.help).toContain('/model');
-    expect(enText.help).toContain('/model');
-    const shown = textOf((await say(p, '/model'))[0]);
-    expect(shown).toContain(viText.modelNames.qwen);
-    expect(shown).toContain(viText.modelUsage);
-    expect(stub.calls).toEqual([]); // no agent call
-    expect(textOf((await say(p, '/model qwen'))[0])).toBe(viText.modelSet(viText.modelNames.qwen)); // always accepted
-    env.ASSISTANT_ENABLED = true;
-    // Haiku is not available: the switch is off, the agent has no key, the limit is reached.
-    for (const [label, prepare] of [['the switch is off', async () => { await setHaiku(false); haikuIs('ok'); }], ['no key', async () => { await setHaiku(true); haikuIs('not_configured'); }], ['the limit is reached', async () => { await setHaiku(true); haikuIs('off'); }]]) {
-      await prepare();
-      for (const word of ['tudong', 'haiku']) {
-        expect([label, textOf((await say(p, `/model ${word}`))[0]), await current()]).toEqual([label, viText.modelNotEnabled, 'qwen']);
-      }
+    await User.collection.updateOne({ _id: new mongoose.Types.ObjectId(user.id) }, { $set: { assistantModel: 'haiku', haikuConsentAt: new Date('2026-12-02T05:00:00Z') } });
+    expect(viText.help).not.toContain('/model');
+    expect(enText.help).not.toContain('/model');
+    for (const key of ['modelNames', 'modelUsage', 'modelCurrent', 'modelSet', 'modelAnthropic', 'modelNotEnabled']) {
+      expect(viText, key).not.toHaveProperty(key);
+      expect(enText, key).not.toHaveProperty(key);
     }
-    await setHaiku(true);
-    haikuIs('ok');
-    for (const [typed, saved, name] of [['/model tudong', 'auto', 'auto'], ['/Model HAIKU', 'haiku', 'haiku'], ['/MODEL auto', 'auto', 'auto'], ['/mòdel Tự Động'.replace('Tự Động', 'tudong'), 'auto', 'auto'], ['/model qwen', 'qwen', 'qwen']]) {
-      const replied = textOf((await say(p, typed))[0]);
-      expect([typed, await current()]).toEqual([typed, saved]);
-      expect(replied).toContain(viText.modelSet(viText.modelNames[name]));
-      expect(replied.includes(viText.modelAnthropic)).toBe(saved !== 'qwen'); // the sentence about Anthropic, and only for the two that send something there
-    }
-    expect(textOf((await say(p, '/model gpt'))[0])).toBe(viText.modelUsage); // an unknown value gets the usage line
-    expect(await current()).toBe('qwen');
-    const consent = (await User.findById(user.id).lean()).haikuConsentAt;
-    expect(consent).toBeInstanceOf(Date); // the first switch away from Qwen stored it
-    expect(textOf((await say(p, '/lang en'))[0])).toBe(enText.languageSet);
-    expect(textOf((await say(p, '/model tudong'))[0])).toContain(enText.modelAnthropic); // the same sentence in English
-    expect(await current()).toBe('auto');
-    expect((await User.findById(user.id).lean()).haikuConsentAt).toEqual(consent); // never moved by a later switch
-    // The web and the chat are one setting: a change on the web shows in the chat.
-    await User.updateOne({ _id: user.id }, { assistantModel: 'haiku' });
-    expect(textOf((await say(p, '/model'))[0])).toContain(enText.modelNames.haiku);
+    const unknown = (await say(p, '/khongcolenhnay haiku')).map(textOf);
+    for (const typed of ['/model', '/model qwen', '/model tudong', '/Model HAIKU', '/MODEL auto']) expect((await say(p, typed)).map(textOf), typed).toEqual(unknown);
+    const stored = await User.collection.findOne({ _id: new mongoose.Types.ObjectId(user.id) });
+    expect([stored.assistantModel, stored.haikuConsentAt.toISOString()]).toEqual(['haiku', '2026-12-02T05:00:00.000Z']); // untouched
     expect(stub.calls).toEqual([]);
   });
 }
 
-test('TC-F17-60 Zalo: /model is an "other" reply, so Zalo\'s quota counts it and from 2,850 messages it is not sent; a fake WhatsApp chat answers /model too', async () => {
+test('TC-F18-38 Zalo: an unknown command such as /model is an "other" reply, so Zalo\'s quota counts it and from 2,850 messages it is not sent; a fake WhatsApp chat answers it the same way', async () => {
   const user = await linkedUser(zalo);
+  const unknown = (await say(zalo, '/khongcolenhnay')).map(textOf);
   await ChannelUsage.updateOne({ platform: 'zalo', month: '2026-11' }, { sent: 2_849 }, { upsert: true });
-  expect((await say(zalo, '/model')).map(textOf)).toEqual([expect.stringContaining(viText.modelUsage)]); // an "other" reply is still sent until 2,850 (the assistant's own are off from 2,400)
+  expect((await say(zalo, '/model')).map(textOf)).toEqual(unknown); // an "other" reply is still sent until 2,850
   await ChannelUsage.updateOne({ platform: 'zalo', month: '2026-11' }, { sent: 2_850 }, { upsert: true });
   expect(await say(zalo, '/model')).toEqual([]); // the quota guard: no "other" message goes out any more
   await ChannelUsage.deleteMany({});
-  expect((await say(zalo, '/model')).map(textOf)).toEqual([expect.stringContaining(viText.modelUsage)]);
   const { user: second } = await registerUser();
   await ChatLink.create({ userId: second.id, platform: 'whatsapp', platformUserId: 'bsuid-2', chatId: 'bsuid-2' });
   const said = [];
   const fake = { platform: 'whatsapp', sendText: async (chatId, text) => said.push(text), sendDraft: async (chatId, draft) => said.push(draft.text), downloadPhoto: async () => Buffer.alloc(0) };
   await handleMessage(fake, { platformUserId: 'bsuid-2', chatId: 'bsuid-2', messageId: 'wamid.m1', displayName: '', text: '/model' });
-  expect(said).toEqual([expect.stringContaining(viText.modelUsage)]);
+  expect(said).toEqual(unknown);
   expect(user.id).not.toBe(second.id);
 });
 
@@ -807,7 +775,7 @@ for (const p of platforms) {
     await say(p, '/today');
     await say(p, '/help');
     await say(p, '/lang vi');
-    await say(p, '/model');
+    await say(p, '/dubao');
     expect(stub.calls).toEqual([]);
     await say(p, 'còn bao nhiêu'); // a question: the agent asks back
     expect(stub.calls).toHaveLength(1);

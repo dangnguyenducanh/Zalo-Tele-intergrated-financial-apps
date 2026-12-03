@@ -1,6 +1,6 @@
 # 6. Deployment (Vercel + MongoDB Atlas free)
 
-Target: **0 VND/month**. Web and API on Vercel Hobby, data on an Atlas free cluster, receipt reading in Docker on our own GPU host behind a Cloudflare Tunnel: a local Qwen3.5-2B model reached through the agent service (§6.13; since card T72 it reads every receipt). The small service that answers KIE's contract (§6.6) and KIE itself are kept, but Express does not call them. The planned agent service (§2.11) also runs on that host behind a tunnel of its own, so it adds no bill either (§6.13).
+Target: **0 VND/month** for the hosting; the one paid part is the assistant's model. Web and API on Vercel Hobby, data on an Atlas free cluster, and the agent service in Docker on one of our own machines behind a Cloudflare Tunnel (§6.13). Since T91 ([§2.15](02-features.md#215-claude-haiku-55-only-qwen-vllm-the-model-picker-and-the-monthly-cap-leave-built-t91)) the agent has **no model server** (its GPU serves the bge-m3 embedder only): every answer and every receipt read is made by Claude Haiku 5.5 through Anthropic's API, billed per use, so set a **spend limit in the Anthropic Console** (the app has none of its own). The small service that answered KIE's contract and KIE itself were retired from the code or are kept unused (§6.6).
 
 ## 6.1 Free tier facts (checked 2026-11-20)
 
@@ -13,7 +13,7 @@ Target: **0 VND/month**. Web and API on Vercel Hobby, data on an Atlas free clus
 | **Zalo Bot Platform** (Basic plan) | Free | Up to **3 bots**, each bot talks to at most **50 users**, **3,000 messages/month**; webhook needs HTTPS; messages ≤ 2000 chars; no buttons |
 | **WhatsApp Cloud API** (Meta), §2.10 | Messages from users; the bot's replies up to **1,000 a month** per business number (figures from §2.10.1) | Replies past that are billed per message, so a payment method is needed by then; the bot may reply only within **24 h** of the user's last message; up to 3 reply buttons; long replies split at 4096 chars (§2.10.4); webhook needs HTTPS |
 | **Vercel Cron Jobs** (Hobby), *planned, §2.11* | Scheduled `GET` calls to our own function | Once a day at most, fired at any time within the scheduled hour, on **production deployments only**, no retry (§2.11.2) |
-| **GPU host** (our own machine) | vLLM serving Qwen3.5-2B (Apache-2.0) for receipts (§6.6, about 11 GB of GPU memory); *planned, §2.11:* the agent service with bge-m3. Weights are downloaded once from Hugging Face | One RTX 5880 Ada (48 GB) shared with other services that already use about 30 GB: vLLM gets `--gpu-memory-utilization 0.25` (≈ 12 GB: 4.5 GB of weights + KV cache), bge-m3 ≈ 2.3 GB. At most **8** requests in the model at once and **16** queued; beyond that `AGENT_BUSY` (§6.13) |
+| **Agent host** (our own machine, with a GPU for bge-m3) | The agent service (FastAPI + LangGraph) with the bge-m3 embedder on the GPU (§6.13), about 2.3 GB of weights downloaded once from Hugging Face. The chat model is Claude Haiku 5.5 at Anthropic (outbound HTTPS only) | Docker with Compose v2 and the NVIDIA Container Toolkit; one NVIDIA GPU with a few GB free (bge-m3 ≈ 2.3 GB; the owner changed this back to the GPU on 2026-12-03), no vLLM. Anthropic bills the calls: Haiku 5.5 is $0.10 in and $0.50 out per million tokens, so a few thousand questions cost cents, and a spend limit in the Console is the backstop |
 | **Gmail SMTP**, *planned, §2.12* | A Google account with an app password | About **500 mails a day**; too many bounces or mails to fake addresses make Google stop the account sending for up to 24 h (§2.12.1). Vercel blocks only port 25, so port 465 works |
 
 **Why not host KIE on Hugging Face Spaces?** Its docs still list a free CPU Basic tier (2 vCPU, 16 GB, sleeps after 48 h idle), but 2026 forum threads report free Docker Spaces being restricted. It is not reliable enough for demo day. Our own machine plus a tunnel is fully under our control.
@@ -92,9 +92,9 @@ Static files from `client/dist` are served first. `/api/*` goes to the Express f
 | `AGENT_URL`, `AGENT_SECRET` *(built, T48)*, `CRON_SECRET` *(built, T53)*, `ASSISTANT_ENABLED` and `ASSISTANT_CHANNELS` *(built, T64)* | §6.13 (`AGENT_URL` is pushed from `AGENT_PUBLIC_URL`, like `KIE_URL`, to production; **staging gets it only by the explicit** `tools/vercel-env-push.sh staging AGENT_URL`, decision D19) |
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD` | set **only in the Vercel dashboard** of both projects, never in `server/.env`, so they are not meant to be in that file (§6.14: a line that is there is still copied by the no-key push). Optional; both are needed for mail |
 | `KIE_URL` | the value of `KIE_PUBLIC_URL` (§6.6); if that is empty, a non-local `KIE_URL` is pushed as is |
-| `KIE_API_KEY` | §6.6 (the Qwen service and KIE check the same key) |
+| `KIE_API_KEY` | §6.6 (KIE, kept unused; the Qwen service that shared the key is gone) |
 
-Kept local and never pushed: `VERCEL_*`, `SEED_*`, `TEST_USER_*`, `PROD_URL`, `STAGING_URL`, `PORT`, `VITE_PORT`, `WT_SLOT`, the local `APP_URL`, `MONGODB_DB` (replaced by the per-target values above) and `KIE_URL`, `KIE_PUBLIC_URL` (`KIE_PUBLIC_URL` is pushed as `KIE_URL`). Built (T48): `AGENT_URL` and `AGENT_PUBLIC_URL` the same way (`AGENT_PUBLIC_URL` is pushed as `AGENT_URL`; the local `AGENT_URL`, the GPU host's own address, is never sent, and with `AGENT_PUBLIC_URL` empty nothing is pushed and the tool says so). **Staging gets `AGENT_URL` only by the explicit push** `tools/vercel-env-push.sh staging AGENT_URL`: a full push to staging, and `AGENT_PUBLIC_URL` (the name `tools/set-secret.sh` passes), skip it there and say so (decision D19, §6.13 Staging). Empty values and `.env.example` placeholders are skipped. Seeding runs locally (§6.7).
+Kept local and never pushed: `VERCEL_*`, `SEED_*`, `TEST_USER_*`, `PROD_URL`, `STAGING_URL`, `PORT`, `VITE_PORT`, `WT_SLOT`, the local `APP_URL`, `MONGODB_DB` (replaced by the per-target values above) and `KIE_URL`, `KIE_PUBLIC_URL` (`KIE_PUBLIC_URL` is pushed as `KIE_URL`). Built (T48): `AGENT_URL` and `AGENT_PUBLIC_URL` the same way (`AGENT_PUBLIC_URL` is pushed as `AGENT_URL`; the local `AGENT_URL`, the agent host's own address, is never sent, and with `AGENT_PUBLIC_URL` empty nothing is pushed and the tool says so). **Staging gets `AGENT_URL` only by the explicit push** `tools/vercel-env-push.sh staging AGENT_URL`: a full push to staging, and `AGENT_PUBLIC_URL` (the name `tools/set-secret.sh` passes), skip it there and say so (decision D19, §6.13 Staging). Empty values and `.env.example` placeholders are skipped. Seeding runs locally (§6.7).
 
 The bot variables are the same in both projects. A bot has one webhook, and both point at production (§6.4). The WhatsApp bot works the same way: its callback URL is set once per Meta app (§6.12).
 
@@ -145,79 +145,11 @@ node --env-file=server/.env server/src/scripts/setWebhooks.js https://<project>.
 4. Check it with `getWebhookInfo` (same base URL), then send the bot a text and a photo. Look at the **first real payloads** in Vercel → Logs to confirm `event_name`, `message.chat.id` and `message.photo_url` (field names come from community SDKs).
 5. `ZALO_BOT_URL` for the link card's **Copy & open Zalo** button (§2.10.2): in **Zalo Bot Creator**, pick the bot to open its details page and copy the bot's share link, an `https://` link such as `https://zalo.me/…` (this menu path is not verified yet: the only source found documents the bot's group-invite link, so check it on a phone and correct this step). Save it with `tools/set-secret.sh ZALO_BOT_URL` (or together with the WhatsApp values, §6.12), then check on a phone that the link opens the bot's chat. Optional: without it, Zalo is left out of the link card, and `/link CODE` still works when typed. The value must start with `https://` and be at most 106 bytes (it goes into the card's QR code), and `WHATSAPP_NUMBER` must be digits only with the country code first (no `+`, spaces, dashes or leading 0): the API checks both at startup and **does not start** with a bad value, so check them before you redeploy.
 
-## 6.6 Receipt service (Qwen; KIE kept as the rollback)
+## 6.6 Receipt service (retired: Qwen is gone, KIE kept as the rollback)
 
 > **Not called since card T72 (2026-11-30).** Express now reads every receipt through the agent service (§6.13: `POST /v1/receipt`), with no switch and no fallback, so `KIE_URL` and the service below are not used by a photo. This section stays as the record of the standalone reader (and of KIE, which it can still replace on the same port) and for its own checks; nothing here is needed for receipts to work.
 
-Receipts were read by **Qwen3.5-2B** on our GPU host (card T79). `agent/receipts/` is a small FastAPI service that answers KIE's contract (`POST /analyze` with `X-KIE-Key`, `GET /health`; [04-backend.md §4.8](04-backend.md#48-receipt-reader-client-servicesreceiptsjs-and-the-qwen-service)). So the app does not change: it still calls `KIE_URL` with `KIE_API_KEY`. **Only one reader listens on `127.0.0.1:8290`**, behind the same tunnel. Switching or rolling back changes which container owns that port; the tunnel URL, the Vercel variables and the deployment stay as they are.
-
-`agent/receipts/compose.yaml` (project `sochitieu-receipts`) has two services, both reachable on the host's loopback only:
-
-| Service (container) | Image | Listens on | Job |
-|---|---|---|---|
-| `vllm` (`sochitieu-vllm`) | `vllm/vllm-openai@sha256:c1c9f6fd…` (v0.31.0, the full digest is in the file) | `127.0.0.1:8300` (published from the container's port 8000) | Serves `Qwen/Qwen3.5-2B` at revision `15852e8c16360a2fea060d615a32b45270f8a8fc` as `qwen3.5-2b`, with the flags of §6.13. Never exposed through a tunnel |
-| `qwen-receipts` | built from `agent/receipts/Dockerfile`, `FROM` the same vLLM image (nothing is installed) | `127.0.0.1:8290` (host network; `QWEN_RECEIPTS_PORT` picks another port for a test) | The contract and the reading method of [§2.6](02-features.md#26-receipt-photos-qwen-on-our-gpu-host). The file system is read-only, so no photo can be written to disk |
-
-**Needs:** an NVIDIA GPU with about 12 GB free (measured: about 11 GB), Docker with Compose v2 and the NVIDIA Container Toolkit, and about 5 GB of disk for the weights in `HF_HOME` (default `~/.cache/huggingface`), downloaded once from Hugging Face.
-
-**Settings of the service** (environment only): `KIE_API_KEY` (required: it refuses to start without it) and `VLLM_URL` (default `http://127.0.0.1:8300/v1`). Compose takes `KIE_API_KEY` from the shell that runs it, and the container keeps it, also across reboots. After changing the key, run the `up` command again. Don't run `docker compose config` while the key is exported: it prints the values.
-
-Run every command below from the repository root of a checkout of the code you want to run, with `server/.env` present. The `( … )` subshell loads only `KIE_API_KEY`, so the key is never typed or printed and does not stay in your shell.
-
-### Start and check (KIE keeps serving)
-
-1. **vLLM.** If a container named `sochitieu-vllm` is already running (`docker ps`), keep it and skip this step. Else:
-
-```bash
-docker compose -f agent/receipts/compose.yaml up -d vllm
-curl -s http://127.0.0.1:8300/v1/models      # lists qwen3.5-2b once loaded (a few minutes; longer on the first start)
-```
-
-2. **The service on a free port**, next to the live KIE:
-
-```bash
-( set -a; . <(grep '^KIE_API_KEY=' server/.env); set +a
-  QWEN_RECEIPTS_PORT=8291 docker compose -f agent/receipts/compose.yaml up -d --build --no-deps qwen-receipts )
-curl -s -w ' %{http_code}\n' http://127.0.0.1:8291/health     # {"status":"ok"} 200: the service reaches the model
-```
-
-3. **The contract test** against it, with the 5 sample receipts (needs `npm ci` once):
-
-```bash
-( cd server && set -a && . <(grep '^KIE_API_KEY=' .env) && set +a && KIE_URL=http://127.0.0.1:8291 npx vitest run test/kie.contract.test.js )
-```
-
-### Switch to Qwen
-
-Photos sent during the few seconds between the two commands get "the receipt reader is not answering".
-
-```bash
-docker update --restart=no kie-receipts && docker stop kie-receipts    # KIE stays stopped, also after a reboot
-( set -a; . <(grep '^KIE_API_KEY=' server/.env); set +a
-  docker compose -f agent/receipts/compose.yaml up -d --build --no-deps qwen-receipts )   # no QWEN_RECEIPTS_PORT: 8290
-docker update --restart=unless-stopped qwen-receipts    # always: after a rollback, `up` reuses the stopped container and its policy `no`
-curl -s -w ' %{http_code}\n' http://127.0.0.1:8290/health
-```
-
-The `docker update` line matters on the second and later switches: the rollback below sets Qwen to `--restart=no`, and `up` starts that same container again without resetting it. Without the line, neither reader would come back after a reboot. Check with `docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' qwen-receipts` (`unless-stopped`).
-
-Then check the public address, `curl -s -w ' %{http_code}\n' <KIE_PUBLIC_URL>/health` → 200, and send one receipt photo from the web or a chat: it becomes a draft in about 10 s.
-
-### Roll back to KIE
-
-```bash
-docker update --restart=no qwen-receipts && docker stop qwen-receipts
-docker update --restart=unless-stopped kie-receipts && docker start kie-receipts
-curl -s -w ' %{http_code}\n' http://127.0.0.1:8290/health     # KIE takes a moment to load
-```
-
-vLLM may keep running (it listens on loopback only); `docker stop sochitieu-vllm` frees its GPU memory.
-
-### When something is wrong
-
-- `/health` answers 503: vLLM is down or still loading. Photos get "the receipt reader is not answering" until it is back. Both containers restart by themselves after a reboot (`restart: unless-stopped`).
-- `docker logs qwen-receipts` shows one line per request: whether a total was found and how long the reads took, or why it failed. It never holds the key, the photo or anything read from the receipt.
-- A total of `""` is a normal answer: no payable total is printed (for example a torn receipt), or the direct read and the line copy do not agree on one (§2.6: a sideways or blurred photo, a total label the picker does not know, a fee printed below the total). The app asks the user to type the amount.
+**Removed by T91 ([§2.15](02-features.md#215-claude-haiku-55-only-qwen-vllm-the-model-picker-and-the-monthly-cap-leave-built-t91)).** The standalone Qwen receipt service (`agent/receipts/`, its `compose.yaml` with `vllm` and `qwen-receipts`, its Dockerfile, its tests and its CI step) is deleted, and so is the vLLM it ran on. A receipt photo is read by Claude Haiku 5.5 inside the agent service (`POST /v1/receipt`, §6.13). On a host that still has the containers `sochitieu-vllm` or `qwen-receipts` from before, stop and remove them (`docker rm -f sochitieu-vllm qwen-receipts`) and free the GPU; nothing calls them. What is left of this section is KIE, the old rollback reader, which Express does not call either.
 
 ### The tunnel
 
@@ -257,7 +189,7 @@ MONGODB_DB=finance_staging npm run seed:test -w server      # staging
 - [ ] Register → default wallet and categories appear; log in as the seeded admin → Admin menu visible
 - [ ] Telegram: `getWebhookInfo` clean; link via deep link; `phở 45k` → ✅ → shows on the dashboard
 - [ ] Zalo: `/link CODE`; `grab 32k` → `ok` → saved
-- [ ] Receipts (§6.13): `curl -s http://127.0.0.1:8310/health` → `vllm: ok` on the GPU host; the agent's tunnel is running and `<AGENT_PUBLIC_URL>/health` → 200 (else push the new URL with `tools/set-secret.sh AGENT_PUBLIC_URL`, then redeploy); a receipt photo becomes a draft in about 10 s (60 s at most). With the agent stopped, a photo gets "type the amount" and the web upload answers 503: there is no other reader
+- [ ] Receipts (§6.13): `curl -s http://127.0.0.1:8310/health` → `haiku: ok` on the agent host; the agent's tunnel is running and `<AGENT_PUBLIC_URL>/health` → 200 (else push the new URL with `tools/set-secret.sh AGENT_PUBLIC_URL`, then redeploy); a receipt photo becomes a draft in about 10 s (60 s at most). With the agent stopped, a photo gets "type the amount" and the web upload answers 503: there is no other reader
 - [ ] Light/dark and vi/en switch on login and in the app bar
 - [ ] `.env` not in git (`git ls-files | grep -E '(^|/)\.env'` shows only `.env.example`)
 - [ ] Real chats after a deploy: `node tools/bot-e2e/bot-e2e.mjs` steps pass (`--target prod` by default; see [docs/testing/bot-e2e.md](testing/bot-e2e.md))
@@ -266,21 +198,21 @@ MONGODB_DB=finance_staging npm run seed:test -w server      # staging
 - [ ] An unlinked chat gets a claim link on the production `APP_URL` (`…/link?t=…`); Confirm links it and the chat gets the success message
 - [ ] The link card shows only the apps whose settings were pushed
 - [ ] The `/link` confirm screen shows the warning ("Only confirm if you just messaged the bot yourself…"); after Confirm the Bot inbox shows "New chat linked from a chat link: … Not you? [Unlink]", and dismissing it keeps it gone after a reload
-- [ ] *(Planned, §2.11)* Agent service: the `tunnel` container is up and `AGENT_PUBLIC_URL` is current (the KIE lesson: a dead tunnel silently broke receipts); `https://<agent tunnel>/health` → `vllm: ok`; `nvidia-smi` shows GPU memory headroom; one receipt is read in under 10 s (§6.13)
+- [ ] *(Planned, §2.11)* Agent service: the `tunnel` container is up and `AGENT_PUBLIC_URL` is current (the KIE lesson: a dead tunnel silently broke receipts); `https://<agent tunnel>/health` → `haiku: ok` (and `embedder: ok`); `nvidia-smi` shows a few GB of GPU memory free for bge-m3; one receipt is read in under 10 s (§6.13)
 - [ ] *(Built, T64)* With the admin runtime switch **off**, the drawer shows "Trợ lý AI đang tạm tắt, chỉ trả lời theo mẫu" and "tháng này ăn uống hết bao nhiêu?" in the drawer and on Telegram still gets its exact answer with its sources line (badge "Theo mẫu"); switch it **on** (no redeploy, and `ASSISTANT_ENABLED=true`) → the line is gone and a question that only the model can choose is answered by it (badge "AI"); "tháng 10 thu bao nhiêu" in QuickAdd → nothing saved, the question chip shows
 - [ ] *(Planned, §2.11)* A note no keyword matches (e.g. `quà sinh nhật 200k`) lands in Khác/Other → a category suggestion follows the draft within 3 s
 - [ ] *(Planned, §2.11)* **Chạy ngay** on the admin page sends the digest to an opted-in Telegram test user; pressing it again sends nothing new
 - [ ] *(Planned, §2.11)* Vercel → the production project → **Cron Jobs** lists `/api/cron/daily`
 - [ ] *(Planned, §2.11)* Stop the agent service (`docker compose -p sochitieu-agent stop agent`) → a question gets the help text, a photo is not read: the bot asks for the amount and the web upload answers 503 `AGENT_UNAVAILABLE` (no other reader steps in); start it again
-- [ ] *(Built, T85, §2.13)* Monitoring: `/admin/health` shows Express, MongoDB, the agent (public, with its "on the GPU host" line), vLLM and the embedder green with a check from the last 2 minutes (`monitor` is running); the heal cron job is installed (`crontab -l` shows `tools/heal-agent-tunnel.sh`) and `heal.log` shows no failed heal today
+- [ ] *(Built, T85, §2.13)* Monitoring: `/admin/health` shows Express, MongoDB, the agent (public, with its "on the agent host" line) and the embedder green with a check from the last 2 minutes (`monitor` is running); the heal cron job is installed (`crontab -l` shows `tools/heal-agent-tunnel.sh`) and `heal.log` shows no failed heal today
 - [ ] *(Planned, §2.12)* Register a new address → the code arrives within about 15 s (check spam) → entering it lands on the Dashboard; **Forgot password?** → code → new password → the old one fails
 - [ ] *(After the Meta setup, §6.12)* WhatsApp: the linked chat shows the profile name, and the test phone's number appears nowhere in the app (Bot inbox, Transactions, Admin) or in the API responses in DevTools
 
 ## 6.10 CI
 
-`.github/workflows/ci.yml` runs on every pull request and on pushes to `main` and `staging` (Node 22): `npm ci`, `npm run typecheck` (client), `npm run lint` (ESLint), `npm test` (Vitest, server then client). Then the receipt service's Python tests: Python 3.12, `pip install -r agent/receipts/requirements-ci.txt` (the versions inside its vLLM image), `python -m pytest agent/receipts` with a fake model (no GPU; a request to any other address fails the test). The reader contract test skips itself when `KIE_URL` doesn't answer `/health`, so it always skips in CI. JUnit results are uploaded as the `test-results` artifact.
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main` and `staging` (Node 22): `npm ci`, `npm run typecheck` (client), `npm run lint` (ESLint), `npm test` (Vitest, server then client). The receipt service's own Python step is gone (T91: `agent/receipts/` is deleted; the picker's tests run in the agent's pytest below). The reader contract test skips itself when `KIE_URL` doesn't answer `/health`, so it always skips in CI. JUnit results are uploaded as the `test-results` artifact.
 
-The same `ci` job then tests the agent service (T44), after `npm test` on purpose: Python 3.12 (`actions/setup-python`), `pip install -r agent/requirements-dev.txt` (the pinned FastAPI, uvicorn, LangGraph, pymongo and openai, plus httpx and pytest; **never** sentence-transformers or torch), and `npm run test:agent` with `HF_HUB_OFFLINE=1` and no `VLLM_BASE_URL`. The pytest fixture starts the `mongod` binary that mongodb-memory-server downloaded during `npm test` (it asks that package for the path; locally the first run downloads it), on a free port with authentication, so the database-role tests run against a real MongoDB. No GPU, model weights or network service are used, and the tests fail if they try. Its JUnit file is `test-results/agent-pytest.xml`, uploaded as the `agent-test-results` artifact. The required `ci` check covers both. To run it by hand: `python3.12 -m venv agent/.venv && agent/.venv/bin/pip install -r agent/requirements-dev.txt`, then `PATH="$PWD/agent/.venv/bin:$PATH" npm run test:agent`.
+The same `ci` job then tests the agent service (T44), after `npm test` on purpose: Python 3.12 (`actions/setup-python`), `pip install -r agent/requirements-dev.txt` (the pinned FastAPI, uvicorn, LangGraph, pymongo and anthropic, plus httpx and pytest; **never** sentence-transformers or torch), and `npm run test:agent` with `HF_HUB_OFFLINE=1` and no `ANTHROPIC_API_KEY`. The pytest fixture starts the `mongod` binary that mongodb-memory-server downloaded during `npm test` (it asks that package for the path; locally the first run downloads it), on a free port with authentication, so the database-role tests run against a real MongoDB. No GPU, model weights or network service are used, and the tests fail if they try. Its JUnit file is `test-results/agent-pytest.xml`, uploaded as the `agent-test-results` artifact. The required `ci` check covers both. To run it by hand: `python3.12 -m venv agent/.venv && agent/.venv/bin/pip install -r agent/requirements-dev.txt`, then `PATH="$PWD/agent/.venv/bin:$PATH" npm run test:agent`.
 
 CI does **not** run the Playwright e2e suite (`npm run test:e2e`) and does not deploy. Deploys are manual (§6.3), and the real-chat check above is run by hand after one.
 
@@ -292,7 +224,7 @@ CI does **not** run the Playwright e2e suite (`npm run test:e2e`) and does not d
 - Zalo: [Zalo Bot Platform docs (mirror)](https://context7.com/websites/bot_zaloplatforms/llms.txt?tokens=10000); payload fields cross-checked in [chat-adapter-zalo](https://github.com/buiducnhat/chat-adapter-zalo) (`src/types.ts`, `src/adapter.ts`) and [Zalo-Bot-Node-SDK](https://github.com/inti25/Zalo-Bot-Node-SDK)
 - WhatsApp Cloud API (Meta, checked 2026-11-25, for §6.12): [Get started](https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started) (use case, API Setup, system-user token), [Access tokens](https://developers.facebook.com/documentation/business-messaging/whatsapp/access-tokens), [Register a business phone number](https://developers.facebook.com/docs/whatsapp/cloud-api/reference/registration), [Display names](https://developers.facebook.com/documentation/business-messaging/whatsapp/display-names), [Create a webhook endpoint](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint) (verify token, Configuration panel), [Webhooks overview](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/overview) (permissions, fields), [Managing webhooks](https://developers.facebook.com/documentation/business-messaging/whatsapp/solution-providers/manage-webhooks) (`subscribed_apps`)
 - Zalo bot link: [Using a Zalo Bot in group chats](https://bot.zapps.me/en/docs/build-bot-interaction-with-group) (the bot's details page in Zalo Bot Creator; it documents the group-invite link, not a 1:1 share link)
-- Agent service and local model (for §6.13): [Qwen/Qwen3.5-2B model card](https://huggingface.co/Qwen/Qwen3.5-2B) (non-thinking mode, sampling settings), [BAAI/bge-m3](https://huggingface.co/BAAI/bge-m3), [vLLM docs](https://docs.vllm.ai/) (OpenAI-compatible server, structured outputs, Docker image `vllm/vllm-openai`), [LangGraph](https://langchain-ai.github.io/langgraph/), [Atlas custom database roles](https://www.mongodb.com/docs/atlas/security-add-mongodb-roles/) (also on free clusters, checked 2026-11-25), [Cloudflare quick tunnels](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/)
+- Agent service and model (for §6.13): [Claude Haiku 5.5 on the Messages API](https://docs.claude.com/en/docs/about-claude/models/overview) and the spend limits of the [Anthropic Console](https://console.anthropic.com/), [BAAI/bge-m3](https://huggingface.co/BAAI/bge-m3), [vLLM docs](https://docs.vllm.ai/) (OpenAI-compatible server, structured outputs, Docker image `vllm/vllm-openai`), [LangGraph](https://langchain-ai.github.io/langgraph/), [Atlas custom database roles](https://www.mongodb.com/docs/atlas/security-add-mongodb-roles/) (also on free clusters, checked 2026-11-25), [Cloudflare quick tunnels](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/)
 - Vercel Cron Jobs (for §6.13): [Cron jobs](https://vercel.com/docs/cron-jobs), [Managing cron jobs](https://vercel.com/docs/cron-jobs/manage-cron-jobs) (`CRON_SECRET`, Hobby limits)
 - Gmail (for §6.14): [Sign in with app passwords](https://support.google.com/accounts/answer/185833), [Nodemailer with Gmail](https://nodemailer.com/usage/using-gmail/)
 - KIE: [Document-Intelligence-KIE](https://github.com/NguyenVanVuongDev/Document-Intelligence-KIE) (`README.md`, `src/api/main.py`, `Dockerfile`)
@@ -368,47 +300,35 @@ A Meta app has one callback URL, so, like the Telegram and Zalo bots, the WhatsA
 
 ## 6.13 Agent service and local model (planned, §2.11)
 
+> **T91 ([§2.15](02-features.md#215-claude-haiku-55-only-qwen-vllm-the-model-picker-and-the-monthly-cap-leave-built-t91)):** no vLLM and no standalone receipt service any more, and the GPU serves bge-m3 only; the note that follows is the history of how the host looked before. The sections below say what runs now.
+
 > **Planned (§2.11), partly built.** The scaffold of the agent service is built (T44): `agent/` has `/health`, the bearer check, `python -m agent.setup`, the role definition `agent/role.json`, the Dockerfile and `agent/docker-compose.yml` with `agent` and `tunnel`. Beside it, `agent/receipts/` (§6.6) is the standalone receipt service; it already runs this section's vLLM and model, which the agent service reuses rather than starting a second one. Receipts: since card T72 Qwen reads them through the agent service's `/v1/receipt`, whatever the model gate says, and nothing else reads them (the owner's choice of 2026-11-30: no `RECEIPT_READER`, no KIE fallback); the standalone service of §6.6 is kept and unused. There is still no question engine, no `services/agent.js`, none of these variables in `server/src/config/env.js` (since written: `services/agent.js` and `AGENT_URL`/`AGENT_SECRET` by T48; the `crons` entry in `vercel.json`, `CRON_SECRET` and the `/api/cron/daily` route by T53). Do these steps when the agent service and `services/agent.js` are merged. The design is in [01-architecture.md §1.9](01-architecture.md#19-agent-service-and-local-model-planned-211) and [§2.11.4](02-features.md#2114-local-model-layer-qwen35-2b-on-vllm). Choices marked ⚑ are recommendations. **Built (T63): the model layer.** `agent/docker-compose.yml` has the `vllm` service, the agent reads `VLLM_BASE_URL` (loopback only) and `/health` says whether vLLM is `ok` or `down`. With the model gate open (T64 builds Express's half) the model picks among the close skills of a question and rewrites a follow-up; with the gate closed, vLLM stopped or anything failing, the rules answer exactly as in Stage R. The agent starts and answers with vLLM stopped.
 
-**What runs where.** Express on Vercel stays the only public API. On the GPU host, one `docker compose` project, `sochitieu-agent`, runs three services:
+**What runs where.** Express on Vercel stays the only public API. On the agent host (a machine with Docker and an NVIDIA GPU, which bge-m3 alone uses), one `docker compose` project, `sochitieu-agent`, runs three services (T91: the `vllm` service is gone):
 
 | Service | Image | Listens on | Job |
 |---|---|---|---|
-| `vllm` | `vllm/vllm-openai:v0.31.0` (pinned; §6.6 pins it by digest) | `127.0.0.1:8300` only | Serves `Qwen/Qwen3.5-2B` as `qwen3.5-2b` (OpenAI-compatible API) |
 | `agent` | built from `agent/` (Python 3.12) | `127.0.0.1:8310` only | FastAPI + LangGraph, with the bge-m3 embedder in the same process |
-| `tunnel` | `cloudflare/cloudflared` (tag pinned at setup) | — | Quick tunnel to the agent only. vLLM is never exposed |
+| `tunnel` | `cloudflare/cloudflared` (tag pinned at setup) | — | Quick tunnel to the agent only |
+| `monitor` | the agent image (`python -m agent.monitor`) | — | The health checks of §2.13.5 (see "Monitoring") |
 
-### GPU host requirements
+### Agent host requirements
 
-- An NVIDIA GPU with **≥ 12 GB free** for vLLM plus about 2.3 GB for bge-m3. The team's host has an RTX 5880 Ada (48 GB), of which other services already use about 30 GB, so vLLM is held to `--gpu-memory-utilization 0.25`.
-- Docker with Compose v2 and the NVIDIA Container Toolkit (`docker run --rm --gpus all <any CUDA image> nvidia-smi` works).
-- About **10 GB of disk** for the model cache (`HF_HOME`): Qwen3.5-2B ≈ 4.5 GB and bge-m3 ≈ 2.3 GB, downloaded once.
-- Outbound HTTPS to Hugging Face (first start), Cloudflare (the tunnel) and Atlas (port 27017). Nothing inbound: the tunnel dials out. *Built (T88–T90, §2.14): also outbound HTTPS (port 443) to `api.anthropic.com`, from the `agent` container only (it is on the host network, so the host's own firewall decides; no proxy setting is read). If that destination is blocked, Haiku calls fail like any `ModelFailed` and every user is answered as on Qwen.*
+- **An NVIDIA GPU, for bge-m3 only** (T91; the owner decided on 2026-12-03 that bge-m3 stays on the GPU). **A few GB free** are enough (bge-m3 ≈ 2.3 GB; vLLM and Qwen are gone, so the 12 GB they took are free), with the NVIDIA driver and the NVIDIA Container Toolkit (`docker run --rm --gpus all <any CUDA image> nvidia-smi` works). The embedder is loaded with no device, so sentence-transformers uses CUDA when it is there and falls back to the CPU by itself (slower, nothing breaks); the image installs torch the normal way.
+- Docker with Compose v2.
+- About **3 GB of disk** for the model cache (`HF_HOME`): bge-m3 ≈ 2.3 GB, downloaded once.
+- Outbound HTTPS to Hugging Face (first start), Cloudflare (the tunnel), Atlas (port 27017) and **`api.anthropic.com` (port 443)**, from the `agent` container only (it is on the host network, so the host's own firewall decides; no proxy setting is read, and the base address is fixed in code). Nothing inbound: the tunnel dials out.
 
-### The vLLM command and model pinning
+### Model pinning
 
-The command the `vllm` service runs (the same command works by hand for a test):
-
-```bash
-vllm serve Qwen/Qwen3.5-2B --served-model-name qwen3.5-2b --host 127.0.0.1 --port 8300 \
-  --max-model-len 16384 --gpu-memory-utilization 0.25 --max-num-seqs 8 \
-  --enable-auto-tool-choice --tool-call-parser qwen3_coder \
-  --limit-mm-per-prompt '{"image": 1}'
-```
-
-- Non-thinking mode only (the model card warns the 2B model loops in thinking mode). The agent sends structured requests through `response_format: {type: json_schema}` (guided JSON) for `decide`, `read_receipt` and `llm_choose`.
-- **Pinning.** At setup, record the Hugging Face commit hash of `Qwen/Qwen3.5-2B` and of `BAAI/bge-m3` in `agent/models.lock` (committed). Qwen's is recorded (`15852e8c…`, the one the receipts project runs); bge-m3's is recorded at go-live. The compose file passes the Qwen hash to vLLM as `--revision`, and the agent loads bge-m3 at its hash. The vLLM image tag and the Python packages are pinned too (versions in [01-architecture.md §1.4](01-architecture.md#14-tech-stack)). Change a pin only together with a run of the skill and receipt evals ([07-testing.md](07-testing.md)).
+- **The chat model is not pinned here:** it is `claude-haiku-5-5` (`HAIKU_MODEL`), a name at Anthropic, not weights on this host.
+- **bge-m3** is pinned by its Hugging Face commit hash in `agent/models.lock` (committed); the agent refuses to load an embedder whose line is still a placeholder, and loads it at that revision (on the GPU when there is one). Change it only together with a run of the skill and receipt evals.
 
 ### The compose project (`agent/docker-compose.yml`)
 
 **Built (T44):** `agent/docker-compose.yml` runs `agent` and `tunnel` only, both on the host network (so `127.0.0.1` is the host's loopback and no port is published). `agent` is built from `agent/Dockerfile` (Python 3.12.13; `requirements.txt` and `requirements-model.txt`, so sentence-transformers and torch are installed in the image only; the code is copied to `/app/agent`, keeping the `agent.` import path), reads `agent/.env`, mounts `HF_HOME` (compose reads it from `agent/.env`), runs as a non-root user (uid 10001), read-only with no capabilities and starts `uvicorn agent.app:create_app --factory` on `127.0.0.1:8310` without an access log. It loads bge-m3 at the `agent/models.lock` hash when it starts, so it refuses to start while that file still holds a placeholder. `tunnel` is `cloudflare/cloudflared:2026.11.2` (non-root already), also read-only with no capabilities and `no-new-privileges`. The `vllm` service and the agent's `depends_on` it were added by T63 (below).
 
-**Built (T63): the `vllm` service.** `agent/docker-compose.yml` now has three services, all on the host network:
-- `vllm`: the digest-pinned image of §6.6 (`vllm/vllm-openai@sha256:c1c9f6fd…`, v0.31.0) with the command of "The vLLM command" above, `--host 127.0.0.1 --port 8300` (this machine only; the tunnel points at the agent, never at vLLM), `--revision` the Qwen hash of `agent/models.lock` (a test keeps the two, and the receipts project's, equal), `--no-enable-log-requests` (no request line, so no prompt, in the log), the GPU reservation and `restart: unless-stopped`. It has the fixed container name `sochitieu-vllm`, the same as in §6.6, so a second copy (another 12 GB of GPU memory) cannot start.
-- `agent`: `depends_on: vllm` with `required: false`. It never needs vLLM to start or to answer: with the model stopped it answers by rules (§2.11.3) and `/health` says `"vllm": "down"`. It reaches the model at `VLLM_BASE_URL`.
-- `tunnel`: unchanged.
-
-**vLLM is already running from §6.6?** Then keep it and start the rest only: `docker compose -p sochitieu-agent up -d --build --no-deps agent tunnel` (a plain `up` would try to create a second `sochitieu-vllm` and stop on the name). On a host that runs neither, a plain `docker compose -p sochitieu-agent up -d --build` starts all three, and §6.6's receipt service can then use this project's vLLM. Only one project owns the container at a time.
+**T91 ([§2.15](02-features.md#215-claude-haiku-55-only-qwen-vllm-the-model-picker-and-the-monthly-cap-leave-built-t91)):** `agent/docker-compose.yml` has **three services**, `agent`, `tunnel` and `monitor`, all on the host network, and **the GPU reservation stays on `agent` only** (the `nvidia` device, for bge-m3; `tunnel` and `monitor` reserve none): the `vllm` service of T63 is removed, and so is `depends_on`. The agent starts and answers by rules even with no key (`/health` says `haiku: not_configured`). **A host that still runs `sochitieu-vllm`:** remove it (`docker rm -f sochitieu-vllm`), then `docker compose -p sochitieu-agent up -d --build --remove-orphans`; the GPU memory it held is free again. A plain `up` on a fresh host starts all three.
 
 Compose reads `HF_HOME` from `agent/.env` for the volume paths. The `agent` image starts uvicorn on `127.0.0.1:8310`.
 
@@ -443,51 +363,47 @@ MONGODB_URI="$(grep -E '^MONGODB_URI=' server/.env | cut -d= -f2-)" MONGODB_DB=f
 
 ### Agent host `agent/.env`
 
-Git-ignored, on the GPU host only, never on Vercel. Create it empty with mode 600 (`install -m 600 /dev/null agent/.env`) and fill it in an editor, so no secret is typed on a command line:
+Git-ignored, on the agent host only, never on Vercel. Create it empty with mode 600 (`install -m 600 /dev/null agent/.env`) and fill it in an editor, so no secret is typed on a command line:
 
 | Variable | Value |
 |---|---|
 | `AGENT_SECRET` | `openssl rand -hex 32`. The service refuses a secret shorter than 32 characters. The same value goes to Vercel (setup step 6) |
 | `MONGODB_URI_AGENT` | the `sochitieu_agent` URI above |
-| `VLLM_BASE_URL` *(built, T63)* | `http://127.0.0.1:8300/v1`. It must be an `http(s)` address on this machine (127.0.0.1, localhost or ::1): the service refuses to start with another, because prompts never leave this machine. Unset, there is no model and the rules answer |
-| `LLM_MODEL` | `qwen3.5-2b` |
 | `EMBED_MODEL` | `BAAI/bge-m3` |
 | `HF_HOME` | the model cache directory on the host, e.g. `/srv/hf-cache`. The container runs as uid 10001, so make it writable by that user before the first start (`sudo install -d -o 10001 -g 10001 -m 700 /srv/hf-cache`) |
-| `ANTHROPIC_API_KEY` *(built, T88–T90, §2.14)* | optional. The key for Claude Haiku 5.5, from the Anthropic Console (a key made for this project alone, with a spend limit set in the Console too). Paste it with `tools/set-agent-secret.sh --restart ANTHROPIC_API_KEY` (the paragraph below), never on a command line. Unset: Haiku is not available and `/health` says `haiku: not_configured`. **Never on Vercel** and never in `server/.env` |
+| `ANTHROPIC_API_KEY` *(built, T88–T90, §2.14)* | the key for Claude Haiku 5.5, the only model since T91 (optional to start the service: with none it answers by rules and a receipt photo gets "type the amount"), from the Anthropic Console (a key made for this project alone, with a spend limit set in the Console too). Paste it with `tools/set-agent-secret.sh --restart ANTHROPIC_API_KEY` (the paragraph below), never on a command line. Unset: no model is asked and `/health` says `haiku: not_configured`|
 | `HAIKU_MODEL` *(built, T88–T90, §2.14)* | optional, default `claude-haiku-5-5`; the script of the next paragraph also uses it to check the key |
-| `HAIKU_MONTHLY_USD` *(built, T88–T90, §2.14)* | optional, default `5`: from the month's Haiku spend reaching it, Haiku is off until the month ends (Vietnam month). A value that is not a number above 0 stops the agent's start and the message names the variable |
+| `HAIKU_MONTHLY_USD` *(T89; removed, T91)* | not read: a leftover line changes nothing and does not stop the start. **There is no limit in the app**: set one in the Anthropic Console |
 
 The agent service refuses to start without `AGENT_SECRET` (at least 32 characters) or `MONGODB_URI_AGENT` (it exits with a message that names the variable, never its value), so it never runs open or with a guessable secret. The app user's `MONGODB_URI` is **not** put in this file: it is only for `python -m agent.setup`, which you run elsewhere.
 
-**Pasting a secret into `agent/.env`:** `tools/set-agent-secret.sh [--restart] KEY…` is the agent's `tools/set-secret.sh`. Run it from the main checkout on the GPU host. For each key it asks for the value hidden and saves it in `agent/.env` (it creates the file with mode 600 when it is missing), never in `server/.env` and never on Vercel. It refuses a multi-line paste, a `#` and a leading quote. `--restart` then recreates the `agent` container with the compose project and files `agent/.env` names (`AGENT_COMPOSE_PROJECT`, `AGENT_COMPOSE_FILES`), so the value is loaded; `--remove KEY…` deletes the lines; `--help` prints the usage. **The Anthropic key for Haiku 5.5** (docs/02 §2.14, built): create a key in the Anthropic Console, then `tools/set-agent-secret.sh --restart ANTHROPIC_API_KEY`. The script first asks Anthropic whether the key works (`GET /v1/models/claude-haiku-5-5`, the key sent through curl's stdin) and saves nothing when it is rejected (401 or 403); when Anthropic cannot be reached it saves the key unchecked and says so. Until §2.14 is built, the agent does not read the key.
+**Pasting a secret into `agent/.env`:** `tools/set-agent-secret.sh [--restart] KEY…` is the agent's `tools/set-secret.sh`. Run it from the main checkout on the agent host. For each key it asks for the value hidden and saves it in `agent/.env` (it creates the file with mode 600 when it is missing), never in `server/.env` and never on Vercel. It refuses a multi-line paste, a `#` and a leading quote. `--restart` then recreates the `agent` container with the compose project and files `agent/.env` names (`AGENT_COMPOSE_PROJECT`, `AGENT_COMPOSE_FILES`), so the value is loaded; `--remove KEY…` deletes the lines; `--help` prints the usage. **The Anthropic key for Haiku 5.5** (docs/02 §2.14, built): create a key in the Anthropic Console, then `tools/set-agent-secret.sh --restart ANTHROPIC_API_KEY`. The script first asks Anthropic whether the key works (`GET /v1/models/claude-haiku-5-5`, the key sent through curl's stdin) and saves nothing when it is rejected (401 or 403); when Anthropic cannot be reached it saves the key unchecked and says so. Until §2.14 is built, the agent does not read the key.
 
-### Haiku 5.5 as a second model (built, T88–T90, §2.14)
+### Claude Haiku 5.5, the only model (T91, §2.15; the second model of T88–T90 before)
 
-Built (T89). [§2.14](02-features.md#214-english-prompts-with-the-reply-language-from-the-model-haiku-55-as-a-second-model-and-small-talk-built) lets a user choose **Tự động** (Qwen first, Haiku 5.5 when Qwen fails) or **Haiku 5.5** (Haiku first). Everything below is a step on the GPU host or in Atlas and the app's admin page; **nothing is set on Vercel**. Users on Qwen, the default, send nothing to Anthropic whatever is set here.
+Built (T91, [§2.15](02-features.md#215-claude-haiku-55-only-qwen-vllm-the-model-picker-and-the-monthly-cap-leave-built-t91)). Every model call of the assistant and every receipt read goes to Claude Haiku 5.5. Everything below is a step on the agent host, in the Anthropic Console or in Atlas.
 
-- **The SDK.** `agent/requirements.txt` gains the `anthropic` package, pinned exactly like the others (the version is chosen by the card that adds it, T89, and written in [01-architecture.md §1.4](01-architecture.md#14-tech-stack)); the agent image has it after `docker compose -p sochitieu-agent up -d --build agent`. CI installs the same file and never calls Anthropic: the tests use a fake client (docs/07 §7.12).
+- **The SDK.** `agent/requirements.txt` has the `anthropic` package, pinned exactly like the others (the version is in [01-architecture.md §1.4](01-architecture.md#14-tech-stack)); the `openai` package of vLLM's client is gone. The image has it after `docker compose -p sochitieu-agent up -d --build agent`.
 - **Outbound HTTPS** to `api.anthropic.com` from the `agent` container (above). The `tunnel` and `monitor` containers do not reach it, and `monitor` does not even get the key (its environment lists only the variables it needs).
-- **The key and the limit** are in `agent/.env` (the table above). A key is billed by Anthropic, so keep a spend limit in the Console as well: `HAIKU_MONTHLY_USD` is the agent's own cap (default 5) and stops Haiku by itself when `modelUsage` reaches it, but it counts what the agent measured, not what Anthropic billed.
-- **Atlas.** The `modelUsage` right on the role and `python -m agent.setup` (above), before the agent is deployed.
+- **The key and the limit.** The key is in `agent/.env` (`ANTHROPIC_API_KEY`). **Anthropic bills it, and the app has no limit of its own** (`HAIKU_MONTHLY_USD` is gone): before the key is saved, make it in the Console **for this project alone** and set a **monthly spend limit** there (the Console's Limits page; a few dollars is plenty for a class project at $0.10 in and $0.50 out per million tokens). The only other brakes are the everyday per-user caps (30 web questions, 20 Telegram, 10 Zalo, 5 WhatsApp and 30 receipt reads a day, §2.11.4). `/admin/health` shows what the agent counted this month (`modelUsage`: dollars, tokens and calls), which is a close estimate and not Anthropic's invoice.
+- **Atlas.** The `modelUsage` right on the role and `python -m agent.setup` (above), before the agent is deployed; no new collection or index with T91 (the row gains a `calls` counter that needs none).
 
-**Rollout order** (the agent's request schemas refuse unknown fields, so a field Express sends that the agent does not know is a 422):
-1. **Atlas:** the `modelUsage` row on the role, `python -m agent.setup` with the app user.
-2. **The agent first:** deploy the card's agent code (`docker compose -p sochitieu-agent up -d --build agent`). With no key set it answers `haiku: not_configured` on `/health`, Qwen works as before, and nothing else changes: the old Express still sends no `assistantModel`, which the agent reads as `qwen`.
-3. **Then Express** (`tools/deploy.sh staging`, then `production`, as every card): it starts sending `assistantModel`, `GET /api/assistant/models` answers and the picker appears. With `haikuEnabled` off (the default) Express sends `qwen` for everyone, so still nothing reaches Anthropic.
-4. **The key:** `tools/set-agent-secret.sh --restart ANTHROPIC_API_KEY` on the GPU host. The script asks Anthropic whether the key works and saves nothing when it is rejected (401 or 403). Check `curl -s http://127.0.0.1:8310/health` → `"haiku":"ok"`.
-5. **Last, the admin switch:** Admin · Users → "Cho phép Haiku 5.5". Only now can a user's choice of Tự động or Haiku 5.5 reach Anthropic; `GET /api/assistant/models` says `haiku: ok` within a minute. Try it with a test account on **production** (D19: staging has no agent): pick Haiku 5.5, accept the dialog, ask one question, and check that its trace says `provider: anthropic` and that `modelUsage` has this month's row.
+**Rollout order** (the new agent also accepts the Express of production, which sends no `assistantModel`, and a staging build of T89, which does: the field is accepted and ignored):
+1. **The agent first:** pull the code, `docker compose -p sochitieu-agent up -d --build --remove-orphans` in `agent/` (the image builds in a few minutes; the agent keeps its GPU reservation). Leave `VLLM_BASE_URL`, `LLM_MODEL` and `HAIKU_MONTHLY_USD` in `agent/.env` if you like: they are not read. Check `curl -s http://127.0.0.1:8310/health` → `{"embedder":"ok","model":"claude-haiku-5-5","haiku":"ok"}` (with the key) or `"haiku":"not_configured"` (without).
+2. **Then Express** (`tools/deploy.sh staging`, then `production`, as every card): the picker, `/model` and the second admin switch disappear, the Claude line appears in Settings and the drawer.
+3. **The key,** if it is not set yet: `tools/set-agent-secret.sh --restart ANTHROPIC_API_KEY` on the agent host. The script asks Anthropic whether the key works and saves nothing when it is rejected (401 or 403). Try one question and one receipt with a test account on **production** (D19: staging has no agent).
+4. **Retire the old containers** on a host that ran them: `docker rm -f sochitieu-vllm qwen-receipts`; the GPU is free.
 
-A rollback goes the other way round: switch off in the admin page, then roll back Express, then the agent.
+A rollback goes the other way round: roll back Express first, then the agent (the old agent needs vLLM again).
 
-**Turn Haiku off fast.**
-- **At once, no redeploy:** the admin switch "Cho phép Haiku 5.5" off. The next request sends `qwen`, so no call goes out; users keep their saved choice and are answered as on Qwen; turn it on again and they are back on it.
-- **On the GPU host:** `tools/set-agent-secret.sh --restart --remove ANTHROPIC_API_KEY` removes the key and recreates the agent; revoke the key in the Anthropic Console as well when it may have leaked.
-- **By itself:** from `HAIKU_MONTHLY_USD` the agent stops using Haiku until the next Vietnam month; `/admin/health` says so.
+**Turn the model off fast.**
+- **At once, no redeploy:** the admin switch "Mô hình AI của trợ lý" off (Admin · Users). The next request carries `allowLlm: false`; the rules and templates answer.
+- **On the agent host:** `tools/set-agent-secret.sh --restart --remove ANTHROPIC_API_KEY` removes the key and recreates the agent; revoke the key in the Anthropic Console as well when it may have leaked, or lower the spend limit there to $0.
 
 **Checks and cost.**
-- `/admin/health` shows the Haiku line (state, this month's dollars and tokens). A state of `not_configured` is not an alarm unless you meant to use Haiku.
-- The traces say which model answered; a Qwen failure that Haiku covered is a `degraded` entry `ModelFailed: … → haiku` on `/admin/errors`, so a Qwen outage shows as Haiku traffic and as spend.
-- A receipt photo of a user on Tự động or Haiku 5.5 may go to Anthropic (`[image, … KB]` is all a trace keeps). The limit counts these reads too.
+- `/admin/health` shows the Haiku line (`ok` or `not_configured`, this month's dollars, tokens and calls). `not_configured` means the agent has no key: every answer is a template.
+- The traces say which model answered and what failed: a Haiku failure is a `degraded` entry `ModelFailed: … ` on `/admin/errors` (a timeout, `status` for a 4xx or 5xx such as a rejected key or a rate limit, `refusal`, `not_json`), and the turn is answered by the rules; no second model is tried.
+- A receipt photo goes to Anthropic (`[image, … KB]` is all a trace keeps). Anthropic reads images up to about 5 MB: a larger one is a failed call and the user is asked for the amount.
 
 ### Vercel variables (Express)
 
@@ -495,22 +411,22 @@ All optional; a missing one turns its feature off (§2.11.6):
 
 | Variable | Purpose | Value | When unset |
 |---|---|---|---|
-| `AGENT_URL` *(built, T48)* | The agent service's base URL | Vercel: pushed from `AGENT_PUBLIC_URL` (the tunnel URL) to production; on staging only by the explicit push (D19, Staging below). `server/.env`: the local address, e.g. `http://127.0.0.1:8310`, when you develop on the GPU host | No call to the agent service: a question gets the help text and the plain commands, a photo goes to KIE (or the bot asks for the amount), a fallback draft stays Khác/Other with the A7 buttons, and the cron sends only B3 drafts |
+| `AGENT_URL` *(built, T48)* | The agent service's base URL | Vercel: pushed from `AGENT_PUBLIC_URL` (the tunnel URL) to production; on staging only by the explicit push (D19, Staging below). `server/.env`: the local address, e.g. `http://127.0.0.1:8310`, when you develop on the agent host | No call to the agent service: a question gets the help text and the plain commands, a photo goes to KIE (or the bot asks for the amount), a fallback draft stays Khác/Other with the A7 buttons, and the cron sends only B3 drafts |
 | `AGENT_SECRET` *(built, T48)* | `Authorization: Bearer …` on every call to the agent service | the same value as in `agent/.env` | The agent client is off, as with `AGENT_URL` unset |
-| `ASSISTANT_ENABLED` *(built, T64)* | Hard on/off for the **local model**: the model gate's ceiling. The admin runtime switch (Admin · Users) works only below it; changing this one needs a redeploy. It does not stop questions: pipeline skills and templates answer either way (decision D26), it does not cover Qwen receipt reading: a photo is read whatever it says (the owner's choice of 2026-11-30, which replaced decision D29). To switch the assistant off completely, unset `AGENT_URL` and redeploy | `true` or `false` | `false`: the model is off and a question gets its template answer (or, for one only the model could answer, the numbered ask-back or the help text) |
+| `ASSISTANT_ENABLED` *(built, T64)* | Hard on/off for the **model** (Claude Haiku 5.5): the model gate's ceiling. The admin runtime switch (Admin · Users) works only below it; changing this one needs a redeploy. It does not stop questions: pipeline skills and templates answer either way (decision D26), it does not cover Qwen receipt reading: a photo is read whatever it says (the owner's choice of 2026-11-30, which replaced decision D29). To switch the assistant off completely, unset `AGENT_URL` and redeploy | `true` or `false` | `false`: the model is off and a question gets its template answer (or, for one only the model could answer, the numbered ask-back or the help text) |
 | `ASSISTANT_CHANNELS` *(built, T64)* | Where the **model** may be used; templates answer on every assistant channel | `web,telegram,zalo,whatsapp` (any of the four, comma-separated) | all four; the per-channel daily caps (30 web, 20 Telegram, 10 Zalo, 5 WhatsApp) still apply |
 | `CRON_SECRET` *(built, T53)* | Vercel sends it as `Authorization: Bearer …` on every cron call; the route checks it with `sameSecret()` | `openssl rand -hex 32`, set with `tools/set-secret.sh CRON_SECRET` (it pushes to both projects: see Daily cron below) | `sameSecret()` refuses an unset secret, so the scheduled call gets 401 and no proactive message goes out on a schedule: deploying without it is safe |
 
-*Built (T88–T90, §2.14): nothing is added here.* The Anthropic key, the model name and the monthly limit are read by the agent only, from `agent/.env`; Express and Vercel never hold them (a stolen Vercel project cannot spend the key), and `tools/vercel-env-push.sh` and `tools/set-secret.sh` never see them. Whether Haiku may be used is the admin switch in the app (Admin · Users), not a variable.
+*Built (T88–T90, §2.14): nothing is added here.* The Anthropic key and the model name are read by the agent only (T91: there is no monthly limit), from `agent/.env`; Express and Vercel never hold them (a stolen Vercel project cannot spend the key), and `tools/vercel-env-push.sh` and `tools/set-secret.sh` never see them. Whether Haiku may be used is the admin switch in the app (Admin · Users), not a variable.
 
 `AGENT_PUBLIC_URL` stays local (like `KIE_PUBLIC_URL`) and is pushed as `AGENT_URL`. Built (T48): `tools/vercel-env-push.sh` keeps `AGENT_URL` and `AGENT_PUBLIC_URL` in its local-only list and maps `AGENT_PUBLIC_URL` to Vercel's `AGENT_URL` on **production**: on a full push, or when the key list names `AGENT_PUBLIC_URL` or `AGENT_URL`. On **staging** a full push and `AGENT_PUBLIC_URL` skip it and say so; only `tools/vercel-env-push.sh staging AGENT_URL` sets it (decision D19, Staging below). The names, without values, are in `.env.example`.
 
 ### Setup order
 
-1. **GPU check:** `nvidia-smi` on the GPU host shows **≥ 12 GB free**.
+1. **Host check:** Docker with Compose v2 works (`docker compose version`), and `nvidia-smi` shows an NVIDIA GPU with a few GB free for bge-m3 and `docker run --rm --gpus all <any CUDA image> nvidia-smi` works (the NVIDIA Container Toolkit).
 2. **Atlas:** the custom role and the user `sochitieu_agent` (above), then `python -m agent.setup` with the app user for the collections, indexes and the `usersForAgent` view.
-3. **`agent/.env`** (above), and the two hashes in `agent/models.lock`.
-4. **Start:** `docker compose -p sochitieu-agent up -d --build` in `agent/` (with `--no-deps agent tunnel` added when §6.6's `sochitieu-vllm` already runs: see above). The first start downloads the models (several minutes). Then `curl -s http://127.0.0.1:8310/health` → `{"vllm":"ok","embedder":"ok",…}`; `"vllm":"down"` means vLLM is stopped, still loading or does not serve `qwen3.5-2b`, and the agent answers by rules until it is up.
+3. **`agent/.env`** (above), and the hash of bge-m3 in `agent/models.lock`.
+4. **Start:** `docker compose -p sochitieu-agent up -d --build` in `agent/`. The first start downloads the models (several minutes). Then `curl -s http://127.0.0.1:8310/health` → `{"embedder":"ok","model":"claude-haiku-5-5","haiku":"ok"}`; `"haiku":"not_configured"` means `ANTHROPIC_API_KEY` is not set in `agent/.env`, and the agent answers by rules until it is (`/health` makes no call to Anthropic and does not test the key).
 5. **Tunnel URL:** `docker compose -p sochitieu-agent logs tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1`.
 6. **Save and push** on the machine with `server/.env` (values are asked hidden; paste the URL from step 5 and the `AGENT_SECRET` from `agent/.env`; type `-` to skip one):
 
@@ -521,8 +437,8 @@ tools/set-secret.sh AGENT_PUBLIC_URL AGENT_SECRET ASSISTANT_ENABLED CRON_SECRET
    This saves them in `server/.env` and pushes them to **both** Vercel projects, except that `AGENT_PUBLIC_URL` goes to **production only**, as `AGENT_URL`: on staging the tool skips it and says so (decision D19, Staging below). Set `ASSISTANT_ENABLED=true` only when Stage AI is ready (receipts do not wait for it). If a push fails, repeat it with `tools/vercel-env-push.sh production AGENT_URL …` (for staging, see Staging below).
 7. **Redeploy** both projects (`tools/deploy.sh staging`, then `production`; in the agent flow production waits for the merger's `deploy-production`, [08 §8.4](08-agent-workflow.md) R5).
 8. **Smoke test:**
-   - `curl -s https://<agent tunnel>/health` from any machine → `vllm: ok`.
-   - One question: ask "hôm nay tiêu bao nhiêu?" in the web drawer of **production** → an answer with its sources line (on staging, where `AGENT_URL` is unset, the same question gets the help text: that is the expected result, D19). By hand on the GPU host, with the secret read from `agent/.env` and passed through stdin (as in §6.4: `-H @-` reads the header from stdin, so the secret never appears in `ps`):
+   - `curl -s https://<agent tunnel>/health` from any machine → `{"embedder":"ok","model":"claude-haiku-5-5","haiku":"ok"}` (`not_configured` until the key is saved).
+   - One question: ask "hôm nay tiêu bao nhiêu?" in the web drawer of **production** → an answer with its sources line (on staging, where `AGENT_URL` is unset, the same question gets the help text: that is the expected result, D19). By hand on the agent host, with the secret read from `agent/.env` and passed through stdin (as in §6.4: `-H @-` reads the header from stdin, so the secret never appears in `ps`):
 
 ```bash
 ( . <(grep '^AGENT_SECRET=' agent/.env)
@@ -544,19 +460,12 @@ tools/set-secret.sh AGENT_PUBLIC_URL AGENT_SECRET ASSISTANT_ENABLED CRON_SECRET
 
 - **A Vercel variable unset:** see the "When unset" column above. Typed capture, drafts, `ok`/`huy`, buttons and the plain commands never depend on the agent service.
 - **The agent service down, slow or busy:** questions get the help text and the plain commands (web: 503 `AGENT_UNAVAILABLE`, or `AGENT_BUSY` past 8 running + 16 queued); photos fall back to KIE when `KIE_URL` is set, else "type the amount"; categories stay Khác/Other; the cron skips that night's agent messages.
-- **vLLM down but the agent up:** `/health` shows `vllm: down` (it is asked at most every 5 seconds, and a call that failed marks it down for the same time). Pipeline skills still answer (they need no LLM); a question that several skills fit asks back with numbered options and a follow-up ("còn tuần trước?") is read as typed (built, T63); agent-mode questions, receipts and ties in the categorizer fall back as above.
-- **Anthropic not reachable, the key rejected, or the month's limit reached (built, T88–T90, §2.14):** a call to Haiku fails as `ModelFailed` (or is not tried at the limit), so a user on Tự động or Haiku 5.5 is answered by Qwen, as a user on Qwen is; with Qwen down too, by templates. `/health` says `haiku: not_configured` without a key and `off` at the limit; a rejected key shows as degraded `ModelFailed: status` entries on `/admin/errors`.
+- **Anthropic not answering but the agent up:** a call to Haiku fails as `ModelFailed` (down, timeout, status, refusal, not JSON), so the turn is answered by the rules and templates and a receipt photo gets "the reader is not answering", with the bot asking for the amount. `/health` is not affected (it makes no call to Anthropic): look at `/admin/errors` for `ModelFailed` entries and at the Anthropic status page. Pipeline skills answer (they need no model); a question that several skills fit asks back with numbered options; a question no skill fits gets the help text.
+- **The key rejected or the Console's own limit reached:** every call fails as `ModelFailed: status`, so the assistant answers like the line above until the key is replaced (`tools/set-agent-secret.sh --restart ANTHROPIC_API_KEY`) or the limit is raised. The app has no limit of its own that could do this.
 
-### Check that vLLM logs no prompts
+### Logs hold no prompts
 
-The prompts of the agent hold the user's questions, so vLLM runs with request logging off (`--no-enable-log-requests`; the flag is off by default, and the explicit one keeps it off if a default ever changes). After starting it, and after any change of its flags or image, send one question through the assistant and check the log, which must show no request line and no prompt:
-
-```bash
-docker compose -p sochitieu-agent logs vllm 2>&1 | grep -cE 'Received request|prompt_token_ids|prompt: '   # must print 0
-docker logs sochitieu-vllm 2>&1 | grep -cE 'Received request|prompt_token_ids|prompt: '                      # the same check when it runs from §6.6
-```
-
-`docker compose -p sochitieu-agent logs vllm` and `docker logs sochitieu-vllm` read the same container; use the first when this project started it and the second otherwise. The access lines (`POST /v1/chat/completions 200`) and the throughput lines carry no text and may stay. A count above 0 means request logging is on: stop the container, remove `--enable-log-requests` or `VLLM_LOGGING_LEVEL=DEBUG` from wherever it came from, start it again and check once more.
+The prompts of the agent hold the user's questions. The agent logs ids, node names, times and error words only (§2.11.6), the Anthropic SDK's own debug log is switched off in code, and there is no model server whose request log could hold them. Check after a start: `docker compose -p sochitieu-agent logs agent 2>&1 | grep -ciE 'question|prompt|api[_-]?key|sk-ant'` should print 0 for a normal run.
 
 ### The tunnel URL changes
 
@@ -567,15 +476,13 @@ A quick-tunnel URL changes every time the `tunnel` container restarts (a reboot,
 The KIE lesson: a dead tunnel silently broke receipts. So before a demo (also in §6.9):
 
 - `docker compose -p sochitieu-agent ps`: all three services up.
-- `curl -s https://<agent tunnel>/health` → `vllm: ok`, and the URL equals the pushed `AGENT_PUBLIC_URL`.
-- `nvidia-smi`: GPU memory headroom (nothing else has grabbed the 12 GB).
+- `curl -s https://<agent tunnel>/health` → `haiku: ok` and `embedder: ok`, and the URL equals the pushed `AGENT_PUBLIC_URL`.
 - One receipt read in under 10 s.
-- *(Built, T88–T90, §2.14)* `curl -s https://<agent tunnel>/health` also shows `haiku`: `ok` when Haiku is set up and under its limit, `not_configured` when you chose not to use it.
 - *(Planned, §2.13)* `docker compose -p sochitieu-agent ps` also lists `monitor`; `/admin/health` is green; the heal cron job is installed (see "Monitoring" below).
 
 ### Staging
 
-⚑ **Decision D19 (default of 2026-11-25; the owner may change it): `AGENT_URL` stays unset on staging.** Questions there get the help text, photos go to KIE, and the web and chat features of the assistant are checked on production (the *Assistant on the web* charter runs there, or on staging only once a staging agent exists). The push tool enforces it: a full push to staging and `AGENT_PUBLIC_URL` (what `tools/set-secret.sh` passes) leave `AGENT_URL` unset and print why; only the explicit `tools/vercel-env-push.sh staging AGENT_URL` sets it. **What that explicit push means:** the agent service reads one database (the one in `MONGODB_URI_AGENT`, `finance`), so pointing staging at it finds none of the staging users' data in `finance_staging` and writes their `agentTurns` into `finance`. The alternative: if staging needs the agent, run a second `agent` service in the same compose project with its own port, its own `MONGODB_URI_AGENT` (database `finance_staging`, the role granted on that database too) and its own tunnel; it can share the one `vllm`.
+⚑ **Decision D19 (default of 2026-11-25; the owner may change it): `AGENT_URL` stays unset on staging.** Questions there get the help text, photos go to KIE, and the web and chat features of the assistant are checked on production (the *Assistant on the web* charter runs there, or on staging only once a staging agent exists). The push tool enforces it: a full push to staging and `AGENT_PUBLIC_URL` (what `tools/set-secret.sh` passes) leave `AGENT_URL` unset and print why; only the explicit `tools/vercel-env-push.sh staging AGENT_URL` sets it. **What that explicit push means:** the agent service reads one database (the one in `MONGODB_URI_AGENT`, `finance`), so pointing staging at it finds none of the staging users' data in `finance_staging` and writes their `agentTurns` into `finance`. The alternative: if staging needs the agent, run a second `agent` service in the same compose project with its own port, its own `MONGODB_URI_AGENT` (database `finance_staging`, the role granted on that database too) and its own tunnel; it shares the same Anthropic key.
 
 *(Built, T88–T90, §2.14)* With `AGENT_URL` unset on staging, `GET /api/assistant/models` answers `haiku: not_configured` there, the picker greys Tự động and Haiku 5.5 out, and Haiku is tried on production only, like the rest of the assistant.
 
@@ -587,9 +494,9 @@ The KIE lesson: a dead tunnel silently broke receipts. So before a demo (also in
 
 ### Monitoring: `monitor` and the tunnel heal (built, §2.13)
 
-Built (T85): `agent/monitor.py`, the `monitor` entry of `agent/docker-compose.yml`, `tools/heal-agent-tunnel.sh` (`--help`, `--dry-run`) and the pages. What is left is yours, on the GPU host: the Atlas role, `agent.setup`, the variables, `docker compose up`, and the crontab line below. Design: [§2.13.5](02-features.md#2135-health-checks-and-tunnel-self-heal-on-the-gpu-host) and [01-architecture.md §1.9 "Admin monitoring"](01-architecture.md#admin-monitoring-planned-213). Vercel's free plan runs a cron once a day, so the checks run on the GPU host, in two pieces with different rights.
+Built (T85): `agent/monitor.py`, the `monitor` entry of `agent/docker-compose.yml`, `tools/heal-agent-tunnel.sh` (`--help`, `--dry-run`) and the pages. What is left is yours, on the agent host: the Atlas role, `agent.setup`, the variables, `docker compose up`, and the crontab line below. Design: [§2.13.5](02-features.md#2135-health-checks-and-tunnel-self-heal-on-the-gpu-host) and [01-architecture.md §1.9 "Admin monitoring"](01-architecture.md#admin-monitoring-planned-213). Vercel's free plan runs a cron once a day, so the checks run on the agent host, in two pieces with different rights.
 
-**The `monitor` service.** A fourth service of the `sochitieu-agent` compose project, built from the agent image (`python -m agent.monitor`; `--help` says the usage, `--once` runs one check and prints the states without writing): no GPU, read-only, `cap_drop: ALL`, no Docker socket; it mounts the heal script's state dir (`~/.local/state/sochitieu-agent`, below) **read-only**, the host path in the compose entry being the builder's. Every 60 s it calls `PROD_URL/api/health/agent` (the public path through the tunnel), `PROD_URL/api/health` (Express and MongoDB) and the agent's own `/health` on the host's loopback (agent, vLLM, embedder), and inserts one row into `agentHealthChecks` with the agent's MongoDB user (30-day TTL, no user data). `agentPublic` is stored `unknown` when `/api/health/agent` answers `not_configured`. It never needs the tunnel URL. It must reach the agent on loopback, so it follows the other services' network setup (the exact compose entry is left to the builder).
+**The `monitor` service.** The third service of the `sochitieu-agent` compose project (the fourth before T91 took vLLM out), built from the agent image (`python -m agent.monitor`; `--help` says the usage, `--once` runs one check and prints the states without writing): no GPU, read-only, `cap_drop: ALL`, no Docker socket; it mounts the heal script's state dir (`~/.local/state/sochitieu-agent`, below) **read-only**, the host path in the compose entry being the builder's. Every 60 s it calls `PROD_URL/api/health/agent` (the public path through the tunnel), `PROD_URL/api/health` (Express and MongoDB) and the agent's own `/health` on the host's loopback (agent, Haiku key, embedder), and inserts one row into `agentHealthChecks` with the agent's MongoDB user (30-day TTL, no user data). `agentPublic` is stored `unknown` when `/api/health/agent` answers `not_configured`. It never needs the tunnel URL. It must reach the agent on loopback, so it follows the other services' network setup (the exact compose entry is left to the builder).
 
 New settings in `agent/.env`:
 
@@ -597,12 +504,12 @@ New settings in `agent/.env`:
 |---|---|
 | `PROD_URL` | Production's public base URL (`https://<project>.vercel.app`, no trailing slash). Staging is never monitored. The heal script reads it too |
 | `TRACE_MAX_MB` | Size cap of `turnTraces` in MB, default `150`; the agent checks it after an insert, at most once a minute, and deletes the oldest rows past it (§2.13.1, [03-database.md](03-database.md)). Optional. Express reads the same name for the size line of `/admin/traces` only ("Traces use 63 / 150 MB", default 150): if it is changed in `agent/.env`, set it in the Vercel project too |
-| `AGENT_COMPOSE_PROJECT` | Read by the heal script only: the compose project name, in `agent/.env` on the GPU host. Default `sochitieu-agent` |
+| `AGENT_COMPOSE_PROJECT` | Read by the heal script only: the compose project name, in `agent/.env` on the agent host. Default `sochitieu-agent` |
 | `AGENT_COMPOSE_FILES` | Read by the heal script only: the compose files of this project, in order, including the host's own override file (for example `docker-compose.yml:docker-compose.override.yml`, relative to `agent/`). No host path is in the repo. Needed only on a host that runs the heal script |
 | `AGENT_LOCAL_PORT` | The port the agent listens on at `127.0.0.1` (default `8310`; the other one when an override file moved it). Read by the heal script and passed to `monitor` by the compose file. Optional |
 | `HEAL_STATE_DIR_ON_HOST` | Optional, read by compose only: the host directory the heal script writes its state to and `monitor` mounts read-only (default `~/.local/state/sochitieu-agent`). Create it first (`mkdir -p`) so it belongs to the user of the cron job, not to root |
 
-**The heal script `tools/heal-agent-tunnel.sh`.** A host cron job that runs every minute as the user who runs the compose project. It reads no database: each run it makes the two checks itself, `curl` of `<PROD_URL>/api/health/agent` and of `http://127.0.0.1:<AGENT_LOCAL_PORT>/health` (2 s timeouts; the public one fails on an error, a refusal, a timeout or `agent: down`), and keeps its count of runs in a row in a small state file `fails`, next to `healed`. It fixes the one case a restart can fix: the agent answers locally but not through its public URL (the public check failed and the local one passed, on 2 runs in a row). Then it restarts `tunnel`, waits for the new `https://*.trycloudflare.com` line (read from what was logged after the restart began: the container's log is kept across a restart and still holds the dead URL), checks `<new URL>/health`, writes it as `AGENT_PUBLIC_URL` in `server/.env`, runs `tools/vercel-env-push.sh production AGENT_URL` and redeploys the **current production build** (`vercel redeploy` of the production URL: same code with the new variable; never a deploy of the checkout). It then appends the heal time to a state file, `healed` (one ISO time per line), in `~/.local/state/sochitieu-agent/` (next to `heal.log`); `monitor` reads it through its read-only mount and copies the newest time it has not recorded yet into its next row's `healed`. **It runs on the GPU host and needs, there:** a checkout of the repo (for `tools/`), `server/.env` with `AGENT_PUBLIC_URL` and the Vercel project ids, and a logged-in Vercel CLI (the steps above already use all three). It runs the same compose command as the rest of this section, so on a host that runs the agent on another port through the compose override file (see "Port 8310 already taken"), the script uses that file and that port too: it reads the compose project name, the compose files (the host's own override file included) and the agent's local port and `PROD_URL` from `agent/.env` (`AGENT_COMPOSE_PROJECT`, `AGENT_COMPOSE_FILES`, `AGENT_LOCAL_PORT`, `PROD_URL`: the table above), so no host path is in the repo.
+**The heal script `tools/heal-agent-tunnel.sh`.** A host cron job that runs every minute as the user who runs the compose project. It reads no database: each run it makes the two checks itself, `curl` of `<PROD_URL>/api/health/agent` and of `http://127.0.0.1:<AGENT_LOCAL_PORT>/health` (2 s timeouts; the public one fails on an error, a refusal, a timeout or `agent: down`), and keeps its count of runs in a row in a small state file `fails`, next to `healed`. It fixes the one case a restart can fix: the agent answers locally but not through its public URL (the public check failed and the local one passed, on 2 runs in a row). Then it restarts `tunnel`, waits for the new `https://*.trycloudflare.com` line (read from what was logged after the restart began: the container's log is kept across a restart and still holds the dead URL), checks `<new URL>/health`, writes it as `AGENT_PUBLIC_URL` in `server/.env`, runs `tools/vercel-env-push.sh production AGENT_URL` and redeploys the **current production build** (`vercel redeploy` of the production URL: same code with the new variable; never a deploy of the checkout). It then appends the heal time to a state file, `healed` (one ISO time per line), in `~/.local/state/sochitieu-agent/` (next to `heal.log`); `monitor` reads it through its read-only mount and copies the newest time it has not recorded yet into its next row's `healed`. **It runs on the agent host and needs, there:** a checkout of the repo (for `tools/`), `server/.env` with `AGENT_PUBLIC_URL` and the Vercel project ids, and a logged-in Vercel CLI (the steps above already use all three). It runs the same compose command as the rest of this section, so on a host that runs the agent on another port through the compose override file (see "Port 8310 already taken"), the script uses that file and that port too: it reads the compose project name, the compose files (the host's own override file included) and the agent's local port and `PROD_URL` from `agent/.env` (`AGENT_COMPOSE_PROJECT`, `AGENT_COMPOSE_FILES`, `AGENT_LOCAL_PORT`, `PROD_URL`: the table above), so no host path is in the repo.
 
 Limits:
 - **At most once every 10 minutes and 6 times a day.** A failed heal stops there and leaves the health page red.
@@ -620,7 +527,7 @@ Crontab line (`crontab -e` as that user; create the log directory first with `mk
 9. **Atlas:** the role of step 2 gains the rights on `turnTraces` (T83), `agentHealthChecks` (T85) and `agentConfigVersions` (T86) (`agent/role.json` is the definition: the three rows of the table in step 1), then run `python -m agent.setup` again with the app user (step 2) to create the collections and their indexes; it prints `10 agent collections`. Until the role and the collections are there the agent still starts and answers on the files, and logs `node=config error=OperationFailure`. If `monitor` is started with no `PROD_URL` (or another bad setting) it logs the message once and waits, so Docker does not restart it in a loop; set the variable and `docker compose up -d monitor` again.
 10. **`agent/.env`:** add `PROD_URL` (and `TRACE_MAX_MB` if 150 is not right). `mkdir -p ~/.local/state/sochitieu-agent` as the user of the cron job. Where the agent runs on another port or with an override file, also `AGENT_COMPOSE_FILES` and `AGENT_LOCAL_PORT` for the heal script.
 11. **Redeploy production** so it carries `GET /api/health/agent` and the admin routes (in the agent flow, the merger's `deploy-production`, [08 §8.4](08-agent-workflow.md) R5).
-12. **Start `monitor`** on the GPU host: `docker compose -p sochitieu-agent up -d --build` in `agent/` (with `--no-deps` and the service names, as in step 4, when §6.6's `sochitieu-vllm` already runs). Within 2 minutes `/admin/health` shows each part green.
+12. **Start `monitor`** on the agent host: `docker compose -p sochitieu-agent up -d --build` in `agent/` (on a host that still has `sochitieu-vllm`: `docker rm -f sochitieu-vllm` first, as in the T91 rollout above). Within 2 minutes `/admin/health` shows each part green.
 13. **Install the heal cron job** (the crontab line above) and check that `heal.log` is created and stays quiet while everything is up.
 
 **Checks:** stop `monitor` → grey boxes and the "no data" banner after 5 minutes; restart `cloudflared` by hand so production's `AGENT_URL` is stale → within 5 minutes the script pushes the new URL, redeploys and a question answers again; stop the agent container → no heal is tried and the page stays red until it is back (§2.13.8).

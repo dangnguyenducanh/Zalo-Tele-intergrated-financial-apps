@@ -29,9 +29,9 @@ def test_bge_loader_is_lazy_pinned_and_normalised(monkeypatch, tmp_path):
     assert subprocess.run([sys.executable, '-c', script], cwd=Path(__file__).resolve().parents[2]).returncode == 0
 
     lock = tmp_path / 'models.lock'
-    lock.write_text(f'# comment\nBAAI/bge-m3={HASH}\nQwen/Qwen3.5-2B=PIN_AT_SETUP\n')
+    lock.write_text(f'# comment\nBAAI/bge-m3={HASH}\nsomeone/placeholder=PIN_AT_SETUP\n')
     assert pinned_revision('BAAI/bge-m3', lock) == HASH
-    for model in ('Qwen/Qwen3.5-2B', 'someone/else'):  # a placeholder, and a model that is not listed
+    for model in ('someone/placeholder', 'someone/else'):  # a placeholder, and a model that is not listed
         with pytest.raises(ValueError):
             pinned_revision(model, lock)
 
@@ -48,11 +48,11 @@ def test_bge_loader_is_lazy_pinned_and_normalised(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, 'sentence_transformers', types.SimpleNamespace(SentenceTransformer=SentenceTransformer))
     embedder = BgeM3Embedder('BAAI/bge-m3', pinned_revision('BAAI/bge-m3', lock))
     assert embedder.encode(['x']) == [[0.6, 0.8]]
-    assert loaded == [(('BAAI/bge-m3',), {'revision': HASH}), ('encode', ['x'], {'normalize_embeddings': True})]
+    assert loaded == [(('BAAI/bge-m3',), {'revision': HASH}), ('encode', ['x'], {'normalize_embeddings': True})]  # TC-F18-04: no device is given, so sentence-transformers uses CUDA when it is there
 
 
-def test_committed_models_lock_lists_both_models():
-    """TC-F14-09 models.lock has a line for each model, a placeholder until go-live and a 40-character hash after"""
+def test_committed_models_lock_lists_the_embedder_only():
+    """TC-F14-09 models.lock has a line for the embedder (the chat model is not pinned here any more), a placeholder until go-live and a 40-character hash after"""
     values = dict(line.split('=', 1) for line in LOCK.read_text().splitlines() if line.strip() and not line.startswith('#'))
-    assert set(values) == {'BAAI/bge-m3', 'Qwen/Qwen3.5-2B'}
+    assert set(values) == {'BAAI/bge-m3'}
     assert all(v == 'PIN_AT_SETUP' or re.fullmatch(r'[0-9a-f]{40}', v) for v in values.values())

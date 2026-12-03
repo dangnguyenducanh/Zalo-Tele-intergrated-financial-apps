@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_a_test_cannot_reach_another_host_or_download_weights():
-    """TC-F14-17 With HF_HUB_OFFLINE=1 and no VLLM_BASE_URL, a test that connects or looks up another host fails"""
-    assert os.environ['HF_HUB_OFFLINE'] == '1' and 'VLLM_BASE_URL' not in os.environ
+    """TC-F14-17 With HF_HUB_OFFLINE=1 and no ANTHROPIC_API_KEY, a test that connects or looks up another host fails"""
+    assert os.environ['HF_HUB_OFFLINE'] == '1' and 'ANTHROPIC_API_KEY' not in os.environ
     with socket.socket() as other, pytest.raises(OSError, match='may not reach 1.1.1.1'):
         other.connect(('1.1.1.1', 80))
     with pytest.raises(socket.gaierror, match='may not look up huggingface.co'):

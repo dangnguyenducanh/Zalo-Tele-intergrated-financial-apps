@@ -57,7 +57,7 @@ test('TC-NF-05 tracked files hold no credentials: no bot token, database passwor
   expect(leaks).toEqual([]);
 }, 60_000); // it reads every tracked file: the same reason
 
-test('TC-F17-62 the Anthropic key lives only in the agent: ANTHROPIC_API_KEY is in no file Express or the web ships and in neither Vercel tool, and agent/.env.example names the three settings with no value', async () => {
+test('TC-F17-62 the Anthropic key lives only in the agent: ANTHROPIC_API_KEY is in no file Express or the web ships and in neither Vercel tool, and agent/.env.example names the two settings with no value and none of the earlier design (T91)', async () => {
   const tracked = await trackedFiles();
   const shipped = tracked.filter((path) => /^(server\/(src|\.env\.example)|client\/(src|index\.html|public)|\.env\.example|api\/|vercel\.json$|tools\/(vercel-env-push|set-secret)\.sh$)/.test(path) && existsSync(join(ROOT, path)));
   expect(shipped).toContain('server/src/services/agent.js');
@@ -65,6 +65,13 @@ test('TC-F17-62 the Anthropic key lives only in the agent: ANTHROPIC_API_KEY is 
   const holders = shipped.filter((path) => /ANTHROPIC_API_KEY|api\.anthropic\.com/.test(readFileSync(join(ROOT, path), 'utf8')));
   expect(holders).toEqual([]);
   const example = readFileSync(join(ROOT, 'agent/.env.example'), 'utf8');
-  for (const name of ['ANTHROPIC_API_KEY', 'HAIKU_MODEL', 'HAIKU_MONTHLY_USD']) expect(example).toMatch(new RegExp(`^${name}=$`, 'm'));
+  for (const name of ['ANTHROPIC_API_KEY', 'HAIKU_MODEL']) expect(example).toMatch(new RegExp(`^${name}=$`, 'm'));
+  for (const name of ['HAIKU_MONTHLY_USD', 'LLM_MODEL', `${'VLL'}${'M'}_BASE_URL`]) expect(example).not.toMatch(new RegExp(`^${name}=`, 'm'));
   expect(example).not.toMatch(/sk-ant-/);
+});
+
+test('TC-F18-51 the end-to-end waits are 30 s on a loaded host and the test timeout is 240 s; the two web servers get 120 s to start (the change is in the configuration alone: no assertion is touched)', () => {
+  const config = readFileSync(join(ROOT, 'playwright.config.ts'), 'utf8');
+  expect(config).toMatch(/timeout: 240_000,\n\s+expect: \{ timeout: 30_000 \}/);
+  expect(config.match(/timeout: 120_000/g)).toHaveLength(2); // the two web servers' start (the API's and Vite's)
 });

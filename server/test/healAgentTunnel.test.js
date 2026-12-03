@@ -36,15 +36,15 @@ say() { [ "$quiet" = 1 ] || printf '%s' "$1"; }
 case "$url" in
   */api/health/agent)
     case "\${FAKE_PUBLIC:-ok}" in
-      ok) say '{"agent":"ok","vllm":"ok"}' ;;
-      down) say '{"agent":"down","vllm":"unknown"}' ;;
+      ok) say '{"agent":"ok"}' ;;
+      down) say '{"agent":"down"}' ;;
       notconfigured) say '{"agent":"not_configured"}' ;;
       timeout) exit 28 ;;
       refused) exit 7 ;;
       http500) exit 22 ;;
     esac ;;
-  http://127.0.0.1:*/health) [ "\${FAKE_LOCAL:-ok}" = ok ] || exit 7; say '{"vllm":"ok","embedder":"ok"}' ;;
-  https://*.trycloudflare.com/health) [ "\${FAKE_NEW_HEALTH:-ok}" = ok ] || exit 22; [ -z "\${FAKE_ONLY_URL:-}" ] || [ "$url" = "\${FAKE_ONLY_URL}/health" ] || exit 22; say '{"vllm":"ok"}' ;;
+  http://127.0.0.1:*/health) [ "\${FAKE_LOCAL:-ok}" = ok ] || exit 7; say '{"embedder":"ok","haiku":"ok"}' ;;
+  https://*.trycloudflare.com/health) [ "\${FAKE_NEW_HEALTH:-ok}" = ok ] || exit 22; [ -z "\${FAKE_ONLY_URL:-}" ] || [ "$url" = "\${FAKE_ONLY_URL}/health" ] || exit 22; say '{"embedder":"ok"}' ;;
   *) echo "fake curl: unexpected URL" >&2; exit 99 ;;
 esac
 exit 0

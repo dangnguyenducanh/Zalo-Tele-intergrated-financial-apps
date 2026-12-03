@@ -185,7 +185,7 @@ async function draftBill(user, link, bill) {
 
 // Runs the loop once. → { users, sent, pending, stored, skipped, failed } (counts only: never a name, text or figure). Each message a user is due counts on
 // its own, and one that fails does not stop the others of that user.
-// One sequential loop, as the agent service answers one turn at a time on one GPU. ponytail: it must finish inside the function's 300 s
+// One sequential loop, as the agent service answers one turn at a time. ponytail: it must finish inside the function's 300 s
 // (vercel.json maxDuration) and a turn may take up to 25 s, so a night with a slow agent covers about a dozen users and the rest wait for tomorrow
 // (a user skipped by a timeout has no row, so the admin button catches them up); a queue or one call per user is the way out when users grow.
 export async function runDaily(now = new Date()) {

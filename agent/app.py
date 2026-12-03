@@ -4,7 +4,7 @@
 # POST /v1/turn (T45) runs the question engine of graph.py behind the queue of turn_queue.py; POST /v1/receipt (T71) runs receipt_graph.py behind the same
 # queue; POST /v1/categorize (T74) runs categorize_graph behind it too. All of them inherit the bearer check, the error shape and the log line.
 # Every one of the three leaves one `turnTraces` row when it ends, whatever the answer was (trace.py, docs/02 §2.13.1): a failed insert is logged by class and never changes the answer.
-# The local model (T63): VLLM_BASE_URL makes a ChatModel (llm.py); /health says whether vLLM is up, and nothing here needs it to be.
+# The model (docs/02 §2.15): ANTHROPIC_API_KEY makes the one HaikuModel (llm.py); /health says whether there is a key, and nothing here needs one: with none the rules answer.
 # When the service starts (the lifespan below) sync.py copies the skills and tools to MongoDB and embeds the new ones, and versions.py writes the version-0 rows of every prompt, skill and tool
 # and loads the active saved versions; a background task looks again every 60 s (docs/02 §2.13.4). POST /v1/config and /v1/config/activate are how an admin's draft is checked, saved and
 # made active (Express never writes those rows).
@@ -12,7 +12,6 @@ import hashlib
 import http
 import logging
 import re
-import sys
 import threading
 import time
 import uuid
@@ -35,7 +34,7 @@ from .categorize_graph import Unavailable, build_categorize_graph, new_categoriz
 from .config import Settings
 from .embedder import load_embedder
 from .graph import Deps, Duplicate, build_graph, new_state
-from .llm import ChatModel, HaikuModel, Models
+from .llm import HaikuModel, HaikuTurn
 from .receipt_graph import RateLimited, ReaderUnavailable, build_receipt_graph, new_receipt_state
 from .schemas import CategorizeRequest, ReceiptRequest, TurnRequest
 from .skills import load_skills
@@ -110,17 +109,8 @@ class RequireSecret:
         await self.app(scope, receive, send)
 
 
-def gpu_free_mb():
-    # torch is loaded only by the real embedder on the GPU host: look, never import it just for this. None = unknown.
-    torch = sys.modules.get('torch')
-    try:
-        return torch.cuda.mem_get_info()[0] // 2**20 if torch and torch.cuda.is_available() else None
-    except Exception:
-        return None
-
-
-def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skills=None, queue=None, config_clock=None, anthropic_http_client=None):
-    """The service. The keyword arguments are for tests: a fixed clock, a fake chat model, other skills, a smaller queue, the clock of the 60 s config reload, an `httpx2` client whose transport
+def create_app(settings=None, embedder=None, *, now=None, skills=None, queue=None, config_clock=None, anthropic_http_client=None):
+    """The service. The keyword arguments are for tests: a fixed clock, other skills, a smaller queue, the clock of the 60 s config reload, an `httpx2` client whose transport
     stands in for api.anthropic.com (the real Haiku client runs against it)."""
     settings = settings or Settings.from_env()  # raises ConfigError: the service refuses to start
     embedder = embedder or load_embedder(settings)  # the real one loads bge-m3 here, so it is loaded when we answer
@@ -129,13 +119,11 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
     logging.getLogger('pymongo').setLevel(logging.WARNING)
     registry = default_registry()
     skills = skills if skills is not None else load_skills(registry)  # a skill file that is wrong stops the start
-    if chat_model is None and settings.vllm_base_url:  # nothing is asked of vLLM here: it may be stopped, and the service starts and answers by rules all the same
-        chat_model = ChatModel(settings.vllm_base_url, settings.llm_model)
     mongo = MongoClient(settings.mongodb_uri_agent, tz_aware=True)  # aware datetimes: no host time zone can move a day
     deps = Deps(db=mongo.get_default_database(), skills=skills, registry=registry, now=now or (lambda: datetime.now(timezone.utc)),
-                embedder=embedder, chat_model=chat_model)
-    if settings.anthropic_api_key:  # no key: no client is even built, so nothing can reach Anthropic (docs/02 §2.14.2)
-        deps.usage = Usage(deps.db, settings.haiku_monthly_usd, deps.now, settings.haiku_model)
+                embedder=embedder)
+    if settings.anthropic_api_key:  # no key: no client is even built, so nothing can reach Anthropic, and the rules answer (docs/02 §2.15)
+        deps.usage = Usage(deps.db, deps.now, settings.haiku_model)
         deps.haiku = HaikuModel(settings.anthropic_api_key, settings.haiku_model, deps.usage, http_client=anthropic_http_client)
     graph = build_graph(deps)
     receipt_graph = build_receipt_graph(deps)
@@ -221,8 +209,7 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
         started = time.monotonic()
         turn_id = request.state.request_id
         trace = Trace('turn', turn_id, request_id=body.requestId, user_id=ObjectId(body.userId), request=body.model_dump(mode='json'), trigger=body.trigger, channel=body.channel,
-                      thread_key=body.threadKey, language=body.language, action_id=ObjectId(body.actionId) if body.actionId else None, now=deps.now(), versions=config.version,
-                      assistant_model=body.assistantModel)
+                      thread_key=body.threadKey, language=body.language, action_id=ObjectId(body.actionId) if body.actionId else None, now=deps.now(), versions=config.version)
         try:
             with queue.slot():
                 state = graph.invoke(new_state(body, turn_id, deps, started, trace))
@@ -244,17 +231,17 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
 
     @app.post('/v1/receipt')
     def receipt(body: ReceiptRequest, request: Request):
-        # Decision D29: the gate of a receipt is Express's global one (`allowLlm`) and a model to ask; the user's own switch and the question caps do not apply.
+        # The gate of a receipt is Express's global one (`allowLlm`) and a key to ask Haiku with; the user's own switch and the question caps do not apply (docs/02 §2.15.2).
         # A closed gate is a 503 with no model call and no row, whatever else is wrong with the user (no receiptReads row: the trace is the only thing it leaves).
         turn_id = request.state.request_id
         sent = body.model_dump(mode='json') | {'image': image_note(base64_size(body.image), body.mime)}  # the photo is never stored: its placeholder is
-        trace = Trace('receipt', turn_id, request_id=body.requestId, user_id=ObjectId(body.userId), request=sent, now=deps.now(), versions=config.version, assistant_model=body.assistantModel)
-        models = Models(deps.chat_model, deps.haiku).turn(body.assistantModel, trace)
-        if not body.allowLlm or not models.names():  # no model of the user's order to read the photo (Qwen is not configured, and Haiku is not the user's choice or not available)
+        trace = Trace('receipt', turn_id, request_id=body.requestId, user_id=ObjectId(body.userId), request=sent, now=deps.now(), versions=config.version)
+        haiku = HaikuTurn(deps.haiku, trace)
+        if not body.allowLlm or not haiku.open():  # no key to read the photo with
             return refuse(trace, 503, 'AGENT_UNAVAILABLE', 'Receipt reading is not available', 'ModelOff')
         try:
-            with queue.slot():  # the turns' queue: vLLM has 8 sequences for both
-                state = receipt_graph.invoke(new_receipt_state(body, turn_id, time.monotonic(), trace, models))
+            with queue.slot():  # the turns' queue
+                state = receipt_graph.invoke(new_receipt_state(body, turn_id, time.monotonic(), trace, haiku))
         except Busy:
             return refuse(trace, 503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment', 'Busy')
         except RateLimited:
@@ -269,13 +256,12 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
 
     @app.post('/v1/categorize')
     def categorize(body: CategorizeRequest, request: Request):
-        # A suggestion is neither a question nor a receipt: no cap, and its row is `trigger: event`, so it never uses up the question cap. It waits in the same queue as the turns (vLLM has 8 sequences for all).
+        # A suggestion is neither a question nor a receipt: no cap, and its row is `trigger: event`, so it never uses up the question cap. It waits in the same queue as the turns.
         turn_id = request.state.request_id
-        trace = Trace('categorize', turn_id, request_id=body.requestId, user_id=ObjectId(body.userId), request=body.model_dump(mode='json'), now=deps.now(), versions=config.version,
-                      assistant_model=body.assistantModel)
+        trace = Trace('categorize', turn_id, request_id=body.requestId, user_id=ObjectId(body.userId), request=body.model_dump(mode='json'), now=deps.now(), versions=config.version)
         try:
             with queue.slot():
-                state = categorize_graph.invoke(new_categorize_state(body, time.monotonic(), turn_id, trace, Models(deps.chat_model, deps.haiku).turn(body.assistantModel, trace)))
+                state = categorize_graph.invoke(new_categorize_state(body, time.monotonic(), turn_id, trace, HaikuTurn(deps.haiku, trace)))
         except Busy:
             return refuse(trace, 503, 'AGENT_BUSY', 'The assistant is busy, try again in a moment', 'Busy')
         except Unavailable:
@@ -307,14 +293,8 @@ def create_app(settings=None, embedder=None, *, now=None, chat_model=None, skill
 
     @app.get('/health')
     def health():
-        # "ok" when vLLM answers and serves our model (ChatModel.healthy, asked at most every few seconds); no model configured, or any failure, is "down".
-        # No user data and no secret here, ever.
-        try:
-            vllm = 'ok' if deps.chat_model is not None and deps.chat_model.healthy() else 'down'
-        except Exception:
-            vllm = 'down'
-        # `haiku` (docs/02 §2.14.4): not_configured without a key, off when this month's spend has reached the limit (or cannot be read), else ok. It makes no call to Anthropic and does not test the key.
-        haiku = 'not_configured' if deps.haiku is None else 'ok' if deps.haiku.available() else 'off'
-        return {'vllm': vllm, 'embedder': 'ok', 'model': settings.llm_model, 'gpuFreeMb': gpu_free_mb(), 'haiku': haiku}
+        # `haiku` (docs/02 §2.15.2): `ok` with a key, `not_configured` without one. It makes no call to Anthropic and does not test the key. `embedder` is `ok` once the service has started (it loads
+        # bge-m3, on the GPU when there is one, before it serves). No user data and no secret here, ever.
+        return {'embedder': 'ok', 'model': settings.haiku_model, 'haiku': 'not_configured' if deps.haiku is None else 'ok'}
 
     return app

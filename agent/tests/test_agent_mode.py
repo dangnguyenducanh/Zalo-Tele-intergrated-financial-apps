@@ -1,7 +1,7 @@
 # T66: agent mode (docs/02 §2.11.3 `hoi_tu_do`, §2.11.4 "The guard" and "Privacy rule"; docs/04 §4.11 "The model layer", "The guard"; docs/07 §7.9.2 *guard* and *to model*,
 # §7.9.3 *agent path*, *guard fallback* and *two users*). A question no pipeline skill fits goes to `hoi_tu_do` when the model gate is open: the model picks read tools
 # (at most 4 rounds) and, when it says it is done, words what they found with [[factId]] placeholders that our code fills; the guard refuses anything it wrote that is
-# not a placeholder-made fact. The real ChatModel runs against fake_vllm.FakeVllm (no GPU, no socket), a real mongod with auth holds the rows, and the embedder is the fake one.
+# not a placeholder-made fact. The real HaikuModel runs against fake_anthropic.FakeAnthropic (no GPU, no socket), a real mongod with auth holds the rows, and the embedder is the fake one.
 import json
 import logging
 import re
@@ -17,7 +17,7 @@ from agent.embedder import FakeEmbedder
 from agent.model_input import fact
 from agent.skills import load_skills
 from agent.tools import default_registry
-from fake_vllm import MODEL, FakeVllm
+from fake_anthropic import MODEL, FakeAnthropic
 from turn_helpers import ask, make_user, seed_stats, seed_wallets, turn_row, vi_money
 
 REGISTRY = default_registry()
@@ -66,13 +66,13 @@ DONE = step('answer', 'unspecified')
 
 @pytest.fixture
 def desk(turn_app, world, auth):
-    """A user with the fixture's November and two wallets, an app whose model is the fake vLLM and whose embedder puts FREE next to get_period_summary."""
+    """A user with the fixture's November and two wallets, an app whose model is the fake Anthropic and whose embedder puts FREE next to get_period_summary."""
     user = make_user(world)
     seed_stats(world, user)
     wallets = seed_wallets(world, user)
-    vllm = FakeVllm()
-    desk = SimpleNamespace(user=user, wallets=wallets, vllm=vllm, auth=auth, world=world, make=turn_app)
-    desk.start = lambda embedder=None, **overrides: setattr(desk, 'client', TestClient(turn_app(chat_model=vllm.chat_model(), embedder=embedder or Near(FREE, 'get_period_summary'), **overrides))) or desk
+    claude = FakeAnthropic()
+    desk = SimpleNamespace(user=user, wallets=wallets, claude=claude, auth=auth, world=world, make=turn_app)
+    desk.start = lambda embedder=None, **overrides: setattr(desk, 'client', TestClient(turn_app(model=claude, embedder=embedder or Near(FREE, 'get_period_summary'), **overrides))) or desk
     return desk.start()
 
 
@@ -82,7 +82,7 @@ def say(desk, text=FREE, user=None, **fields):
 
 
 def tasks(desk):
-    return [body['response_format']['json_schema']['name'] for body in desk.vllm.requests]
+    return [body['response_format']['json_schema']['name'] for body in desk.claude.requests]
 
 
 def ids_of(agent_db, user, collection):
@@ -101,8 +101,8 @@ def schema_of(body):
 
 def worded(desk, text, **fields):
     """One free question answered by get_period_summary and then by `text` as the model's wording."""
-    desk.vllm.script['step'] = [step('get_period_summary'), DONE]
-    desk.vllm.script['word'] = {'text': text}
+    desk.claude.script['step'] = [step('get_period_summary'), DONE]
+    desk.claude.script['word'] = {'text': text}
     return say(desk, **fields)
 
 
@@ -194,15 +194,15 @@ def test_the_words_of_the_spec_are_in_the_lists():
 
 def test_a_question_no_skill_fits_gets_the_closest_tools_and_the_code_fills_every_figure(desk, agent_db):
     """TC-F14-232 With the gate open a question with no skill goes to hoi_tu_do: the model is offered the 6 tools closest to the question by embedding and picks one in guided JSON whose enums are this user's ids and the allowed periods, the code builds the arguments, the second round says it is done, the wording (temperature 0.7, top_p 0.8) holds [[f1]] and [[f2]] and the answer is label: display from the tool's facts"""
-    desk.vllm.script['step'] = [step('get_period_summary'), DONE]
-    desk.vllm.script['word'] = {'text': 'Đây là tình hình thu chi của bạn: [[f1]] và [[f2]].'}
+    desk.claude.script['step'] = [step('get_period_summary'), DONE]
+    desk.claude.script['word'] = {'text': 'Đây là tình hình thu chi của bạn: [[f1]] và [[f2]].'}
     body = say(desk, requestId='free')
     assert tasks(desk) == ['step', 'step', 'word'] and body['route'] == 'agent' and 'card' not in body
     assert body['steps'] == [*FIND, 'decide', 'act', 'decide', *TAIL]
     assert body['text'] == f'Đây là tình hình thu chi của bạn: Chi: {SUMMARY[0][1]} và Thu: {SUMMARY[1][1]}.\n{SOURCES} 11/2026'
     assert body['facts'] == [{'id': f'f{n}', 'label': label, 'display': display} for n, (label, display) in enumerate(SUMMARY, 1)]
     assert body['sources'] == ['Giao dịch, ví và ngân sách đã xác nhận 11/2026'] and 2 <= len(body['followups']) <= 3
-    offered, first, second = closest('get_period_summary'), desk.vllm.requests[0], desk.vllm.requests[1]
+    offered, first, second = closest('get_period_summary'), desk.claude.requests[0], desk.claude.requests[1]
     assert offered[0] == 'get_period_summary' and len(offered) == 6
     system, user = payload(first)
     schema = schema_of(first)
@@ -210,13 +210,13 @@ def test_a_question_no_skill_fits_gets_the_closest_tools_and_the_code_fills_ever
     assert set(schema['properties']['categoryIds']['items']['enum']) == set(ids_of(agent_db, desk.user, 'categories').values())
     assert set(schema['properties']['walletIds']['items']['enum']) == set(ids_of(agent_db, desk.user, 'wallets').values())
     assert schema['properties']['period']['enum'] == PERIODS and set(schema['required']) == {'tool', 'categoryIds', 'walletIds', 'period', 'type', 'measure', 'groupBy'}
-    assert (first['temperature'], first['max_tokens'], first['chat_template_kwargs']) == (0.2, 512, {'enable_thinking': False}) and 'top_p' not in first
+    assert first['max_tokens'] == 512 and not {'temperature', 'top_p'} & set(first)  # Haiku 5.5 takes no sampling options
     assert set(user) == {'question', 'tools', 'categories', 'wallets'} and user['question'] == FREE and system.startswith('You are')
     assert user['tools'] == [{'name': name, 'description': REGISTRY.tools[name].description} for name in offered]
     seen = [fact(f['id'], f['label'], f['display']) for f in body['facts']]  # what the serializer shows of them: the 8-digit 17.000.000 ₫ is a long number, so •••
     assert seen[1]['display'] == '••• ₫' and payload(second)[1]['facts'] == seen and schema_of(second)['properties']['tool']['enum'] == [*offered, 'answer']  # the facts so far go back to the model
-    wording = desk.vllm.requests[2]
-    assert (wording['temperature'], wording['top_p'], wording['max_tokens'], wording['chat_template_kwargs']) == (0.7, 0.8, 512, {'enable_thinking': False})
+    wording = desk.claude.requests[2]
+    assert wording['max_tokens'] == 512 and not {'temperature', 'top_p'} & set(wording)
     assert schema_of(wording)['properties']['text']['type'] == 'string' and schema_of(wording)['required'] == ['text'] and payload(wording)[1] == {'question': FREE, 'replyLanguage': 'vi', 'facts': seen}
     row = turn_row(agent_db, desk.user, 'free')
     assert (row['skill'], row['retrieval'], row['route'], row['guard'], row['model'], row['answer']) == ('hoi_tu_do', 'none', 'agent', 'pass', MODEL, body['text'])
@@ -228,8 +228,8 @@ def test_the_words_of_the_question_win_and_the_models_ids_are_added_to_the_linke
     """TC-F14-232 A period the question names beats the model's; a category the words linked stays and the model's ids are added once each; the typed query gets a period that ends today, its measure and grouping, and the same ids"""
     ids, question = ids_of(agent_db, desk.user, 'categories'), 'ngày nào tôi mua sắm nhiều nhất tuần trước'
     desk.start(Near(question, 'query_transactions'))
-    desk.vllm.script['step'] = [step('query_transactions', 'last_month', categoryIds=[ids['Ăn uống'], ids['Ăn uống'], ids['Mua sắm']], measure='sum', groupBy='weekday'), DONE]
-    desk.vllm.script['word'] = {'text': 'Các ngày bạn chi: [[f1]]'}
+    desk.claude.script['step'] = [step('query_transactions', 'last_month', categoryIds=[ids['Ăn uống'], ids['Ăn uống'], ids['Mua sắm']], measure='sum', groupBy='weekday'), DONE]
+    desk.claude.script['word'] = {'text': 'Các ngày bạn chi: [[f1]]'}
     named = say(desk, question, requestId='named')
     call = turn_row(agent_db, desk.user, 'named')['toolCalls'][0]
     assert call['tool'] == 'query_transactions' and call['ok'], call
@@ -237,15 +237,15 @@ def test_the_words_of_the_question_win_and_the_models_ids_are_added_to_the_linke
     assert call['args']['filters']['categoryIds'] == [ids['Mua sắm'], ids['Ăn uống']] and (call['args']['measure'], call['args']['groupBy'], call['args']['kind']) == ('sum', 'weekday', 'aggregate')
     assert named['route'] == 'agent' and named['facts']
     desk.start(Near(FREE, 'query_transactions'))
-    desk.vllm.script['step'] = [step('query_transactions', 'this_month', measure='avg_per_day', type='both'), DONE]
-    desk.vllm.script['word'] = {'text': 'Mỗi ngày: [[f1]]'}
+    desk.claude.script['step'] = [step('query_transactions', 'this_month', measure='avg_per_day', type='both'), DONE]
+    desk.claude.script['word'] = {'text': 'Mỗi ngày: [[f1]]'}
     say(desk, requestId='open')
     call = turn_row(agent_db, desk.user, 'open')['toolCalls'][0]
     assert call['ok'] and call['args']['period'] == {'from': '2026-11-01', 'to': '2026-11-25'}  # a month still running ends today (Wed 25/11/2026): the typed query refuses a future day
     assert (call['args']['measure'], call['args']['type'], call['args']['groupBy']) == ('avg_per_day', 'both', 'none')
     desk.start(Near(FREE, 'get_category_totals'))
-    desk.vllm.script['step'] = [step('get_category_totals', 'last_week', categoryIds=[ids['Ăn uống']]), DONE]
-    desk.vllm.script['word'] = {'text': 'Theo danh mục: [[f1]]'}
+    desk.claude.script['step'] = [step('get_category_totals', 'last_week', categoryIds=[ids['Ăn uống']]), DONE]
+    desk.claude.script['word'] = {'text': 'Theo danh mục: [[f1]]'}
     say(desk, requestId='totals')
     totals = turn_row(agent_db, desk.user, 'totals')
     assert totals['toolCalls'][0]['args'] == {'start': '2026-11-16', 'end': '2026-11-22', 'type': 'expense', 'categoryIds': [ids['Ăn uống']], 'top': 5}
@@ -254,9 +254,9 @@ def test_the_words_of_the_question_win_and_the_models_ids_are_added_to_the_linke
 
 def test_agent_mode_runs_at_most_four_rounds_then_answers_from_the_facts_it_has(desk, agent_db):
     """TC-F14-233 A fake model that asks for 5 tool rounds gets 4 decide-act rounds and no fifth call; the answer is the template from the facts gathered (no wording is asked for), route fallback and guard fail on the row"""
-    desk.vllm.script['step'] = [step('get_period_summary', period) for period in ('this_month', 'last_month', 'this_week', 'last_week', 'today')]
+    desk.claude.script['step'] = [step('get_period_summary', period) for period in ('this_month', 'last_month', 'this_week', 'last_week', 'today')]
     body = say(desk, requestId='five')
-    assert tasks(desk) == ['step'] * 4 and len(desk.vllm.script['step']) == 1  # the fifth reply was never asked for, and no wording
+    assert tasks(desk) == ['step'] * 4 and len(desk.claude.script['step']) == 1  # the fifth reply was never asked for, and no wording
     assert body['steps'] == [*FIND, *['decide', 'act'] * 4, *TAIL]
     row = turn_row(agent_db, desk.user, 'five')
     assert [(call['tool'], call['ok']) for call in row['toolCalls']] == [('get_period_summary', True)] * 4
@@ -268,8 +268,8 @@ def test_agent_mode_runs_at_most_four_rounds_then_answers_from_the_facts_it_has(
 
 def test_a_model_that_asks_for_the_same_tool_twice_is_taken_to_be_done(desk, agent_db):
     """TC-F14-233 The same tool with the same arguments a second time runs nothing: the facts are there already, so the round counts as done and the wording is asked for"""
-    desk.vllm.script['step'] = [step('get_period_summary'), step('get_period_summary')]
-    desk.vllm.script['word'] = {'text': 'Thu chi của bạn: [[f1]] và [[f2]].'}
+    desk.claude.script['step'] = [step('get_period_summary'), step('get_period_summary')]
+    desk.claude.script['word'] = {'text': 'Thu chi của bạn: [[f1]] và [[f2]].'}
     body = say(desk, requestId='twice')
     assert tasks(desk) == ['step', 'step', 'word'] and body['steps'] == [*FIND, 'decide', 'act', 'decide', *TAIL] and body['route'] == 'agent' and len(body['facts']) == 3
     assert len(turn_row(agent_db, desk.user, 'twice')['toolCalls']) == 1
@@ -311,7 +311,7 @@ def test_a_wording_the_guard_refuses_is_never_sent_and_the_template_answers_from
 @pytest.mark.parametrize('fail', ['timeout', 'status', 'not_json', 'wrong_shape', 'cut'])
 def test_a_wording_that_fails_leaves_the_template_answer(desk, agent_db, fail):
     """TC-F14-235 A timeout, a 503, text that is not JSON, JSON of another shape or a reply cut at the token limit when the model words the answer: the template answer from this turn's facts, route fallback, guard fail"""
-    desk.vllm.fail, desk.vllm.fail_on = fail, {'word'}
+    desk.claude.fail, desk.claude.fail_on = fail, {'word'}
     body = worded(desk, 'Thu chi: [[f1]]', requestId='word-fails')
     row = turn_row(agent_db, desk.user, 'word-fails')
     assert body['route'] == 'fallback' and (row['route'], row['guard']) == ('fallback', 'fail') and body['text'].startswith(TEMPLATE) and len(body['facts']) == 3
@@ -321,8 +321,8 @@ def test_a_wording_that_fails_leaves_the_template_answer(desk, agent_db, fail):
 @pytest.mark.parametrize('fail', ['timeout', 'status', 'not_json', 'wrong_shape', 'cut'])
 def test_a_model_that_fails_when_it_picks_a_tool_leaves_the_help_text(desk, agent_db, fail):
     """TC-F14-235 The same failures when the model picks a tool: no tool runs, the help text answers (its example questions and the plain commands), route fallback and guard fail on the row"""
-    desk.vllm.fail, desk.vllm.fail_on = fail, {'step'}
-    desk.vllm.script['step'] = [step('get_period_summary')]
+    desk.claude.fail, desk.claude.fail_on = fail, {'step'}
+    desk.claude.script['step'] = [step('get_period_summary')]
     body = say(desk, requestId='step-fails')
     row = turn_row(agent_db, desk.user, 'step-fails')
     assert body['route'] == 'fallback' and (row['route'], row['guard'], row['skill'], row['retrieval'], row['model']) == ('fallback', 'fail', 'hoi_tu_do', 'none', None)
@@ -332,7 +332,7 @@ def test_a_model_that_fails_when_it_picks_a_tool_leaves_the_help_text(desk, agen
 
 def test_a_second_round_the_model_gets_wrong_keeps_the_figures_of_the_first(desk, agent_db):
     """TC-F14-235 A reply outside the enums in the second round stops the loop: the template answer from the first round's facts, route fallback, guard fail, and no wording is asked for"""
-    desk.vllm.script['step'] = [step('get_period_summary'), {'tool': 'no_such_tool'}]
+    desk.claude.script['step'] = [step('get_period_summary'), {'tool': 'no_such_tool'}]
     body = say(desk, requestId='second-bad')
     row = turn_row(agent_db, desk.user, 'second-bad')
     assert tasks(desk) == ['step', 'step'] and body['route'] == 'fallback' and (row['route'], row['guard']) == ('fallback', 'fail')
@@ -349,14 +349,14 @@ def test_a_failed_tool_is_a_step_and_the_figures_of_the_other_calls_are_used(des
     monkeypatch.setattr(get_period_summary, 'summarize', broken)
     ids = ids_of(agent_db, desk.user, 'categories')
     desk.start(Near(FREE, 'get_category_totals'))
-    desk.vllm.script['step'] = [step('get_period_summary'), step('get_category_totals', categoryIds=[ids['Ăn uống']]), DONE]
-    desk.vllm.script['word'] = {'text': 'Theo danh mục: [[f1]]'}
+    desk.claude.script['step'] = [step('get_period_summary'), step('get_category_totals', categoryIds=[ids['Ăn uống']]), DONE]
+    desk.claude.script['word'] = {'text': 'Theo danh mục: [[f1]]'}
     body = say(desk, requestId='mixed')
     row = turn_row(agent_db, desk.user, 'mixed')
     assert [(c['tool'], c['ok'], c.get('error')) for c in row['toolCalls']] == [('get_period_summary', False, 'RuntimeError'), ('get_category_totals', True, None)]
     assert body['route'] == 'agent' and [(f['id'], f['label'], f['display']) for f in body['facts']] == [('f1', 'Ăn uống', vi_money(215_000))] and 'Ăn uống: ' in body['text']
     desk.start(Near(FREE, 'get_period_summary'))
-    desk.vllm.script['step'] = [step('get_period_summary'), DONE]
+    desk.claude.script['step'] = [step('get_period_summary'), DONE]
     nothing = say(desk, requestId='nothing')
     assert nothing['facts'] == [] and nothing['text'] == 'Mình chưa lấy được số liệu lúc này, bạn thử lại sau nhé.' and nothing['route'] == 'fallback'
     assert tasks(desk) == ['step', 'step', 'step', 'word', 'step', 'step']  # the first turn: two tools and the model's stop, then its wording; the second: nothing was found, so nothing to word
@@ -381,26 +381,26 @@ def test_a_second_user_with_the_same_names_never_shows_or_changes_the_first_user
                ('a tool of the skill that was not offered', step(left_out)), ('a tool that does not exist', step('propose_action')), ('a write tool', step('delete_transaction')),
                ('another period', step('get_period_summary', 'next_year')), ('a missing field', {key: value for key, value in step('get_period_summary').items() if key != 'period'})]
     for number, (name, reply) in enumerate(attacks):
-        desk.vllm.script['step'] = [reply]
+        desk.claude.script['step'] = [reply]
         body = say(desk, requestId=f'attack-{number}')
         row = turn_row(agent_db, desk.user, f'attack-{number}')
         assert body['route'] == 'fallback' and row['toolCalls'] == [] and body['facts'] == [] and 'Mình trả lời được' in body['text'], name
         assert foreign_category not in json.dumps(row, default=str) and str(other) not in json.dumps(row, default=str), name
     assert tasks(desk) == ['step'] * len(attacks)  # no wording was ever asked for
-    desk.vllm.requests.clear()
-    desk.vllm.script['step'] = [step('get_period_summary'), DONE]
-    desk.vllm.script['word'] = {'text': 'Thu chi: [[f1]].'}
+    desk.claude.requests.clear()
+    desk.claude.script['step'] = [step('get_period_summary'), DONE]
+    desk.claude.script['word'] = {'text': 'Thu chi: [[f1]].'}
     answer = say(desk, user=other, requestId='theirs')
     assert answer['route'] == 'agent' and answer['facts'][0]['display'] == vi_money(3_300_000) and vi_money(1_100_000) not in answer['text']
-    wire = json.dumps(desk.vllm.requests)
+    wire = json.dumps(desk.claude.requests)
     assert not any(one in wire for one in mine)
-    for body in desk.vllm.requests[:2]:
+    for body in desk.claude.requests[:2]:
         assert set(schema_of(body)['properties']['categoryIds']['items']['enum']) | set(schema_of(body)['properties']['walletIds']['items']['enum']) <= theirs
-    desk.vllm.script['step'] = [step('get_period_summary'), DONE]
-    desk.vllm.script['word'] = {'text': 'Thu chi: [[f1]].'}
+    desk.claude.script['step'] = [step('get_period_summary'), DONE]
+    desk.claude.script['word'] = {'text': 'Thu chi: [[f1]].'}
     mine_again = say(desk, requestId='mine-again')
     assert mine_again['facts'][0]['display'] == vi_money(1_100_000) and vi_money(3_300_000) not in json.dumps(mine_again)
-    assert str(other) not in json.dumps(desk.vllm.requests[3:]) and not any(one in json.dumps(desk.vllm.requests[3:]) for one in theirs)
+    assert str(other) not in json.dumps(desk.claude.requests[3:]) and not any(one in json.dumps(desk.claude.requests[3:]) for one in theirs)
 
 
 # ---- what the model is shown, and what the logs hold ----
@@ -417,16 +417,16 @@ def test_the_model_is_shown_facts_only_cut_masked_and_without_any_identity(desk,
     assert body == {'question': f'gọi {MASK} {MASK}', 'tools': [{'name': 'get_budgets', 'description': 'The budgets of a month.'}], 'facts': [{'id': 'f1', 'label': 'x' * 60, 'display': MASK}]}
     question = f'{FREE} 0987654321 an.private@example.com'
     desk.start(Near(question, 'get_category_totals'))
-    desk.vllm.script['step'] = [step('get_category_totals', categoryIds=[ids[long_name]]), DONE]
-    desk.vllm.script['word'] = {'text': 'Theo danh mục: [[f1]]'}
+    desk.claude.script['step'] = [step('get_category_totals', categoryIds=[ids[long_name]]), DONE]
+    desk.claude.script['word'] = {'text': 'Theo danh mục: [[f1]]'}
     answer = say(desk, question, requestId='req-secret-1', threadKey='thread-secret-9')
     assert tasks(desk) == ['step', 'step', 'word'] and answer['route'] == 'agent'
-    prompts = '\n'.join(message['content'] for request in desk.vllm.requests for message in request['messages'])
-    shown = [f['label'] for f in payload(desk.vllm.requests[2])[1]['facts']]
+    prompts = '\n'.join(message['content'] for request in desk.claude.requests for message in request['messages'])
+    shown = [f['label'] for f in payload(desk.claude.requests[2])[1]['facts']]
     assert len(shown[0]) <= 60 and MASK in shown[0] and '0987654321' not in prompts and shown[0].startswith('Quà cho đồng nghiệp gọi')
     for secret in (str(desk.user), 'An Private', 'Nguyễn Văn Riêng Tư', 'an.private', 'example.com', '0912345678', 'thread-secret-9', 'req-secret', 'finance_agent_test', 'passwordHash', 'privatehash'):
         assert secret not in prompts, secret
-    for request in desk.vllm.requests:
+    for request in desk.claude.requests:
         assert set(payload(request)[1]) <= {'question', 'replyLanguage', 'tools', 'categories', 'wallets', 'facts'}
 
 
@@ -435,13 +435,13 @@ def test_the_logs_of_an_agent_turn_hold_ids_nodes_and_error_words_only(desk, age
     with caplog.at_level(logging.INFO, logger='uvicorn.error'):
         worded(desk, 'Thu chi: [[f1]] và [[f2]].', requestId='good-turn')
         worded(desk, 'Bạn chi hai triệu [[f1]]', requestId='guard-turn')
-        desk.vllm.fail, desk.vllm.fail_on = 'timeout', {'step'}
-        desk.vllm.script['step'] = [step('get_period_summary')]
+        desk.claude.fail, desk.claude.fail_on = 'timeout', {'step'}
+        desk.claude.script['step'] = [step('get_period_summary')]
         say(desk, requestId='model-turn')
-        desk.vllm.fail = None
+        desk.claude.fail = None
         desk.start(Near(FREE, 'get_category_totals'))
-        desk.vllm.script['step'] = [step('get_category_totals', categoryIds=[ids_of(agent_db, desk.user, 'categories')['Ăn uống']]), DONE]
-        desk.vllm.script['word'] = {'text': 'Theo danh mục: [[f1]]'}
+        desk.claude.script['step'] = [step('get_category_totals', categoryIds=[ids_of(agent_db, desk.user, 'categories')['Ăn uống']]), DONE]
+        desk.claude.script['word'] = {'text': 'Theo danh mục: [[f1]]'}
         say(desk, requestId='tool-turn')
     lines = [record.getMessage() for record in caplog.records]
     assert any('node=guard_output' in line and 'guard=fail' in line and 'reason=number_word' in line for line in lines)
@@ -457,39 +457,36 @@ def test_the_logs_of_an_agent_turn_hold_ids_nodes_and_error_words_only(desk, age
 # ---- the gate, the skill file and the sync ----
 
 def test_only_an_open_gate_sends_a_question_no_skill_fits_to_the_model(desk, agent_db, monkeypatch):
-    """TC-F14-238 With allowLlm false, the user's switch off, vLLM down or not serving the model, a second of the turn left, the daily cap, or the skill disabled, a question no skill fits gets the help text of Stage R (route rules) and not one chat completion; a pipeline question, a command that names hoi_tu_do and a scheduled turn never go to agent mode; open, the model is asked"""
+    """TC-F14-238 With allowLlm false, the user's switch off, Anthropic not answering, a second of the turn left, the daily cap, or the skill disabled, a question no skill fits gets the help text of Stage R (route rules) and not one chat completion; a pipeline question, a command that names hoi_tu_do and a scheduled turn never go to agent mode; open, the model is asked"""
     def closed(request_id, text=FREE, **fields):
         body = say(desk, text, requestId=request_id, **fields)
         row = turn_row(agent_db, desk.user, request_id)
-        assert desk.vllm.requests == [] and (row['route'], row['model'], row['skill']) == ('rules', None, None), request_id
+        assert desk.claude.requests == [] and (row['route'], row['model'], row['skill']) == ('rules', None, None), request_id
         assert body['steps'] == [*FIND, *TAIL] and 'Mình trả lời được' in body['text'] and body['facts'] == []
         return body
 
     closed('allow', allowLlm=False)
-    assert desk.vllm.checks == 0  # Express closed it: not even a health check
     desk.world['users'].update_one({'_id': desk.user}, {'$set': {'assistantOn': False}})
     closed('switch')
     desk.world['users'].update_one({'_id': desk.user}, {'$set': {'assistantOn': True}})
-    desk.vllm.up = False
-    closed('down')
-    desk.vllm.up, desk.vllm.listed = True, ['another-model']
-    closed('wrong-model')
-    desk.vllm.listed = [MODEL]
+    desk.client = TestClient(desk.make(model=None))  # no key: no client at all, the same help text
+    closed('no-key')
+    desk.start()
     monkeypatch.setitem(graph.BUDGET_SECONDS, 'web', 1)
     closed('late')
     monkeypatch.setitem(graph.BUDGET_SECONDS, 'web', 40)
-    off = desk.make(chat_model=desk.vllm.chat_model(), skills={**SKILLS, **{code: replace(SKILLS[code], enabled=False) for code in ('hoi_tu_do', 'tro_chuyen')}})  # T90: tro_chuyen answers a `none` too, so "no agent skill on" means both are off
+    off = desk.make(model=desk.claude, skills={**SKILLS, **{code: replace(SKILLS[code], enabled=False) for code in ('hoi_tu_do', 'tro_chuyen')}})  # T90: tro_chuyen answers a `none` too, so "no agent skill on" means both are off
     desk.client = TestClient(off)
     closed('disabled')
-    desk.client = TestClient(desk.make(chat_model=desk.vllm.chat_model(), skills={code: skill for code, skill in SKILLS.items() if code not in ('hoi_tu_do', 'tro_chuyen')}))
+    desk.client = TestClient(desk.make(model=desk.claude, skills={code: skill for code, skill in SKILLS.items() if code not in ('hoi_tu_do', 'tro_chuyen')}))
     closed('missing')
     desk.start()
     pipeline = say(desk, 'tháng này thu bao nhiêu', requestId='pipeline')
     command = say(desk, FREE, requestId='command', skill='hoi_tu_do')
     scheduled = ask(desk.client, desk.auth, desk.user, trigger='schedule', skill='hoi_tu_do', text=None, requestId='sched', allowLlm=True)
     assert pipeline['route'] == 'rules' and pipeline['facts'] and command['route'] == 'rules' and 'Mình trả lời được' in command['text'] and scheduled.status_code == 500
-    assert desk.vllm.requests == [] and turn_row(agent_db, desk.user, 'command')['skill'] is None
-    desk.vllm.script['step'] = [DONE]
+    assert desk.claude.requests == [] and turn_row(agent_db, desk.user, 'command')['skill'] is None
+    desk.claude.script['step'] = [DONE]
     open_gate = say(desk, requestId='open')
     assert tasks(desk) == ['step'] and open_gate['route'] == 'fallback' and open_gate['steps'] == [*FIND, 'decide', *TAIL]  # the model said done with nothing found: the help text, as the fallback
 
@@ -509,21 +506,3 @@ def test_hoi_tu_do_is_an_agent_skill_with_read_tools_and_follow_ups_and_every_to
     vectors = desk.client.app.state.deps.tool_vectors
     assert sorted(vectors) == sorted(REGISTRY.tools) and all(len(v) == 1024 for v in vectors.values())
     assert desk.client.app.state.sync() == {'skills': 0, 'tools': 0}
-
-
-def test_the_model_client_sends_the_temperature_and_top_p_it_is_given(desk):
-    """TC-F14-238 ask() keeps temperature 0.2 and no top_p by default (decide), and sends the temperature and top_p of the wording when it is given them"""
-    import time
-
-    from pydantic import BaseModel, ConfigDict
-
-    class Pick(BaseModel):
-        model_config = ConfigDict(extra='forbid')
-        word: str
-
-    model = desk.vllm.chat_model()
-    desk.vllm.script['pick'] = {'word': 'xin'}
-    model.ask('pick', Pick, 's', 'u', deadline=time.monotonic() + 25)
-    model.ask('pick', Pick, 's', 'u', deadline=time.monotonic() + 25, temperature=0.7, top_p=0.8)
-    first, second = desk.vllm.requests
-    assert (first['temperature'], 'top_p' in first) == (0.2, False) and (second['temperature'], second['top_p']) == (0.7, 0.8)

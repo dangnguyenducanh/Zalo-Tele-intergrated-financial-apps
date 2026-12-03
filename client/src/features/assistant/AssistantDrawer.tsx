@@ -5,7 +5,6 @@ import { Link } from 'react-router';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { assistantAskTaken, assistantClosed } from '@/app/uiSlice';
 import { useAuth } from '@/auth/useAuth';
-import ModelPicker from './ModelPicker';
 import { ChevronDown, SendHorizontal, Trash2, X } from '@/components/icons';
 import { apiErrorMessage } from '@/features/categories/helpers';
 import { isApiError } from '@/types/api';
@@ -183,6 +182,13 @@ function Panel({ titleId, inputRef }: { titleId: string; inputRef: RefObject<HTM
         </IconButton>
       </Box>
 
+      {!modelOff && (
+        // The one line that says who answers (docs/02 §2.15.2): the model is Claude, at Anthropic. Not shown while the model is off: those answers come from templates.
+        <Typography variant="caption" component="p" sx={{ m: 0, px: 2, py: 0.75, color: 'text.secondary', borderBottom: 1, borderColor: 'divider' }}>
+          {t('claude')}
+        </Typography>
+      )}
+
       {modelOff && (
         // A quiet line, not an error: questions are still sent and answered from templates. When this user's own switch is the reason, a link to it.
         <Typography variant="caption" component="p" sx={{ m: 0, px: 2, py: 0.75, color: 'text.secondary', bgcolor: 'panel2', borderBottom: 1, borderColor: 'divider' }}>
@@ -260,7 +266,6 @@ function Panel({ titleId, inputRef }: { titleId: string; inputRef: RefObject<HTM
 
       <Box component="form" noValidate onSubmit={(event) => event.preventDefault()} sx={{ px: 2, pt: 1.5, pb: 2, borderTop: 1, borderColor: 'divider' }}>
         <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
-          <ModelPicker />
           <TextField
             label={t('input.label')}
             placeholder={t('input.placeholder')}
@@ -333,14 +338,14 @@ const bare = (source: string) => source.replace(/^(Nguồn|Source)\s*:\s*/i, '')
 
 function Answer({ turn, active, onAsk, onDeleted }: { turn: ThreadTurn; active: boolean; onAsk: (text: string) => void; onDeleted: (transactionId: string) => void }) {
   const { t } = useTranslation('assistant');
-  const ai = turn.route === 'agent'; // a model worded it (Qwen on our server, or Haiku 5.5 at Anthropic: `turn.model`); every other route is a template
+  const ai = turn.route === 'agent'; // a model worded it (Claude Haiku 5.5 at Anthropic: `turn.model`; a row a model no longer in use answered has none); every other route is a template
   const dispatch = useAppDispatch();
   const options = turn.card?.kind === 'ask_back' ? (turn.card.options ?? []) : [];
   return (
     <Paper variant="outlined" sx={bubbleSx}>
       <Box sx={{ display: 'flex', alignItems: 'center', mb: 0.5 }}>
         <Box component="span" sx={{ px: 1, border: 1, borderColor: 'divider', borderRadius: 999, fontSize: '0.6875rem', fontWeight: 600, color: ai ? 'primary.main' : 'text.secondary' }}>
-          {ai ? t(turn.model === 'qwen' || turn.model === 'haiku' ? `badge.${turn.model}` : 'badge.ai') : t('badge.template')}
+          {ai ? t(turn.model === 'haiku' ? 'badge.haiku' : 'badge.ai') : t('badge.template')}
         </Box>
         {ai && <Box component="span" sx={visuallyHidden}>{t(turn.model === 'haiku' ? 'badge.haikuDescription' : 'badge.aiDescription')}</Box>}
       </Box>

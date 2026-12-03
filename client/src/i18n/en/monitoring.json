@@ -271,7 +271,7 @@
   },
   "health": {
     "title": "Health",
-    "intro": "Express, MongoDB, the assistant (through the public address users go through), vLLM and the embedder, checked every minute from the GPU host, plus one live check each time this page opens.",
+    "intro": "Express, MongoDB, the assistant (through the public address users go through) and the embedder, checked every minute from the agent host, plus one live check each time this page opens.",
     "now": "Now",
     "history": "Last 24 hours",
     "states": {
@@ -283,13 +283,12 @@
       "express": "Express",
       "mongo": "MongoDB",
       "agent": "Assistant (through its public URL)",
-      "agentLocal": "Assistant on the GPU host",
-      "vllm": "vLLM (model)",
+      "agentLocal": "Assistant on the agent host",
       "embedder": "Embedder (bge-m3)"
     },
     "lastGood": "Last good check: {{time}}",
     "neverGood": "Never seen working",
-    "onGpuHost": "On the GPU host: {{state}}",
+    "onGpuHost": "On the agent host: {{state}}",
     "checkedAt": "checked {{time}}",
     "boxes": {
       "ok": "OK",
@@ -300,20 +299,19 @@
     "uptime": "24 h {{h24}} · 7 days {{d7}}",
     "summary": "{{part}}, last 24 hours: {{ok}} ok, {{partial}} partial, {{down}} down, {{none}} no data",
     "banner": {
-      "no_data": "No data from the GPU host since {{time}}",
-      "noDataEver": "No data has arrived from the GPU host yet",
-      "agent_down": "The assistant has not been answering since {{time}}. Check the tunnel and the GPU host."
+      "no_data": "No data from the agent host since {{time}}",
+      "noDataEver": "No data has arrived from the agent host yet",
+      "agent_down": "The assistant has not been answering since {{time}}. Check the tunnel and the agent host."
     },
     "healed": "The assistant's tunnel was last healed automatically at {{time}}.",
     "haiku": {
       "title": "Haiku 5.5",
       "states": {
         "ok": "On",
-        "off": "Off",
         "not_configured": "Not set up"
       },
       "spend": "{{month}}: {{usd}} · {{input}} in / {{output}} out",
-      "offHelp": "Haiku is off (the switch, or the monthly limit is reached): questions go to Qwen only until it is switched on or the month ends."
+      "noKeyHelp": "The agent has no Anthropic key, so the assistant answers from templates. Set a spend limit in the Anthropic Console too: this app has none."
     }
   },
   "prompts": {

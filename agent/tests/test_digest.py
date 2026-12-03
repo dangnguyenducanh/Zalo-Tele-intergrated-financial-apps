@@ -12,7 +12,8 @@ from agent.embedder import DIMENSIONS
 from agent.skills import load_skills
 from agent.tools import default_registry, get_period_summary
 from test_new_tools import call, category, spend
-from turn_helpers import NOW, FakeChatModel, ask, en_money, make_user, seed_budgets, seed_stats, turn_row, vi_money
+from fake_anthropic import FakeAnthropic
+from turn_helpers import NOW, ask, en_money, make_user, seed_budgets, seed_stats, turn_row, vi_money
 
 SKILLS = load_skills(default_registry())
 SCHEDULED = ['ingress', 'load_context', 'decide', 'act', 'generate_answer', 'guard_output', 'suggest_followups', 'save_turn']
@@ -29,8 +30,8 @@ def day(n):
 
 @pytest.fixture
 def desk(turn_app, world, auth):
-    model = FakeChatModel()
-    return SimpleNamespace(world=world, client=TestClient(turn_app(chat_model=model, now=lambda: NOW)), model=model, auth=auth, make=turn_app)
+    model = FakeAnthropic()
+    return SimpleNamespace(world=world, client=TestClient(turn_app(model=model, now=lambda: NOW)), model=model, auth=auth, make=turn_app)
 
 
 def ledger(world, user, scale=1, longer=False):

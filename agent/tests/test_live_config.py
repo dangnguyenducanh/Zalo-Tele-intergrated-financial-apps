@@ -8,7 +8,7 @@ import uuid
 
 import pytest
 
-LIVE = pytest.mark.skipif(not os.environ.get('GPU_HOST_LIVE'), reason='TC-F16-68 needs the real agent, vLLM and bge-m3 on the GPU host: set GPU_HOST_LIVE=1 there (docs/07 §7.11.2)')
+LIVE = pytest.mark.skipif(not os.environ.get('GPU_HOST_LIVE'), reason='TC-F16-68 needs the real agent (with a key) and bge-m3 on the agent host: set GPU_HOST_LIVE=1 there (docs/07 §7.11.2)')
 KEY = 'generate_answer'
 QUESTIONS = ['cho mình biết tình hình chi tiêu tháng này và vài lời khuyên', 'so sánh chi tiêu tháng này với tháng trước giúp mình']  # nothing in the skills fits: agent mode, where the model words the facts
 
