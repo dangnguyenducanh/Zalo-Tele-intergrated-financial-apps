@@ -195,6 +195,23 @@ test('TC-F16-66 a draft the agent refuses (422 CONFIG_INVALID) shows its reason 
   expect(within(await screen.findByRole('list', { name: 'Các phiên bản' })).getAllByRole('listitem')).toHaveLength(3);
 });
 
+test('TC-F16-66 the editor counts the edited lines, and "Bỏ thay đổi" puts back the text on screen and sends nothing', async () => {
+  const user = userEvent.setup();
+  renderApp('/admin/prompts?key=decide');
+  const text = await screen.findByRole('textbox', { name: 'Nội dung' });
+  const original = (text as HTMLTextAreaElement).value;
+  const discard = screen.getByRole('button', { name: 'Bỏ thay đổi' });
+  expect(discard).toBeDisabled(); // nothing to discard yet
+  await user.type(text, ' thêm');
+  expect(screen.getByText('đã sửa 1 dòng')).toBeInTheDocument();
+  expect(screen.getByText(`${original.length + 5} / 20.000`)).toBeInTheDocument(); // the counter, in mono beside the label
+  await user.click(discard);
+  expect(text).toHaveValue(original);
+  expect(screen.queryByText(/đã sửa/)).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Lưu' })).toBeDisabled();
+  expect(posts).toEqual([]);
+});
+
 test('TC-F16-66 a prompt over 20,000 characters is not sent: the counter says so and Save stays off', async () => {
   renderApp('/admin/prompts?key=decide');
   const text = await screen.findByRole('textbox', { name: 'Nội dung' });

@@ -1,90 +1,105 @@
-import { Box, Link, Pagination, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
+import { Box, Link, Pagination, Table, TableBody, TableCell, TableHead, TableRow } from '@mui/material';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatDate } from '@/i18n/format';
-import type { Language } from '@/types/api';
+import ChatLogo, { type ChatApp } from '@/components/ChatLogo';
+import { needsYouSx } from '@/theme/theme';
 import type { TraceList as List, TraceRow } from './adminApi';
 import { Ms, StatusChip } from './traceParts';
-import { useWhen } from './traceUtils';
-import { tableWrapperSx } from './tableSx';
+import { useMoment, visuallyHidden } from './traceUtils';
 
 export const PAGE_SIZE = 20;
+const LOGOS: string[] = ['telegram', 'zalo', 'whatsapp'] satisfies ChatApp[];
 
 type Props = { data: List; selectedId: string | null; page: number; onOpen: (id: string) => void; onPage: (page: number) => void };
 
-// The list (docs/05 §5.12.2): the storage line, then a table that turns into cards in a narrow box (tableSx.ts). The question is a real button, so Enter opens a trace; a click
-// anywhere in the row does too. Newest first, 20 a page.
+// The list (docs/05 §5.12.2) as ledger rows: the question (a real button, so Enter opens a trace; a click anywhere in the row does too) over a quiet line of time · user ·
+// channel · skill · tokens, and on the right the status chip and the total ms. The open trace is the white row with the yellow marker. Newest first, 20 a page. The column
+// headers are there for a screen reader only: the row says what each part is.
 export default function TraceList({ data, selectedId, page, onOpen, onPage }: Props) {
-  const { t, i18n } = useTranslation('monitoring');
-  const when = useWhen();
+  const { t } = useTranslation('monitoring');
+  const moment = useMoment();
   const captionId = useId();
   const pageCount = Math.ceil(data.total / PAGE_SIZE);
-  const { usedMb, maxMb, oldestAt } = data.storage;
-  const numbers = { used: usedMb.toLocaleString(i18n.language), max: maxMb.toLocaleString(i18n.language) };
   const none = t('traces.none');
 
   return (
     <>
-      <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1 }}>
-        {oldestAt ? t('traces.storage', { ...numbers, oldest: formatDate(oldestAt, i18n.language as Language) }) : t('traces.storageEmpty', numbers)}
-      </Typography>
-      <Box role="region" aria-labelledby={captionId} tabIndex={0} sx={tableWrapperSx}>
-        <Table size="small">
-          <caption id={captionId} style={{ captionSide: 'top', textAlign: 'start', padding: '8px 0' }}>
+      <Box role="region" aria-labelledby={captionId} tabIndex={0}>
+        <Table sx={{ '& .MuiTableCell-root': { py: 1.5, verticalAlign: 'top' } }}>
+          <caption id={captionId} style={{ captionSide: 'bottom', textAlign: 'start', padding: '12px 0 0', fontSize: '0.8125rem' }}>
             {t('traces.caption', { count: data.total })}
           </caption>
-          <TableHead>
+          <TableHead sx={{ '& th': visuallyHidden }}>
             <TableRow>
-              <TableCell>{t('traces.columns.time')}</TableCell>
               <TableCell>{t('traces.columns.question')}</TableCell>
-              <TableCell>{t('traces.columns.user')}</TableCell>
-              <TableCell>{t('traces.columns.channel')}</TableCell>
-              <TableCell>{t('traces.columns.skill')}</TableCell>
               <TableCell>{t('traces.columns.status')}</TableCell>
-              <TableCell>{t('traces.columns.ms')}</TableCell>
-              <TableCell>{t('traces.columns.tokens')}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {data.items.length === 0 && (
               <TableRow>
-                <TableCell colSpan={8}>{t('traces.empty')}</TableCell>
+                <TableCell colSpan={2} sx={{ px: 0 }}>
+                  {t('traces.empty')}
+                </TableCell>
               </TableRow>
             )}
-            {data.items.map((row) => (
-              <TableRow key={row.id} hover selected={row.id === selectedId} onClick={() => onOpen(row.id)} sx={{ cursor: 'pointer' }}>
-                <TableCell data-label={t('traces.columns.time')} sx={{ whiteSpace: 'nowrap' }}>
-                  {when(row.createdAt)}
-                </TableCell>
-                <TableCell component="th" scope="row" sx={{ maxWidth: 320 }}>
-                  <Link component="button" type="button" underline="hover" aria-current={row.id === selectedId ? 'true' : undefined} onClick={() => onOpen(row.id)} sx={{ textAlign: 'start', overflowWrap: 'anywhere' }}>
-                    {questionOf(row, t)}
-                  </Link>
-                </TableCell>
-                <TableCell data-label={t('traces.columns.user')} sx={{ overflowWrap: 'anywhere' }}>
-                  {row.userEmail ?? none}
-                </TableCell>
-                <TableCell data-label={t('traces.columns.channel')}>{row.channel ? t(`traces.channels.${row.channel}`, { defaultValue: row.channel }) : none}</TableCell>
-                <TableCell data-label={t('traces.columns.skill')} sx={{ overflowWrap: 'anywhere' }}>
-                  {row.skillCode ?? none}
-                </TableCell>
-                <TableCell data-label={t('traces.columns.status')}>
-                  <StatusChip status={row.status} degradedCount={row.degradedCount} />
-                </TableCell>
-                <TableCell data-label={t('traces.columns.ms')} sx={{ whiteSpace: 'nowrap' }}>
-                  <Ms ms={row.ms} />
-                </TableCell>
-                <TableCell data-label={t('traces.columns.tokens')} sx={{ whiteSpace: 'nowrap' }}>
-                  {row.promptTokens === null ? none : t('traces.tokens', { prompt: row.promptTokens, completion: row.completionTokens ?? 0 })}
-                </TableCell>
-              </TableRow>
-            ))}
+            {data.items.map((row) => {
+              const open = row.id === selectedId;
+              return (
+                <TableRow key={row.id} onClick={() => onOpen(row.id)} sx={{ cursor: 'pointer', ...(open && { bgcolor: 'background.paper' }) }}>
+                  <TableCell component="th" scope="row" sx={{ width: '100%', maxWidth: 0, pl: open ? 2 : 0, pr: 0, ...(open && needsYouSx) }}>
+                    <Link
+                      component="button"
+                      type="button"
+                      underline="none"
+                      aria-current={open ? 'true' : undefined}
+                      onClick={() => onOpen(row.id)}
+                      sx={{ display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical', overflow: 'hidden', maxWidth: '100%', textAlign: 'start', overflowWrap: 'anywhere', color: 'text.primary', fontWeight: 600, fontSize: '0.90625rem' }}
+                    >
+                      {questionOf(row, t)}
+                    </Link>
+                    <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 0.75, mt: 0.25, fontSize: '0.8125rem', fontWeight: 400, color: 'ink3' }}>
+                      <span>{moment(row.createdAt)}</span>·<Box component="span" sx={{ overflowWrap: 'anywhere' }}>{row.userEmail ?? none}</Box>·
+                      {row.channel && LOGOS.includes(row.channel) ? (
+                        <>
+                          <ChatLogo app={row.channel as ChatApp} size={13} />
+                          <Box component="span" sx={visuallyHidden}>
+                            {t(`traces.channels.${row.channel}`)}
+                          </Box>
+                        </>
+                      ) : (
+                        <span>{row.channel ? t(`traces.channels.${row.channel}`, { defaultValue: row.channel }) : none}</span>
+                      )}
+                      ·<Box component="span" sx={{ overflowWrap: 'anywhere' }}>{row.skillCode ?? none}</Box>
+                      {row.promptTokens !== null && (
+                        <>
+                          ·
+                          <span>
+                            <Box component="span" sx={visuallyHidden}>
+                              {`${t('traces.columns.tokens')} `}
+                            </Box>
+                            {t('traces.tokens', { prompt: row.promptTokens, completion: row.completionTokens ?? 0 })}
+                          </span>
+                        </>
+                      )}
+                    </Box>
+                  </TableCell>
+                  <TableCell sx={{ pl: 1.5, pr: 2 }}>
+                    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.5, fontSize: '0.8125rem' }}>
+                      <StatusChip status={row.status} degradedCount={row.degradedCount} />
+                      <Ms ms={row.ms} />
+                    </Box>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       </Box>
       {pageCount > 1 && (
         <Pagination
-          sx={{ mt: 2 }}
+          size="small"
+          sx={{ mt: 1.5 }}
           count={pageCount}
           page={page}
           onChange={(_event, next) => onPage(next)}

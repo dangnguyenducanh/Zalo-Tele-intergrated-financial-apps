@@ -1,12 +1,14 @@
-import { Alert, Box, Button, Chip, Link as MuiLink, Paper, Skeleton, Stack, Tab, Tabs, Typography } from '@mui/material';
+import { Alert, Box, Button, Link as MuiLink, Skeleton, Stack, Tab, Tabs, Typography } from '@mui/material';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { errorMessage } from '@/i18n/errors';
 import { useGetTraceSessionQuery, type Span, type Trace } from './adminApi';
+import { FONT_MONO, needsYouSx } from '@/theme/theme';
 import JsonBox from './JsonBox';
+import { Tag } from './ledger';
 import { Ms, StatusChip } from './traceParts';
-import { useWhen } from './traceUtils';
+import { questionOf, useWhen } from './traceUtils';
 
 const TABS = ['chat', 'request', 'actions', 'session'] as const;
 export type TabName = (typeof TABS)[number];
@@ -22,8 +24,11 @@ export default function MessagePanel({ trace, tab, onTab }: { trace: Trace; tab:
   const { t } = useTranslation('monitoring');
   const id = useId();
   return (
-    <Paper component="section" variant="outlined" aria-label={t('traces.panel.label')} sx={{ p: 2 }}>
-      <Tabs value={tab} onChange={(_event, next: TabName) => onTab(next)} aria-label={t('traces.panel.tabs.label')} variant="scrollable" scrollButtons={false}>
+    <Box component="section" aria-label={t('traces.panel.label')}>
+      <Typography variant="h6" component="h3" sx={{ mb: 0.5 }}>
+        {t('traces.panel.label')}
+      </Typography>
+      <Tabs value={tab} onChange={(_event, next: TabName) => onTab(next)} aria-label={t('traces.panel.tabs.label')} variant="scrollable" scrollButtons={false} sx={{ borderBottom: 1, borderColor: 'rule' }}>
         {TABS.map((name) => (
           <Tab key={name} value={name} label={t(`traces.panel.tabs.${name}`)} id={`${id}-tab-${name}`} aria-controls={`${id}-panel-${name}`} />
         ))}
@@ -34,16 +39,8 @@ export default function MessagePanel({ trace, tab, onTab }: { trace: Trace; tab:
         {tab === 'actions' && <ActionsTab trace={trace} />}
         {tab === 'session' && <SessionTab trace={trace} />}
       </Box>
-    </Paper>
+    </Box>
   );
-}
-
-// What the user typed: a turn's text, a category suggestion's note, "Ảnh hoá đơn / Receipt photo" for a photo; null for a turn with no words (a confirm).
-function questionOf(trace: Trace, photo: string): string | null {
-  if (trace.kind === 'receipt') return photo;
-  const request = record(trace.request);
-  const text = trace.kind === 'categorize' ? request.note : request.text;
-  return typeof text === 'string' && text.trim() ? text : null;
 }
 
 function ChatTab({ trace }: { trace: Trace }) {
@@ -56,23 +53,25 @@ function ChatTab({ trace }: { trace: Trace }) {
   const followups = list<string>(reply.followups);
   const options = record(reply.card).kind === 'ask_back' ? list<{ n: number; label: string }>(record(reply.card).options) : [];
   const action = record(reply.action);
-  const bubble = { p: 1.5, borderRadius: 2, overflowWrap: 'anywhere', whiteSpace: 'pre-line' } as const;
+  const bubble = { px: 1.75, py: 1.5, borderRadius: '8px', border: 1, borderColor: 'rule', overflowWrap: 'anywhere', whiteSpace: 'pre-line' } as const;
   return (
     <Stack spacing={1.5}>
-      <Chip size="small" color="primary" variant="outlined" label={t('traces.panel.thisTurn')} sx={{ alignSelf: 'flex-start' }} />
+      <Box sx={{ alignSelf: 'flex-start' }}>
+        <Tag label={t('traces.panel.thisTurn')} />
+      </Box>
       <Box>
         <Typography variant="caption" sx={{ color: 'text.secondary' }}>
           {t('traces.panel.asked')}
         </Typography>
-        <Paper variant="outlined" sx={{ ...bubble, bgcolor: 'action.hover' }}>
+        <Box sx={{ ...bubble, bgcolor: 'panel2', borderColor: 'transparent' }}>
           <Typography>{question ?? t('traces.panel.noQuestion')}</Typography>
-        </Paper>
+        </Box>
       </Box>
       <Box>
         <Typography variant="caption" sx={{ color: 'text.secondary' }}>
           {t('traces.panel.reply')}
         </Typography>
-        <Paper variant="outlined" sx={bubble}>
+        <Box sx={{ ...bubble, bgcolor: 'background.paper' }}>
           {answered ? <Typography>{reply.text as string}</Typography> : trace.kind === 'turn' ? <Typography>{t('traces.panel.noReply')}</Typography> : <JsonBox part={t('traces.panel.response')} node={t('traces.panel.node')} value={trace.response} />}
           {facts.length > 0 && (
             <Box component="ul" aria-label={t('traces.panel.facts')} sx={{ m: 0, mt: 1, pl: 2.5, fontSize: '0.8125rem' }}>
@@ -94,18 +93,18 @@ function ChatTab({ trace }: { trace: Trace }) {
             </Box>
           )}
           {typeof action.summary === 'string' && (
-            <Box role="group" aria-label={t('traces.panel.card')} sx={{ mt: 1, p: 1, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+            <Box role="group" aria-label={t('traces.panel.card')} sx={{ mt: 1, px: 1.5, py: 1, border: 1, borderColor: 'rule2', borderRadius: '6px' }}>
               {action.summary}
             </Box>
           )}
           {followups.length > 0 && (
             <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', mt: 1 }} aria-label={t('traces.panel.followups')} role="group">
               {followups.map((text) => (
-                <Chip key={text} size="small" variant="outlined" label={text} />
+                <Tag key={text} label={text} />
               ))}
             </Stack>
           )}
-        </Paper>
+        </Box>
       </Box>
     </Stack>
   );
@@ -178,8 +177,8 @@ function ActionsTab({ trace }: { trace: Trace }) {
             {calls.map((call, index) => (
               <Box component="li" key={index} sx={{ mb: 1 }}>
                 <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                  <Typography sx={{ fontFamily: 'ui-monospace, monospace', overflowWrap: 'anywhere' }}>{call.tool}</Typography>
-                  <Chip size="small" variant="outlined" color={call.ok ? 'success' : 'error'} label={call.ok ? t('traces.tools.ok') : `${t('traces.tools.failed')}: ${call.error ?? ''}`} />
+                  <Typography sx={{ fontFamily: FONT_MONO, fontSize: '0.875rem', overflowWrap: 'anywhere' }}>{call.tool}</Typography>
+                  <Tag tone={call.ok ? 'ok' : 'bad'} label={call.ok ? t('traces.tools.ok') : `${t('traces.tools.failed')}: ${call.error ?? ''}`} />
                   <Typography variant="body2" sx={{ color: 'text.secondary' }}>
                     <Ms ms={call.ms} />
                     {call.resultSummary ? ` · ${call.resultSummary}` : ''}
@@ -216,8 +215,8 @@ function ActionsTab({ trace }: { trace: Trace }) {
               {t('traces.panel.actions.action')}
             </Typography>
             <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-              <Typography sx={{ fontFamily: 'ui-monospace, monospace' }}>{states.kind}</Typography>
-              <Chip size="small" variant="outlined" label={t(`traces.panel.actions.states.${states.state}`)} />
+              <Typography sx={{ fontFamily: FONT_MONO, fontSize: '0.875rem' }}>{states.kind}</Typography>
+              <Tag tone={states.state === 'confirmed' ? 'ok' : states.state === 'proposed' ? 'warn' : 'plain'} label={t(`traces.panel.actions.states.${states.state}`)} />
             </Stack>
             {states.summary && <Typography sx={{ overflowWrap: 'anywhere' }}>{states.summary}</Typography>}
             {states.result !== null && typeof states.result === 'string' && (
@@ -278,11 +277,11 @@ function SessionTab({ trace }: { trace: Trace }) {
           {data.items.map((turn) => {
             const current = turn.id === trace.id;
             return (
-              <Box component="li" key={turn.id} sx={{ py: 0.75, borderBottom: 1, borderColor: 'divider', ...(current && { bgcolor: 'action.selected', px: 1, borderRadius: 1 }) }}>
-                <MuiLink component="button" type="button" underline="hover" aria-current={current ? 'true' : undefined} onClick={() => open(turn.id)} sx={{ textAlign: 'start', overflowWrap: 'anywhere', fontWeight: current ? 700 : 400 }}>
+              <Box component="li" key={turn.id} sx={{ py: 1, borderBottom: 1, borderColor: 'rule', ...(current && { ...needsYouSx, bgcolor: 'background.paper', pl: 2, pr: 1 }) }}>
+                <MuiLink component="button" type="button" underline="none" aria-current={current ? 'true' : undefined} onClick={() => open(turn.id)} sx={{ textAlign: 'start', overflowWrap: 'anywhere', color: 'text.primary', fontWeight: 600 }}>
                   {label(turn)}
                 </MuiLink>
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', color: 'text.secondary' }}>
+                <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', color: 'ink3', mt: 0.25 }}>
                   <Typography variant="caption">{when(turn.createdAt)}</Typography>
                   <StatusChip status={turn.status} degradedCount={0} />
                   <Typography variant="caption">
