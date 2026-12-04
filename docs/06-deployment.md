@@ -391,7 +391,7 @@ Built (T91, [§2.15](02-features.md#215-claude-haiku-55-only-qwen-vllm-the-model
 **Rollout order** (the new agent also accepts the Express of production, which sends no `assistantModel`, and a staging build of T89, which does: the field is accepted and ignored):
 1. **The agent first:** pull the code, `docker compose -p sochitieu-agent up -d --build --remove-orphans` in `agent/` (the image builds in a few minutes; the agent keeps its GPU reservation). Leave `VLLM_BASE_URL`, `LLM_MODEL` and `HAIKU_MONTHLY_USD` in `agent/.env` if you like: they are not read. Check `curl -s http://127.0.0.1:8310/health` → `{"embedder":"ok","model":"claude-haiku-5-5","haiku":"ok"}` (with the key) or `"haiku":"not_configured"` (without).
 2. **Then Express** (`tools/deploy.sh staging`, then `production`, as every card): the picker, `/model` and the second admin switch disappear, the Claude line appears in Settings and the drawer.
-3. **The key,** if it is not set yet: `tools/set-agent-secret.sh --restart ANTHROPIC_API_KEY` on the agent host. The script makes one 1-token Haiku call with the key and saves nothing when Anthropic refuses it (any 4xx but 408, 409 and 429). Try one question and one receipt with a test account on **production** (D19: staging has no agent).
+3. **The key,** if it is not set yet: `tools/set-agent-secret.sh --restart ANTHROPIC_API_KEY` on the agent host. The script makes one 1-token Haiku call with the key and saves nothing when Anthropic refuses it (any 4xx but 408, 409 and 429). Try one question and one receipt with a test account on **production** (or on staging, against the staging agent: Staging below). With `ASSISTANT_ENABLED` unset on Vercel every answer is a template, whatever the key says (step 6 of the setup order).
 4. **Retire the old containers** on a host that ran them: `docker rm -f sochitieu-vllm qwen-receipts`; the GPU is free.
 
 A rollback goes the other way round: roll back Express first, then the agent (the old agent needs vLLM again).
@@ -434,11 +434,11 @@ All optional; a missing one turns its feature off (§2.11.6):
 tools/set-secret.sh AGENT_PUBLIC_URL AGENT_SECRET ASSISTANT_ENABLED CRON_SECRET
 ```
 
-   This saves them in `server/.env` and pushes them to **both** Vercel projects, except that `AGENT_PUBLIC_URL` goes to **production only**, as `AGENT_URL`: on staging the tool skips it and says so (decision D19, Staging below). Set `ASSISTANT_ENABLED=true` only when Stage AI is ready (receipts do not wait for it). If a push fails, repeat it with `tools/vercel-env-push.sh production AGENT_URL …` (for staging, see Staging below).
+   This saves them in `server/.env` and pushes them to **both** Vercel projects, except that `AGENT_PUBLIC_URL` goes to **production only**, as `AGENT_URL`: on staging the tool skips it and says so (decision D19, Staging below). **`ASSISTANT_ENABLED=true` must be set on both Vercel projects for the model to be used at all:** unset or `false`, the model gate stays shut, so every question gets its template answer (badge "Theo mẫu"), and neither the admin switch nor a working Anthropic key changes that. It was unset on both projects until 2026-12-04, so every answer until then was a template (BUG-059). Check it with `vercel env ls` in each project (the name is listed, the value is not shown) and redeploy after setting it (receipts do not depend on it). If a push fails, repeat it with `tools/vercel-env-push.sh production AGENT_URL …` (for staging, see Staging below).
 7. **Redeploy** both projects (`tools/deploy.sh staging`, then `production`; in the agent flow production waits for the merger's `deploy-production`, [08 §8.4](08-agent-workflow.md) R5).
 8. **Smoke test:**
    - `curl -s https://<agent tunnel>/health` from any machine → `{"embedder":"ok","model":"claude-haiku-5-5","haiku":"ok"}` (`not_configured` until the key is saved; `"haiku":"failing","haikuError":"400 invalid_request_error"` when Anthropic refuses it).
-   - One question: ask "hôm nay tiêu bao nhiêu?" in the web drawer of **production** → an answer with its sources line (on staging, where `AGENT_URL` is unset, the same question gets the help text: that is the expected result, D19). By hand on the agent host, with the secret read from `agent/.env` and passed through stdin (as in §6.4: `-H @-` reads the header from stdin, so the secret never appears in `ps`):
+   - One question: ask "hôm nay tiêu bao nhiêu?" in the web drawer of **production** → an answer with its sources line (the same on staging, against the staging agent: Staging below). Then a question that only the model can choose → badge "AI"; "Theo mẫu" on every answer means `ASSISTANT_ENABLED` is not `true` on that project (step 6). By hand on the agent host, with the secret read from `agent/.env` and passed through stdin (as in §6.4: `-H @-` reads the header from stdin, so the secret never appears in `ps`):
 
 ```bash
 ( . <(grep '^AGENT_SECRET=' agent/.env)
@@ -469,7 +469,7 @@ The prompts of the agent hold the user's questions. The agent logs ids, node nam
 
 ### The tunnel URL changes
 
-A quick-tunnel URL changes every time the `tunnel` container restarts (a reboot, `docker compose restart`, an image update). Then: step 5 for the new URL, `tools/set-secret.sh AGENT_PUBLIC_URL`, redeploy production (and staging, if you pushed `AGENT_URL` there). Until then every agent call fails and the fallbacks above apply. For a stable URL, use a free Cloudflare account and a **named tunnel** on your own domain, as for KIE (§6.6).
+A quick-tunnel URL changes every time the `tunnel` container restarts (a reboot, `docker compose restart`, an image update). Then: step 5 for the new URL, `tools/set-secret.sh AGENT_PUBLIC_URL`, redeploy production. The staging agent has its own tunnel: when that one restarts, repoint staging (Staging below). Until then every agent call fails and the fallbacks above apply. For a stable URL, use a free Cloudflare account and a **named tunnel** on your own domain, as for KIE (§6.6).
 
 ### Demo-day checks
 
@@ -482,9 +482,51 @@ The KIE lesson: a dead tunnel silently broke receipts. So before a demo (also in
 
 ### Staging
 
-⚑ **Decision D19 (default of 2026-11-25; the owner may change it): `AGENT_URL` stays unset on staging.** Questions there get the help text, photos go to KIE, and the web and chat features of the assistant are checked on production (the *Assistant on the web* charter runs there, or on staging only once a staging agent exists). The push tool enforces it: a full push to staging and `AGENT_PUBLIC_URL` (what `tools/set-secret.sh` passes) leave `AGENT_URL` unset and print why; only the explicit `tools/vercel-env-push.sh staging AGENT_URL` sets it. **What that explicit push means:** the agent service reads one database (the one in `MONGODB_URI_AGENT`, `finance`), so pointing staging at it finds none of the staging users' data in `finance_staging` and writes their `agentTurns` into `finance`. The alternative: if staging needs the agent, run a second `agent` service in the same compose project with its own port, its own `MONGODB_URI_AGENT` (database `finance_staging`, the role granted on that database too) and its own tunnel; it shares the same Anthropic key.
+⚑ **Decision D19 (2026-11-25), and its alternative, taken on 2026-12-04: staging has its own agent.** D19 kept `AGENT_URL` unset on staging because the production agent reads one database (`finance`): pointing staging at it would find none of the staging users' data in `finance_staging` and write their `agentTurns` into `finance`. So staging now runs a **second agent of its own**, on the same host, and staging's `AGENT_URL` points at it. The push tool still enforces D19 for the production agent: a full push to staging and `AGENT_PUBLIC_URL` leave `AGENT_URL` unset there, and **`tools/vercel-env-push.sh staging AGENT_URL` must not be used**: it sends `AGENT_PUBLIC_URL`, production's tunnel, to staging. Staging's `AGENT_URL` is pushed by hand (below).
 
-*(Built, T88–T90, §2.14)* With `AGENT_URL` unset on staging, `GET /api/assistant/models` answers `haiku: not_configured` there, the picker greys Tự động and Haiku 5.5 out, and Haiku is tried on production only, like the rest of the assistant.
+**What runs.** The compose project `sochitieu-agent-staging`, from a compose file kept outside the repo in `~/.config/sochitieu-agent/staging/` (with its `agent.env`, mode 600, and the code in `src/`):
+
+| | Production agent | Staging agent |
+|---|---|---|
+| Compose project, file | `sochitieu-agent`, `agent/docker-compose.yml` (+ the host's override) | `sochitieu-agent-staging`, `~/.config/sochitieu-agent/staging/docker-compose.yml` |
+| Code | the checkout in `agent/` | `git archive origin/staging agent`, unpacked in `src/` (the commit in `src/COMMIT`) |
+| Services | `agent`, `tunnel`, `monitor` | `agent` and `tunnel` only: no `monitor`, no heal cron job |
+| Port on `127.0.0.1` | `AGENT_LOCAL_PORT` (8310 by default) | 8312 |
+| Database (`MONGODB_URI_AGENT`) | `finance` | `finance_staging`, the same user `sochitieu_agent`: the role `sochitieuAgent` holds the same actions on `finance_staging` too (`agent/role.json` on each database) |
+| Embedder | bge-m3 on the GPU | bge-m3 on the CPU (the same model cache folder, mounted) |
+| Anthropic key | `agent/.env` | the same key, in its own `agent.env` |
+| Tunnel | its own quick tunnel | its own quick tunnel; the URL is kept in `~/.config/sochitieu-agent/staging/tunnel_url` |
+
+Its `AGENT_SECRET` must equal the `AGENT_SECRET` of the staging Vercel project (`tools/set-secret.sh AGENT_SECRET` pushes one value to both projects). The collections, indexes and the view in `finance_staging` come from step 2 of the Atlas section with `MONGODB_DB=finance_staging` (again after a card that adds agent collections, as on production).
+
+**After a merge to `staging` that touches `agent/`,** rebuild it from the agent host's checkout. Only `agent` is rebuilt: `tunnel` keeps running, so its URL and staging's `AGENT_URL` stay as they are.
+
+```bash
+S=~/.config/sochitieu-agent/staging
+git fetch -q origin
+rm -rf "$S/src/agent" && git archive origin/staging agent | tar -x -C "$S/src"
+git rev-parse --short origin/staging > "$S/src/COMMIT"
+docker compose -p sochitieu-agent-staging -f "$S/docker-compose.yml" up -d --build agent
+curl -s http://127.0.0.1:8312/health   # {"embedder":"ok","model":"claude-haiku-5-5","haiku":"ok"}
+```
+
+**When its tunnel restarted** (a reboot, an image update: the quick-tunnel URL changes, and the heal script does not cover staging), read the new URL, check it, push it to the staging project and redeploy staging's current build. The value goes through stdin, never on a command line, and nothing prints it:
+
+```bash
+S=~/.config/sochitieu-agent/staging
+docker compose -p sochitieu-agent-staging -f "$S/docker-compose.yml" logs --no-color tunnel \
+  | grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1 > "$S/tunnel_url"
+curl -s -o /dev/null -w '%{http_code}\n' "$(cat "$S/tunnel_url")/health"   # 200; give a new tunnel up to a minute
+( cli="$(sed -n 's/^VERCEL_CLI="\(.*\)"$/\1/p' tools/deploy.sh)"
+  export VERCEL_ORG_ID="$(grep -E '^VERCEL_ORG_ID=' server/.env | cut -d= -f2-)"
+  export VERCEL_PROJECT_ID="$(grep -E '^VERCEL_PROJECT_ID_STAGING=' server/.env | cut -d= -f2-)"
+  tr -d '\n' < "$S/tunnel_url" | npx -y "$cli" env add AGENT_URL production --force --yes >/dev/null && echo "AGENT_URL set on staging"
+  npx -y "$cli" redeploy "$(grep -E '^STAGING_URL=' server/.env | cut -d= -f2-)" >/dev/null && echo "staging redeployed" )
+```
+
+(Every deploy of ours is a Vercel *production* deploy, §6.3, so `production` above is the staging project's only environment.) Then one question in staging's web drawer gets an answer with its sources line.
+
+**To go back to D19** (no agent on staging): `tools/vercel-env-push.sh staging --remove AGENT_URL`, redeploy staging, then `docker compose -p sochitieu-agent-staging -f ~/.config/sochitieu-agent/staging/docker-compose.yml down`.
 
 ### Daily cron
 
@@ -509,12 +551,12 @@ New settings in `agent/.env`:
 | `AGENT_LOCAL_PORT` | The port the agent listens on at `127.0.0.1` (default `8310`; the other one when an override file moved it). Read by the heal script and passed to `monitor` by the compose file. Optional |
 | `HEAL_STATE_DIR_ON_HOST` | Optional, read by compose only: the host directory the heal script writes its state to and `monitor` mounts read-only (default `~/.local/state/sochitieu-agent`). Create it first (`mkdir -p`) so it belongs to the user of the cron job, not to root |
 
-**The heal script `tools/heal-agent-tunnel.sh`.** A host cron job that runs every minute as the user who runs the compose project. It reads no database: each run it makes the two checks itself, `curl` of `<PROD_URL>/api/health/agent` and of `http://127.0.0.1:<AGENT_LOCAL_PORT>/health` (2 s timeouts; the public one fails on an error, a refusal, a timeout or `agent: down`), and keeps its count of runs in a row in a small state file `fails`, next to `healed`. It fixes the one case a restart can fix: the agent answers locally but not through its public URL (the public check failed and the local one passed, on 2 runs in a row). Then it restarts `tunnel`, waits for the new `https://*.trycloudflare.com` line (read from what was logged after the restart began: the container's log is kept across a restart and still holds the dead URL), checks `<new URL>/health`, writes it as `AGENT_PUBLIC_URL` in `server/.env`, runs `tools/vercel-env-push.sh production AGENT_URL` and redeploys the **current production build** (`vercel redeploy` of the production URL: same code with the new variable; never a deploy of the checkout). It then appends the heal time to a state file, `healed` (one ISO time per line), in `~/.local/state/sochitieu-agent/` (next to `heal.log`); `monitor` reads it through its read-only mount and copies the newest time it has not recorded yet into its next row's `healed`. **It runs on the agent host and needs, there:** a checkout of the repo (for `tools/`), `server/.env` with `AGENT_PUBLIC_URL` and the Vercel project ids, and a logged-in Vercel CLI (the steps above already use all three). It runs the same compose command as the rest of this section, so on a host that runs the agent on another port through the compose override file (see "Port 8310 already taken"), the script uses that file and that port too: it reads the compose project name, the compose files (the host's own override file included) and the agent's local port and `PROD_URL` from `agent/.env` (`AGENT_COMPOSE_PROJECT`, `AGENT_COMPOSE_FILES`, `AGENT_LOCAL_PORT`, `PROD_URL`: the table above), so no host path is in the repo.
+**The heal script `tools/heal-agent-tunnel.sh`.** A host cron job that runs every minute as the user who runs the compose project. It reads no database: each run it makes the two checks itself, `curl` of `<PROD_URL>/api/health/agent` and of `http://127.0.0.1:<AGENT_LOCAL_PORT>/health` (2 s timeouts; the public one fails on an error, a refusal, a timeout or `agent: down`), and keeps its count of runs in a row in a small state file `fails`, next to `healed`. It fixes the one case a restart can fix: the agent answers locally but not through its public URL (the public check failed and the local one passed, on 2 runs in a row). Then it restarts `tunnel`, waits for the new `https://*.trycloudflare.com` line (read from what was logged after the restart began: the container's log is kept across a restart and still holds the dead URL), checks `<new URL>/health` for up to 90 s (45 tries 2 s apart: a new quick tunnel answers 10–20 s after its banner, and a lookup made before its name exists is kept by the host's resolver as "no such name" for up to 60 s, the negative TTL of `trycloudflare.com`; the 20 s it waited before gave up on tunnels that were fine, BUG-059), writes it as `AGENT_PUBLIC_URL` in `server/.env`, runs `tools/vercel-env-push.sh production AGENT_URL` (once more if it fails) and redeploys the **current production build** (`vercel redeploy` of the production URL: same code with the new variable; never a deploy of the checkout). It then appends the heal time to a state file, `healed` (one ISO time per line), in `~/.local/state/sochitieu-agent/` (next to `heal.log`); `monitor` reads it through its read-only mount and copies the newest time it has not recorded yet into its next row's `healed`. **It runs on the agent host and needs, there:** a checkout of the repo (for `tools/`), `server/.env` with `AGENT_PUBLIC_URL` and the Vercel project ids, and a logged-in Vercel CLI (the steps above already use all three). It runs the same compose command as the rest of this section, so on a host that runs the agent on another port through the compose override file (see "Port 8310 already taken"), the script uses that file and that port too: it reads the compose project name, the compose files (the host's own override file included) and the agent's local port and `PROD_URL` from `agent/.env` (`AGENT_COMPOSE_PROJECT`, `AGENT_COMPOSE_FILES`, `AGENT_LOCAL_PORT`, `PROD_URL`: the table above), so no host path is in the repo.
 
 Limits:
-- **At most once every 10 minutes and 6 times a day.** A failed heal stops there and leaves the health page red.
+- **At most once every 10 minutes and 6 times a day.** A failed heal stops there and leaves the health page red. Its line in `heal.log` names the step and why: an HTTP status or an exit code, e.g. `heal failed at step: check the new tunnel URL (45 tries over 90 s, the last one: HTTP 530, curl exit 0)` (530: Cloudflare has no such tunnel; `HTTP 000, curl exit 6`: the name does not resolve) or `push AGENT_URL to production (exit 1, tried twice)`. After 6 failed attempts it waits until the next day: heal by hand then (step 5, `tools/set-secret.sh AGENT_PUBLIC_URL`, redeploy production).
 - **Only when the agent is fine locally.** With the local check failing it does nothing: the container's `restart: unless-stopped` owns that.
-- **Production only.** Staging is never touched (decision D19: staging has no `AGENT_URL`).
+- **Production only.** The staging agent (Staging above) is never touched: its tunnel is repointed by hand.
 - Its log has times and outcomes, never the URL's secret path or a token.
 
 Crontab line (`crontab -e` as that user; create the log directory first with `mkdir -p ~/.local/state/sochitieu-agent`). Give the line its own `PATH` with the bin folder of the Node that `npx` should come from (`dirname "$(command -v npx)"` in your login shell, e.g. an nvm folder; Node 20 or newer, which the pinned Vercel CLI needs) first: cron starts with a bare `PATH`, and on a host where `/usr/bin/npx` runs an old system Node the push step fails with `heal failed at step: push AGENT_URL to production` (BUG-050). After a Node upgrade, update that folder.
@@ -532,7 +574,9 @@ Crontab line (`crontab -e` as that user; create the log directory first with `mk
 
 **Checks:** stop `monitor` → grey boxes and the "no data" banner after 5 minutes; restart `cloudflared` by hand so production's `AGENT_URL` is stale → within 5 minutes the script pushes the new URL, redeploys and a question answers again; stop the agent container → no heal is tried and the page stays red until it is back (§2.13.8).
 
-**The tunnel URL changes** (above) is then done by the script for production; the manual steps stay for staging (if you pushed `AGENT_URL` there) and for the moment the script gives up.
+**The tunnel URL changes** (above) is then done by the script for production; the manual steps stay for the staging agent (Staging above) and for the moment the script gives up.
+
+**Drills** change nothing live: `tools/heal-agent-tunnel.sh --dry-run` makes the two checks and says what a run would do (with the new wait); `HEAL_NOW` (the clock, epoch seconds), `HEAL_STATE_DIR` (a throw-away state folder), `HEAL_SLEEP` and `HEAL_WAIT` (seconds between tries and in all, 2 and 90) let a copy of the script with fake `docker`, `npx` and `tools/vercel-env-push.sh` on the `PATH` run a whole heal, as its test `server/test/healAgentTunnel.test.js` does.
 
 ## 6.14 Gmail SMTP for email codes (§2.12)
 
