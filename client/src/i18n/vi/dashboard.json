@@ -1,38 +1,75 @@
 {
-  "title": "Tổng quan",
+  "title": "Hôm nay",
   "retry": "Thử lại",
-  "loadError": "Không tải được số liệu của tháng.",
-  "cards": {
-    "income": "Thu nhập",
-    "expense": "Chi tiêu",
-    "net": "Chênh lệch (thu − chi)",
-    "budgetLeft": "Ngân sách còn lại",
-    "budgetOf": "Hạn mức {{limit}}",
-    "budgetOver": "Đã vượt ngân sách",
-    "noBudget": "Chưa đặt ngân sách tổng",
-    "setBudget": "Đặt hạn mức"
+  "loadError": "Không tải được số liệu. Các con số chưa đúng cho đến khi tải lại được.",
+  "eyebrow_one": "{{date}} · {{month}} còn {{count}} ngày",
+  "eyebrow_other": "{{date}} · {{month}} còn {{count}} ngày",
+  "eyebrowLast": "{{date}} · ngày cuối {{month}}",
+  "hero": {
+    "left": "Còn được tiêu",
+    "over": "Đã vượt hạn mức",
+    "spent": "Đã chi tháng này",
+    "setLimit": "Đặt hạn mức tháng",
+    "perDay": "mỗi ngày, đến hết {{end}}",
+    "forToday": "cho hôm nay, ngày cuối tháng"
   },
-  "drafts_one": "Có {{count}} giao dịch nháp đang chờ xác nhận.",
-  "drafts_other": "Có {{count}} giao dịch nháp đang chờ xác nhận.",
-  "openInbox": "Xem các bản nháp",
+  "status": {
+    "spent": "Đã chi",
+    "overPlan": "Quá kế hoạch",
+    "underPlan": "Dưới kế hoạch"
+  },
+  "strip": {
+    "today": "hôm nay",
+    "inPlan": "trong kế hoạch {{plan}}/ngày",
+    "over": "tiêu quá kế hoạch",
+    "ahead": "nên tiêu từ mai",
+    "summary_one": "Chi tiêu từng ngày: {{count}} ngày tiêu quá kế hoạch {{plan}}/ngày; hôm nay đã chi {{today}}.",
+    "summary_other": "Chi tiêu từng ngày: {{count}} ngày tiêu quá kế hoạch {{plan}}/ngày; hôm nay đã chi {{today}}.",
+    "summaryNoPlan": "Chi tiêu từng ngày của tháng; hôm nay đã chi {{today}}."
+  },
+  "composer": {
+    "label": "Ghi một khoản",
+    "hint": "gõ như nhắn cho Copilot trên Zalo",
+    "placeholder": "Ghi một khoản… phở 45k",
+    "willSave": "Sẽ lưu:",
+    "expense": "Chi",
+    "income": "Thu",
+    "enterToSave": "để lưu",
+    "photo": "Ảnh hoá đơn",
+    "photoStatus": "Đọc ảnh hoá đơn",
+    "questionStatus": "Câu hỏi cho Copilot"
+  },
+  "day": {
+    "today": "hôm nay",
+    "yesterday": "hôm qua"
+  },
+  "source": {
+    "photo": "Ảnh",
+    "web": "Web"
+  },
+  "today": {
+    "title": "Hôm nay",
+    "empty": "Hôm nay chưa có khoản nào.",
+    "total": "Đã chi hôm nay"
+  },
+  "side": {
+    "seeMonth": "Xem cả tháng",
+    "over": "Vượt",
+    "left": "còn",
+    "noBudgets": "Chưa đặt hạn mức cho danh mục nào.",
+    "wallets": "Trong ví",
+    "walletsLink": "Ví",
+    "debt": "dư nợ"
+  },
   "notice": {
-    "title": "Tin nhắn từ bot",
-    "openInbox": "Mở hộp thư Bot",
-    "dismiss": "Đã xem, ẩn tin nhắn"
-  },
-  "budgetAlert": {
-    "title": "Ngân sách cần chú ý",
-    "open": "Xem ngân sách"
+    "title": "Copilot nhắn lúc {{time}} {{day}}",
+    "dismiss": "Đã xem",
+    "dismissName": "Đã xem tin nhắn"
   },
   "byCategory": {
     "title": "Chi tiêu theo danh mục",
     "empty": "Tháng này chưa có khoản chi nào.",
     "item": "{{name}}: {{amount}} ({{percent}}%)"
-  },
-  "latest": {
-    "title": "Giao dịch gần đây",
-    "empty": "Chưa có giao dịch nào.",
-    "all": "Xem tất cả"
   },
   "compare": {
     "expense": "Chi tiêu tháng này",
@@ -51,12 +88,5 @@
     "earned": "thu",
     "peak": "Tuần cao nhất: tuần {{n}}, {{amount}}.",
     "empty": "Hai tháng này chưa có giao dịch nào."
-  },
-  "wallet": {
-    "title": "Tổng số dư",
-    "count": "{{count}} ví",
-    "month": "Tháng này",
-    "in": "thu",
-    "out": "chi"
   }
 }

@@ -1,31 +1,29 @@
-import { alpha, Alert, AlertTitle, Box, Button, CircularProgress, Grid, LinearProgress, Link, Paper, Stack, Typography } from '@mui/material';
-import { createElement, useId, type ReactNode } from 'react';
+import { Alert, Box, Button, Link, Skeleton, Stack, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { useId, useRef, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link as RouterLink } from 'react-router';
 import { useAppSelector } from '@/app/hooks';
-import { useAuth } from '@/auth/useAuth';
-import AssistantButton from '@/features/assistant/AssistantButton';
 import MoneyText from '@/components/MoneyText';
-import MonthPicker from '@/components/MonthPicker';
 import QuickAdd from '@/components/QuickAdd';
-import { budgetLevel, useGetBudgetsQuery, type Budget } from '@/features/budgets/budgetsApi';
+import { useGetDraftsQuery } from '@/features/bot/botApi';
+import DraftList from '@/features/bot/DraftList';
+import { useGetBudgetsQuery, type Budget } from '@/features/budgets/budgetsApi';
 import { categoryName, useGetCategoriesQuery } from '@/features/categories/categoriesApi';
-import { DEFAULT_COLOR, iconOf } from '@/features/categories/icons';
-import { signedMoney } from '@/features/transactions/helpers';
+import { formatNumber } from '@/features/transactions/helpers';
 import { useGetTransactionsQuery, type Transaction } from '@/features/transactions/transactionsApi';
 import { useGetWalletsQuery, type Wallet } from '@/features/wallets/walletsApi';
-import { formatDate, formatMoney } from '@/i18n/format';
-import { GRADIENT, moneySx } from '@/theme/theme';
+import { formatDate } from '@/i18n/format';
+import { FONT_DISPLAY, moneySx } from '@/theme/theme';
 import { vnToday } from '@/utils/vnToday';
-import { CategoryBreakdown, MonthCompare } from './Charts';
+import { Dot, SignedMoney, SourceMark } from './bits';
+import DayStrip from './DayStrip';
 import NoticeBanner from './NoticeBanner';
-import { useGetByCategoryQuery, useGetDailyQuery, useGetSummaryQuery, type MonthSummary } from './statsApi';
-import { previousMonth } from './weekly';
+import { useGetDailyQuery, useGetSummaryQuery, type DayTotal } from './statsApi';
+import { clock, dayMonth, plan as makePlan, visuallyHidden, type Plan } from './today';
 
-// "/" (docs/05 §5.7, draft 3): greeting and the shared MonthPicker, quick add, a "drafts waiting" banner, the total
-// balance on a gradient card beside the month's four figures, this month against last month in weekly columns
-// (spending or income) with a ranked category breakdown, and the latest 5 transactions. Every query is tagged, so a
-// quick add, a budget change or a new month refreshes the numbers by itself.
+// "/" = "Hôm nay" (docs/design/highlighter-ledger): what is left to spend this month and per day, a strip of the month's
+// days against an even plan, the composer, the drafts waiting for OK, today's entries and Copilot's latest note; on a
+// desktop a side column with the month's category limits and the wallets.
 // A chat or another device changes the same data and no web mutation tag covers it (BUG-046), so every query the page
 // shows also asks again each time the page opens and when the tab regains focus. The cached numbers stay on screen
 // until the new ones arrive. One options object for all of them: a new query cannot be left out by mistake.
@@ -33,329 +31,349 @@ const FRESH = { refetchOnMountOrArgChange: true, refetchOnFocus: true } as const
 
 export default function DashboardPage() {
   const { t } = useTranslation('dashboard');
-  const { user } = useAuth();
-  const month = useAppSelector((s) => s.ui.month);
-  // currentData, not data: while another month loads, data still holds the previous month's numbers.
+  const theme = useTheme();
+  const wide = useMediaQuery(theme.breakpoints.up('md'), { noSsr: true }); // the side column
+  const phone = !useMediaQuery(theme.breakpoints.up('sm'), { noSsr: true });
+  const today = vnToday();
+  const month = today.slice(0, 7);
   const summary = useGetSummaryQuery(month, FRESH);
-  const byCategory = useGetByCategoryQuery(month, FRESH);
   const daily = useGetDailyQuery(month, FRESH);
-  const previousDaily = useGetDailyQuery(previousMonth(month), FRESH);
   const budgets = useGetBudgetsQuery(month, FRESH);
-  const wallets = useGetWalletsQuery({ includeArchived: true }, FRESH); // the same cached request as QuickAdd
-  const latest = useGetTransactionsQuery({ status: 'confirmed' }, FRESH); // newest first; the first page is enough
-  const { data: drafts } = useGetTransactionsQuery({ status: 'draft' }, FRESH); // only `total` is used
+  const wallets = useGetWalletsQuery({ includeArchived: true }, FRESH); // the same cached request as QuickAdd and the drafts
+  const todays = useGetTransactionsQuery({ status: 'confirmed', from: today, to: today }, FRESH); // newest first
+  const drafts = useGetDraftsQuery(undefined, FRESH);
   // Every query whose numbers the page shows: one failure shows the error and Retry reloads them all, so a failed
-  // request never reads as a real 0 ₫ or an empty list. Last month feeds the comparison, so it counts too.
-  const stats = [summary, byCategory, daily, previousDaily, budgets, wallets, latest];
-  const failed = stats.some((query) => query.isError);
+  // request never reads as a real 0 ₫ or an empty list.
+  const queries = [summary, daily, budgets, wallets, todays, drafts];
+  const failed = queries.some((query) => query.isError);
+  const todayHeading = useRef<HTMLHeadingElement>(null);
+
+  const overall = budgets.currentData?.find((budget) => budget.categoryId === null);
+  const plan = summary.currentData && budgets.currentData ? makePlan(today, overall?.limit ?? null, summary.currentData.expense) : null;
 
   return (
     <>
       <title>{`${t('title')} · ${t('common:appName')}`}</title>
-      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5, mb: 2.5 }}>
-        <Typography variant="h4" component="h1" sx={{ typography: { xs: 'h5', sm: 'h4' } }}>
-          {t('common:home.title', { name: user?.name })}
-        </Typography>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-          <AssistantButton />
-          <MonthPicker />
-        </Stack>
-      </Stack>
-
-      <QuickAdd />
-
-      <NoticeBanner />
-      {drafts && drafts.total > 0 && (
-        <Alert
-          severity="info"
-          role="status" // news, not an error: announced politely
-          action={
-            <Button component={RouterLink} to="/bot" color="inherit" size="small">
-              {t('openInbox')}
-            </Button>
-          }
-          sx={{ mb: 2 }}
-        >
-          {t('drafts', { count: drafts.total })}
-        </Alert>
-      )}
+      <Box component="h1" sx={visuallyHidden}>
+        {t('title')}
+      </Box>
       {failed && (
-        <Alert severity="error" action={<Button onClick={() => stats.forEach((query) => void query.refetch())}>{t('retry')}</Button>} sx={{ mb: 2 }}>
+        <Alert severity="error" action={<Button onClick={() => queries.forEach((query) => void query.refetch())}>{t('retry')}</Button>} sx={{ mb: 3 }}>
           {t('loadError')}
         </Alert>
       )}
-      {budgets.currentData && <BudgetWarnings budgets={budgets.currentData} />}
-      {!summary.currentData && summary.isFetching && <CircularProgress aria-label={t('common:loading')} sx={{ display: 'block', mx: 'auto', my: 4 }} />}
-
-      <Grid container spacing={2}>
-        {summary.currentData && wallets.data && ( // no wallets, no total: never a made-up 0 ₫
-          <Grid size={{ xs: 12, md: 5 }}>
-            <BalanceCard summary={summary.currentData} wallets={wallets.data} />
-          </Grid>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) 316px' }, columnGap: 8, alignItems: 'start' }}>
+        <Box sx={{ minWidth: 0 }}>
+          {plan ? (
+            <Hero plan={plan} today={today} days={daily.currentData} phone={phone} />
+          ) : (
+            !failed && <Skeleton variant="rounded" height={phone ? 330 : 360} aria-label={t('common:loading')} />
+          )}
+          <QuickAdd />
+          <DraftList onEmpty={() => todayHeading.current?.focus()} />
+          <TodayList headingRef={todayHeading} transactions={todays.currentData?.items} total={daily.currentData?.find((row) => row.date === today)?.expense} wide={wide} />
+          <NoticeBanner />
+        </Box>
+        {wide && (
+          <Box component="aside" sx={{ pt: 0.75, minWidth: 0 }}>
+            <MonthBudgets budgets={budgets.currentData} plan={plan} month={month} />
+            <Wallets wallets={wallets.currentData} />
+          </Box>
         )}
-        {summary.currentData && (
-          <Grid size={{ xs: 12, md: 7 }}>
-            <SummaryCards summary={summary.currentData} />
-          </Grid>
-        )}
-        {daily.currentData && previousDaily.currentData && ( // never compare against a month that has not loaded
-          <Grid size={{ xs: 12, md: 7 }}>
-            <MonthCompare month={month} today={vnToday()} days={daily.currentData} previousDays={previousDaily.currentData} />
-          </Grid>
-        )}
-        {byCategory.currentData && (
-          <Grid size={{ xs: 12, md: 5 }}>
-            <CategoryBreakdown rows={byCategory.currentData} />
-          </Grid>
-        )}
-        <Grid size={12}>
-          <LatestTransactions transactions={latest.data?.items} wallets={wallets.data ?? []} />
-        </Grid>
-      </Grid>
+      </Box>
     </>
   );
 }
 
-// The total of every active wallet on the brand gradient, with the month's money in and out underneath.
-// Its text is white on a gradient that keeps 4.5:1 everywhere (theme GRADIENT).
-function BalanceCard({ summary, wallets }: { summary: MonthSummary; wallets: Wallet[] }) {
+// Section heading: Bricolage, with a 1.5px ink rule under it and an aside on the right.
+function SectionHead({ id, children, aside, level = 2, headingRef }: { id: string; children: ReactNode; aside?: ReactNode; level?: 2 | 3; headingRef?: RefObject<HTMLHeadingElement | null> }) {
+  return (
+    <Stack direction="row" sx={{ alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, pb: level === 2 ? 1.375 : 1.25, borderBottom: '1.5px solid', borderColor: 'ink' }}>
+      <Typography
+        id={id}
+        ref={headingRef}
+        component={level === 2 ? 'h2' : 'h3'}
+        tabIndex={headingRef ? -1 : undefined}
+        sx={{ fontFamily: FONT_DISPLAY, fontWeight: 600, letterSpacing: '-0.015em', lineHeight: 1.2, fontSize: level === 2 ? { xs: '1.25rem', sm: '1.375rem' } : '1.125rem', outline: 'none' }}
+      >
+        {children}
+      </Typography>
+      {aside}
+    </Stack>
+  );
+}
+
+// The hero: "Còn được tiêu" and the big figure, the per-day allowance beside it, the day strip and the status line.
+// Over the limit it says by how much (never a negative "còn"); without a limit it shows the month's spending and a link
+// to set one.
+function Hero({ plan, today, days, phone }: { plan: Plan; today: string; days?: DayTotal[]; phone: boolean }) {
   const { t } = useTranslation('dashboard');
   const language = useAppSelector((s) => s.ui.language);
-  const active = wallets.filter((wallet) => !wallet.archived);
-  const total = formatMoney(active.reduce((sum, wallet) => sum + wallet.balance, 0), language);
-  // A sum of capped amounts can be 14+ digits, so the total shrinks to fit the card on one line (BUG-018): a
-  // character is at most ~0.6 em wide, so a font of 160 / length % of the width (cqi) fits, up to the usual 2rem / 2.375rem.
-  const fit = `${(160 / total.length).toFixed(2)}cqi`;
-  const titleId = useId();
+  const { left, limit, perDay, spent, planToDate } = plan;
+  const over = left !== null && left < 0;
+  const figure = left === null ? spent : Math.abs(left);
+  const digits = formatNumber(figure, language);
+  const date = formatDate(`${today}T12:00:00+07:00`, language, { weekday: 'long', day: '2-digit', month: '2-digit' });
+  const longMonth = formatDate(`${today}T12:00:00+07:00`, language, { month: 'long' });
+  const monthName = language === 'vi' ? longMonth.toLocaleLowerCase('vi') : longMonth; // mid-sentence: "tháng 11"
+  const end = dayMonth(`${today.slice(0, 8)}${plan.daysInMonth}T12:00:00+07:00`, language);
+  const label = left === null ? t('hero.spent') : over ? t('hero.over') : t('hero.left');
+  // A 14-digit figure still fits one line: the font shrinks with the column (a digit is about 0.55 em of Bricolage).
+  const fit = `${(170 / (digits.length + 1)).toFixed(2)}cqi`;
+
   return (
-    <Box
-      component="section"
-      aria-labelledby={titleId}
-      sx={{
-        position: 'relative',
-        overflow: 'hidden',
-        height: '100%',
-        minHeight: 196,
-        borderRadius: '24px',
-        p: { xs: 2.25, sm: 2.75 },
-        color: '#ffffff',
-        backgroundImage: GRADIENT,
-        boxShadow: '0 18px 36px -20px rgba(190, 24, 93, 0.6)',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'space-between',
-        gap: 2,
-        // two soft light discs, decoration only
-        '&::before, &::after': { content: '""', position: 'absolute', borderRadius: '50%', bgcolor: 'rgba(255,255,255,0.06)', pointerEvents: 'none' }, // faint enough that white text stays ≥ 4.5:1
-        '&::before': { width: 260, height: 260, right: -90, top: -120 },
-        '&::after': { width: 200, height: 200, right: 20, bottom: -140 },
-      }}
-    >
-      <Stack direction="row" sx={{ justifyContent: 'space-between', fontSize: '0.8125rem', position: 'relative' }}>
-        <span id={titleId}>{t('wallet.title')}</span>
-        <span>{t('wallet.count', { count: active.length })}</span>
-      </Stack>
-      <Box sx={{ position: 'relative', containerType: 'inline-size' }}>
+    <Box component="section" aria-label={label}>
+      <Typography sx={{ fontSize: { xs: '0.875rem', sm: '0.90625rem' }, color: 'text.secondary', mb: { xs: 1.25, sm: 1.75 } }}>
+        {plan.daysAfter > 0 ? t('eyebrow', { date, month: monthName, count: plan.daysAfter }) : t('eyebrowLast', { date, month: monthName })}
+      </Typography>
+      <Box sx={{ containerType: 'inline-size' }}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ alignItems: { xs: 'flex-start', sm: 'flex-end' }, columnGap: 6, rowGap: 1.5, flexWrap: 'wrap' }}>
+          <Box sx={{ minWidth: 0, maxWidth: '100%' }}>
+            <Typography sx={{ fontSize: '0.9375rem', color: 'text.secondary', fontWeight: 500 }}>{label}</Typography>
+            <Typography
+              component="p"
+              sx={{
+                fontFamily: FONT_DISPLAY,
+                fontWeight: 500,
+                lineHeight: 1,
+                letterSpacing: '-0.045em',
+                whiteSpace: 'nowrap',
+                mt: 0.75,
+                fontSize: { xs: `min(60px, ${fit})`, sm: `min(88px, ${fit})` },
+                color: over ? 'spend' : 'ink',
+              }}
+            >
+              {digits}
+              <Box component="span" sx={{ fontSize: '0.5em', letterSpacing: 0, ml: '0.12em', verticalAlign: '0.62em', color: over ? 'spend' : 'text.secondary' }}>
+                ₫
+              </Box>
+            </Typography>
+          </Box>
+          {perDay !== null && (
+            <Box sx={{ pb: { sm: 1.25 } }}>
+              <Box sx={{ ...moneySx, display: 'block', fontSize: { xs: '1.5rem', sm: '1.875rem' }, lineHeight: 1.1, letterSpacing: '-0.04em' }}>
+                <MoneyText amount={perDay} />
+              </Box>
+              <Typography component="span" sx={{ fontSize: '0.875rem', color: 'text.secondary' }}>
+                {plan.daysAfter > 0 ? t('hero.perDay', { end }) : t('hero.forToday')}
+              </Typography>
+            </Box>
+          )}
+          {limit === null && (
+            <Link component={RouterLink} to="/month" sx={{ pb: { sm: 1.25 } }}>
+              {t('hero.setLimit')}
+            </Link>
+          )}
+        </Stack>
+      </Box>
+      {days && <DayStrip days={days} plan={plan} phone={phone} />}
+      {limit !== null && planToDate !== null && (
         <Typography
           component="p"
-          sx={{ ...moneySx, whiteSpace: 'nowrap', fontSize: { xs: `min(2rem, ${fit})`, sm: `min(2.375rem, ${fit})` }, fontWeight: 400, lineHeight: 1.1 }}
+          sx={{ mt: 2.5, pt: 1.75, borderTop: 1, borderColor: 'rule', fontSize: { xs: '0.875rem', sm: '0.9375rem' }, color: 'text.secondary', display: 'flex', flexWrap: 'wrap', columnGap: 2.25, '& b': { color: 'ink', fontWeight: 600 } }}
         >
-          {total}
-        </Typography>
-        <Typography noWrap sx={{ fontSize: '0.8125rem', mt: 0.5 }}>
-          {active.map((wallet) => wallet.name).join(' · ')}
-        </Typography>
-      </Box>
-      {/* Each half keeps its words together; on a narrow card "chi" moves down with its amount, never alone. */}
-      <Stack direction="row" sx={{ justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 2, fontSize: '0.8125rem', position: 'relative', whiteSpace: 'nowrap', ...moneySx }}>
-        <span>
-          {t('wallet.month')} +{formatMoney(summary.income, language)} {t('wallet.in')}
-        </span>
-        <span>
-          −{formatMoney(summary.expense, language)} {t('wallet.out')}
-        </span>
-      </Stack>
-    </Box>
-  );
-}
-
-// Income, expense, net and what is left of the month's overall budget, as four cards in a 2×2 grid.
-function SummaryCards({ summary }: { summary: MonthSummary }) {
-  const { t } = useTranslation('dashboard');
-  const language = useAppSelector((s) => s.ui.language);
-  const { budget } = summary;
-  const left = budget && budget.limit - budget.spent;
-  const used = budget ? Math.round((budget.spent / budget.limit) * 100) : 0; // the bar's length only
-  return (
-    // One column on phones: in a 2×2 grid a card leaves about 100 px for a 10-digit amount (BUG-021).
-    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2, height: '100%' }}>
-      <Figure label={t('cards.income')} amount={summary.income} color="income" />
-      <Figure label={t('cards.expense')} amount={summary.expense} color="spend" />
-      <Figure label={t('cards.net')} amount={summary.net} color={summary.net < 0 ? 'error.main' : undefined} />
-      <Figure label={t('cards.budgetLeft')} amount={left} color={left !== null && left < 0 ? 'error.main' : undefined}>
-        {budget ? (
-          <>
-            <LinearProgress
-              variant="determinate"
-              value={Math.min(used, 100)}
-              color={BAR_COLOR[budgetLevel(budget)]} // the Budgets page's rule: amber from 80 %, red above 100 %
-              aria-hidden // a picture of the line below; its label would say "left" while the value is the share used
-              sx={{ my: 1 }}
-            />
-            <Typography variant="body2" sx={{ color: 'text.secondary', fontSize: '0.75rem' }}>
-              {left !== null && left < 0 && `${t('cards.budgetOver')} · `}
-              {t('cards.budgetOf', { limit: formatMoney(budget.limit, language) })}
-            </Typography>
-          </>
-        ) : (
-          <>
-            <Typography variant="body2" sx={{ color: 'text.secondary', fontSize: '0.75rem' }}>
-              {t('cards.noBudget')}
-            </Typography>
-            <Link component={RouterLink} to="/budgets" variant="body2">
-              {t('cards.setBudget')}
-            </Link>
-          </>
-        )}
-      </Figure>
-    </Box>
-  );
-}
-
-const BAR_COLOR = { ok: 'primary', warn: 'warning', over: 'error' } as const;
-
-// Category budgets of the month past 80 % (amber) or 100 % (red): the web side of the bot's budget warning
-// (docs/02 §2.4). The overall budget has its own card. Reuses the Budgets page's strings.
-function BudgetWarnings({ budgets }: { budgets: Budget[] }) {
-  const { t } = useTranslation('budgets');
-  const language = useAppSelector((s) => s.ui.language);
-  const { data: categories = [] } = useGetCategoriesQuery();
-  const titleId = useId();
-  const flagged = budgets.filter((budget) => budget.categoryId && budgetLevel(budget) !== 'ok');
-  if (flagged.length === 0) return null;
-  const money = (amount: number) => formatMoney(amount, language);
-  const nameOf = (budget: Budget) => {
-    const category = categories.find((c) => c.id === budget.categoryId);
-    return category ? categoryName(category, language) : '';
-  };
-  return (
-    <Alert
-      severity={flagged.some((budget) => budgetLevel(budget) === 'over') ? 'error' : 'warning'}
-      role="status" // shown on load, not caused by the user: announced politely
-      aria-labelledby={titleId}
-      action={
-        <Button component={RouterLink} to="/budgets" color="inherit" size="small">
-          {t('dashboard:budgetAlert.open')}
-        </Button>
-      }
-      sx={{ mb: 2 }}
-    >
-      <AlertTitle id={titleId}>{t('dashboard:budgetAlert.title')}</AlertTitle>
-      <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
-        {flagged.map((budget) => {
-          const level = budgetLevel(budget);
-          const detail =
-            level === 'over'
-              ? t('over', { amount: money(budget.spent - budget.limit) })
-              : t('usage', { spent: money(budget.spent), limit: money(budget.limit), percent: budget.percent });
-          return <li key={budget.id}>{`${nameOf(budget)}: ${t(`level.${level}`)} · ${detail}`}</li>;
-        })}
-      </Box>
-    </Alert>
-  );
-}
-
-type FigureProps = { label: string; amount: number | null; color?: string; children?: ReactNode };
-
-function Figure({ label, amount, color, children }: FigureProps) {
-  const id = useId();
-  return (
-    <Paper component="article" variant="outlined" aria-labelledby={id} sx={{ px: 2, py: 1.75, minWidth: 0 }}>
-      <Typography id={id} variant="body2" sx={{ color: 'text.secondary' }}>
-        {label}
-      </Typography>
-      {amount !== null && (
-        <Typography component="p" sx={{ fontSize: { xs: '1.125rem', sm: '1.375rem' }, fontWeight: 400, lineHeight: 1.35, mt: 0.5, color }}>
-          <MoneyText amount={amount} />
+          <span>
+            {t('status.spent')}{' '}
+            <b>
+              <MoneyText amount={spent} />
+            </b>{' '}
+            / <MoneyText amount={limit} />
+          </span>
+          <span>
+            {t(spent > planToDate ? 'status.overPlan' : 'status.underPlan')}{' '}
+            <b>
+              <MoneyText amount={Math.abs(spent - planToDate)} />
+            </b>
+          </span>
         </Typography>
       )}
-      {children}
-    </Paper>
+    </Box>
   );
 }
 
-// The 5 newest confirmed transactions (any month): a round tile with the category's icon in its colour, the note
-// and its category · wallet, the signed amount and the date. Drafts wait in the bot inbox, see the banner.
+// Today's confirmed entries: time | note | category · wallet | source | amount on a desktop, two lines on a phone.
 // `transactions` is undefined until it loads (or when the request failed: the page shows the error and Retry).
-// `wallets` includes archived ones: a past transaction may sit in an archived wallet.
-function LatestTransactions({ transactions, wallets }: { transactions?: Transaction[]; wallets: Wallet[] }) {
+function TodayList({ headingRef, transactions, total, wide }: { headingRef: RefObject<HTMLHeadingElement | null>; transactions?: Transaction[]; total?: number; wide: boolean }) {
   const { t } = useTranslation('dashboard');
   const language = useAppSelector((s) => s.ui.language);
   const { data: categories = [] } = useGetCategoriesQuery();
+  const { data: wallets = [] } = useGetWalletsQuery({ includeArchived: true });
   const titleId = useId();
-  const items = transactions?.slice(0, 5) ?? [];
 
   return (
-    <Paper component="section" variant="outlined" aria-labelledby={titleId} sx={{ p: { xs: 2, sm: 2.5 } }}>
-      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 1.5 }}>
-        <Typography id={titleId} variant="overline" component="h2" sx={{ color: 'text.primary' }}>
-          {t('latest.title')}
-        </Typography>
-        <Link component={RouterLink} to="/transactions" variant="body2">
-          {t('latest.all')}
-        </Link>
-      </Stack>
-      {transactions && items.length === 0 && <Typography sx={{ color: 'text.secondary' }}>{t('latest.empty')}</Typography>}
-      {items.length > 0 && (
-        <Box component="ul" role="list" aria-labelledby={titleId} sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1 }}>
-          {items.map((transaction) => {
+    <Box component="section" aria-labelledby={titleId} sx={{ mt: { xs: 5, md: 6.5 } }}>
+      <SectionHead
+        id={titleId}
+        headingRef={headingRef}
+        aside={
+          total !== undefined && (
+            <Box sx={{ fontSize: '0.90625rem' }}>
+              <Box component="span" sx={visuallyHidden}>
+                {t('today.total')}{' '}
+              </Box>
+              <MoneyText amount={-total} flow="out" />
+            </Box>
+          )
+        }
+      >
+        {t('today.title')}
+      </SectionHead>
+      {transactions?.length === 0 && <Typography sx={{ color: 'text.secondary', py: 1.75 }}>{t('today.empty')}</Typography>}
+      {transactions && transactions.length > 0 && (
+        <Box component="ul" aria-labelledby={titleId} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+          {transactions.map((transaction) => {
             const category = categories.find((c) => c.id === transaction.categoryId);
             const categoryLabel = category ? categoryName(category, language) : '';
             const wallet = wallets.find((w) => w.id === transaction.walletId)?.name ?? '';
-            const income = transaction.type === 'income';
-            const tint = category?.color || DEFAULT_COLOR;
-            return (
+            const meta = [categoryLabel, wallet].filter(Boolean).join(' · ');
+            const note = transaction.note || categoryLabel;
+            const time = clock(transaction.occurredAt, language);
+            const amount = (
+              <Box sx={{ textAlign: 'right', fontSize: '0.96875rem' }}>
+                <SignedMoney type={transaction.type} amount={transaction.amount} />
+              </Box>
+            );
+            return wide ? (
               <Box
                 component="li"
                 key={transaction.id}
-                sx={{
-                  display: 'grid',
-                  gridTemplateColumns: '40px 1fr auto',
-                  alignItems: 'center',
-                  columnGap: 1.5,
-                  px: 1.5,
-                  py: 1.25,
-                  border: 1,
-                  borderColor: 'divider',
-                  borderRadius: '16px',
-                  transition: 'background-color 140ms',
-                  '&:hover': { bgcolor: 'panel2' },
-                }}
+                sx={{ display: 'grid', gridTemplateColumns: '46px minmax(0, 1fr) minmax(0, 170px) 96px auto', alignItems: 'center', columnGap: 2, py: 1.625, borderBottom: 1, borderColor: 'rule' }}
               >
-                <Box aria-hidden sx={{ width: 40, height: 40, borderRadius: '50%', display: 'grid', placeItems: 'center', bgcolor: alpha(tint, 0.14), color: tint }}>
-                  {createElement(iconOf(category?.icon ?? ''), { fontSize: 'small' })}
+                <Box component="span" sx={{ ...moneySx, fontSize: '0.8125rem', color: 'ink3' }}>
+                  {time}
                 </Box>
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography noWrap sx={{ fontSize: '0.875rem', fontWeight: 500 }}>
-                    {transaction.note || categoryLabel}
-                  </Typography>
-                  <Typography noWrap sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>
-                    {[categoryLabel, wallet].filter(Boolean).join(' · ')}
-                  </Typography>
+                <Box component="span" sx={{ fontWeight: 600, overflowWrap: 'anywhere', minWidth: 0 }}>
+                  {note}
                 </Box>
-                <Box sx={{ textAlign: 'right' }}>
-                  <Box component="span" sx={{ ...moneySx, display: 'block', fontWeight: 500, fontSize: '0.875rem', whiteSpace: 'nowrap', color: income ? 'income' : 'text.primary' }}>
-                    {signedMoney(transaction.type, transaction.amount, language)}
+                <Stack component="span" direction="row" sx={{ alignItems: 'center', gap: 1, fontSize: '0.875rem', color: 'text.secondary', minWidth: 0 }}>
+                  <Dot color={category?.color} />
+                  <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {meta}
                   </Box>
-                  <Box component="span" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>
-                    {formatDate(transaction.occurredAt, language, { day: '2-digit', month: '2-digit' })}
-                  </Box>
+                </Stack>
+                <SourceMark source={transaction.source} named />
+                {amount}
+              </Box>
+            ) : (
+              <Box
+                component="li"
+                key={transaction.id}
+                sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: 1.5, rowGap: 0.5, py: 1.5, borderBottom: 1, borderColor: 'rule' }}
+              >
+                <Box component="span" sx={{ fontWeight: 600, fontSize: '0.96875rem', overflowWrap: 'anywhere' }}>
+                  {note}
                 </Box>
+                {amount}
+                <Stack component="span" direction="row" sx={{ gridColumn: 1, alignItems: 'center', gap: 0.75, flexWrap: 'wrap', fontSize: '0.84375rem', color: 'text.secondary' }}>
+                  <Dot color={category?.color} />
+                  <span>{[meta, time].filter(Boolean).join(' · ')} ·</span>
+                  <SourceMark source={transaction.source} />
+                </Stack>
               </Box>
             );
           })}
         </Box>
       )}
-    </Paper>
+    </Box>
+  );
+}
+
+// "Tháng 11": the month's four category limits closest to (or past) their end, each with a 5px bar and a tick where an
+// even pace would be today.
+function MonthBudgets({ budgets, plan, month }: { budgets?: Budget[]; plan: Plan | null; month: string }) {
+  const { t } = useTranslation('dashboard');
+  const language = useAppSelector((s) => s.ui.language);
+  const { data: categories = [] } = useGetCategoriesQuery();
+  const titleId = useId();
+  if (!budgets) return null;
+  const rows = budgets
+    .filter((budget) => budget.categoryId)
+    .sort((a, b) => b.spent / b.limit - a.spent / a.limit)
+    .slice(0, 4);
+  const title = formatDate(`${month}-15T12:00:00+07:00`, language, { month: 'long' });
+  const pace = plan ? (plan.day / plan.daysInMonth) * 100 : null;
+
+  return (
+    <Box component="section" aria-labelledby={titleId}>
+      <SectionHead
+        id={titleId}
+        level={3}
+        aside={
+          <Link component={RouterLink} to="/month" sx={{ fontSize: '0.875rem' }}>
+            {t('side.seeMonth')}
+          </Link>
+        }
+      >
+        {title.charAt(0).toUpperCase() + title.slice(1)}
+      </SectionHead>
+      {rows.length === 0 && <Typography sx={{ color: 'text.secondary', py: 1.5, fontSize: '0.875rem' }}>{t('side.noBudgets')}</Typography>}
+      <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+        {rows.map((budget) => {
+          const category = categories.find((c) => c.id === budget.categoryId);
+          const over = budget.spent > budget.limit;
+          return (
+            <Box component="li" key={budget.id} sx={{ py: 1.5, borderBottom: 1, borderColor: 'rule' }}>
+              <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'baseline', gap: 1.25, fontSize: '0.90625rem' }}>
+                <Stack component="span" direction="row" sx={{ alignItems: 'center', gap: 1, fontWeight: 500, minWidth: 0, overflowWrap: 'anywhere' }}>
+                  <Dot color={category?.color} />
+                  {category ? categoryName(category, language) : ''}
+                </Stack>
+                <Box component="span" sx={{ fontSize: '0.875rem', whiteSpace: 'nowrap', color: over ? 'spend' : 'text.secondary', fontWeight: over ? 700 : 400 }}>
+                  {over ? t('side.over') : t('side.left')} <MoneyText amount={Math.abs(budget.limit - budget.spent)} />
+                </Box>
+              </Stack>
+              <Box aria-hidden sx={{ position: 'relative', height: 5, bgcolor: 'track', mt: 1.125, borderRadius: '1px' }}>
+                <Box sx={{ position: 'absolute', inset: '0 auto 0 0', width: `${Math.min(100, (budget.spent / budget.limit) * 100)}%`, bgcolor: over ? 'spend' : 'ink', borderRadius: '1px' }} />
+                {pace !== null && !over && <Box sx={{ position: 'absolute', top: -3, bottom: -3, width: '1.5px', left: `${pace}%`, bgcolor: 'ink3' }} />}
+              </Box>
+            </Box>
+          );
+        })}
+      </Box>
+    </Box>
+  );
+}
+
+// "Trong ví": the total of the active wallets and one row each; a credit card says "dư nợ" and its debt shows in red.
+function Wallets({ wallets }: { wallets?: Wallet[] }) {
+  const { t } = useTranslation('dashboard');
+  const titleId = useId();
+  if (!wallets) return null; // no wallets loaded, no total: never a made-up 0 ₫
+  const active = wallets.filter((wallet) => !wallet.archived);
+  return (
+    <Box component="section" aria-labelledby={titleId} sx={{ mt: 5 }}>
+      <SectionHead
+        id={titleId}
+        level={3}
+        aside={
+          <Link component={RouterLink} to="/wallets" sx={{ fontSize: '0.875rem' }}>
+            {t('side.walletsLink')}
+          </Link>
+        }
+      >
+        {t('side.wallets')}
+      </SectionHead>
+      <Box sx={{ ...moneySx, fontSize: '1.875rem', letterSpacing: '-0.04em', mt: 2, mb: 1 }}>
+        <MoneyText amount={active.reduce((sum, wallet) => sum + wallet.balance, 0)} />
+      </Box>
+      <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+        {active.map((wallet) => (
+          <Stack component="li" key={wallet.id} direction="row" sx={{ justifyContent: 'space-between', gap: 1.5, py: 1.25, borderBottom: 1, borderColor: 'rule', fontSize: '0.90625rem' }}>
+            <Box component="span" sx={{ overflowWrap: 'anywhere', minWidth: 0 }}>
+              {wallet.name}
+              {wallet.type === 'credit' && (
+                <Box component="span" sx={{ color: 'ink3' }}>
+                  {' '}
+                  · {t('side.debt')}
+                </Box>
+              )}
+            </Box>
+            <Box component="span" sx={{ color: wallet.type === 'credit' && wallet.balance < 0 ? 'spend' : 'ink' }}>
+              <MoneyText amount={wallet.balance} />
+            </Box>
+          </Stack>
+        ))}
+      </Box>
+    </Box>
   );
 }
