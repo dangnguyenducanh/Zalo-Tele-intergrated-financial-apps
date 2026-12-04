@@ -18,7 +18,8 @@ import { PendingAction } from '../src/models/PendingAction.js';
 import { User } from '../src/models/User.js';
 import { Wallet } from '../src/models/Wallet.js';
 import { onUserRegistered } from '../src/services/auth.js';
-import { hasChangeVerb } from '../src/services/pendingActions.js';
+import { hasChangeVerb, isBudgetStatement, moneyIn } from '../src/services/pendingActions.js';
+import statements from '../../shared/fixtures/budget-statements.json' with { type: 'json' };
 import { AGENT_SECRET, AGENT_URL, createAgentStub, turnAnswer } from './helpers/agent-stub.js';
 import { registerUser, resetLoginLimit } from './helpers/auth.js';
 import { clearTestDb, startTestDb, stopTestDb } from './helpers/db.js';
@@ -297,6 +298,60 @@ describe('TC-F14-260 which proposals become a card', () => {
     expect(request.body.route).not.toBe('capture');
     expect(Boolean(request.body.action)).toBe(true);
     expect(stub.calls).toHaveLength(before + 1);
+  });
+
+  test('TC-F14-318 hasChangeVerb, isBudgetStatement and moneyIn give every row of shared/fixtures/budget-statements.json, the table the agent\'s routing reads too (T102)', () => {
+    for (const row of statements.statements) {
+      expect([row.text, isBudgetStatement(row.text, row.category)]).toEqual([row.text, row.statement]);
+      if (row.statement) expect([row.text, moneyIn(row.text)]).toEqual([row.text, row.amount]);
+    }
+    for (const row of statements.changeVerbs) expect([row.text, hasChangeVerb(row.text)]).toEqual([row.text, row.verb]);
+    expect([moneyIn('ngân sách đi lại 2 tuần'), moneyIn('3 tháng gần đây'), moneyIn('năm 2026'), moneyIn('3tr hay 4tr'), moneyIn(null)]).toEqual([null, null, null, null, null]);
+    expect([moneyIn('3.000.000đ'), moneyIn('10.000.000.000.000đ'), moneyIn('10.000.000.000.001đ'), moneyIn('1.250.000 đồng')]).toEqual([3_000_000, MAX_MONEY, null, 1_250_000]);
+    expect(amountIn('phở 45')).toBe(45_000); // the parser of captures is unchanged
+  });
+
+  test('TC-F14-318 a set_budget card for a budget statement or an đổi/change request is shown with the user\'s own amount; an overall budget, another amount, a read question, a count or another kind is not (T102, D27)', async () => {
+    const user = await webUser();
+    const transport = String((await categoryOf(user.id, 'Đi lại'))._id);
+    const budget = (limit, categoryId = transport) => ({ kind: 'set_budget', args: { categoryId, month: '2026-11', limit } });
+    const rows = [
+      { message: 'tháng này chi 400 triệu ngân sách cho đi lại', proposal: budget(400_000_000), card: true },
+      { message: 'ngân sách đi lại là 3tr', proposal: budget(3_000_000), card: true },
+      { message: 'ngân sách đi lại tháng này 600k thôi', proposal: budget(600_000), card: true },
+      { message: 'đổi ngân sách đi lại thành 2tr', proposal: budget(2_000_000), card: true },
+      { message: 'change my transport budget to 3tr', proposal: budget(3_000_000), card: true },
+      { message: 'ngân sách đi lại là 3tr', proposal: budget(5_000_000), card: false }, // not the user's number
+      { message: 'ngân sách tổng là 8tr', proposal: budget(8_000_000, null), card: false }, // the overall budget needs a verb
+      { message: 'ngân sách đi lại 3tr có đủ không', proposal: budget(3_000_000), card: false },
+      { message: '? ngân sách đi lại là bao nhiêu 3tr', proposal: budget(3_000_000), card: false },
+      { message: 'ngân sách tháng trước 3tr', proposal: { kind: 'copy_budgets', args: { from: '2026-10', to: '2026-11' } }, card: false }, // a statement only supports a set_budget
+      // review of #200: read questions with a number, a count read as an amount, "thay đổi"
+      { message: 'ngân sách đi lại 3tr là nhiều hay ít', proposal: budget(3_000_000), card: false },
+      { message: 'so sánh ngân sách đi lại 2tr với chi tiêu', proposal: budget(2_000_000), card: false },
+      { message: 'ngân sách đi lại 3tr thì sao', proposal: budget(3_000_000), card: false },
+      { message: 'budget food 3tr ok', proposal: budget(3_000_000), card: false },
+      { message: 'ngân sách đi lại 2 tuần', proposal: budget(2_000), card: false }, // "2 tuần" is no 2.000 ₫
+      { message: '? chi tiêu đi lại thay đổi thế nào 3tr', proposal: budget(3_000_000), card: false },
+      { message: 'đặt ngân sách đi lại 600', proposal: budget(600_000), card: false }, // a bare 600 is a guess, never a limit
+      // review round 2: money with several separators before its unit, the ceiling, and questions shaped unlike a statement
+      { message: 'đặt ngân sách đi lại 3.000.000đ', proposal: budget(3_000_000), card: true },
+      { message: 'ngân sách đi lại 3.000.000đ', proposal: budget(3_000_000), card: true },
+      { message: `đặt ngân sách đi lại 10.000.000.000.000đ`, proposal: budget(MAX_MONEY), card: true },
+      { message: 'ngân sách đi lại 3,5tr', proposal: budget(3_500_000), card: true },
+      { message: '? ngân sách đi lại tháng 11 đã dùng hết 2tr rồi', proposal: budget(2_000_000), card: false },
+      { message: '? ngân sách đi lại 3tr thế nào', proposal: budget(3_000_000), card: false },
+      { message: '? ngân sách đi lại 3tr là sao', proposal: budget(3_000_000), card: false },
+      { message: '? ngân sách đi lại 3tr liệu có đủ', proposal: budget(3_000_000), card: false },
+      { message: '? Đi lại budget 3tr fine', proposal: budget(3_000_000), card: false },
+    ];
+    for (const { message, proposal, card } of rows) {
+      agentProposes(async () => proposal);
+      const res = await user.chat(ask(message));
+      expect([message, res.status, Boolean(res.body.action), res.body.route]).toEqual([message, 200, card, 'agent']);
+      if (!card) expect(res.body.text, message).toBe(viText.proposalRefused);
+    }
+    expect(await Budget.countDocuments()).toBe(0); // a card writes nothing
   });
 
   test('TC-F14-260 a card that is not this user\'s, not in the database, already finished or already past its time is never shown', async () => {

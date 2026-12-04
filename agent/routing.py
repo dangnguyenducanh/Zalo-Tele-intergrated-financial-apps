@@ -14,7 +14,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from .tools.period import find_period, normalize, words_of
+from .tools.period import find_period, normalize, to_key, words_of
 
 RRF_K = 60
 BEST = 2 / (RRF_K + 1)
@@ -28,28 +28,237 @@ def fold(text):
 
 
 # The words that ask for a change (docs/02 §2.11.4 C3): read as typed, so "sữa" (milk) is not "sửa" (fix), and without accents only where no other word is meant ("xoa", "chep").
-# This only ROUTES a question to the proposal skill; whether a card is shown is Express's check of the user's own message (decision D27).
+# This only ROUTES a question to the proposal skill; whether a card is shown is Express's check of the user's own message (decision D27). Express's hasChangeVerb
+# (server/src/services/pendingActions.js) holds the same rule, and both pass every row of shared/fixtures/budget-statements.json.
 CHANGE_VERBS = {'đặt', 'sửa', 'xoá', 'xóa', 'chép', 'set', 'delete', 'copy'}
 PLAIN_CHANGE_VERBS = {'xoa', 'chep'}  # ponytail: "dat" and "sua" are left out: typed without accents they are as likely "đạt" and "sữa"; the rules answer such a question
+PUNCTUATION = '.,;:!?"\'()[]'
+BUDGET_WORDS = {'budget'}  # with "ngân sách" and "hạn mức" (budget_noun)
+RECORD_WORDS = ('khoan', 'giao dich', 'transaction', 'expense', 'entry')  # folded: what a change of a row names
+
+
+def typed_words(text):
+    """The words as typed, in NFC and lower case, without the punctuation around them."""
+    return [word.strip(PUNCTUATION) for word in unicodedata.normalize('NFC', str(text or '')).lower().split()]
+
+
+def budget_noun(keys):
+    """True when the folded words hold "ngân sách" (not right after a bare number: "100 ngân sách" is 100.000 ₫ of books), "hạn mức" or "budget"."""
+    return any((key == 'ngan' and keys[i + 1:i + 2] == ['sach'] and not (i and keys[i - 1].isdigit())) or (key == 'han' and keys[i + 1:i + 2] == ['muc']) or key in BUDGET_WORDS
+               for i, key in enumerate(keys))
+
+
+def names_a_change(keys, at):
+    """True when a budget noun or a record word comes after the word at `at`: "đổi ngân sách …", "change the transaction"."""
+    after = keys[at + 1:]
+    return budget_noun(after) or any(f' {word} ' in f" {' '.join(after)} " for word in RECORD_WORDS)
+
+
+NOT_A_CHANGE_AFTER = {'in', 'of', 'on', 'vs', 'versus', 'from', 'between', 'since', 'over', 'for', 'with'}  # "change in my budget", "the change of my food budget": a noun
+
+
+def verb_at(words, keys, i):
+    """True when words[i] is a change verb here. "đổi" counts only when "thay" is not right before it ("thay đổi" is "to change" in a read question: "chi tiêu thay đổi thế nào")
+    and a budget noun, a record word or "thành" comes after it; "change" only when a budget noun or a record word comes after it and the next word is no preposition
+    ("change my food budget to 3tr"; never "how did my spending change", "change in my budget") (T102)."""
+    word = words[i]
+    if word == 'đổi':
+        return (i == 0 or words[i - 1] != 'thay') and (names_a_change(keys, i) or 'thành' in words[i + 1:])
+    if word == 'change':
+        return keys[i + 1:i + 2] != [] and keys[i + 1] not in NOT_A_CHANGE_AFTER and names_a_change(keys, i)
+    return word in CHANGE_VERBS | PLAIN_CHANGE_VERBS
 
 
 def asks_for_change(text):
-    """True when the user's own words hold a change verb as a whole word (punctuation around it is ignored)."""
-    words = {word.strip('.,;:!?"\'()[]') for word in unicodedata.normalize('NFC', str(text or '')).lower().split()}
-    return bool(words & (CHANGE_VERBS | PLAIN_CHANGE_VERBS))
+    """True when the user's own words hold a change verb as a whole word (punctuation around it is ignored), as verb_at reads it."""
+    words = typed_words(text)
+    keys = [fold(word).strip() for word in words]
+    return any(verb_at(words, keys, i) for i in range(len(words)))
 
 
-READ_MARKERS = ('bao nhieu', 'la gi', 'how much', 'how many', 'what', 'which', 'did i')  # folded, whole words: the words of a question that reads figures
+# Words of a question that reads figures, asks advice or asks when / whether (folded, whole words), and the ones read as typed (without accents "mấy" is the English "may", "nên"
+# is "nến", a candle). A change verb or a budget statement next to any of them is a question (T102).
+READ_MARKERS = ('bao nhieu', 'la gi', 'how much', 'how many', 'what', 'which', 'did i', 'should', 'luc nao', 'khi nao', 'bao gio', 'when')
+TYPED_READ_MARKERS = {'mấy', 'nên'}
+ASKING_LAST = {'khong', 'chua', 'ko'}  # the last word of a yes/no question ("đã đổi ngân sách ăn uống chưa", "… 3tr chưa"), as classify's rule 4 reads it (server/src/bot/ask.js)
+# The second guard of a budget statement (its shape is the first): question words that can sit in a statement's place ("ngân sách ăn uống 3tr là nhiều hay ít").
+STATEMENT_MARKERS = ('la nhieu hay it', 'thi sao', 'the nao', 'la sao', 'lieu', 'chu', 'ok', 'duoc khong', 'du khong', 'enough', 'is my', 'is it', 'fine', 'good', 'right',
+                     'so sanh', 'compare', 'vuot', 'over', 'hay', 'or', 'too much', 'vs', 'tieu', 'dung het', 'spent', 'xem', 'kiem tra', 'du bao')
+TYPED_STATEMENT_MARKERS = {'hả', 'à', 'nhỉ', 'còn', 'rồi'}
+POLITE = {'can', 'could', 'would', 'will', 'you', 'please', 'pls', 'ban', 'hay', 'giup', 'gium', 'lam', 'on', 'toi', 'minh', 'em', 'anh'}  # folded: "can you", "please", "bạn", "hãy", "giúp tôi", "làm ơn"
 
 
-def asks_to_change(text):
-    """True when the words are a request to change something, not a question that only mentions a change verb (BUG-056): a change verb, and no read marker ("bao nhiêu", "mấy",
-    "là gì", "how much", "how many", "what", "which", "did I") and no "?" at the end. "đặt ngân sách ăn uống 3 triệu" is one; "tháng này đặt đồ ăn hết bao nhiêu" and
-    "how much did I set for my food budget" are not. "mấy" is read as typed: without accents it is the English "may"."""
-    typed = unicodedata.normalize('NFC', str(text or '')).lower().strip()
-    folded = fold(typed)
-    asks = typed.endswith('?') or 'mấy' in {word.strip('.,;:!?"\'()[]') for word in typed.split()} or any(f' {marker} ' in folded for marker in READ_MARKERS)
-    return asks_for_change(text) and not asks
+def has_marker(text, folded_markers, typed_markers):
+    return bool(typed_markers & set(typed_words(text))) or any(f' {marker} ' in fold(text) for marker in folded_markers)
+
+
+def reads_figures(text):
+    """True when the words ask to read figures, for advice, when or whether: "bao nhiêu", "mấy", "là gì", "how much", "how many", "what", "which", "did I", "nên", "should",
+    "lúc nào", "khi nào", "bao giờ", "when", or không / chưa / ko as the last word."""
+    keys = fold(text).split()
+    return has_marker(text, READ_MARKERS, TYPED_READ_MARKERS) or (bool(keys) and keys[-1] in ASKING_LAST)
+
+
+def verb_first(text):
+    """True when a change verb is the first word, after polite words only: "xoá khoản grab hôm nay?", "can you delete the grab of today?", "bạn đặt giúp …"."""
+    words = typed_words(text)
+    keys = [fold(word).strip() for word in words]
+    first = next((i for i, key in enumerate(keys) if key and key not in POLITE), None)
+    return first is not None and verb_at(words, keys, first)
+
+
+MONEY_UNITS = ('k', 'nghin', 'ngan', 'ng', 'tr', 'trieu', 'cu', 'm', 'd', 'vnd', 'dong')  # folded: "3tr", "400 triệu", "3 củ", "3.000.000đ" (₫ alone is a unit as typed)
+MONEY_WORD = re.compile(r'[0-9]+(?:[.,][0-9]+)*(?:' + '|'.join(MONEY_UNITS) + r')[0-9]{0,3}')  # "3tr", "1tr5", "45k", "3,5tr", "3.000.000d"
+NUMBER = re.compile(r'[0-9]+(?:[.,][0-9]+)*')
+GROUPED = re.compile(r'[0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,}')  # "2.500.000", "3000000": money without a unit
+COUNTED = {'ngay', 'tuan', 'thang', 'nam', 'lan', 'nguoi', 'khoan'}  # a number right before these is a count, after the first five it is a date or a year: never money
+PERIOD_BEFORE = {'thang', 'nam', 'ngay', 'tuan', 'top'}
+
+
+def tokens_of(text):
+    """The words of a message as [(typed, key)]: typed in NFC and lower case without the punctuation around it, key folded (period.to_key). A word that is only punctuation
+    ("?", ":", "=") is left out; "₫" is kept, it is a unit."""
+    words = [word.strip(PUNCTUATION) for word in unicodedata.normalize('NFC', str(text or '')).lower().split()]
+    return [(word, to_key(word)) for word in words if to_key(word) or word == '₫']
+
+
+def money_at(tokens, i):
+    """How many words the explicit money amount at tokens[i] takes (1 or 2), or 0: a number with a unit ("3tr", "45k", "400 triệu", "3 củ", "3.000.000đ", "600.000 ₫"), or a bare
+    number with thousands separators or of 4+ digits that is not a year (1900–2099), not after "tháng"/"năm"/"top"… and not before a count word ("2 tuần", "1000 người")."""
+    key = tokens[i][1]
+    after = tokens[i + 1] if i + 1 < len(tokens) else ('', '')
+    before = tokens[i - 1][1] if i else ''
+    if MONEY_WORD.fullmatch(key):
+        return 1
+    if NUMBER.fullmatch(key) and (after[1] in MONEY_UNITS or after[0] == '₫'):
+        return 2
+    if GROUPED.fullmatch(key) and after[1] not in COUNTED and before not in PERIOD_BEFORE and not (len(key) == 4 and 1900 <= int(key) <= 2099):
+        return 1
+    return 0
+
+
+def money_words(text):
+    """The explicit money amounts of a message, as [(index into tokens_of, length)]. Express's moneyIn reads the same."""
+    tokens, found, i = tokens_of(text), [], 0
+    while i < len(tokens):
+        size = money_at(tokens, i)
+        if size:
+            found.append((i, size))
+        i += size or 1
+    return found
+
+
+# The shape of a budget statement (T102), word classes as folded keys unless said otherwise.
+LEAD_VERBS = {'đặt', 'đổi', 'set', 'change'}  # as typed: a verb may open shape (a)
+FILLERS = {'cho', 'cua', 'for', 'of', 'my', 'the'}  # "ngân sách cho ăn uống", "my food budget"
+LINKS = {'la', 'thanh', 'to', 'is'}  # "là", "thành", "to", "is" ("=" and ":" are punctuation, already out)
+TAILS = {'thoi', 'nhe', 'nha', 'please'}  # folded: thôi, nhé, nha, nhá, nhe
+TYPED_TAILS = {'đi', 'ạ'}  # as typed: "di" and "a" are other words ("à" asks)
+SPENDS = {'chi', 'cho', 'danh', 'de'}  # shape (b): "chi 400 triệu ngân sách cho …"
+MAX_CATEGORY_WORDS = 4
+
+
+def noun_at(tokens, i):
+    """How many words the budget noun at tokens[i] takes: "ngân sách", "hạn mức" (2), "budget" (1), or 0."""
+    pair = [key for _, key in tokens[i:i + 2]]
+    return 2 if pair in (['ngan', 'sach'], ['han', 'muc']) else 1 if pair[:1] == ['budget'] else 0
+
+
+def month_at(tokens, i):
+    """How many words a month phrase at tokens[i] takes: "tháng này", "tháng sau", "tháng tới", "tháng 12", "this month", "next month" (2), or 0."""
+    pair = [key for _, key in tokens[i:i + 2]]
+    if len(pair) < 2:
+        return 0
+    month = pair[0] == 'thang' and (pair[1] in ('nay', 'sau', 'toi') or (pair[1].isdigit() and 1 <= int(pair[1]) <= 12))
+    return 2 if month or (pair[0] in ('this', 'next') and pair[1] == 'month') else 0
+
+
+def is_tail(token):
+    return token[1] in TAILS or token[0] in TYPED_TAILS
+
+
+def category_run(tokens, i, stop):
+    """Where the category's words starting at tokens[i] end: the words up to the first that `stop` says ends them (1 to MAX_CATEGORY_WORDS words), or None."""
+    end = i
+    while end < len(tokens) and not stop(end):
+        end += 1
+    return end if 1 <= end - i <= MAX_CATEGORY_WORDS else None
+
+
+def skip(tokens, i, size):
+    """Past every word or phrase that `size(j)` measures from tokens[i] on (0 stops)."""
+    while i < len(tokens) and size(i):
+        i += size(i)
+    return i
+
+
+def amount_then_tails(tokens, i):
+    """True when tokens[i:] is one money amount and then only tails ("thôi", "nhé", "đi", "please")."""
+    size = money_at(tokens, i) if i < len(tokens) else 0
+    return bool(size) and all(is_tail(token) for token in tokens[i + size:])
+
+
+def shape_a(tokens):
+    """[đặt|đổi|thay đổi|set|change]? <budget noun> [cho|của|tháng này…]* <category> [tháng này…]* [là|thành|to|is]? <amount> [thôi|nhé…]*, or, as English writes it,
+    <category> <budget noun> [this month]* [is|to]? <amount> [please]*: "ngân sách ăn uống là 3tr", "ngân sách di chuyển tháng này 600k thôi", "my food budget is 3tr"."""
+    i = 2 if [typed for typed, _ in tokens[:2]] == ['thay', 'đổi'] else 1 if tokens and tokens[0][0] in LEAD_VERBS else 0  # "thay đổi" is no change verb, but may open a statement
+    ends = lambda j: noun_at(tokens, j) or month_at(tokens, j) or tokens[j][1] in LINKS or money_at(tokens, j) or tokens[j][1] in FILLERS
+    if noun_at(tokens, i):
+        i = skip(tokens, i + noun_at(tokens, i), lambda j: month_at(tokens, j) or int(tokens[j][1] in FILLERS))
+        i = category_run(tokens, i, ends)
+    else:
+        i = skip(tokens, i, lambda j: int(tokens[j][1] in FILLERS))
+        i = category_run(tokens, i, ends)
+        if i is None or not noun_at(tokens, i):
+            return False
+        i += noun_at(tokens, i)
+    if i is None:
+        return False
+    i = skip(tokens, i, lambda j: month_at(tokens, j))
+    i += 1 if i < len(tokens) and tokens[i][1] in LINKS else 0
+    return amount_then_tails(tokens, i)
+
+
+def shape_b(tokens):
+    """[tháng này|tháng sau]? [chi|cho|dành|để]? <amount> [cho]? <budget noun> [cho]? <category> [thôi|nhé…]*: "tháng này chi 400 triệu ngân sách cho ăn uống"."""
+    i = month_at(tokens, 0)
+    i += 1 if i < len(tokens) and tokens[i][1] in SPENDS else 0
+    size = money_at(tokens, i) if i < len(tokens) else 0
+    if not size:
+        return False
+    i += size
+    i += 1 if i < len(tokens) and tokens[i][1] == 'cho' else 0
+    if not noun_at(tokens, i):
+        return False
+    i += noun_at(tokens, i)
+    i += 1 if i < len(tokens) and tokens[i][1] == 'cho' else 0
+    end = len(tokens)
+    while end > i and is_tail(tokens[end - 1]):
+        end -= 1
+    return 1 <= end - i <= MAX_CATEGORY_WORDS and not any(money_at(tokens, j) or noun_at(tokens, j) for j in range(i, end))
+
+
+def states_a_budget(text, named_category):
+    """A budget statement (T102): a category the user named (`named_category`), the words in one of the two shapes of a statement (shape_a, shape_b: a budget noun, the category,
+    one explicit money amount and nothing after it but "thôi", "nhé"…), no "?" at the end, and, as a second guard, none of the read and statement markers. "ngân sách ăn uống là 3tr"
+    and "tháng này chi 400 triệu ngân sách cho ăn uống" are statements; "ngân sách ăn uống 3tr là nhiều hay ít", "ngân sách ăn uống 2 tuần" are not. Express's isBudgetStatement is the
+    same rule; both pass shared/fixtures/budget-statements.json."""
+    tokens = tokens_of(text)
+    return (bool(named_category) and (shape_a(tokens) or shape_b(tokens)) and len(money_words(text)) == 1 and not str(text or '').strip().endswith('?')
+            and not reads_figures(text) and not has_marker(text, STATEMENT_MARKERS, TYPED_STATEMENT_MARKERS))
+
+
+def asks_to_change(text, entities=()):
+    """True when the words are a request to change something, not a question that only mentions a change verb (BUG-056). No read marker (reads_figures, which counts a last
+    không / chưa / ko and "lúc nào", "when"), and either
+    - a change verb (asks_for_change), and no "?" at the end unless the verb starts the message (polite words aside): "đặt ngân sách ăn uống 3 triệu", "xoá khoản grab hôm nay?",
+      "can you delete the grab of today?"; "tháng này đặt đồ ăn hết bao nhiêu", "đã đổi ngân sách ăn uống chưa" and "how much did I set for my food budget" are not;
+    - or a budget statement (states_a_budget) naming one of the user's categories (`entities`, as the lexicon linked them): "ngân sách ăn uống là 3tr"."""
+    if reads_figures(text):
+        return False
+    if asks_for_change(text):
+        return not str(text or '').strip().endswith('?') or verb_first(text)
+    return states_a_budget(text, any(entity['kind'] == 'category' for entity in entities))
 
 
 # The language a message is written in, as the rules read it (docs/02 §2.14.1): what a turn answers in when the model is not asked or fails (BUG-054).

@@ -1,12 +1,14 @@
 # T99 (BUG-054…056): what the rules answer when the model is not there to help (docs/02 §2.14.1, §2.11.3, §2.11.4). Every turn here runs twice: with the model gate closed
 # (allowLlm false: no request at all) and with the gate open and Haiku failing every call (ModelFailed), and both must give the same honest answer.
+import json
 from datetime import date
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import routing, texts
+from agent import followup, routing, texts
 from agent.tools.period import period_in
 from fake_anthropic import FakeAnthropic
 from turn_helpers import ask, en_money, make_user, seed_budgets, seed_stats, total_between, vi_money, vn_day_sums
@@ -125,9 +127,9 @@ def test_tc_f17_105_a_question_that_only_mentions_dat_or_set_is_still_answered_b
 
 @pytest.mark.parametrize('text,change', [('đặt ngân sách ăn uống 3 triệu', True), ('set my transport budget to 600k', True), ('chép ngân sách tháng trước sang tháng này', True),
                                          ('xoá khoản grab hôm nay', True), ('Đặt ngân sách đi lại 600k!', True), ('đặt ngân sách mấy tiền thì hợp lý', False),
-                                         ('xoá khoản grab hôm nay?', False), ('which budget can I set', False), ('tháng này chi bao nhieu', False)])
+                                         ('bạn đã đặt ngân sách chưa?', False), ('which budget can I set', False), ('tháng này chi bao nhieu', False)])
 def test_tc_f17_105_a_change_request_is_a_change_verb_without_a_read_marker(text, change):
-    """TC-F17-105 asks_to_change: a change verb and no read marker (bao nhiêu, mấy, là gì, how much, how many, what, which, did I, a trailing "?")"""
+    """TC-F17-105 asks_to_change: a change verb and no read marker (bao nhiêu, mấy, là gì, how much, how many, what, which, did I, a trailing "?" when the verb does not start the message)"""
     assert routing.asks_to_change(text) is change
 
 
@@ -142,3 +144,108 @@ def test_tc_f17_104_a_change_request_without_the_model_says_so_and_names_the_pag
     assert body['text'] == texts.change_needs_model(lang) and body['lang'] == lang and 'action' not in body, body['text']
     assert ('Ngân sách' in body['text'] and 'Giao dịch' in body['text']) if lang == 'vi' else ('Budgets' in body['text'] and 'Transactions' in body['text'])
     assert desk.world['pendingActions'].count_documents({}) == 0
+
+
+# ---- T102 (BUG-052/055/056 follow-up): budget statements, đổi/change, a "?" after a request, "đến nay", a follow-up after a range ----
+
+FOOD = [{'kind': 'category', 'id': 'food', 'name': 'Ăn uống'}]
+
+
+@pytest.mark.parametrize('text,entities,change', [
+    ('tháng này chi 400 triệu ngân sách cho ăn uống', FOOD, True), ('ngân sách ăn uống là 3tr', FOOD, True), ('ngân sách di chuyển tháng này 600k thôi', FOOD, True),
+    ('hạn mức ăn uống 2tr', FOOD, True), ('food budget 3tr', FOOD, True),
+    ('ngân sách ăn uống là 3tr', [], False),  # no category of the user's: no proposal to make
+    ('ngân sách ăn uống là bao nhiêu', FOOD, False), ('ngân sách ăn uống 3tr có đủ không', FOOD, False), ('ngân sách ăn uống là 3tr?', FOOD, False),
+    ('ngân sách ăn uống tháng 12', FOOD, False), ('ngân sách ăn uống', FOOD, False), ('mua 100 ngân sách 50k ăn uống', FOOD, False),  # no amount; 100.000 ₫ of books
+    ('đổi ngân sách di chuyển thành 2tr', [], True), ('change my food budget to 3tr', [], True), ('Đổi ngân sách ăn uống thành 3tr.', [], True),
+    ('xoá khoản grab hôm nay?', [], True), ('can you delete the grab of today?', [], True), ('bạn xoá giúp mình khoản grab hôm nay?', [], True),
+    ('đặt ngân sách ăn uống 3 triệu được không?', [], False),  # review round 2: không last is a yes/no question, on the verb path too ('bạn đã đặt ngân sách chưa?', [], False), ('tháng này đặt đồ ăn hết bao nhiêu', [], False),
+    ('đổi tiền hết bao nhiêu', [], False), ('đói quá', [], False),
+    # review of #200: read and advice questions, "thay đổi", "change" as a noun
+    ('ngân sách ăn uống 3tr là nhiều hay ít', FOOD, False), ('ngân sách ăn uống 2 tuần', FOOD, False), ('budget food 3tr ok', FOOD, False), ('ngân sách ăn uống top 3', FOOD, False),
+    ('chi tiêu tháng này thay đổi thế nào so với tháng trước', [], False), ('how did my spending change this month', [], False), ('thay đổi ngân sách ăn uống thành 3tr', FOOD, True),  # "thay đổi" is no verb, but the words are a budget statement
+    ('thay đổi ngân sách ăn uống thành 3tr', [], False),
+    ('tôi có nên đặt ngân sách ăn uống 3tr không', FOOD, False), ('should I change my food budget', FOOD, False), ('có nên đổi ngân sách không', [], False),
+    # review round 2: "when" / "did I" with a verb, "change in", money with several separators, questions shaped unlike a statement
+    ('đã đổi ngân sách ăn uống chưa', FOOD, False), ('đổi ngân sách lúc nào', [], False), ('đặt ngân sách khi nào', [], False), ('change in my budget this month', FOOD, False),
+    ('ngân sách ăn uống tháng 11 đã dùng hết 2tr rồi', FOOD, False), ('ngân sách ăn uống 3tr thế nào', FOOD, False), ('ngân sách ăn uống 3tr là sao', FOOD, False),
+    ('ngân sách ăn uống 3tr liệu có đủ', FOOD, False), ('Ăn uống budget 3tr fine', FOOD, False),
+    ('ngân sách ăn uống 2.500.000đ', FOOD, True), ('Ngân sách ăn uống: 3.000.000đ', FOOD, True), ('đặt ngân sách đi lại 3.000.000đ', [], True)])
+def test_tc_f17_106_a_budget_statement_and_doi_change_are_change_requests(text, entities, change):
+    """TC-F17-106 T102: a budget noun + a category of the user's + one explicit money amount, with no read, advice or statement marker, is a change request; đổi (not "thay đổi")
+    and change before a budget or a record are change verbs; a trailing "?" does not make a request a question when the verb starts it (polite words aside); nên/should are advice"""
+    assert routing.asks_to_change(text, entities) is change
+
+
+SHARED = json.loads((Path(__file__).resolve().parents[2] / 'shared' / 'fixtures' / 'budget-statements.json').read_text(encoding='utf-8'))
+
+
+@pytest.mark.parametrize('row', SHARED['statements'], ids=lambda row: row['text'] or 'empty')
+def test_tc_f17_106_the_shared_table_of_budget_statements(row):
+    """TC-F17-106 states_a_budget gives every row of shared/fixtures/budget-statements.json, the table Express's isBudgetStatement reads too (TC-F14-318): one rule on both sides"""
+    assert routing.states_a_budget(row['text'], row['category']) is row['statement']
+    assert len(routing.money_words(row['text'])) == 1 or not row['statement']
+
+
+@pytest.mark.parametrize('row', SHARED['changeVerbs'], ids=lambda row: row['text'])
+def test_tc_f17_106_the_shared_table_of_change_verbs(row):
+    """TC-F17-106 asks_for_change gives every change-verb row of shared/fixtures/budget-statements.json, as Express's hasChangeVerb does (TC-F14-318)"""
+    assert routing.asks_for_change(row['text']) is row['verb']
+
+
+READS = ['ngân sách ăn uống 3tr là nhiều hay ít', 'so sánh ngân sách ăn uống 2tr với chi tiêu', 'ngân sách ăn uống 3tr thì sao', 'ngân sách ăn uống 2 tuần',
+         'ngân sách ăn uống tháng 10/2026', 'is my Ăn uống budget 3tr enough', 'ngân sách ăn uống 3 tháng gần đây', 'tôi vượt ngân sách ăn uống 500k',
+         'ngân sách ăn uống còn bao nhiêu', 'ngân sách ăn uống tháng này', 'ngân sách ăn uống 3tr chưa',
+         'chi tiêu tháng này thay đổi thế nào so với tháng trước', 'chi tiêu có thay đổi gì không', 'how did my spending change this month', 'thu nhập thay đổi thế nào',
+         # review round 2
+         'ngân sách ăn uống tháng 11 đã dùng hết 2tr rồi', 'ngân sách ăn uống 3tr thế nào', 'ngân sách ăn uống 3tr là sao', 'ngân sách ăn uống 3tr liệu có đủ', 'Ăn uống budget 3tr fine',
+         'đã đổi ngân sách ăn uống chưa', 'đổi ngân sách lúc nào', 'đặt ngân sách khi nào', 'change in my budget this month']
+
+
+@pytest.mark.parametrize('way', WAYS)
+@pytest.mark.parametrize('text', READS)
+def test_tc_f17_106_a_read_question_about_a_budget_or_a_change_is_not_a_change_request(desk, way, text):
+    """TC-F17-106 review of #200: a budget question with a number, a count or a date, and a question about how spending changed ("thay đổi", "change"), get their answer with the gate
+    closed or Haiku failing, never the change line (the 15 texts of review round 1 and the 9 of round 2, all answered on staging)"""
+    body = say(desk, way, text)
+    assert body['text'] != texts.change_needs_model(body['lang']), body['text']
+
+
+@pytest.mark.parametrize('way', WAYS)
+@pytest.mark.parametrize('text', ['tháng này chi 400 triệu ngân sách cho ăn uống', 'ngân sách ăn uống là 3tr', 'ngân sách đi lại tháng này 600k thôi', 'đổi ngân sách đi lại thành 2tr',
+                                  'ngân sách ăn uống 2.500.000đ', 'đặt ngân sách đi lại 3.000.000đ',
+                                  'change my food budget to 3tr', 'xoá khoản grab hôm nay?', 'can you delete the grab of today?'])
+def test_tc_f17_106_without_the_model_a_budget_statement_and_a_polite_request_get_the_change_line(desk, way, text):
+    """TC-F17-106 T102: with the gate closed or Haiku failing, a budget statement, đổi/change and a request ending in "?" get the line that changes need the AI model (not the budget
+    left, not the help text), and no card"""
+    body = say(desk, way, text)
+    assert body['text'] == texts.change_needs_model(body['lang']) and 'action' not in body, body['text']
+    assert desk.world['pendingActions'].count_documents({}) == 0
+
+
+def test_tc_f17_102_a_range_to_now_starts_at_the_latest_such_day_not_after_today():
+    """TC-F17-102 T102: "từ 20/12 đến nay" on 04/12/2026 is 20/12/2025–04/12/2026, the start's year as for a lone date, never a range into the future"""
+    for text in ('từ 20/12 đến nay', 'từ 20/12 đến hôm nay', 'from 20/12 to today'):
+        period = period_in(text, date(2026, 12, 4))
+        assert (period.start, period.end, period.name) == (date(2025, 12, 20), date(2026, 12, 4), 'range'), text
+    assert (period_in('từ 1/12 đến nay', date(2026, 12, 4)).start, period_in('từ 4/12 đến nay', date(2026, 12, 4)).start) == (date(2026, 12, 1), date(2026, 12, 4))
+
+
+@pytest.mark.parametrize('way', WAYS)
+def test_tc_f17_103_a_range_to_now_is_answered_for_the_days_up_to_today(desk, way):
+    """TC-F17-103 T102: asked on 04/12/2026, "từ 20/12 đến nay tôi tiêu bao nhiêu" answers 20/12/2025–04/12/2026 with the totals of those days"""
+    sums = total_between(vn_day_sums(), '2025-12-20', '2026-12-04')
+    body = say(desk, way, 'từ 20/12 đến nay tôi tiêu bao nhiêu', today='2026-12-04')
+    assert 'từ 20/12/2025 đến 04/12/2026' in body['text'], body['text']
+    assert body['facts'][0]['display'] == vi_money(sums['expense'])
+
+
+def test_tc_f17_107_a_follow_up_after_a_range_keeps_the_ranges_dates():
+    """TC-F17-107 T102: the period a follow-up carries from a range answer is that range, named by its dates; days that end today are still "N ngày qua", one day a day, a whole month a month"""
+    def carried(start, end):
+        return followup.period_of([{'tool': 'get_period_summary', 'args': {'start': start, 'end': end, 'unit': None}}], TODAY)
+    ranged = carried('2026-11-01', '2026-11-15')
+    assert (ranged.start, ranged.end, ranged.name) == (date(2026, 11, 1), date(2026, 11, 15), 'range')
+    assert texts.describe(ranged, 'vi') == 'từ 01/11/2026 đến 15/11/2026' and texts.describe(ranged, 'en') == 'from 01/11/2026 to 15/11/2026'
+    assert texts.describe(carried('2026-11-19', '2026-11-25'), 'vi').startswith('7 ngày qua')
+    assert carried('2026-11-20', '2026-11-20').name == 'days' and carried('2026-10-01', '2026-10-31').name == 'month'

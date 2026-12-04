@@ -1,0 +1,581 @@
+{
+ "_about": "The budget-statement and change-verb rules of the assistant (docs/02 §2.11.4 C3, T102): agent/routing.py (states_a_budget, asks_for_change) and server/src/services/pendingActions.js (isBudgetStatement, hasChangeVerb, moneyIn) must give every row. `category`: the message names one of the user's categories; `amount`: the one money amount Express reads.",
+ "statements": [
+  {
+   "text": "tháng này chi 400 triệu ngân sách cho ăn uống",
+   "category": true,
+   "statement": true,
+   "amount": 400000000
+  },
+  {
+   "text": "ngân sách ăn uống là 3tr",
+   "category": true,
+   "statement": true,
+   "amount": 3000000
+  },
+  {
+   "text": "ngân sách di chuyển tháng này 600k thôi",
+   "category": true,
+   "statement": true,
+   "amount": 600000
+  },
+  {
+   "text": "hạn mức ăn uống 2tr",
+   "category": true,
+   "statement": true,
+   "amount": 2000000
+  },
+  {
+   "text": "food budget 3tr",
+   "category": true,
+   "statement": true,
+   "amount": 3000000
+  },
+  {
+   "text": "ngân sách ăn uống 2.500.000",
+   "category": true,
+   "statement": true,
+   "amount": 2500000
+  },
+  {
+   "text": "ngân sách ăn uống 3000000",
+   "category": true,
+   "statement": true,
+   "amount": 3000000
+  },
+  {
+   "text": "ngân sách ăn uống tháng 12 là 3 triệu",
+   "category": true,
+   "statement": true,
+   "amount": 3000000
+  },
+  {
+   "text": "ngân sách ăn uống 3 củ nhé",
+   "category": true,
+   "statement": true,
+   "amount": 3000000
+  },
+  {
+   "text": "ngân sách ăn uống 1tr5",
+   "category": true,
+   "statement": true,
+   "amount": 1500000
+  },
+  {
+   "text": "ngân sách ăn uống 600.000 ₫",
+   "category": true,
+   "statement": true,
+   "amount": 600000
+  },
+  {
+   "text": "? ngân sách ăn uống 3tr",
+   "category": true,
+   "statement": true,
+   "amount": 3000000
+  },
+  {
+   "text": "ngân sách ăn uống là 3tr",
+   "category": false,
+   "statement": false,
+   "why": "no category of the user named"
+  },
+  {
+   "text": "ăn uống 3tr",
+   "category": true,
+   "statement": false,
+   "why": "no budget noun"
+  },
+  {
+   "text": "mua 100 ngân sách 50k ăn uống",
+   "category": true,
+   "statement": false,
+   "why": "100.000 ₫ of books"
+  },
+  {
+   "text": "ngân sách ăn uống 3tr là nhiều hay ít",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "so sánh ngân sách ăn uống 2tr với chi tiêu",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "ngân sách ăn uống 3tr thì sao",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "ngân sách ăn uống 2 tuần",
+   "category": true,
+   "statement": false,
+   "why": "a count, no money"
+  },
+  {
+   "text": "ngân sách ăn uống tháng 10/2026",
+   "category": true,
+   "statement": false,
+   "why": "a month, no money"
+  },
+  {
+   "text": "is my Ăn uống budget 3tr enough",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "ngân sách ăn uống 3 tháng gần đây",
+   "category": true,
+   "statement": false,
+   "why": "a count, no money"
+  },
+  {
+   "text": "tôi vượt ngân sách ăn uống 500k",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "ngân sách ăn uống còn bao nhiêu",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "ngân sách ăn uống tháng này",
+   "category": true,
+   "statement": false,
+   "why": "no money"
+  },
+  {
+   "text": "ngân sách ăn uống 3tr chưa",
+   "category": true,
+   "statement": false,
+   "why": "a yes/no word last"
+  },
+  {
+   "text": "budget food 3tr ok",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "ngân sách ăn uống 3tr hả",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "ngân sách ăn uống 3tr à",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "ngân sách ăn uống 3tr nhỉ",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "ngân sách ăn uống 3tr hay 4tr",
+   "category": true,
+   "statement": false,
+   "why": "two amounts"
+  },
+  {
+   "text": "food budget 3tr or 4tr",
+   "category": true,
+   "statement": false,
+   "why": "two amounts"
+  },
+  {
+   "text": "food budget 3tr too much",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "should my food budget be 3tr",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "compare food budget 3tr with spending",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "ngân sách ăn uống tháng 11 tôi tiêu 2tr",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "ngân sách ăn uống 3tr mà tiêu 4tr",
+   "category": true,
+   "statement": false,
+   "why": "two amounts"
+  },
+  {
+   "text": "ngân sách ăn uống còn lại 1tr",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "ngân sách ăn uống top 3",
+   "category": true,
+   "statement": false,
+   "why": "a count, no money"
+  },
+  {
+   "text": "ngân sách ăn uống 20/11",
+   "category": true,
+   "statement": false,
+   "why": "a date, no money"
+  },
+  {
+   "text": "ngân sách ăn uống năm 2026",
+   "category": true,
+   "statement": false,
+   "why": "a year, no money"
+  },
+  {
+   "text": "ngân sách ăn uống 3tr có đủ không",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "ngân sách ăn uống là 3tr?",
+   "category": true,
+   "statement": false,
+   "why": "a \"?\" at the end"
+  },
+  {
+   "text": "ngân sách ăn uống 3tr được không",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "tôi có nên để ngân sách ăn uống 3tr",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "ngân sách ăn uống mấy tiền",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "ngân sách ăn uống 1000 người",
+   "category": true,
+   "statement": false,
+   "why": "a count, no money"
+  },
+  {
+   "text": "ngân sách ăn uống 5 lần",
+   "category": true,
+   "statement": false,
+   "why": "a count, no money"
+  },
+  {
+   "text": "ngân sách ăn uống 2026",
+   "category": true,
+   "statement": false,
+   "why": "a year, no money"
+  },
+  {
+   "text": "ngân sách ăn uống 3tr vs tháng trước",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "ngân sách ăn uống bao nhiêu thì đủ 3tr",
+   "category": true,
+   "statement": false,
+   "why": "marker"
+  },
+  {
+   "text": "",
+   "category": true,
+   "statement": false,
+   "why": "empty"
+  },
+  {
+   "text": "đặt ngân sách đi lại 3.000.000đ",
+   "category": true,
+   "statement": true,
+   "amount": 3000000
+  },
+  {
+   "text": "ngân sách ăn uống 2.500.000đ",
+   "category": true,
+   "statement": true,
+   "amount": 2500000
+  },
+  {
+   "text": "ngân sách ăn uống 3,5tr",
+   "category": true,
+   "statement": true,
+   "amount": 3500000
+  },
+  {
+   "text": "ngân sách ăn uống 1.250.000 đồng",
+   "category": true,
+   "statement": true,
+   "amount": 1250000
+  },
+  {
+   "text": "đặt ngân sách đi lại 10.000.000.000.000đ",
+   "category": true,
+   "statement": true,
+   "amount": 10000000000000
+  },
+  {
+   "text": "Ngân sách ăn uống: 3.000.000đ",
+   "category": true,
+   "statement": true,
+   "amount": 3000000
+  },
+  {
+   "text": "set my transport budget to 600k",
+   "category": true,
+   "statement": true,
+   "amount": 600000
+  },
+  {
+   "text": "my food budget is 3tr",
+   "category": true,
+   "statement": true,
+   "amount": 3000000
+  },
+  {
+   "text": "ngân sách cho ăn uống tháng này là 3tr nhé",
+   "category": true,
+   "statement": true,
+   "amount": 3000000
+  },
+  {
+   "text": "tháng sau dành 2tr cho ngân sách cho ăn uống",
+   "category": true,
+   "statement": true,
+   "amount": 2000000
+  },
+  {
+   "text": "ngân sách ăn uống tháng 11 đã dùng hết 2tr rồi",
+   "category": true,
+   "statement": false,
+   "why": "review round 2: a question, or not the shape of a statement"
+  },
+  {
+   "text": "ngân sách ăn uống 3tr thế nào",
+   "category": true,
+   "statement": false,
+   "why": "review round 2: a question, or not the shape of a statement"
+  },
+  {
+   "text": "ngân sách ăn uống 3tr là sao",
+   "category": true,
+   "statement": false,
+   "why": "review round 2: a question, or not the shape of a statement"
+  },
+  {
+   "text": "ngân sách ăn uống 3tr liệu có đủ",
+   "category": true,
+   "statement": false,
+   "why": "review round 2: a question, or not the shape of a statement"
+  },
+  {
+   "text": "Ăn uống budget 3tr fine",
+   "category": true,
+   "statement": false,
+   "why": "review round 2: a question, or not the shape of a statement"
+  },
+  {
+   "text": "ngân sách ăn uống 3tr hợp lý chứ",
+   "category": true,
+   "statement": false,
+   "why": "review round 2: a question, or not the shape of a statement"
+  },
+  {
+   "text": "ngân sách ăn uống tuần này tiêu 500k rồi",
+   "category": true,
+   "statement": false,
+   "why": "review round 2: a question, or not the shape of a statement"
+  },
+  {
+   "text": "food budget 3tr good",
+   "category": true,
+   "statement": false,
+   "why": "review round 2: a question, or not the shape of a statement"
+  },
+  {
+   "text": "food budget 3tr right",
+   "category": true,
+   "statement": false,
+   "why": "review round 2: a question, or not the shape of a statement"
+  },
+  {
+   "text": "my food budget 3tr is it fine",
+   "category": true,
+   "statement": false,
+   "why": "review round 2: a question, or not the shape of a statement"
+  },
+  {
+   "text": "xem ngân sách ăn uống 3tr",
+   "category": true,
+   "statement": false,
+   "why": "review round 2: a question, or not the shape of a statement"
+  },
+  {
+   "text": "kiểm tra ngân sách ăn uống 3tr",
+   "category": true,
+   "statement": false,
+   "why": "review round 2: a question, or not the shape of a statement"
+  },
+  {
+   "text": "dự báo ngân sách ăn uống 3tr",
+   "category": true,
+   "statement": false,
+   "why": "review round 2: a question, or not the shape of a statement"
+  },
+  {
+   "text": "ngân sách ăn uống 3tr ăn uống 3tr",
+   "category": true,
+   "statement": false,
+   "why": "review round 2: a question, or not the shape of a statement"
+  },
+  {
+   "text": "thay đổi ngân sách ăn uống thành 3tr",
+   "category": true,
+   "statement": true,
+   "amount": 3000000
+  }
+ ],
+ "changeVerbs": [
+  {
+   "text": "đổi ngân sách di chuyển thành 2tr",
+   "verb": true
+  },
+  {
+   "text": "change my food budget to 3tr",
+   "verb": true
+  },
+  {
+   "text": "đổi khoản phở thành 50k",
+   "verb": true
+  },
+  {
+   "text": "Đổi giao dịch này",
+   "verb": true
+  },
+  {
+   "text": "change the transaction",
+   "verb": true
+  },
+  {
+   "text": "change that expense",
+   "verb": true
+  },
+  {
+   "text": "đổi tiền ăn thành 3tr",
+   "verb": true
+  },
+  {
+   "text": "đặt ngân sách đi lại 600k",
+   "verb": true
+  },
+  {
+   "text": "xoá khoản phở",
+   "verb": true
+  },
+  {
+   "text": "set my budget to 3m",
+   "verb": true
+  },
+  {
+   "text": "please change my budget",
+   "verb": true
+  },
+  {
+   "text": "chi tiêu tháng này thay đổi thế nào so với tháng trước",
+   "verb": false
+  },
+  {
+   "text": "chi tiêu có thay đổi gì không",
+   "verb": false
+  },
+  {
+   "text": "thay đổi ngân sách ăn uống thành 3tr",
+   "verb": false
+  },
+  {
+   "text": "how did my spending change this month",
+   "verb": false
+  },
+  {
+   "text": "spending change vs last month",
+   "verb": false
+  },
+  {
+   "text": "thu nhập thay đổi thế nào",
+   "verb": false
+  },
+  {
+   "text": "đổi tiền 500k",
+   "verb": false
+  },
+  {
+   "text": "đổi dầu 300k",
+   "verb": false
+  },
+  {
+   "text": "đói quá",
+   "verb": false
+  },
+  {
+   "text": "exchange budget",
+   "verb": false
+  },
+  {
+   "text": "change",
+   "verb": false
+  },
+  {
+   "text": "budget change",
+   "verb": false
+  },
+  {
+   "text": "tháng này ăn uống bao nhiêu",
+   "verb": false
+  },
+  {
+   "text": "change in my budget this month",
+   "verb": false
+  },
+  {
+   "text": "the change of my food budget",
+   "verb": false
+  },
+  {
+   "text": "change food budget to 3tr",
+   "verb": true
+  },
+  {
+   "text": "đặt ngân sách đi lại 3.000.000đ",
+   "verb": true
+  }
+ ]
+}

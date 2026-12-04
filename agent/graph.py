@@ -18,10 +18,10 @@
 # model does not settle asks back with numbered options (askback.py). A bare 1-3 that answers an ask-back skips the search and goes straight to
 # `decide` with what the option carries (routing.py ranks, lexicon.py links, sync.py embeds the skills at start). Every node: the state in, a
 # partial state out, one log line with the turn id, node and time and nothing else.
-# C3 (T68): a question with a change verb (routing.asks_for_change) goes, with the gate open, to the skill de_xuat_thao_tac: the same decide ⇄ act rounds, the model reading
+# C3 (T68): a change request (routing.asks_to_change: a change verb or a budget statement, and no read marker) goes, with the gate open, to the skill de_xuat_thao_tac: the same decide ⇄ act rounds, the model reading
 # transactions and then picking propose_action, which only inserts a pendingActions row; the reply is our own text and the response carries `action`. A confirm turn (Express ran the
 # write after the user's tap) reads the new budgets back with no model and answers from a template, and a declined or expired card goes straight to its template.
-# With the gate closed, or Haiku failing in the proposal skill, a change verb gets one line instead: changes need the AI model, do it on the Budgets or Transactions page (BUG-056).
+# With the gate closed, or Haiku failing in the proposal skill, a change request gets one line instead: changes need the AI model, do it on the Budgets or Transactions page (BUG-056).
 # Events (T74): `trigger: event` carries an `event` ({kind: category_tap, word, categoryId}, schemas.CategoryTap): it names no question, so it goes load_context → decide, where the one skill that
 # handles it, `ghi_nho`, plans its tool (`remember`) from the event instead of from a question; the reply has no text, it is never capped and never counts against the question cap.
 import logging
@@ -337,9 +337,10 @@ def bare_category(state):
 def find_skills(state, deps):
     """The hybrid search of routing.py over the enabled pipeline skills: the top 3 with scores, and `direct`, `choose` or `none`. A `none` goes to agent mode (the skill
     hoi_tu_do) when the model gate is open (model_open: a closed gate never touches the model), else to the help text. The row keeps `none`.
-    A question whose own words hold a change verb ("đặt ngân sách đi lại 600k") goes to the proposal skill instead, whatever the search found, when the gate is open; with it shut no
-    skill runs and, for a change request (routing.asks_to_change: no read marker such as "bao nhiêu" or "how much"), the reply is the line that changes need the AI model
-    (`changeNeedsModel`, BUG-056); a question that only mentions the verb is answered by the rules. The row keeps what the search said. The verb only routes: whether a card is shown is Express's check (decision D27).
+    A change request (routing.asks_to_change: a change verb as in "đặt ngân sách đi lại 600k", or a budget statement naming a category and an amount as in "ngân sách ăn uống là 3tr", and
+    no read marker such as "bao nhiêu" or "how much") goes to the proposal skill instead, whatever the search found, when the gate is open; with it shut no skill runs and the reply is
+    the line that changes need the AI model (`changeNeedsModel`, BUG-056). A question that only mentions a verb ("tháng này đặt đồ ăn hết bao nhiêu") is answered by its read skill in
+    both modes (T102). The row keeps what the search said. The words only route: whether a card is shown is Express's check (decision D27).
     The trace keeps the scores of every skill that scored and the decision with its reason, what followed, and the time of the embedding and of the ranking (docs/02 §2.13.2);
     none of it takes part in the decision."""
     skills = ranked_skills(deps)
@@ -352,8 +353,8 @@ def find_skills(state, deps):
         retrieval, reason = ('choose', reason) if candidates else ('none', 'no match')
     if retrieval == 'none' and BARE_SKILL in skills and bare_category(state):  # no skill matched, and the words are only a category and a period: its total, with no model
         retrieval, candidates, reason, rows = 'direct', [{'code': BARE_SKILL, 'score': 1.0}], 'bare category + period', chosen_row(rows, BARE_SKILL, skills, state['lang'])
-    changing = routing.asks_for_change(state['text'])
-    if routing.asks_to_change(state['text']) and not model_nodes.model_open(state, deps):  # BUG-056: a change request with the model off: one line says what to do instead (a question that only mentions "đặt" or "set" is read by the rules)
+    changing = routing.asks_to_change(state['text'], state['entities'])
+    if changing and not model_nodes.model_open(state, deps):  # BUG-056: a change request with the model off: one line says what to do instead (a question that only mentions "đặt" or "set" is read by the rules)
         attach(state, retrieval={'kind': 'skills', 'skills': rows, 'decision': {'retrieval': retrieval, 'reason': 'change verb, model off', 'followed': 'change needs the model',
                                                                                'embedMs': state.get('embedMs'), 'rankMs': rank_ms}})
         return {'candidates': candidates, 'retrieval': retrieval, 'skillCode': None, 'agent': False, 'maxRounds': 0, 'changeNeedsModel': True}
@@ -526,7 +527,7 @@ def agent_args(pick, state, deps):
 def proposal_args(pick, today, entities):
     """The arguments of propose_action from the model's enums and the rows the words linked, or None when they do not make one proposal (kind none, a budget with no amount or with
     two categories, a delete that names no single transaction): the turn then ends with no card. The category is the one the words linked or the model named (none: the overall
-    budget); the months are today's or the next; the transaction is one of the ids the turn's tools returned (the schema's enum), which propose_action checks again."""
+    budget); a model's category next to the one the words linked is two, so a budget for a category the user did not name is never proposed (TC-F17-106); the months are today's or the next; the transaction is one of the ids the turn's tools returned (the schema's enum), which propose_action checks again."""
     month = f'{today:%Y-%m}' if pick.month == 'this_month' else add_months(f'{today:%Y-%m}', 1)
     categories = [entity['id'] for entity in entities if entity['kind'] == 'category']
     if pick.kind == 'set_budget' and pick.limit and len(categories) <= 1:
@@ -554,7 +555,7 @@ def decide_agent(state, deps):
                              'picked': picked['pick'].tool if picked else None,
                              'arguments': {key: value for key, value in picked['pick'].model_dump().items() if key != 'tool'} if picked else {}})
     if picked is None:  # the model failed: a proposal cannot be made without it (BUG-056)
-        return {'plan': [], 'done': False, 'changeNeedsModel': skill.code == PROPOSE_SKILL and routing.asks_to_change(state['text'])}
+        return {'plan': [], 'done': False, 'changeNeedsModel': skill.code == PROPOSE_SKILL and routing.asks_to_change(state['text'], state['entities'])}
     pick, tokens = picked['pick'], picked['tokens']
     ran = {**model_nodes.who(state), 'promptTokens': state['promptTokens'] + tokens[0], 'completionTokens': state['completionTokens'] + tokens[1], 'plan': [], 'done': True}
     if pick.tool == model_nodes.ANSWER:
@@ -657,7 +658,7 @@ def agent_answer(state, deps):
         return {'answer': texts.failed(language), 'facts': [], 'sources': [], 'wording': None} if any(not call['ok'] for call in state['toolCalls']) else help_answer(deps, language) | {'wording': None}
     if facts:
         template = skill.templates[language]
-        periods = [followup.period_of([call]) for call in state['toolCalls'] if call['ok']]
+        periods = [followup.period_of([call], state['today']) for call in state['toolCalls'] if call['ok']]
         spans = list(dict.fromkeys(texts.span(period) for period in periods if period))  # the days each tool read, once each
         sources = [template['sources'].format(range=', '.join(spans)).strip()]
         lines = '\n'.join(f"- {fact['label']}: {fact['display']}" for fact in facts)
