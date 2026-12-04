@@ -1,9 +1,16 @@
 {
-  "open": "Ask Sổ chi tiêu",
-  "title": "Ask Sổ chi tiêu",
-  "claude": "Answers are made by Claude (Anthropic).",
+  "open": "Ask Copilot",
+  "title": "Finance Copilot",
+  "subtitle": "answers from your own figures",
+  "teaser": {
+    "text": "Ask <mark>Copilot</mark> about your spending",
+    "hide": "Hide the tip"
+  },
+  "unread": "1 new notice",
+  "claude": "Answers are made by Claude (Anthropic) from your own figures.",
   "close": "Close",
-  "clear": "Clear",
+  "minimize": "Minimize",
+  "clear": "Clear the conversation",
   "starters": {
     "label": "Suggested questions",
     "category": "How much did I spend on food this month?",
@@ -15,7 +22,7 @@
   "threadError": "Could not load your earlier questions.",
   "input": {
     "label": "Your question",
-    "placeholder": "Ask about your spending…",
+    "placeholder": "Ask, or note a spend…",
     "hint": "Enter sends, Shift+Enter adds a line.",
     "send": "Send"
   },
@@ -32,7 +39,7 @@
   "stop": "Stop",
   "retry": "Try again",
   "announce": {
-    "answer": "The assistant answered: {{text}}",
+    "answer": "Copilot answered: {{text}}",
     "error": "No answer: {{text}}",
     "capture": "Your message was read as a transaction. Press Save to save it."
   },
@@ -60,11 +67,11 @@
     "noWallet": "No wallet or category to save to. Add a wallet and a category first."
   },
   "action": {
-    "label": "Assistant's suggestion",
+    "label": "Copilot's suggestion",
     "confirm": "Yes",
     "cancel": "No",
     "confirmLabel": "Yes, do this: {{summary}}",
-    "cancelLabel": "No, change nothing: {{summary}}",
+    "cancelLabel": "No, keep it as it is: {{summary}}",
     "done": "Done.",
     "cancelled": "Cancelled, nothing was changed.",
     "expired": "This action has expired or is no longer valid.",

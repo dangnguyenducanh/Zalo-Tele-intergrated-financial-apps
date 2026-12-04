@@ -1,4 +1,4 @@
-import { Box, Button, Chip, Paper, Stack, Typography } from '@mui/material';
+import { Box, Button, Chip, Stack, Typography } from '@mui/material';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppSelector } from '@/app/hooks';
@@ -8,9 +8,10 @@ import { signedMoney } from '@/features/transactions/helpers';
 import { useCreateTransactionMutation, type DraftHint, type ParseResult } from '@/features/transactions/transactionsApi';
 import { useGetWalletsQuery } from '@/features/wallets/walletsApi';
 import { formatDate, formatMoney } from '@/i18n/format';
+import { moneySx, needsYouSx } from '@/theme/theme';
 import { isComplete, toInput } from './drafts';
 
-// What the drawer shows for a capture typed in it ("phở 45k", docs/05 §5.10.1): the quick-add preview and a save button.
+// What Copilot shows for a capture typed in it ("phở 45k", docs/05 §5.10.1): the quick-add preview and a save button.
 // Nothing is saved until the button is pressed, and it saves the way QuickAdd's Enter does: one POST /transactions per line.
 export default function CaptureCard({ result }: { result: ParseResult }) {
   const { t } = useTranslation(['assistant', 'transactions']);
@@ -52,8 +53,8 @@ export default function CaptureCard({ result }: { result: ParseResult }) {
   }
 
   return (
-    <Paper variant="outlined" role="group" aria-labelledby={labelId} sx={{ p: 1.5, alignSelf: 'stretch' }}>
-      <Typography id={labelId} variant="overline" component="p" sx={{ color: 'text.secondary' }}>
+    <Box role="group" aria-labelledby={labelId} sx={{ alignSelf: 'stretch', p: '12px 12px 12px 16px', border: 1, borderColor: 'rule', borderRadius: '10px', bgcolor: 'background.paper', ...(!done && needsYouSx) }}>
+      <Typography id={labelId} variant="overline" component="p" sx={{ color: 'ink3' }}>
         {t('capture.label')}
       </Typography>
       <Stack component="ul" spacing={1} sx={{ listStyle: 'none', p: 0, m: 0 }}>
@@ -67,7 +68,7 @@ export default function CaptureCard({ result }: { result: ParseResult }) {
               : t('transactions:quickAdd.hintDuplicate', { category: name });
           return (
             <Stack component="li" key={i} direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
-              <Chip variant="outlined" label={signedMoney(draft.type, draft.amount, language)} />
+              <Chip variant="outlined" label={<Box component="span" sx={moneySx}>{signedMoney(draft.type, draft.amount, language)}</Box>} />
               <Chip variant="outlined" label={name || t('transactions:quickAdd.noCategory')} />
               <Chip variant="outlined" label={wallet?.name ?? t('transactions:quickAdd.noWallet')} />
               <Chip variant="outlined" label={formatDate(draft.occurredAt, language)} />
@@ -106,6 +107,6 @@ export default function CaptureCard({ result }: { result: ParseResult }) {
           </Button>
         )}
       </Box>
-    </Paper>
+    </Box>
   );
 }
