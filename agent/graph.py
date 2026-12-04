@@ -527,7 +527,7 @@ def agent_args(pick, state, deps):
 def proposal_args(pick, today, entities):
     """The arguments of propose_action from the model's enums and the rows the words linked, or None when they do not make one proposal (kind none, a budget with no amount or with
     two categories, a delete that names no single transaction): the turn then ends with no card. The category is the one the words linked or the model named (none: the overall
-    budget); the months are today's or the next; the transaction is one of the ids the turn's tools returned (the schema's enum), which propose_action checks again."""
+    budget); a model's category next to the one the words linked is two, so a budget for a category the user did not name is never proposed (TC-F17-106); the months are today's or the next; the transaction is one of the ids the turn's tools returned (the schema's enum), which propose_action checks again."""
     month = f'{today:%Y-%m}' if pick.month == 'this_month' else add_months(f'{today:%Y-%m}', 1)
     categories = [entity['id'] for entity in entities if entity['kind'] == 'category']
     if pick.kind == 'set_budget' and pick.limit and len(categories) <= 1:

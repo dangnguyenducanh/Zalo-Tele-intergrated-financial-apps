@@ -1,6 +1,8 @@
 # T99 (BUG-054…056): what the rules answer when the model is not there to help (docs/02 §2.14.1, §2.11.3, §2.11.4). Every turn here runs twice: with the model gate closed
 # (allowLlm false: no request at all) and with the gate open and Haiku failing every call (ModelFailed), and both must give the same honest answer.
+import json
 from datetime import date
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -158,11 +160,47 @@ FOOD = [{'kind': 'category', 'id': 'food', 'name': 'Ăn uống'}]
     ('đổi ngân sách di chuyển thành 2tr', [], True), ('change my food budget to 3tr', [], True), ('Đổi ngân sách ăn uống thành 3tr.', [], True),
     ('xoá khoản grab hôm nay?', [], True), ('can you delete the grab of today?', [], True), ('bạn xoá giúp mình khoản grab hôm nay?', [], True),
     ('đặt ngân sách ăn uống 3 triệu được không?', [], True), ('bạn đã đặt ngân sách chưa?', [], False), ('tháng này đặt đồ ăn hết bao nhiêu', [], False),
-    ('đổi tiền hết bao nhiêu', [], False), ('đói quá', [], False)])
+    ('đổi tiền hết bao nhiêu', [], False), ('đói quá', [], False),
+    # review of #200: read and advice questions, "thay đổi", "change" as a noun
+    ('ngân sách ăn uống 3tr là nhiều hay ít', FOOD, False), ('ngân sách ăn uống 2 tuần', FOOD, False), ('budget food 3tr ok', FOOD, False), ('ngân sách ăn uống top 3', FOOD, False),
+    ('chi tiêu tháng này thay đổi thế nào so với tháng trước', [], False), ('how did my spending change this month', [], False), ('thay đổi ngân sách ăn uống thành 3tr', FOOD, True),  # "thay đổi" is no verb, but the words are a budget statement
+    ('thay đổi ngân sách ăn uống thành 3tr', [], False),
+    ('tôi có nên đặt ngân sách ăn uống 3tr không', FOOD, False), ('should I change my food budget', FOOD, False), ('có nên đổi ngân sách không', [], False)])
 def test_tc_f17_106_a_budget_statement_and_doi_change_are_change_requests(text, entities, change):
-    """TC-F17-106 T102: a budget noun + a category of the user's + an amount, no read marker, is a change request; đổi/change are change verbs; a trailing "?" does not make a request a
-    question when the verb starts it (polite words aside)"""
+    """TC-F17-106 T102: a budget noun + a category of the user's + one explicit money amount, with no read, advice or statement marker, is a change request; đổi (not "thay đổi")
+    and change before a budget or a record are change verbs; a trailing "?" does not make a request a question when the verb starts it (polite words aside); nên/should are advice"""
     assert routing.asks_to_change(text, entities) is change
+
+
+SHARED = json.loads((Path(__file__).resolve().parents[2] / 'shared' / 'fixtures' / 'budget-statements.json').read_text(encoding='utf-8'))
+
+
+@pytest.mark.parametrize('row', SHARED['statements'], ids=lambda row: row['text'] or 'empty')
+def test_tc_f17_106_the_shared_table_of_budget_statements(row):
+    """TC-F17-106 states_a_budget gives every row of shared/fixtures/budget-statements.json, the table Express's isBudgetStatement reads too (TC-F14-318): one rule on both sides"""
+    assert routing.states_a_budget(row['text'], row['category']) is row['statement']
+    assert len(routing.money_words(row['text'])) == 1 or not row['statement']
+
+
+@pytest.mark.parametrize('row', SHARED['changeVerbs'], ids=lambda row: row['text'])
+def test_tc_f17_106_the_shared_table_of_change_verbs(row):
+    """TC-F17-106 asks_for_change gives every change-verb row of shared/fixtures/budget-statements.json, as Express's hasChangeVerb does (TC-F14-318)"""
+    assert routing.asks_for_change(row['text']) is row['verb']
+
+
+READS = ['ngân sách ăn uống 3tr là nhiều hay ít', 'so sánh ngân sách ăn uống 2tr với chi tiêu', 'ngân sách ăn uống 3tr thì sao', 'ngân sách ăn uống 2 tuần',
+         'ngân sách ăn uống tháng 10/2026', 'is my Ăn uống budget 3tr enough', 'ngân sách ăn uống 3 tháng gần đây', 'tôi vượt ngân sách ăn uống 500k',
+         'ngân sách ăn uống còn bao nhiêu', 'ngân sách ăn uống tháng này', 'ngân sách ăn uống 3tr chưa',
+         'chi tiêu tháng này thay đổi thế nào so với tháng trước', 'chi tiêu có thay đổi gì không', 'how did my spending change this month', 'thu nhập thay đổi thế nào']
+
+
+@pytest.mark.parametrize('way', WAYS)
+@pytest.mark.parametrize('text', READS)
+def test_tc_f17_106_a_read_question_about_a_budget_or_a_change_is_not_a_change_request(desk, way, text):
+    """TC-F17-106 review of #200: a budget question with a number, a count or a date, and a question about how spending changed ("thay đổi", "change"), get their answer with the gate
+    closed or Haiku failing, never the change line (15 texts that staging answered)"""
+    body = say(desk, way, text)
+    assert body['text'] != texts.change_needs_model(body['lang']), body['text']
 
 
 @pytest.mark.parametrize('way', WAYS)

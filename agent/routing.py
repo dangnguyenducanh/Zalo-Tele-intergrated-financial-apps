@@ -14,7 +14,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from .tools.period import find_period, normalize, words_of
+from .tools.period import find_period, normalize, to_key, words_of
 
 RRF_K = 60
 BEST = 2 / (RRF_K + 1)
@@ -29,10 +29,12 @@ def fold(text):
 
 # The words that ask for a change (docs/02 §2.11.4 C3): read as typed, so "sữa" (milk) is not "sửa" (fix), and without accents only where no other word is meant ("xoa", "chep").
 # This only ROUTES a question to the proposal skill; whether a card is shown is Express's check of the user's own message (decision D27). Express's hasChangeVerb
-# (server/src/services/pendingActions.js) holds the same list.
-CHANGE_VERBS = {'đặt', 'đổi', 'sửa', 'xoá', 'xóa', 'chép', 'set', 'change', 'delete', 'copy'}
-PLAIN_CHANGE_VERBS = {'xoa', 'chep'}  # ponytail: "dat", "doi" and "sua" are left out: typed without accents they are as likely "đạt", "đói" and "sữa"; the rules answer such a question
+# (server/src/services/pendingActions.js) holds the same rule, and both pass every row of shared/fixtures/budget-statements.json.
+CHANGE_VERBS = {'đặt', 'sửa', 'xoá', 'xóa', 'chép', 'set', 'delete', 'copy'}
+PLAIN_CHANGE_VERBS = {'xoa', 'chep'}  # ponytail: "dat" and "sua" are left out: typed without accents they are as likely "đạt" and "sữa"; the rules answer such a question
 PUNCTUATION = '.,;:!?"\'()[]'
+BUDGET_WORDS = {'budget'}  # with "ngân sách" and "hạn mức" (budget_noun)
+RECORD_WORDS = ('khoan', 'giao dich', 'transaction', 'expense', 'entry')  # folded: what a change of a row names
 
 
 def typed_words(text):
@@ -40,52 +42,110 @@ def typed_words(text):
     return [word.strip(PUNCTUATION) for word in unicodedata.normalize('NFC', str(text or '')).lower().split()]
 
 
+def budget_noun(keys):
+    """True when the folded words hold "ngân sách" (not right after a bare number: "100 ngân sách" is 100.000 ₫ of books), "hạn mức" or "budget"."""
+    return any((key == 'ngan' and keys[i + 1:i + 2] == ['sach'] and not (i and keys[i - 1].isdigit())) or (key == 'han' and keys[i + 1:i + 2] == ['muc']) or key in BUDGET_WORDS
+               for i, key in enumerate(keys))
+
+
+def names_a_change(keys, at):
+    """True when a budget noun or a record word comes after the word at `at`: "đổi ngân sách …", "change the transaction"."""
+    after = keys[at + 1:]
+    return budget_noun(after) or any(f' {word} ' in f" {' '.join(after)} " for word in RECORD_WORDS)
+
+
+def verb_at(words, keys, i):
+    """True when words[i] is a change verb here. "đổi" counts only when "thay" is not right before it ("thay đổi" is "to change" in a read question: "chi tiêu thay đổi thế nào")
+    and a budget noun, a record word or "thành" comes after it; "change" only when a budget noun or a record word comes after it ("change my food budget to 3tr", never
+    "how did my spending change") (T102)."""
+    word = words[i]
+    if word == 'đổi':
+        return (i == 0 or words[i - 1] != 'thay') and (names_a_change(keys, i) or 'thành' in words[i + 1:])
+    if word == 'change':
+        return names_a_change(keys, i)
+    return word in CHANGE_VERBS | PLAIN_CHANGE_VERBS
+
+
 def asks_for_change(text):
-    """True when the user's own words hold a change verb as a whole word (punctuation around it is ignored)."""
-    return bool(set(typed_words(text)) & (CHANGE_VERBS | PLAIN_CHANGE_VERBS))
+    """True when the user's own words hold a change verb as a whole word (punctuation around it is ignored), as verb_at reads it."""
+    words = typed_words(text)
+    keys = [fold(word).strip() for word in words]
+    return any(verb_at(words, keys, i) for i in range(len(words)))
 
 
-READ_MARKERS = ('bao nhieu', 'la gi', 'how much', 'how many', 'what', 'which', 'did i')  # folded, whole words: the words of a question that reads figures
-ASKING_LAST = {'khong', 'chua', 'ko'}  # the last word of a yes/no question ("ngân sách ăn uống 3tr có đủ không"), as classify's rule 4 reads it (server/src/bot/ask.js)
+READ_MARKERS = ('bao nhieu', 'la gi', 'how much', 'how many', 'what', 'which', 'did i', 'should')  # folded, whole words: a question that reads figures or asks advice
+TYPED_READ_MARKERS = {'mấy', 'nên'}  # as typed: without accents they are the English "may" and "nến" (a candle)
+# A budget statement must hold none of these either (T102): a question about a budget that has an amount in it ("ngân sách ăn uống 3tr là nhiều hay ít").
+STATEMENT_MARKERS = ('la nhieu hay it', 'thi sao', 'ok', 'duoc khong', 'du khong', 'enough', 'is my', 'so sanh', 'compare', 'vuot', 'over', 'hay', 'or', 'too much', 'vs',
+                     'toi tieu', 'minh tieu', 'da tieu', 'ma tieu', 'spent')
+TYPED_STATEMENT_MARKERS = {'hả', 'à', 'nhỉ', 'còn'}
+ASKING_LAST = {'khong', 'chua', 'ko'}  # the last word of a yes/no question ("… 3tr chưa"), as classify's rule 4 reads it (server/src/bot/ask.js)
 POLITE = {'can', 'could', 'would', 'will', 'you', 'please', 'pls', 'ban', 'hay', 'giup', 'gium', 'lam', 'on', 'toi', 'minh', 'em', 'anh'}  # folded: "can you", "please", "bạn", "hãy", "giúp tôi", "làm ơn"
 
 
+def has_marker(text, folded_markers, typed_markers):
+    return bool(typed_markers & set(typed_words(text))) or any(f' {marker} ' in fold(text) for marker in folded_markers)
+
+
 def reads_figures(text):
-    """True when the words ask to read figures: "bao nhiêu", "mấy" (as typed: without accents it is the English "may"), "là gì", "how much", "how many", "what", "which", "did I"."""
-    return 'mấy' in typed_words(text) or any(f' {marker} ' in fold(text) for marker in READ_MARKERS)
+    """True when the words ask to read figures or for advice: "bao nhiêu", "mấy", "là gì", "how much", "how many", "what", "which", "did I", "nên", "should"."""
+    return has_marker(text, READ_MARKERS, TYPED_READ_MARKERS)
 
 
 def verb_first(text):
     """True when a change verb is the first word, after polite words only: "xoá khoản grab hôm nay?", "can you delete the grab of today?", "bạn đặt giúp …"."""
-    for word in typed_words(text):
-        if word in CHANGE_VERBS | PLAIN_CHANGE_VERBS:
-            return True
-        if fold(word).strip() not in POLITE:
-            return False
-    return False
+    words = typed_words(text)
+    keys = [fold(word).strip() for word in words]
+    first = next((i for i, key in enumerate(keys) if key and key not in POLITE), None)
+    return first is not None and verb_at(words, keys, first)
 
 
-def states_a_budget(text):
-    """A budget statement (T102): a budget noun ("ngân sách", "hạn mức", "budget"; not "100 ngân sách", which is 100.000 ₫ of books) and a number left once the period words are out
-    ("tháng này chi 400 triệu ngân sách cho ăn uống", "ngân sách ăn uống là 3tr"), and the words do not end like a yes/no question ("… có đủ không"). Express's isBudgetStatement
-    (server/src/services/pendingActions.js) reads the same nouns and markers; there the amount is the one the parser finds and must be the proposal's limit."""
+MONEY_UNITS = ('k', 'nghin', 'ngan', 'ng', 'tr', 'trieu', 'cu', 'm', 'd', 'vnd', 'dong')  # folded: "3tr", "400 triệu", "3 củ", "600.000 ₫" (₫ is a unit as typed)
+MONEY_WORD = re.compile(r'[0-9]+(?:[.,][0-9]+)?(?:' + '|'.join(MONEY_UNITS) + r')[0-9]{0,3}')  # "3tr", "1tr5", "45k", "600d"
+NUMBER = re.compile(r'[0-9]+(?:[.,][0-9]+)*')
+GROUPED = re.compile(r'[0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,}')  # "2.500.000", "3000000": money without a unit
+COUNTED = {'ngay', 'tuan', 'thang', 'nam', 'lan', 'nguoi', 'khoan'}  # a number right before these is a count, after the first five it is a date or a year: never money
+PERIOD_BEFORE = {'thang', 'nam', 'ngay', 'tuan', 'top'}
+
+
+def money_words(text):
+    """The explicit money amounts of a message, as [(index, length)] (T102): a number with a unit ("3tr", "45k", "400 triệu", "3 củ", "600.000 ₫"), or a bare number with thousands
+    separators or of 4+ digits that is not a year (1900–2099), not after "tháng"/"năm"/"top"… and not before a count word ("2 tuần", "1000 người"). Express's moneyIn reads the same."""
+    words = [word.strip(PUNCTUATION) for word in unicodedata.normalize('NFC', str(text or '')).lower().split()]
+    keys = [to_key(word) for word in words]
+    found, i = [], 0
+    while i < len(keys):
+        key, after, before = keys[i], keys[i + 1] if i + 1 < len(keys) else '', keys[i - 1] if i else ''
+        if MONEY_WORD.fullmatch(key):
+            found.append((i, 1))
+        elif NUMBER.fullmatch(key) and (after in MONEY_UNITS or (i + 1 < len(words) and words[i + 1] == '₫')):
+            found.append((i, 2))
+            i += 1
+        elif GROUPED.fullmatch(key) and after not in COUNTED and before not in PERIOD_BEFORE and not (len(key) == 4 and 1900 <= int(key) <= 2099):
+            found.append((i, 1))
+        i += 1
+    return found
+
+
+def states_a_budget(text, named_category):
+    """A budget statement (T102): a budget noun, a category the user named (`named_category`), exactly one explicit money amount (money_words), no "?" at the end, no yes/no word last
+    and none of the read and statement markers ("ngân sách ăn uống là 3tr", "tháng này chi 400 triệu ngân sách cho ăn uống"; not "ngân sách ăn uống 3tr là nhiều hay ít",
+    "ngân sách ăn uống 2 tuần"). Express's isBudgetStatement is the same rule; both pass shared/fixtures/budget-statements.json."""
     keys = fold(text).split()
-    noun = any((key == 'ngan' and keys[i + 1:i + 2] == ['sach'] and not (i and keys[i - 1].isdigit())) or (key == 'han' and keys[i + 1:i + 2] == ['muc']) or key == 'budget'
-               for i, key in enumerate(keys))
-    return noun and bool(keys) and keys[-1] not in ASKING_LAST and any(char.isdigit() for char in find_period(words_of(text)).rest)
+    return (bool(named_category) and budget_noun(keys) and len(money_words(text)) == 1 and not str(text or '').strip().endswith('?') and keys[-1] not in ASKING_LAST
+            and not reads_figures(text) and not has_marker(text, STATEMENT_MARKERS, TYPED_STATEMENT_MARKERS) and not (' co ' in f' {" ".join(keys)} ' and 'khong' in keys))
 
 
 def asks_to_change(text, entities=()):
     """True when the words are a request to change something, not a question that only mentions a change verb (BUG-056). No read marker (reads_figures), and either
-    - a change verb, and no "?" at the end unless the verb starts the message (polite words aside): "đặt ngân sách ăn uống 3 triệu", "xoá khoản grab hôm nay?", "can you delete the grab of today?";
-      "tháng này đặt đồ ăn hết bao nhiêu" and "how much did I set for my food budget" are not;
-    - or a budget statement (states_a_budget) that names one of the user's categories (`entities`, as the lexicon linked them), with no "?" at the end: "ngân sách ăn uống là 3tr"."""
+    - a change verb (asks_for_change), and no "?" at the end unless the verb starts the message (polite words aside): "đặt ngân sách ăn uống 3 triệu", "xoá khoản grab hôm nay?",
+      "can you delete the grab of today?"; "tháng này đặt đồ ăn hết bao nhiêu" and "how much did I set for my food budget" are not;
+    - or a budget statement (states_a_budget) naming one of the user's categories (`entities`, as the lexicon linked them): "ngân sách ăn uống là 3tr"."""
     if reads_figures(text):
         return False
-    asked = str(text or '').strip().endswith('?')
     if asks_for_change(text):
-        return not asked or verb_first(text)
-    return not asked and any(entity['kind'] == 'category' for entity in entities) and states_a_budget(text)
+        return not str(text or '').strip().endswith('?') or verb_first(text)
+    return states_a_budget(text, any(entity['kind'] == 'category' for entity in entities))
 
 
 # The language a message is written in, as the rules read it (docs/02 §2.14.1): what a turn answers in when the model is not asked or fails (BUG-054).

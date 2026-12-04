@@ -6,7 +6,7 @@ import mongoose from 'mongoose';
 import en from '../bot/messages.en.js';
 import vi from '../bot/messages.vi.js';
 import { amountIn } from '../bot/parser.js';
-import { toKey, wordsOf } from '../bot/period.js';
+import { toKey } from '../bot/period.js';
 import { AgentTurn } from '../models/AgentTurn.js';
 import { PendingAction } from '../models/PendingAction.js';
 import { MAX_MONEY } from '../models/Transaction.js';
@@ -22,37 +22,93 @@ const isMonth = (value) => typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$
 const gone = () => new AppError(404, 'NOT_FOUND', 'Action not found'); // not this user's, unknown, expired or refused: the same answer for all
 const already = () => new AppError(409, 'ACTION_DONE', 'This action was already answered');
 
-// The words that ask for a change, read as typed ("sữa" is milk, not "sửa"). The same list as the agent's routing (agent/routing.py CHANGE_VERBS): there
-// it only routes a question to the proposal skill, here it decides whether a card is shown.
-const CHANGE_VERBS = new Set(['đặt', 'đổi', 'sửa', 'xoá', 'xóa', 'chép', 'set', 'change', 'delete', 'copy', 'xoa', 'chep']);
+// The words that ask for a change, read as typed ("sữa" is milk, not "sửa"), and the budget statement with no verb (T102). The same rules as the agent's routing
+// (agent/routing.py verb_at, states_a_budget, money_words): there they only route a question to the proposal skill, here they decide whether a card is shown.
+// Both pass every row of shared/fixtures/budget-statements.json.
+const CHANGE_VERBS = new Set(['đặt', 'sửa', 'xoá', 'xóa', 'chép', 'set', 'delete', 'copy', 'xoa', 'chep']);
+const RECORD_WORDS = [' khoan ', ' giao dich ', ' transaction ', ' expense ', ' entry '];
 const EDGE_PUNCTUATION = /^[.,;:!?"'()[\]]+|[.,;:!?"'()[\]]+$/g;
-const typedWords = (text) => String(text ?? '').normalize('NFC').toLowerCase().split(/\s+/).map((word) => word.replace(EDGE_PUNCTUATION, ''));
-export const hasChangeVerb = (text) => typedWords(text).some((word) => CHANGE_VERBS.has(word));
+const typedWords = (text) =>
+  String(text ?? '').normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean).map((word) => word.replace(EDGE_PUNCTUATION, ''));
+const spokenOf = (keys) => ` ${keys.filter(Boolean).join(' ')} `;
 
-// A budget statement with no verb (T102): "ngân sách ăn uống là 3tr", "tháng này chi 400 triệu ngân sách cho ăn uống". The same rule as the agent's routing.states_a_budget
-// and reads_figures (agent/routing.py): a budget noun ("ngân sách" not right after a bare number, "hạn mức", "budget"), no read marker, no "?" at the end and no yes/no
-// question word last. The amount is not read here: a set_budget's limit must equal the one amount the parser finds, as for every proposal.
-const READ_MARKERS = [' bao nhieu ', ' la gi ', ' how much ', ' how many ', ' what ', ' which ', ' did i '];
+// "ngân sách" (not right after a bare number: "100 ngân sách" is 100.000 ₫ of books), "hạn mức" or "budget".
+const budgetNoun = (keys) =>
+  keys.some((key, i) => (key === 'ngan' && keys[i + 1] === 'sach' && !/^\d+$/.test(keys[i - 1] ?? '')) || (key === 'han' && keys[i + 1] === 'muc') || key === 'budget');
+const namesAChange = (keys, at) => budgetNoun(keys.slice(at + 1)) || RECORD_WORDS.some((word) => spokenOf(keys.slice(at + 1)).includes(word));
+
+// "đổi" counts only when "thay" is not right before it ("thay đổi" in a read question) and a budget noun, a record word or "thành" comes after it; "change" only when
+// a budget noun or a record word comes after it ("how did my spending change" is a read question).
+function verbAt(words, keys, i) {
+  if (words[i] === 'đổi') return words[i - 1] !== 'thay' && (namesAChange(keys, i) || words.slice(i + 1).includes('thành'));
+  if (words[i] === 'change') return namesAChange(keys, i);
+  return CHANGE_VERBS.has(words[i]);
+}
+export function hasChangeVerb(text) {
+  const words = typedWords(text);
+  const keys = words.map(toKey);
+  return words.some((_, i) => verbAt(words, keys, i));
+}
+
+// The explicit money amounts of a message: a number with a unit ("3tr", "45k", "400 triệu", "3 củ", "600.000 ₫"), or a bare number with thousands separators or of
+// 4+ digits that is not a year, not after "tháng"/"năm"/"top"… and not before a count word ("2 tuần", "1000 người"). [{ at, text }], `text` written so the parser reads it.
+const MONEY_UNITS = ['k', 'nghin', 'ngan', 'ng', 'tr', 'trieu', 'cu', 'm', 'd', 'vnd', 'dong'];
+const MONEY_WORD = new RegExp(`^(\\d+(?:[.,]\\d+)?)(${MONEY_UNITS.join('|')})(\\d{0,3})$`);
+const NUMBER = /^\d+(?:[.,]\d+)*$/;
+const GROUPED = /^(?:\d{1,3}(?:[.,]\d{3})+|\d{4,})$/;
+const COUNTED = ['ngay', 'tuan', 'thang', 'nam', 'lan', 'nguoi', 'khoan'];
+const PERIOD_BEFORE = ['thang', 'nam', 'ngay', 'tuan', 'top'];
+const parserUnit = (unit) => ({ cu: 'tr', dong: 'd', '₫': 'd' })[unit] ?? unit; // "3 củ" is 3 million; the parser has no "củ", "đồng" or "₫"
+function moneyWords(text) {
+  const words = typedWords(text);
+  const keys = words.map(toKey);
+  const found = [];
+  for (let i = 0; i < keys.length; i++) {
+    const [key, after, before] = [keys[i], keys[i + 1] ?? '', keys[i - 1] ?? ''];
+    const unit = MONEY_WORD.exec(key);
+    if (unit) found.push({ at: i, text: unit[1] + parserUnit(unit[2]) + unit[3] });
+    else if (NUMBER.test(key) && (MONEY_UNITS.includes(after) || words[i + 1] === '₫')) found.push({ at: i++, text: key + parserUnit(after || '₫') });
+    else if (GROUPED.test(key) && !COUNTED.includes(after) && !PERIOD_BEFORE.includes(before) && !(key.length === 4 && Number(key) >= 1900 && Number(key) <= 2099)) found.push({ at: i, text: key });
+  }
+  return found;
+}
+// The one explicit money amount of a message in dong, or null (none, two, or past MAX_MONEY): what a set_budget's limit must be (D27).
+export function moneyIn(text) {
+  const found = moneyWords(text);
+  return found.length === 1 ? amountIn(found[0].text) : null;
+}
+
+// Read and advice markers (folded, whole words; or as typed, where the word without accents is another one), and the ones only a budget statement must not hold.
+const READ_MARKERS = [' bao nhieu ', ' la gi ', ' how much ', ' how many ', ' what ', ' which ', ' did i ', ' should '];
+const TYPED_READ_MARKERS = ['mấy', 'nên'];
+const STATEMENT_MARKERS = [' la nhieu hay it ', ' thi sao ', ' ok ', ' duoc khong ', ' du khong ', ' enough ', ' is my ', ' so sanh ', ' compare ', ' vuot ', ' over ', ' hay ', ' or ',
+  ' too much ', ' vs ', ' toi tieu ', ' minh tieu ', ' da tieu ', ' ma tieu ', ' spent '];
+const TYPED_STATEMENT_MARKERS = ['hả', 'à', 'nhỉ', 'còn'];
 const ASKING_LAST = ['khong', 'chua', 'ko'];
-export function isBudgetStatement(text) {
-  const keys = wordsOf(text).map(toKey).filter(Boolean);
-  const spoken = ` ${keys.join(' ')} `;
-  const noun = keys.some((key, i) => (key === 'ngan' && keys[i + 1] === 'sach' && !/^\d+$/.test(keys[i - 1] ?? '')) || (key === 'han' && keys[i + 1] === 'muc') || key === 'budget');
-  const reads = String(text ?? '').trim().endsWith('?') || typedWords(text).includes('mấy') || READ_MARKERS.some((marker) => spoken.includes(marker)) || ASKING_LAST.includes(keys.at(-1));
-  return noun && !reads;
+
+// A budget statement (T102): a budget noun, a category the user named (`namedCategory`), exactly one explicit money amount, no "?" at the end, no yes/no word last and
+// none of the markers: "ngân sách ăn uống là 3tr", "tháng này chi 400 triệu ngân sách cho ăn uống"; not "ngân sách ăn uống 3tr là nhiều hay ít", "ngân sách ăn uống 2 tuần".
+export function isBudgetStatement(text, namedCategory) {
+  const words = typedWords(text);
+  const keys = words.map(toKey).filter(Boolean);
+  const spoken = spokenOf(keys);
+  const marked = [...READ_MARKERS, ...STATEMENT_MARKERS].some((marker) => spoken.includes(marker)) || [...TYPED_READ_MARKERS, ...TYPED_STATEMENT_MARKERS].some((word) => words.includes(word));
+  const yesNo = ASKING_LAST.includes(keys.at(-1)) || (spoken.includes(' co ') && keys.includes('khong'));
+  return Boolean(namedCategory) && budgetNoun(keys) && moneyWords(text).length === 1 && !String(text ?? '').trim().endsWith('?') && !yesNo && !marked;
 }
 
 // Does the user's own message support this proposal? `toolCalls` are the turn's, as the agent kept them (docs/03 `agentTurns.toolCalls`).
 //  - a change verb in the message, for every kind (a transaction's note, or a question, can never be one), or for a set_budget of a category a budget statement (isBudgetStatement);
-//  - set_budget: the limit is a whole number of dong equal to the one amount the parser finds in the message, never a number the model chose;
+//  - set_budget: the limit is a whole number of dong equal to the one explicit money amount of the message (moneyIn, read by the parser), never a number the model
+//    chose, a count ("2 tuần") or a year;
 //  - copy_budgets: adjacent months;
 //  - delete_transaction: the id is one a read tool of this turn returned.
 function holds({ kind, args }, question, toolCalls) {
   if (!args) return false;
   if (kind === 'set_budget') {
     const { categoryId, month, limit } = args;
-    const asked = hasChangeVerb(question) || (isId(categoryId) && isBudgetStatement(question));
-    return asked && (categoryId === null || isId(categoryId)) && isMonth(month) && Number.isSafeInteger(limit) && limit > 0 && limit <= MAX_MONEY && limit === amountIn(question);
+    const asked = hasChangeVerb(question) || isBudgetStatement(question, isId(categoryId));
+    return asked && (categoryId === null || isId(categoryId)) && isMonth(month) && Number.isSafeInteger(limit) && limit > 0 && limit <= MAX_MONEY && limit === moneyIn(question);
   }
   if (!hasChangeVerb(question)) return false;
   if (kind === 'copy_budgets') return isMonth(args.from) && isMonth(args.to) && args.to === shiftMonth(args.from, 1);

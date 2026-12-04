@@ -553,3 +553,39 @@ def test_tc_f17_106_with_the_model_a_read_question_holding_dat_or_set_gets_its_r
     body = say(desk, text, requestId='read')
     assert turn_row(agent_db, desk.user, 'read')['skill'] == skill and body['facts'], body['text']
     assert body['text'] not in (texts.no_proposal(body['lang']), texts.change_needs_model(body['lang'])) and 'action' not in body and pending_rows(agent_db) == []
+
+
+@pytest.mark.parametrize('failing', [False, True])
+@pytest.mark.parametrize('text', ['ngân sách ăn uống 3tr là nhiều hay ít', 'ngân sách ăn uống 2 tuần', 'budget food 3tr ok', 'chi tiêu tháng này thay đổi thế nào so với tháng trước',
+                                  'how did my spending change this month', 'tôi có nên đặt ngân sách ăn uống 3tr không', 'should I change my food budget'])
+def test_tc_f17_106_with_the_model_a_budget_question_or_a_change_question_never_reaches_the_proposal_skill(desk, agent_db, failing, text):
+    """TC-F17-106 review of #200: with the gate open, a budget question with a number or a count, "thay đổi" / "change" in a read question and a nên/should advice question are not
+    change requests: the proposal skill does not run, whether Haiku answers or fails, and there is no card, no row and no change line"""
+    desk.claude.fail = 'status' if failing else None
+    desk.claude.script['step'] = [step('answer', 'unspecified')]
+    desk.claude.script['word'] = {'text': 'Thu chi.'}
+    body = say(desk, text, requestId='read')
+    assert turn_row(agent_db, desk.user, 'read')['skill'] != 'de_xuat_thao_tac' and 'action' not in body and pending_rows(agent_db) == [], body['text']
+    assert body['text'] not in (texts.no_proposal(body['lang']), texts.change_needs_model(body['lang']))
+
+
+def test_tc_f17_106_a_set_budget_for_a_category_the_user_did_not_name_makes_no_card(desk, agent_db):
+    """TC-F17-106 review of #200 (S1): the user named Đi lại and the model proposes the budget of Ăn uống: the agent makes no pendingActions row and no card (a proposal holds one
+    category, and the words' own one is never replaced), for a budget statement and for a request with a verb"""
+    before = fingerprint(desk.world)
+    for number, text in enumerate(['ngân sách đi lại là 3tr', 'đặt ngân sách đi lại 3tr', 'đổi ngân sách đi lại thành 3tr']):
+        desk.claude.script['step'] = [propose('set_budget', limit=3_000_000, categoryIds=[str(desk.categories['Ăn uống'])])]
+        body = say(desk, text, requestId=f'wrong-{number}')
+        assert 'action' not in body and body['text'] == texts.no_proposal('vi'), body['text']
+    assert pending_rows(agent_db) == [] and fingerprint(desk.world) == before
+
+
+@pytest.mark.parametrize('text,language', [('xoá khoản phở hôm qua?', 'vi'), ('can you delete the pho of yesterday?', 'en'), ('bạn xoá giúp mình khoản phở hôm qua?', 'vi')])
+def test_tc_f17_106_with_the_model_a_request_ending_in_a_question_mark_makes_its_card(desk, agent_db, text, language):
+    """TC-F17-106 T102 row 3 with the gate open: a delete request whose verb starts the message (polite words aside) and ends in "?" goes to the proposal skill, which reads the day's
+    rows and proposes the one the model names: one delete_transaction card, nothing deleted"""
+    before = fingerprint(desk.world)
+    desk.claude.script['step'] = [propose('none', tool='list_transactions', type='expense'), delete_pho]
+    body = say(desk, text, requestId='ask-delete', language=language)
+    assert body['action']['kind'] == 'delete_transaction' and body['action']['args'] == {'id': desk.pho}, body['text']
+    assert turn_row(agent_db, desk.user, 'ask-delete')['skill'] == 'de_xuat_thao_tac' and len(pending_rows(agent_db)) == 1 and fingerprint(desk.world) == before
