@@ -582,7 +582,16 @@ function Panel({ titleId, inputRef, wide, onMinimize, onClose }: PanelProps) {
                   </Typography>
                 )}
                 {failure.kind !== 'other' && (
-                  <Button size="small" onClick={() => void send(failure.message, failure.requestId)} disabled={!canSend} sx={{ mt: 1 }}>
+                  <Button
+                    size="small"
+                    // The button goes away once the question is sent again: focus moves to the input first, so it stays in the panel (Escape still works).
+                    onClick={() => {
+                      inputRef.current?.focus();
+                      void send(failure.message, failure.requestId);
+                    }}
+                    disabled={!canSend}
+                    sx={{ mt: 1 }}
+                  >
                     {t('retry')}
                   </Button>
                 )}
