@@ -795,6 +795,22 @@ for (const p of platforms) {
   });
 }
 
+// ---- T97 (BUG-052, docs/02 §2.11.1 rule 5a): a request with an amount reaches the agent and drafts nothing ----
+
+for (const p of platforms) {
+  test(`TC-F14-317 ${p.name}: "đặt ngân sách ăn uống 3 triệu" and "các khoản chi trên 500k tháng này" go to the agent as questions and make no draft; "phở 45k" still drafts`, async () => {
+    await linkedUser(p);
+    agent({ text: 'Mình đề xuất thay đổi sau.', route: 'agent', facts: [], sources: [] });
+    await say(p, 'đặt ngân sách ăn uống 3 triệu');
+    await say(p, 'các khoản chi trên 500k tháng này');
+    expect(stub.calls.map((call) => call.body.text)).toEqual(['đặt ngân sách ăn uống 3 triệu', 'các khoản chi trên 500k tháng này']);
+    expect(await Transaction.countDocuments()).toBe(0);
+    await say(p, 'phở 45k');
+    expect((await drafts()).map((draft) => draft.amount)).toEqual([45000]);
+    expect(stub.calls).toHaveLength(2);
+  });
+}
+
 test('TC-F17-73 on WhatsApp, with the agent unset, down or busy, and on Zalo from 2,400 messages the help text answers as today and the agent is not asked; on Zalo a small-talk answer is an assistant reply', async () => {
   const { user } = await registerUser();
   await ChatLink.create({ userId: user.id, platform: 'whatsapp', platformUserId: 'bsuid-3', chatId: 'bsuid-3' });

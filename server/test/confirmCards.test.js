@@ -290,11 +290,13 @@ describe('TC-F14-260 which proposals become a card', () => {
     agentProposes(async () => ({ kind: 'copy_budgets', args: { from: '2026-10', to: '2026-11' } }));
     expect((await english.chat(ask('? tháng này hết bao nhiêu'))).body.text).toBe(enText.proposalRefused);
 
-    // Without the "?" the same words are a capture (a draft preview), as ever: no agent call, no card.
+    // Without the "?" the same words are a question too (classify rule 5a, BUG-052; before T97 they were a 600.000 ₫ draft preview): one agent call, and the card.
     const before = stub.calls.length;
-    const capture = await user.chat(ask('đặt ngân sách đi lại 600k'));
-    expect([capture.body.route, capture.body.action]).toEqual(['capture', undefined]);
-    expect(stub.calls).toHaveLength(before);
+    agentProposes(async () => ({ kind: 'set_budget', args: { categoryId: String(transport._id), month: '2026-11', limit: 600_000 } }));
+    const request = await user.chat(ask('đặt ngân sách đi lại 600k'));
+    expect(request.body.route).not.toBe('capture');
+    expect(Boolean(request.body.action)).toBe(true);
+    expect(stub.calls).toHaveLength(before + 1);
   });
 
   test('TC-F14-260 a card that is not this user\'s, not in the database, already finished or already past its time is never shown', async () => {
