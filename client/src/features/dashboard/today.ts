@@ -21,6 +21,8 @@ export function daysIn(month: string): number {
   return new Date(year!, m!, 0).getDate();
 }
 
+const toThousand = (value: number, how: 'down' | 'nearest') => (how === 'down' ? Math.floor(value / 1000) : Math.round(value / 1000)) * 1000;
+
 export function plan(today: string, limit: number | null, spent: number): Plan {
   const day = Number(today.slice(8, 10));
   const daysInMonth = daysIn(today.slice(0, 7));
@@ -34,9 +36,10 @@ export function plan(today: string, limit: number | null, spent: number): Plan {
     limit,
     spent,
     left,
-    perDay: left <= 0 ? null : daysAfter > 0 ? Math.floor(left / daysAfter) : left,
-    planPerDay: Math.floor(limit / daysInMonth),
-    planToDate: Math.round((limit * day) / daysInMonth),
+    // Guidance figures are rounded to whole thousands ("117.000 ₫", not "117.851 ₫"); spent, limit and left stay exact.
+    perDay: left <= 0 ? null : daysAfter > 0 ? toThousand(left / daysAfter, 'down') : left,
+    planPerDay: toThousand(limit / daysInMonth, 'down'),
+    planToDate: toThousand((limit * day) / daysInMonth, 'nearest'),
   };
 }
 

@@ -547,6 +547,11 @@ function Panel({ titleId, inputRef, wide, onMinimize, onClose }: PanelProps) {
             gap: '10px',
           }}
         >
+          {empty && (
+            <Box sx={botSx}>
+              <Typography variant="body2">{t('greeting')}</Typography>
+            </Box>
+          )}
           {turns.map((turn) => (
             <TurnView key={turn.id} turn={turn} active={turn.id === newest?.id && quiet} onAsk={(text) => void send(text)} onDeleted={setUndoable} onLeave={leave} />
           ))}

@@ -76,5 +76,6 @@
     "cancelled": "Đã huỷ, không có gì thay đổi.",
     "expired": "Thao tác này đã hết hạn hoặc không còn hiệu lực.",
     "already": "Thao tác này đã được xử lý rồi."
-  }
+  },
+  "greeting": "Chào bạn. Hỏi mình bất cứ điều gì về tiền của bạn, hoặc gõ một khoản như “phở 45k” để ghi luôn."
 }

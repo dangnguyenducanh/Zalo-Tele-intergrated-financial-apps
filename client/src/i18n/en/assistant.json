@@ -76,5 +76,6 @@
     "cancelled": "Cancelled, nothing was changed.",
     "expired": "This action has expired or is no longer valid.",
     "already": "This action was already answered."
-  }
+  },
+  "greeting": "Hi. Ask me anything about your money, or type an entry like “pho 45k” to record it."
 }

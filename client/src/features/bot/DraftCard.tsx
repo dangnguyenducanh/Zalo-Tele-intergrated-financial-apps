@@ -17,7 +17,7 @@ import { formatNumber, fromDateTimeInput, isOverMax, MAX_MONEY, parseAmount, toD
 import { useDeleteTransactionMutation, type TransactionInput, type TransactionType } from '@/features/transactions/transactionsApi';
 import { useGetWalletsQuery } from '@/features/wallets/walletsApi';
 import { formatMoney } from '@/i18n/format';
-import { FONT_MONO, needsYouSx, RADIUS } from '@/theme/theme';
+import { needsYouSx, RADIUS } from '@/theme/theme';
 import { vnToday } from '@/utils/vnToday';
 import { useConfirmDraftMutation, type Draft } from './botApi';
 
@@ -179,11 +179,11 @@ export default function DraftCard({ draft, onGone }: { draft: Draft; onGone: () 
       </Box>
 
       <Box sx={{ gridArea: 'body', minWidth: 0 }}>
-        {/* What the user sent, as they wrote it (a chat line in quotes), or the shop a receipt came from. */}
+        {/* The draft's note as the parser read it (not the raw chat line, which is not stored), or the shop a receipt came from. */}
         {draft.receipt?.merchant || !draft.note ? (
           <Box sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{draft.receipt?.merchant || title}</Box>
         ) : (
-          <Box sx={{ fontFamily: FONT_MONO, fontWeight: 500, letterSpacing: '-0.01em', overflowWrap: 'anywhere' }}>“{draft.note}”</Box>
+          <Box sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{draft.note}</Box>
         )}
         <Stack direction="row" sx={{ flexWrap: 'wrap', alignItems: 'center', columnGap: 1, rowGap: 0.25, mt: 0.375, fontSize: '0.875rem', color: 'text.secondary' }}>
           <Dot color={category?.color} />

@@ -290,8 +290,8 @@ test('TC-F9-03 drafts: each slip shows its source, what was written, the parsed 
 
   expect(await draftsHeading(3)).toBeInTheDocument();
   const cafe = await slip('cafe sữa 35k');
-  expect(cafe).toHaveTextContent(/^Zalo08:02“cafe sữa 35k”Ăn uống · Tiền mặt · hôm nay-35\.000\s₫OKSửaBỏ$/);
-  expect(await slip('lương')).toHaveTextContent(/^Telegramhôm qua 21:14“lương”Lương · MoMo · hôm qua\+15\.000\.000\s₫/);
+  expect(cafe).toHaveTextContent(/^Zalo08:02cafe sữa 35kĂn uống · Tiền mặt · hôm nay-35\.000\s₫OKSửaBỏ$/);
+  expect(await slip('lương')).toHaveTextContent(/^Telegramhôm qua 21:14lươngLương · MoMo · hôm qua\+15\.000\.000\s₫/);
   expect(await slip('Bách Hoá Xanh')).toHaveTextContent(/^Ảnh· 12:00Bách Hoá Xanh/);
 
   await user.click(within(cafe).getByRole('button', { name: 'OK' }));

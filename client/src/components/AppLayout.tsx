@@ -46,7 +46,7 @@ export default function AppLayout() {
             </Box>
           </Box>
         )}
-        <Box component="main" id="main" tabIndex={-1} sx={{ outline: 'none', p: { xs: '24px 20px 120px', md: '40px 64px 72px' } }}>
+        <Box component="main" id="main" tabIndex={-1} sx={{ outline: 'none', p: { xs: '24px 20px 120px', md: '40px 64px 128px' } }}>
           <Box sx={{ maxWidth: 1200 }}>
             <Outlet />
           </Box>
