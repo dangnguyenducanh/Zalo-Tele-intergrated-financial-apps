@@ -374,6 +374,13 @@ describe('TC-F8-44 category guess: names count, keywords never match inside a ph
     ['gửi qua ngân hàng 200k', 'expense Other'],
     ['trả qua thẻ 300k', 'expense Other'],
     ['đi qua cầu 10k', 'expense Other'],
+    ['nước mía 15k', 'expense Other'], // a drink, not the water bill
+    ['nước cam 30k', 'expense Other'],
+    ['nước ép 40k', 'expense Other'],
+    ['nước ngọt 10k', 'expense Other'],
+    ['trà sữa nước dừa 35k', 'expense Food & drinks'],
+    ['tiền nước 200k', 'expense Bills'],
+    ['tiền nước sạch 150k', 'expense Bills'],
   ])('TC-F8-44 "%s" → %s', (text, expected) => {
     expect(guess(text, fresh)).toBe(expected);
     expect(guess(text, older)).toBe(expected);

@@ -249,9 +249,30 @@ describe('TC-F16-46 the heal, step by step', () => {
     const never = run({ ...TUNNEL_DOWN, HEAL_SLEEP: '2', FAKE_NEW_HEALTH: 'fail' });
     expect(never.calls.filter((call) => call.tool === 'curl' && call.args.includes('trycloudflare.com'))).toHaveLength(45);
     expect(sleeps().reduce((sum, one) => sum + one, 0)).toBe(90);
-    expect(never.out).toContain('heal failed at step: check the new tunnel URL (45 tries over 90 s, the last one: HTTP 530, curl exit 0)');
+    expect(never.out).toMatch(/heal failed at step: check the new tunnel URL \(45 tries 2 s apart in \d+ s, the last one: HTTP 530, curl exit 0\)/); // the real time taken: here the fake sleep does not wait
     const shorter = run({ ...TUNNEL_DOWN, HEAL_WAIT: 'soon' }, ['--dry-run']);
     expect([shorter.status, shorter.calls.length]).toEqual([2, 0]); // a drill setting that is not whole seconds is refused before any check
+  });
+
+  test.each([
+    ['HEAL_SLEEP', '08'],
+    ['HEAL_WAIT', '090'],
+    ['HEAL_NOW', `0${START}`],
+  ])('TC-F16-46 a drill value bash would read as octal or not at all (%s=%o) is refused before any check, so a real heal cannot die after the restart (BUG-059 follow-up)', (name, value) => {
+    run(TUNNEL_DOWN);
+    later(60);
+    const result = run({ ...TUNNEL_DOWN, [name]: value });
+    expect([result.status, result.calls.length]).toEqual([2, 0]);
+    expect(result.out).toMatch(/whole numbers without leading zeros/);
+    expect(stateFile('last')?.trim()).not.toBe('healing');
+  });
+
+  test('TC-F16-46 HEAL_WAIT=0 makes one try, and heal.log says so: "1 try", not "1 tries over 0 s"', () => {
+    run(TUNNEL_DOWN);
+    later(60);
+    const result = run({ ...TUNNEL_DOWN, HEAL_WAIT: '0', FAKE_NEW_HEALTH: 'fail' });
+    expect(result.calls.filter((call) => call.tool === 'curl' && call.args.includes('trycloudflare.com'))).toHaveLength(1);
+    expect(result.out).toMatch(/check the new tunnel URL \(1 try in \d+ s, the last one: HTTP 530, curl exit 0\)/);
   });
 
   test('TC-F16-46 a heal that did not run (one failure, or a skipped one) appends nothing to healed', () => {
@@ -319,8 +340,8 @@ describe('TC-F16-47 a step that fails stops there', () => {
   const dies = [
     ['restart tunnel', { FAKE_RESTART_FAIL: '1' }, ['docker'], 'restart tunnel', '(docker exit 1)'],
     ['no URL line in the tunnel log', { FAKE_NO_URL: '1' }, ['docker', 'docker'], 'read the new tunnel URL', '(no new URL in the tunnel log after 15 tries)'],
-    ['the new URL\'s /health', { FAKE_NEW_HEALTH: 'fail' }, ['docker', 'docker', 'curl'], 'check the new tunnel URL', '(45 tries over 90 s, the last one: HTTP 530, curl exit 0)'],
-    ['the new URL\'s name', { FAKE_NEW_HEALTH: 'nodns' }, ['docker', 'docker', 'curl'], 'check the new tunnel URL', '(45 tries over 90 s, the last one: HTTP 000, curl exit 6)'],
+    ['the new URL\'s /health', { FAKE_NEW_HEALTH: 'fail' }, ['docker', 'docker', 'curl'], 'check the new tunnel URL', /\(45 tries 0 s apart in \d+ s, the last one: HTTP 530, curl exit 0\)/],
+    ['the new URL\'s name', { FAKE_NEW_HEALTH: 'nodns' }, ['docker', 'docker', 'curl'], 'check the new tunnel URL', /\(45 tries 0 s apart in \d+ s, the last one: HTTP 000, curl exit 6\)/],
     ['the push to production, twice', { FAKE_PUSH_FAIL: '1' }, ['docker', 'docker', 'curl', 'push'], 'push AGENT_URL to production', '(exit 1, tried twice)'],
     ['the redeploy', { FAKE_REDEPLOY_FAIL: '1' }, ['docker', 'docker', 'curl', 'push', 'npx'], 'redeploy production', '(exit 1)'],
   ];
@@ -329,7 +350,8 @@ describe('TC-F16-47 a step that fails stops there', () => {
     later(60);
     const result = run({ ...TUNNEL_DOWN, ...fake });
     expect(stepsOf(result).map((call) => call.tool)).toEqual(ran);
-    expect(result.out).toContain(`heal failed at step: ${step} ${why}: the health page stays red`); // the HTTP status or exit code, so heal.log says why (BUG-059)
+    const said = typeof why === 'string' ? why.replace(/[()]/g, '\\$&') : why.source; // HEAL_SLEEP=0 here: the log gives the real spacing and time, not "over 90 s"
+    expect(result.out).toMatch(new RegExp(`heal failed at step: ${step} ${said}: the health page stays red`)); // the HTTP status or exit code, so heal.log says why (BUG-059)
     expect(existsSync(join(state, 'healed'))).toBe(false);
     expect(stateFile('attempts')?.trim().split('\n')).toEqual([String(now)]);
     if (ran.length < 3) expect(serverEnv()).toContain('old-one'); // server/.env is only written once the new URL answers

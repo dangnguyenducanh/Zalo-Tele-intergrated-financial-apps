@@ -137,8 +137,9 @@ The amount is rounded to whole đồng and must be from 1 ₫ to 10^13 ₫. A li
 | `qua` (quà, gift) | `hôm qua`, `hoa quả`, `quà sinh nhật`, `mua quà`, `tặng quà`, and "via" after a verb: `chuyển qua`, `gửi qua`, `trả qua`, `đi qua`, `thanh toán qua`, `nạp qua` |
 | `be` (the Be app) | `em bé`, `cho bé`, `con bé`, `bé con`, `bé gái`, `bé trai` |
 | `thuoc` (thuốc, medicine) | `thuộc về`, `phụ thuộc`, `quen thuộc`, `thuộc lòng`, `thuộc diện` |
+| `nuoc` (nước, the water bill) | the drinks and the sauce: `nước mía`, `nước cam`, `nước ép`, `nước ngọt`, `nước dừa`, `nước chanh`, `nước suối`, `nước uống`, `nước mắm` |
 
-So `tháng này chi 400 triệu ngân sách cho ăn uống` → Ăn uống (not Giáo dục), `sữa cho bé 150k` → Khác. Stored keywords are never rewritten. Otherwise the fallback category of that type: **Khác / Other** for expenses, **Thu khác / Other income** for income.
+So `tháng này chi 400 triệu ngân sách cho ăn uống` → Ăn uống (not Giáo dục), `sữa cho bé 150k` → Khác, `nước mía 15k` → Khác while `tiền nước 200k` stays Hoá đơn. Stored keywords are never rewritten. Otherwise the fallback category of that type: **Khác / Other** for expenses, **Thu khác / Other income** for income.
 
 **Wallet:** matches an alias the user gave a wallet (e.g. `mm` on a MoMo wallet). After register the only wallet is **Tiền mặt / Cash**, with aliases `tm` and `cash`. Otherwise the user's default wallet if it is still active, else the oldest active wallet.
 
