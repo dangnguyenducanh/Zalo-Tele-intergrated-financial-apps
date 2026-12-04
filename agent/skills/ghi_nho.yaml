@@ -1,13 +1,16 @@
-# What the agent keeps after a tap (docs/02 §2.11.2 A7, §2.11.4 "Category suggestion", docs/04 §4.11 "Who calls what"): when the user taps a category under a draft that fell back to Khác, Express moves
+# What the agent keeps after a tap or when asked (docs/02 §2.11.2 A7, §2.11.4 "Category suggestion", docs/04 §4.11 "Who calls what"): when the user taps a category under a draft that fell back to Khác, Express moves
 # the draft, adds the word to the category's keywords and then sends a `trigger: event` turn, `event: {kind: category_tap, word, categoryId}`. This skill runs `remember` for it, which stores
 # "word → category" in `agentMemory` so the next suggestion for that word is that category. It is run by name from that event and never found by a question (`searchable: false`), it
-# answers nobody (the turn's text is empty, which Express ignores), so it has no follow-ups and its templates are never used.
+# answers nobody (the turn's text is empty, which Express ignores), so it has no follow-ups.
+# BUG-063: a chat request to remember ("nhớ giúp tôi là tôi muốn tiết kiệm 5 triệu mỗi tháng", "remember that …": routing.asks_to_remember) runs it too, in both modes and whatever the search
+# found: `remember` stores the words after the verb as typed (graph.plan_skill `fact`) and the answer below says it was noted; with nothing after the verb, `empty` asks what to keep.
 code: ghi_nho
-labelVi: Ghi nhớ lựa chọn danh mục
-labelEn: Remember a category choice
-description: Not asked by a question. After the user picks a category for a draft, remember the note's first word for that category so the next suggestion is right.
+labelVi: Ghi nhớ
+labelEn: Remember
+description: After the user picks a category for a draft, remember the note's first word for that category so the next suggestion is right; or remember what the user asks to keep in a chat message.
 examples:
   - ghi nhớ lựa chọn danh mục
+  - nhớ giúp tôi là tôi muốn tiết kiệm 5 triệu mỗi tháng
 triggers: [ghi nhớ lựa chọn danh mục, remember a category choice]
 searchable: false
 mode: pipeline
@@ -19,11 +22,13 @@ version: 1
 templates:
   vi:
     answer: |-
-      Đã ghi nhớ:
+      Mình đã lưu điều này vào bộ nhớ của trợ lý:
       {facts}
-    sources: Lựa chọn danh mục bạn đã xác nhận
+    sources: Tin nhắn của bạn
+    empty: "Bạn muốn mình ghi nhớ điều gì? Ví dụ: nhớ giúp tôi là tôi muốn tiết kiệm 5 triệu mỗi tháng"
   en:
     answer: |-
-      Remembered:
+      I saved this in the assistant's memory:
       {facts}
-    sources: The category choice you confirmed
+    sources: Your message
+    empty: "What should I remember? For example: remember that I want to save 5 million a month"

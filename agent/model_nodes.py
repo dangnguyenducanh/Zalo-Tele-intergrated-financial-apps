@@ -34,6 +34,7 @@ MAX_WORDING = 600  # characters of the model's wording of an answer
 DIGITS = re.compile(r'[0-9]+')
 PREVIOUS_PERIOD = {'vi': 'Kỳ của câu hỏi trước', 'en': 'Period of the previous question'}
 NAMED_PERIOD = {'vi': 'Kỳ trong câu hỏi', 'en': 'Period in the question'}
+BOUND = 'Only the transactions of {} this amount in dong, when the question says so ("trên 500k", "under 1m"), as the user typed it; 0 when it does not.'
 
 
 class Rewrite(BaseModel):
@@ -67,10 +68,14 @@ def choice_model(codes, category_ids, wallet_ids):
 def step_model(tools, category_ids, wallet_ids, transaction_ids=None):
     """The schema of one round of agent mode: `tool` is one of the offered tools or `answer`, the ids are this user's own, and the period, flow, measure and grouping are
     enums, so the model writes no date, no id of another user and no query. `extra='forbid'`: a `userId` or a `token` in its reply fails validation.
+    `minAmount` and `maxAmount` (BUG-061) are the bound the question puts on the amount, 0 for none: graph.agent_args keeps one only when it is an amount the user typed (as D27 checks a limit),
+    and the words' own bound wins over it (routing.amount_bounds).
     With `transaction_ids` (a list, maybe empty: the proposal skill, T68) it also says what to propose: the `kind` (or none), which of the two months, the `limit` of a budget
     (the one number the model writes: Express checks it against the user's own words, D27) and at most one transaction, from the ids this turn's tools returned."""
     fields = dict(tool=(Literal[(*tools, ANSWER)], ...), categoryIds=id_list(category_ids), walletIds=id_list(wallet_ids),
-                  period=(Literal[PERIODS], ...), type=(Literal[FLOWS], ...), measure=(Literal[MEASURES], ...), groupBy=(Literal[GROUPS], ...))
+                  period=(Literal[PERIODS], ...), type=(Literal[FLOWS], ...), measure=(Literal[MEASURES], ...), groupBy=(Literal[GROUPS], ...),
+                  minAmount=(int, Field(0, ge=0, le=MAX_MONEY, strict=True, description=BOUND.format('at least'))),
+                  maxAmount=(int, Field(0, ge=0, le=MAX_MONEY, strict=True, description=BOUND.format('at most'))))
     if transaction_ids is not None:
         fields |= dict(kind=(Literal[('none', *KINDS)], ...), month=(Literal[MONTHS], ...), limit=(int, Field(ge=0, le=MAX_MONEY, strict=True)),
                        transactionIds=(list[Literal[tuple(transaction_ids)]], Field(max_length=1)) if transaction_ids else (list[str], Field(max_length=0)))

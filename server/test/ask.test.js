@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
+import bounds from '../../shared/fixtures/amount-bounds.json' with { type: 'json' };
 import { classify, classifyWithRule } from '../src/bot/ask.js';
+import { moneyIn } from '../src/services/pendingActions.js';
 
 // docs/02 §2.11.1: the first rule that fires decides. Each row is [text, followUp, answer, rule that decided].
 const row = (text, answer, rule, followUp = false) => [text, followUp, answer, rule];
@@ -340,5 +342,13 @@ describe('TC-F14-316 classify rule 5a: a budget, change, memory, amount-filter o
     expect(classifyWithRule('phở 45k\ncà phê 30k\nlương 20tr', { followUp: false })).toEqual({ answer: 'capture', rule: '2' });
     expect(classifyWithRule('làm sao để tiết kiệm', { followUp: false })).toEqual({ answer: 'question', rule: '7b' });
     expect(classifyWithRule('xoá khoản phở hôm qua', { followUp: false })).toEqual({ answer: 'question', rule: '7b' });
+  });
+});
+
+// BUG-061: the agent reads an amount bound ("trên 500k", "less than 80k") from the same words rule 5a reads as a comparison (agent/routing.py amount_bounds). The shared table holds both sides.
+describe('TC-F17-108 every bound of shared/fixtures/amount-bounds.json is a question here, and its one amount is the bound', () => {
+  test.each(bounds.rows.filter((row) => row.minAmount || row.maxAmount))('$text', (row) => {
+    expect(classify(row.text, { followUp: false })).toBe('question');
+    if (!(row.minAmount && row.maxAmount)) expect(moneyIn(row.text)).toBe(row.minAmount ?? row.maxAmount);
   });
 });

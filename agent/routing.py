@@ -13,8 +13,10 @@
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
 
 from .tools.period import find_period, normalize, to_key, words_of
+from .tools.scope import MAX_MONEY
 
 RRF_K = 60
 BEST = 2 / (RRF_K + 1)
@@ -146,6 +148,97 @@ def money_words(text):
             found.append((i, size))
         i += size or 1
     return found
+
+
+THOUSANDS, MILLIONS = ('k', 'nghin', 'ngan', 'ng'), ('tr', 'trieu', 'cu', 'm')
+UNIT_WORD = re.compile(r'([0-9]+)(?:[.,]([0-9]+))?(' + '|'.join(THOUSANDS + MILLIONS) + r')([0-9]{0,3})')
+PLAIN = re.compile(r'([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]+)(?:d|vnd|dong)?')
+
+
+def money_value(tokens, i, size):
+    """The dong of the money amount money_at found at tokens[i] (`size` words), as Express's parser reads it (server/src/bot/parser.js readAmount): "500k" 500.000, "1tr5" 1.500.000,
+    "3,5 triệu" 3.500.000, "2.000.000đ" 2.000.000; None when it is outside 1…MAX_MONEY or a shape the parser refuses ("45k5")."""
+    key = tokens[i][1] + (tokens[i + 1][1] if size == 2 else '')  # "500 ₫": the sign folds to nothing, the number stays
+    unit, plain = UNIT_WORD.fullmatch(key), PLAIN.fullmatch(key)
+    if unit:
+        whole, decimals, name, tail = unit.groups()
+        if (name in THOUSANDS and tail) or (decimals and tail):
+            return None
+        value = Decimal(f'{whole}.{decimals or tail or 0}') * (1000 if name in THOUSANDS else 1_000_000)
+    elif plain:
+        value = Decimal(re.sub('[.,]', '', plain.group(1)))
+    else:
+        return None
+    value = int(value.quantize(Decimal(1), ROUND_HALF_UP))
+    return value if 1 <= value <= MAX_MONEY else None
+
+
+def amounts_in(text):
+    """The dong of every explicit money amount of a message: a number the model writes must be one of them (as D27 checks a budget's limit)."""
+    tokens = tokens_of(text)
+    return {value for i, size in money_words(text) if (value := money_value(tokens, i, size))}
+
+
+# The words right before an amount that make it a bound (BUG-061): the comparisons Express's classify reads as a question (server/src/bot/ask.js rule 5a, COMPARISONS), with
+# their direction. "hơn" is "more than" unless a word of less comes before it ("nhỏ hơn", "ít hơn"); "than" counts only after "more" or "less", as there.
+ABOVE, BELOW = {'trên'}, {'dưới'}  # as typed, as Express reads them
+ABOVE_KEYS, BELOW_KEYS = {'over', 'above'}, {'under', 'below'}
+LESS = {'nho', 'it', 'thap', 'be'}  # folded: nhỏ, ít, thấp, bé (+ hơn)
+
+
+def amount_bounds(text):
+    """(minAmount, maxAmount) the words put on the amount, in dong, either None: "trên 500k", "lớn hơn 1 triệu", "hơn 200k", "over 1m", "more than 300k" are a floor; "dưới 50k",
+    "nhỏ hơn 100k", "under 2m", "less than 80k" a ceiling. Both are inclusive, as the typed query's filters are, and the answer names them ("từ 500.000 ₫"). A floor above the
+    ceiling is no bound at all (nothing is guessed). shared/fixtures/amount-bounds.json holds the rows Express reads the same way."""
+    tokens, low, high = tokens_of(text), None, None
+    for i, size in money_words(text):
+        typed, key = tokens[i - 1] if i else ('', '')
+        before = tokens[i - 2][1] if i > 1 else ''
+        value = money_value(tokens, i, size)
+        if value and (typed in ABOVE or key in ABOVE_KEYS or (typed == 'hơn' and before not in LESS) or (key == 'than' and before == 'more')):
+            low = value
+        elif value and (typed in BELOW or key in BELOW_KEYS or (typed == 'hơn' and before in LESS) or (key == 'than' and before == 'less')):
+            high = value
+    return (None, None) if low and high and low > high else (low, high)
+
+
+# A request to remember something (BUG-063): "nhớ" (as typed: "nho" is grapes), "ghi nhớ" or "remember" first, polite words aside, and no read marker ("nhớ tháng trước tiêu bao nhiêu
+# không" asks). Express's rule 5a reads a memory verb as a question too, so the message reaches the agent.
+MEMORY_HELPERS = {'giúp', 'giùm', 'hộ', 'dùm', 'cho', 'tôi', 'mình', 'em', 'anh', 'me', 'for', 'to'}  # as typed, between the verb and what to remember: "nhớ giúp tôi", "remember for me"
+MEMORY_LINKS = {'là', 'rằng', 'that'}  # then at most one of these: "… là tôi muốn …" keeps its "tôi"
+
+
+def remember_at(text):
+    """The index (into typed_words) of the word right after the memory verb when the words ask to remember something, else None."""
+    words = typed_words(text)
+    keys = [fold(word).strip() for word in words]
+    first = next((i for i, key in enumerate(keys) if key and key not in POLITE), None)
+    if first is None or reads_figures(text):
+        return None
+    if words[first] == 'nhớ' or keys[first] == 'remember':
+        return first + 1
+    return first + 2 if words[first:first + 2] == ['ghi', 'nhớ'] else None
+
+
+def asks_to_remember(text):
+    """True when the words ask to remember something: "nhớ giúp tôi là …", "ghi nhớ: …", "please remember that …"."""
+    return remember_at(text) is not None
+
+
+def memory_text(text):
+    """What a request to remember asks to keep, as typed: the words after the verb and its little words ("giúp tôi là", "that"), without the punctuation at the ends; '' when nothing is left.
+    "nhớ giúp tôi là tôi muốn tiết kiệm 5 triệu mỗi tháng" → "tôi muốn tiết kiệm 5 triệu mỗi tháng"."""
+    at = remember_at(text)
+    if at is None:
+        return ''
+    words, typed = unicodedata.normalize('NFC', str(text or '')).split(), typed_words(text)
+    while at < len(words) and (typed[at] in MEMORY_HELPERS or not typed[at]):
+        at += 1
+    at += 1 if at < len(words) and typed[at] in MEMORY_LINKS else 0
+    end = len(words)
+    while end > at and is_tail((typed[end - 1], fold(typed[end - 1]).strip())):  # "… nhé", "… please"
+        end -= 1
+    return ' '.join(words[at:end]).strip(PUNCTUATION + ' ')
 
 
 # The shape of a budget statement (T102), word classes as folded keys unless said otherwise.

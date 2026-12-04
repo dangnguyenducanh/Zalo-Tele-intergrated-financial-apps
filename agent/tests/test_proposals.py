@@ -149,7 +149,7 @@ def delete_pho(body):
 
 
 def test_a_request_to_delete_reads_the_days_rows_first_and_proposes_one_of_them(desk, agent_db):
-    """TC-F14-251 "xoá khoản phở hôm qua": round one lists yesterday's rows, round two proposes deleting the one the model names by id; that id is in the schema's enum only because the first tool returned it, the call keeps the ids it returned, the card's text is ours, and nothing is deleted"""
+    """TC-F14-251 "xoá khoản phở hôm qua": round one lists yesterday's rows that hold "phở" (T106: the words name the row, any category), round two proposes deleting the one the model names by id; that id is in the schema's enum only because the first tool returned it, the call keeps the ids it returned, the card's text is ours, and nothing is deleted"""
     before = fingerprint(desk.world)
     desk.claude.script['step'] = [propose('none', tool='list_transactions', type='expense'), delete_pho]
     body = say(desk, 'xoá khoản phở hôm qua', requestId='delete')
@@ -158,13 +158,13 @@ def test_a_request_to_delete_reads_the_days_rows_first_and_proposes_one_of_them(
     assert body['action'] == {'id': str(row['_id']), 'kind': 'delete_transaction', 'args': {'id': desk.pho}, 'summary': summary} and len(pending_rows(agent_db)) == 1
     assert body['steps'] == [*FIND, 'decide', 'act', 'decide', 'act', *TAIL] and tasks(desk) == ['step', 'step'] and body['text'] == texts.proposal(summary, 'vi')
     assert [(call['tool'], call['ok']) for call in turn['toolCalls']] == [('list_transactions', True), ('propose_action', True)]
-    assert turn['toolCalls'][0]['args'] == {'start': '2026-11-24', 'end': '2026-11-24', 'type': 'expense', 'categoryIds': [], 'walletIds': [], 'order': 'latest', 'limit': 20}
-    assert turn['toolCalls'][0]['ids'] == [desk.pho, desk.coffee] and 'ids' not in turn['toolCalls'][1] and turn['actionId'] == row['_id'] and turn['facts'] == []
+    assert turn['toolCalls'][0]['args'] == {'start': '2026-11-24', 'end': '2026-11-24', 'type': 'expense', 'categoryIds': [], 'walletIds': [], 'order': 'latest', 'limit': 20, 'lookup': 'phở'}
+    assert turn['toolCalls'][0]['ids'] == [desk.pho] and 'ids' not in turn['toolCalls'][1] and turn['actionId'] == row['_id'] and turn['facts'] == []
     assert schema_of(desk.claude.requests[0])['properties']['transactionIds']['type'] == 'array'  # its size (none yet) is held by the class that validates the reply (TC-F18-19)
     second = schema_of(desk.claude.requests[1])['properties']['transactionIds']
-    assert set(second['items']['enum']) == {desk.pho, desk.coffee}  # at most one is held by the class that validates the reply (TC-F18-19)
+    assert (second['items'].get('enum') or [second['items']['const']]) == [desk.pho]  # one id is a `const`; at most one is held by the class that validates the reply (TC-F18-19)
     shown = payload(desk.claude.requests[1])[1]['facts']
-    assert [(fact['id'], fact['label']) for fact in shown if fact['id'] != 'period'] == [(desk.pho, '24/11 · Ăn uống · phở'), (desk.coffee, '24/11 · Ăn uống · cà phê')]
+    assert [(fact['id'], fact['label']) for fact in shown if fact['id'] != 'period'] == [(desk.pho, '24/11 · Ăn uống · phở')]  # the coffee of the same day is not "phở"
     assert fingerprint(desk.world) == before and desk.world['transactions'].find_one({'_id': ObjectId(desk.pho)})['deletedAt'] is None  # the row is still there, not deleted
 
 
@@ -210,7 +210,7 @@ def test_the_last_transaction_is_the_newest_row_and_a_list_that_was_read_is_not_
     assert body['action']['kind'] == 'delete_transaction' and body['action']['args'] == {'id': listed[0]} and len(pending_rows(agent_db)) == 1
     desk.claude.requests.clear()
     desk.claude.script['step'] = [propose('none', tool='list_transactions', type='expense'), delete_pho]
-    say(desk, 'xoá khoản phở hôm qua', requestId='pho')
+    say(desk, 'xoá khoản hôm qua', requestId='pho')  # no words that name the row (T106: "phở" would look up the phở row alone): the day's rows
     assert set(schema_of(desk.claude.requests[1])['properties']['transactionIds']['items']['enum']) == {desk.pho, desk.coffee}
 
 

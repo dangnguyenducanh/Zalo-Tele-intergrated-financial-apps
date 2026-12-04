@@ -1,0 +1,23 @@
+{
+ "_about": "The amount bound of a question (BUG-061, docs/02 §2.11.3): agent/routing.py amount_bounds must give `minAmount` and `maxAmount` (dong, both included, null for none) for every row, and server/src/bot/ask.js classify must read every row with a bound as a question (rule 5a, a comparison right before the amount) whose one money amount (pendingActions.js moneyIn) is the bound. A row with no bound is either no comparison or none before a money amount.",
+ "rows": [
+  {"text": "giao dịch lớn hơn 1 triệu", "minAmount": 1000000, "maxAmount": null},
+  {"text": "các khoản chi trên 500k tháng này", "minAmount": 500000, "maxAmount": null},
+  {"text": "chi hơn 200k hôm qua", "minAmount": 200000, "maxAmount": null},
+  {"text": "khoản chi nhiều hơn 1tr5 tuần này", "minAmount": 1500000, "maxAmount": null},
+  {"text": "các khoản dưới 50k hôm nay", "minAmount": null, "maxAmount": 50000},
+  {"text": "giao dịch nhỏ hơn 100k tháng trước", "minAmount": null, "maxAmount": 100000},
+  {"text": "khoản chi ít hơn 3,5 triệu", "minAmount": null, "maxAmount": 3500000},
+  {"text": "expenses over 1m this month", "minAmount": 1000000, "maxAmount": null},
+  {"text": "transactions above 600.000 ₫", "minAmount": 600000, "maxAmount": null},
+  {"text": "spending more than 300k last week", "minAmount": 300000, "maxAmount": null},
+  {"text": "expenses under 2.000.000đ", "minAmount": null, "maxAmount": 2000000},
+  {"text": "transactions less than 80k today", "minAmount": null, "maxAmount": 80000},
+  {"text": "các khoản chi trên 100k dưới 500k", "minAmount": 100000, "maxAmount": 500000},
+  {"text": "trên 500k dưới 100k", "minAmount": null, "maxAmount": null},
+  {"text": "chi 500k ăn trưa", "minAmount": null, "maxAmount": null},
+  {"text": "hơn 2 tuần nay tiêu bao nhiêu", "minAmount": null, "maxAmount": null},
+  {"text": "5 khoản chi lớn nhất tháng này", "minAmount": null, "maxAmount": null},
+  {"text": "ngân sách ăn uống là 3tr", "minAmount": null, "maxAmount": null}
+ ]
+}
