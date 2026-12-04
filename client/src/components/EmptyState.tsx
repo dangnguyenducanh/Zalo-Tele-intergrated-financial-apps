@@ -9,34 +9,20 @@ type Props = {
   headingLevel?: 'h1' | 'h2';
 };
 
-// A centred message for "nothing here yet", "not allowed" and similar states.
+// "Nothing here yet", "not allowed" and similar states: quiet, left-aligned, one line and at most one action.
 export default function EmptyState({ heading, description, icon, action, headingLevel = 'h1' }: Props) {
   return (
-    <Stack spacing={1.5} sx={{ alignItems: 'center', textAlign: 'center', py: 6, px: 2 }}>
+    <Stack spacing={1} sx={{ alignItems: 'flex-start', py: 3, maxWidth: 560 }}>
       {icon && (
-        <Box
-          aria-hidden
-          sx={{
-            width: 48,
-            height: 48,
-            borderRadius: '6px',
-            border: 1,
-            borderColor: 'divider',
-            display: 'grid',
-            placeItems: 'center',
-            bgcolor: 'panel2',
-            color: 'text.secondary',
-            '& .MuiSvgIcon-root': { fontSize: 24 },
-          }}
-        >
+        <Box aria-hidden sx={{ color: 'ink3', display: 'flex', '& svg': { width: 22, height: 22 } }}>
           {icon}
         </Box>
       )}
-      <Typography variant="h6" component={headingLevel}>
+      <Typography variant={headingLevel === 'h1' ? 'h5' : 'h6'} component={headingLevel} sx={{ overflowWrap: 'anywhere' }}>
         {heading}
       </Typography>
-      {description && <Typography sx={{ color: 'text.secondary', maxWidth: 480 }}>{description}</Typography>}
-      {action}
+      {description && <Typography sx={{ color: 'text.secondary' }}>{description}</Typography>}
+      {action && <Box sx={{ pt: 1 }}>{action}</Box>}
     </Stack>
   );
 }

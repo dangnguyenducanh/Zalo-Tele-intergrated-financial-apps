@@ -11,6 +11,7 @@ import { budgetsRoutes } from './features/budgets/routes';
 import { categoriesRoutes } from './features/categories/routes';
 import { dashboardRoutes } from './features/dashboard/routes';
 import { linkRoutes } from './features/link/routes';
+import { monthRoutes } from './features/month/routes';
 import { notFoundRoutes } from './features/notFound/routes';
 import { settingsRoutes } from './features/settings/routes';
 import { transactionsRoutes } from './features/transactions/routes';
@@ -34,6 +35,7 @@ export const routes: RouteObject[] = [
             children: [
               ...dashboardRoutes, // /
               ...transactionsRoutes, // /transactions
+              ...monthRoutes, // /month
               ...walletsRoutes, // /wallets
               ...categoriesRoutes, // /categories
               ...budgetsRoutes, // /budgets

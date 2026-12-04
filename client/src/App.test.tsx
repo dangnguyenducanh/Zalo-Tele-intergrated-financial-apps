@@ -26,6 +26,12 @@ const guardedRoutes = [
   },
 ];
 
+// Phone layout in jsdom (no matchMedia): the account sheet opens from the avatar in the top bar.
+async function openAccount(user = userEvent.setup()) {
+  await user.click(await screen.findByRole('button', { name: /, tài khoản$|, account$/ }));
+  return screen.findByRole('dialog', { name: /^(Tài khoản|Account)$/ });
+}
+
 async function logIn(user = userEvent.setup(), email = LAN.email) {
   await user.type(await screen.findByRole('textbox', { name: 'Email' }), email);
   await user.type(screen.getByLabelText(/^Mật khẩu/), PASSWORD);
@@ -36,11 +42,11 @@ test('TC-F1-08 on start AuthProvider restores the session from the refresh cooki
   resetFake(LAN, true);
   renderApp('/');
 
-  expect(await screen.findByRole('heading', { level: 1, name: 'Xin chào, Lan' })).toBeInTheDocument();
-  expect(screen.getByRole('navigation', { name: 'Điều hướng chính' })).toBeInTheDocument();
+  expect(await screen.findByRole('navigation', { name: 'Điều hướng chính' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'L, tài khoản' })).toBeInTheDocument();
 });
 
-test('TC-F1-08 without a session the app shows /login; logging in opens the app, logging out returns to /login', async () => {
+test('TC-F1-08 without a session the app shows /login; logging in opens the app, logging out opens /logged-out', async () => {
   const user = userEvent.setup();
   const { router } = renderApp('/');
 
@@ -48,12 +54,13 @@ test('TC-F1-08 without a session the app shows /login; logging in opens the app,
   expect(router.state.location.pathname).toBe('/login');
 
   await logIn(user);
-  expect(await screen.findByRole('heading', { level: 1, name: 'Xin chào, Lan' })).toBeInTheDocument();
+  expect(await screen.findByRole('navigation', { name: 'Điều hướng chính' })).toBeInTheDocument();
   expect(router.state.location.pathname).toBe('/');
 
-  await user.click(screen.getByRole('button', { name: 'Tài khoản' }));
-  await user.click(await screen.findByRole('menuitem', { name: 'Đăng xuất' }));
-  expect(await screen.findByRole('heading', { level: 1, name: 'Đăng nhập' })).toBeInTheDocument();
+  const sheet = await openAccount(user);
+  await user.click(within(sheet).getByRole('button', { name: 'Đăng xuất' }));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/logged-out'));
+  expect(router.state.location.state).toEqual({ email: LAN.email }); // the page says which account left this device
   expect(fake.loggedIn).toBe(false); // the server session was revoked too
 });
 
@@ -72,16 +79,17 @@ test('TC-F1-25 after a logout the next user to log in starts at /, not on the pr
   const user = userEvent.setup();
   resetFake(LAN, true);
   const { router } = renderApp('/transactions?walletId=w1');
-  await user.click(await screen.findByRole('button', { name: 'Tài khoản' }));
-  await user.click(await screen.findByRole('menuitem', { name: 'Đăng xuất' }));
-  expect(await screen.findByRole('heading', { level: 1, name: 'Đăng nhập' })).toBeInTheDocument();
+  const sheet = await openAccount(user);
+  await user.click(within(sheet).getByRole('button', { name: 'Đăng xuất' }));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/logged-out'));
 
+  await router.navigate('/login');
   resetFake({ ...LAN, id: 'u2', name: 'Minh', email: 'minh@example.com' });
   await logIn(user, 'minh@example.com');
 
   await waitFor(() => expect(router.state.location.pathname).not.toBe('/login'));
   expect(router.state.location).toMatchObject({ pathname: '/', search: '' });
-  expect(await screen.findByRole('heading', { level: 1, name: 'Xin chào, Minh' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'M, tài khoản' })).toBeInTheDocument();
 });
 
 test('TC-F1-17 a logged-in user who opens /login or /register is sent to the app', async () => {
@@ -105,27 +113,35 @@ test('TC-F1-17 AdminRoute shows 403 to a normal user and the page to an admin', 
 });
 
 test('TC-F1-17 admin pages appear in the navigation only for admins', async () => {
+  const user = userEvent.setup();
+  resetFake(LAN, true);
+  const first = renderApp('/');
+  expect(within(await openAccount(user)).queryByRole('navigation', { name: 'Quản trị' })).not.toBeInTheDocument();
+  first.unmount();
+
   resetFake({ ...LAN, role: 'admin' }, true);
   renderApp('/');
-  const nav = await screen.findByRole('navigation', { name: 'Điều hướng chính' });
-  // Phone layout in jsdom: admin pages sit under "More".
-  await userEvent.click(within(nav).getByRole('button', { name: 'Thêm' }));
-  expect(await screen.findByRole('link', { name: 'Quản trị người dùng' })).toHaveAttribute('href', '/admin/users');
+  // Phone layout in jsdom: the admin pages are in the account sheet.
+  const admin = within(await openAccount(user)).getByRole('navigation', { name: 'Quản trị' });
+  expect(within(admin).getByRole('link', { name: 'Người dùng' })).toHaveAttribute('href', '/admin/users');
+  expect(within(admin).getAllByRole('link')).toHaveLength(7);
 });
 
-test('TC-F12-01 the theme toggle switches to dark, remembers it in localStorage and saves it to the profile', async () => {
+test('TC-F12-01 the account menu switches to dark, remembers it in localStorage and saves it to the profile', async () => {
   const user = userEvent.setup();
   resetFake(LAN, true);
   renderApp('/');
+  const sheet = await openAccount(user);
+  expect(within(sheet).getByRole('button', { name: 'Theo máy' })).toHaveAttribute('aria-pressed', 'true');
 
-  await user.click(await screen.findByRole('button', { name: 'Chuyển sang giao diện tối' }));
+  await user.click(within(sheet).getByRole('button', { name: 'Tối' }));
 
-  expect(screen.getByRole('button', { name: 'Chuyển sang giao diện sáng' })).toBeInTheDocument();
+  expect(within(sheet).getByRole('button', { name: 'Tối' })).toHaveAttribute('aria-pressed', 'true');
   expect(localStorage.getItem('themeMode')).toBe('dark');
   await waitFor(() => expect(fake.patches).toEqual([{ theme: 'dark' }]));
 
-  // Back to the scheme the OS uses (light here) = follow the system again, nothing pinned.
-  await user.click(screen.getByRole('button', { name: 'Chuyển sang giao diện sáng' }));
+  // "Theo máy" = follow the system again, nothing pinned.
+  await user.click(within(sheet).getByRole('button', { name: 'Theo máy' }));
   expect(localStorage.getItem('themeMode')).toBeNull();
   await waitFor(() => expect(fake.patches).toEqual([{ theme: 'dark' }, { theme: 'system' }]));
 });
@@ -134,7 +150,7 @@ test('TC-F12-01 the theme saved in the profile is applied after login (follows t
   resetFake({ ...LAN, theme: 'dark' }, true);
   renderApp('/');
 
-  expect(await screen.findByRole('button', { name: 'Chuyển sang giao diện sáng' })).toBeInTheDocument();
+  expect(within(await openAccount()).getByRole('button', { name: 'Tối' })).toHaveAttribute('aria-pressed', 'true');
   expect(localStorage.getItem('themeMode')).toBe('dark');
 });
 
@@ -143,10 +159,11 @@ test('TC-F12-02 switching to English translates the UI, sets <html lang> and sav
   resetFake(LAN, true);
   renderApp('/');
 
-  await user.click(await screen.findByRole('button', { name: /Đổi ngôn ngữ sang English/ }));
+  await user.click(within(await openAccount(user)).getByRole('button', { name: 'English' }));
 
-  expect(await screen.findByRole('heading', { level: 1, name: 'Hello, Lan' })).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Dashboard' })).toBeInTheDocument();
+  expect(await screen.findByRole('dialog', { name: 'Account' })).toHaveTextContent('Appearance');
+  await user.keyboard('{Escape}');
+  expect(await screen.findByRole('link', { name: 'Today' })).toBeInTheDocument();
   expect(document.documentElement.lang).toBe('en');
   await waitFor(() => expect(fake.patches).toEqual([{ language: 'en' }]));
 });
@@ -164,13 +181,13 @@ test('TC-F12-01 a theme change survives the token refresh it triggers (the refre
   const user = userEvent.setup();
   resetFake(LAN, true);
   renderApp('/');
-  const toDark = await screen.findByRole('button', { name: 'Chuyển sang giao diện tối' });
+  const toDark = within(await openAccount(user)).getByRole('button', { name: 'Tối' });
   expireFirstPatch();
 
   await user.click(toDark);
 
   await waitFor(() => expect(fake.patches).toEqual([{ theme: 'dark' }]));
-  expect(screen.getByRole('button', { name: 'Chuyển sang giao diện sáng' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Tối' })).toHaveAttribute('aria-pressed', 'true');
   expect(localStorage.getItem('themeMode')).toBe('dark');
 });
 
@@ -178,21 +195,20 @@ test('TC-F12-02 a language change survives the token refresh it triggers', async
   const user = userEvent.setup();
   resetFake(LAN, true);
   renderApp('/');
-  const switchToEnglish = await screen.findByRole('button', { name: /Đổi ngôn ngữ sang English/ });
+  const switchToEnglish = within(await openAccount(user)).getByRole('button', { name: 'English' });
   expireFirstPatch();
 
   await user.click(switchToEnglish);
 
   await waitFor(() => expect(fake.patches).toEqual([{ language: 'en' }]));
-  expect(screen.getByRole('heading', { level: 1, name: 'Hello, Lan' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true');
   expect(document.documentElement.lang).toBe('en');
 });
 
 // WCAG 2.5.3 Label in Name: a speech-input user says what they see ("EN"), so the name must start with it.
 test('TC-NF-03 the language button is named starting with its visible text, in both languages', async () => {
   const user = userEvent.setup();
-  resetFake(LAN, true);
-  renderApp('/');
+  renderApp('/login'); // the sign-in pages keep the EN/VI button; the app has it in the account menu
 
   const toEnglish = await screen.findByRole('button', { name: 'EN – Đổi ngôn ngữ sang English' });
   expect(toEnglish).toHaveTextContent(/^EN$/);
@@ -209,25 +225,26 @@ test('TC-F12-07 when saving a theme to the profile fails, the warning says it la
   resetFake(LAN, true);
   const first = renderApp('/');
 
-  await user.click(await screen.findByRole('button', { name: 'Chuyển sang giao diện tối' }));
+  await user.click(within(await openAccount(user)).getByRole('button', { name: 'Tối' }));
   expect(await screen.findByText('Không lưu được lựa chọn vào tài khoản. Lựa chọn chỉ có hiệu lực đến khi tải lại trang – vui lòng thử lại.')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Chuyển sang giao diện sáng' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Tối' })).toHaveAttribute('aria-pressed', 'true');
 
   first.unmount(); // "reload": the saved profile (theme: system) is applied again
   renderApp('/');
-  expect(await screen.findByRole('button', { name: 'Chuyển sang giao diện tối' })).toBeInTheDocument();
+  expect(within(await openAccount(user)).getByRole('button', { name: 'Theo máy' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('TC-F12-02 the language saved in the profile is applied after login', async () => {
   resetFake({ ...LAN, language: 'en' }, true);
   renderApp('/');
 
-  expect(await screen.findByRole('heading', { level: 1, name: 'Hello, Lan' })).toBeInTheDocument();
+  expect(await screen.findByRole('navigation', { name: 'Main navigation' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Today' })).toBeInTheDocument();
 });
 
 test('TC-F1-08 an unknown URL shows the 404 page with a link home', async () => {
   renderApp('/no-such-page');
 
   expect(await screen.findByRole('heading', { level: 1, name: 'Không tìm thấy trang' })).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Về trang chủ' })).toHaveAttribute('href', '/');
+  expect(screen.getByRole('link', { name: 'Về Hôm nay' })).toHaveAttribute('href', '/');
 });
