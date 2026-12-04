@@ -176,7 +176,7 @@ def test_the_assistant_name_follows_the_language_of_the_answer_not_the_apps(desk
     vietnamese(desk, 'vi')
     assert 'Chi Tiêu Bot' in say(desk, 'xin chào', requestId='x', language='en')['text']  # an English app, a Vietnamese greeting
     assert 'Chi Tiêu Bot' in prompts.load('tro_chuyen') and 'Financial Bot' in prompts.load('tro_chuyen') and 'Financial Bot' in prompts.load('generate_answer')
-    assert json.loads(open(FOLDER.parent.parent / 'client' / 'src' / 'i18n' / 'vi' / 'assistant.json', encoding='utf-8').read())['title'] == 'Hỏi Sổ chi tiêu'
+    assert json.loads(open(FOLDER.parent.parent / 'client' / 'src' / 'i18n' / 'vi' / 'assistant.json', encoding='utf-8').read())['title'] == 'Finance Copilot'  # the web dock's own title (renamed in the 2026-12-04 redesign), untouched by the model's naming
 
 
 def test_a_text_with_no_amount_ends_with_the_line_about_the_amount(desk):
