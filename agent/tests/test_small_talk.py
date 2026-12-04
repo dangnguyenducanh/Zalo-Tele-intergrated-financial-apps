@@ -254,7 +254,7 @@ def test_the_guard_lets_verdict_words_through_for_small_talk_only(cue, verdict):
     assert guard.check(text, facts) == ('verdict' if verdict else None) and guard.check(text, facts, allow_verdicts=False) == ('verdict' if verdict else None)
 
 
-@pytest.mark.parametrize('text,reason', [('hãy giảm [[f1]] 5', 'digit'), ('hãy giảm [[f1]] năm lần', 'number_word'), ('reduce [[f1]] two', 'number_word'), ('xem 0123456789abcdef01234567 [[f1]]', 'id'),
+@pytest.mark.parametrize('text,reason', [('hãy giảm [[f1]] 5', 'digit'), ('hãy giảm [[f1]] năm', 'number_word'), ('reduce [[f1]] two', 'number_word'), ('xem 0123456789abcdef01234567 [[f1]]', 'id'),
                                          ('{"a": 1} [[f1]]', 'json'), ('xem https://x.example [[f1]]', 'url'), ('hỏi @bot [[f1]]', 'handle'), ('gửi a@b.co [[f1]]', 'handle'), ('hãy giảm [[f9]]', 'placeholder'),
                                          ('mình đã đặt ngân sách [[f1]]', 'change'), ('I saved [[f1]]', 'change'), ('', 'empty')])
 def test_everything_else_is_still_refused_for_small_talk(text, reason):

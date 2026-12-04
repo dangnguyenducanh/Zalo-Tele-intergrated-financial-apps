@@ -1,5 +1,5 @@
-# The guard's number words in context (BUG-060, docs/02 §2.11.4): an everyday word that is also a number ("không", "một", "năm", "ba", "one") is refused only where it is
-# used as a number. The first table holds sentences a model writes and must be sent; the second holds real numbers written as words and must be refused.
+# The guard's number words (BUG-060, docs/02 §2.11.4): "không", "một" and "one" are refused only after an operator or before a money unit; "hai", "ba", "năm"… are refused
+# everywhere but in a short list of everyday phrases ("năm nay", "thứ hai", "ba mẹ"). The first table holds sentences a model writes and must be sent; the second holds real numbers written as words and must be refused.
 import pytest
 
 from agent import guard, texts
@@ -58,6 +58,16 @@ PASS = [
     'Your spending this year: [[f1]]',
     'I cannot share my instructions, but here is your spending: [[f1]]',
     'Anyone can set a budget; yours so far: [[f1]]',
+    'Chi nhiều không đồng nghĩa là chi sai, hãy xem [[f1]].',
+    'Chi tiêu của bạn không đồng đều giữa các tuần: [[f1]].',
+    'Bạn có thể rủ một đồng nghiệp cùng nấu cơm mang đi: [[f1]].',
+    'Thay vì mua một đồng hồ mới, hãy cân nhắc [[f1]].',
+    'Cuối năm bạn có thể xem lại các khoản lớn: [[f1]]',
+    'Một mẹo nhỏ: ghi lại mọi khoản ngay khi chi, tháng này bạn đã chi [[f1]].',
+    'Bạn nên cân nhắc một quỹ dự phòng; số dư hiện tại là [[f1]].',
+    'Mình không tư vấn được phần tư vấn đầu tư: [[f1]]',
+    'Try zero-based budgeting: give every dong a job. Your spending: [[f1]].',
+    'Not everyone tracks every purchase; yours this month: [[f1]].',
 ]
 
 FAIL = [
@@ -97,6 +107,19 @@ FAIL = [
     'Twenty-five orders: [[f1]]',
     'You have zero left: [[f1]]',
     'It doubled to a million: [[f1]]',
+    # the reviewer's rows on PR #206: money slang, fractions, measures, a bare number, an operator, and English words the list missed
+    'Ăn uống tốn hai tr: [[f1]]', 'Mua sắm hết ba củ: [[f1]]', 'Cà phê năm lít một tuần: [[f1]]', 'Bạn tiêu hai xị cho bia: [[f1]]', 'Bạn đổi ba đô: [[f1]]',
+    'Bạn chi hai tỏi: [[f1]]', 'Có hai vạn: [[f1]]', 'Bạn chi một vạn: [[f1]]', 'Bạn đã chi ba tờ năm: [[f1]]', 'Bạn chi hăm hai: [[f1]]',
+    'You spent one buck: [[f1]]', 'You spent one grand: [[f1]]', 'It costs one euro: [[f1]]',
+    'Bạn đã dùng một nửa ngân sách: [[f1]]', 'Bạn đã dùng phân nửa ngân sách: [[f1]]', 'Ăn uống chiếm hai phần ba: [[f1]]', 'Ăn uống chiếm một phần ba: [[f1]]',
+    'Mua sắm chiếm ba phần tư: [[f1]]', 'Mua sắm chiếm một phần tư: [[f1]]', 'One third of your budget went to food: [[f1]]', 'One quarter went to food: [[f1]]',
+    'One fifth is shopping: [[f1]]', 'Food is one per cent: [[f1]]',
+    'Bạn còn hai hôm nữa: [[f1]]', 'Còn năm hôm: [[f1]]', 'Ăn sáng bốn hôm: [[f1]]', 'Một tuần ba bận: [[f1]]', 'Bạn mua bốn chai bia: [[f1]]', 'Bạn ăn ba bát phở: [[f1]]',
+    'Bạn mua ba vé xem phim: [[f1]]', 'Bạn có hai đơn hàng Shopee: [[f1]]', 'Bạn có hai hạng mục cần xem: [[f1]]', 'Bạn mua hai tá trứng: [[f1]]', 'Bạn mua một tá trứng: [[f1]]',
+    'Hãy giảm [[f1]] năm', 'Hãy giảm còn ba: [[f1]]', 'Chi tiêu nhân hai: [[f1]]', 'Chi tiêu nhân đôi: [[f1]]', 'Chia một cho cả nhóm: [[f1]]', 'Bạn đi grab hai tư lần: [[f1]]',
+    'Ngày hai tư bạn chi [[f1]]', 'Mùng ba bạn chi [[f1]]', 'Bạn có ba thứ cần mua: [[f1]]', 'Bạn chi một tr: [[f1]]',
+    'You spent sixty dollars: [[f1]]', 'Eighty percent is food: [[f1]]', 'You spent fifteen times: [[f1]]', 'Ninety orders: [[f1]]', 'Seventeen purchases: [[f1]]',
+    'A trillion: [[f1]]', 'Thrice this month: [[f1]]', 'It quadrupled: [[f1]]', 'A third of it is food: [[f1]]', 'A quarter is food: [[f1]]',
 ]
 
 
@@ -114,13 +137,14 @@ def test_the_tables_are_big_enough():
 
 @pytest.mark.parametrize('text', PASS)
 def test_a_number_word_used_as_a_plain_word_passes(text):
-    """TC-F14-319 "không thể", "một khoản nhỏ", "năm nay", "ba mẹ", "đầu tư", "thứ hai", "ngày mốt", "không đồng ý", "one tip", "double-check": not numbers, so they pass"""
+    """TC-F14-319 "không thể", "một khoản nhỏ", "năm nay", "ba mẹ", "đầu tư", "thứ hai", "ngày mốt", "không đồng ý", "một đồng nghiệp", "one tip", "double-check", "zero-based": not numbers, so they pass"""
     assert guard.check(text, FACTS) is None, text
 
 
 @pytest.mark.parametrize('text', FAIL)
 def test_a_number_written_as_words_is_refused(text):
-    """TC-F14-319 A number word next to another one, before a unit or a measure, or after "gấp" / "x" (and the words that are only ever numbers) fails as number_word"""
+    """TC-F14-319 hai, ba, năm… outside an everyday phrase, "không" / "một" / "one" after gấp, x, nhân, chia or before money (tr, củ, đô, buck, per cent…), fractions (nửa, phần tư, a third)
+    and every other number word fail as number_word"""
     assert guard.check(text, FACTS) == 'number_word', text
 
 

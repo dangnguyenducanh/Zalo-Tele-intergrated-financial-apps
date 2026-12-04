@@ -18,20 +18,24 @@ SNAKE_CASE = re.compile(r'\b[a-z]+(?:_[a-z]+)+\b', re.IGNORECASE)  # a tool or s
 URL = re.compile(r'https?:|www\.|://|\b[\w-]+\.(?:com|net|org|vn|io|app|me|co|info|dev|ly|gov|edu)\b', re.IGNORECASE)
 
 # Matched on the words as written (lower case, NFC), so "năm" the number is not "nam" the man; the spellings without accents that cannot be another word are listed too.
-# A phrase is whole words in a row. NUMBER_WORDS are a number wherever they stand.
-NUMBER_WORDS = ('mười', 'mươi', 'lăm', 'chục', 'trăm', 'nghìn', 'ngàn', 'triệu', 'tỷ', 'tỉ', 'rưỡi', 'gấp đôi', 'muoi', 'chuc', 'tram', 'nghin', 'trieu', 'ruoi',
-                'zero', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'twenty', 'thirty', 'forty', 'fifty', 'hundred',
-                'thousand', 'million', 'billion', 'half', 'double', 'twice', 'triple', 'dozen')
-# BUG-060: these are everyday words too ("năm nay" is a year, "ba mẹ" are parents, "không" is "not", "một" is "a"), so they are a number only where they are used as one (docs/02 §2.11.4):
-# after "gấp" or "x", before a unit (UNITS), or next to another word of this list ("hai ba ngày", "hai mốt"); never after "thứ" (an ordinal or a weekday: "thứ hai").
-COUNTED_WORDS = ('mốt', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín', 'bon')
-# "không" (not), "một" (a) and "one" ("one tip") are a number only after "gấp" or "x" or before a unit of money or a percent: "không đồng", "một phần trăm", "one dollar".
-# "tư" is not listed: as a number it only follows a word that fails alone ("mười tư", "hai mươi tư"), and alone it is "đầu tư", "tư vấn", "riêng tư".
+# A phrase is whole words in a row. NUMBER_WORDS are a number wherever they stand, outside the EVERYDAY phrases below (BUG-060, docs/02 §2.11.4).
+NUMBER_WORDS = ('mốt', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín', 'mười', 'mươi', 'lăm', 'hăm', 'chục', 'trăm', 'nghìn', 'ngàn', 'vạn', 'triệu', 'tỷ', 'tỉ', 'rưỡi',
+                'nửa', 'phần tư', 'gấp đôi', 'nhân đôi', 'bon', 'muoi', 'chuc', 'tram', 'nghin', 'trieu', 'ruoi',
+                'zero', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen',
+                'eighteen', 'nineteen', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety', 'hundred', 'thousand', 'million', 'billion', 'trillion',
+                'half', 'double', 'twice', 'thrice', 'triple', 'quadruple', 'quadrupled', 'dozen', 'one third', 'one quarter', 'one fifth', 'a third', 'a quarter', 'a fifth')
+# Everyday phrases that hold a number word or a money unit and say no figure: a year as a period ("năm nay"), a weekday ("thứ hai"), parents, a backpack, "both", "the day after
+# tomorrow", "đồng" as a word part ("không đồng ý", "một đồng hồ"), "tư vấn" (so "phần tư vấn" is no quarter). Taken out of the text before the lists are read.
+EVERYDAY = ('năm nay', 'năm ngoái', 'năm sau', 'năm tới', 'năm mới', 'năm trước', 'cuối năm', 'đầu năm', 'hằng năm', 'hàng năm', 'mỗi năm', 'cả năm',
+            'thứ hai', 'thứ ba', 'thứ tư', 'thứ năm', 'thứ sáu', 'thứ bảy', 'ba mẹ', 'ba lô', 'cả hai', 'hai bên', 'ngày mốt', 'chín chắn', 'tư vấn', 'tư duy',
+            'đồng ý', 'đồng nghĩa', 'đồng đều', 'đồng tình', 'đồng bộ', 'đồng nghiệp', 'đồng hồ', 'dong y', 'dong nghia', 'dong deu', 'dong tinh', 'dong bo', 'dong nghiep', 'dong ho',
+            'double check', 'zero based')
+# "không" (not), "một" (a) and "one" ("one tip") are a number only after an operator (gấp, x, nhân, chia) or before a unit of money, a percent or a dozen: "không đồng",
+# "một tr", "một phần trăm", "one dollar". As written, accents and all, so "đô" (dollar) is not "đó".
 WEAK_WORDS = ('không', 'một', 'khong', 'mot', 'one')
-MONEY_UNITS = ('dong', 'd', 'vnd', 'k', 'phan tram', 'phay', '%', '₫', '$', 'percent', 'dollar', 'dollars', 'usd', 'cent', 'cents')  # without accents: "đồng" is "dong"
-UNITS = MONEY_UNITS + ('lan', 'ngay', 'tuan', 'thang', 'nam', 'quy', 'gio', 'tieng', 'phut', 'buoi', 'bua', 'nguoi', 'khoan', 'giao dich', 'danh muc', 'muc', 'vi', 'ly', 'coc', 'mon',
-                       'cai', 'chiec', 'goi', 'hoa don', 'luot')
-NOT_NUMBERS = ('đồng ý', 'dong y', 'double check')  # phrases that hold a number word or a unit and are none: "không đồng ý", "double-check"
+OPERATORS = ('gấp', 'x', 'nhân', 'chia')
+MONEY_UNITS = ('đồng', 'dong', 'đ', 'vnd', 'vnđ', 'k', 'tr', 'củ', 'tỏi', 'đô', 'xị', 'tá', 'phần trăm', 'phan tram', 'phẩy', 'phay', '%', '₫', '$',
+               'percent', 'per cent', 'dollar', 'dollars', 'usd', 'cent', 'cents', 'buck', 'bucks', 'grand', 'euro', 'euros')
 VERDICT_WORDS = ('vượt', 'quá', 'tăng', 'giảm', 'hơn', 'kém', 'tốt', 'xấu', 'lãng phí', 'tiết kiệm', 'thâm hụt', 'vuot', 'giam',
                  'over', 'more', 'less', 'fewer', 'higher', 'lower', 'above', 'below', 'increase', 'increased', 'decrease', 'decreased', 'rose', 'fell', 'exceed', 'exceeded',
                  'better', 'worse', 'too', 'overspent')
@@ -51,23 +55,16 @@ def has(words, phrase):
 
 
 def used_as_number(words):
-    """True when one of the words is a number as used (BUG-060): a word of NUMBER_WORDS anywhere, or a word of COUNTED_WORDS / WEAK_WORDS where the words around it make it one."""
-    line = f" {' '.join(words)} "
-    for phrase in NOT_NUMBERS:
-        line = line.replace(f' {phrase} ', ' _ ')
+    """True when the words hold a number (BUG-060): a word of NUMBER_WORDS outside an EVERYDAY phrase, or "không" / "một" / "one" after an operator or before a money unit."""
+    line = ' '.join(words)
+    for phrase in EVERYDAY:
+        line = re.sub(rf'(?<!\S){phrase}(?!\S)', '_', line)
     words = tuple(line.split())
     if any(has(words, word) for word in NUMBER_WORDS):
         return True
-    folded = tuple(normalize(word) for word in words) + ('', '')
-    for at, word in enumerate(words):
-        before = words[at - 1] if at else ''
-        if word not in COUNTED_WORDS + WEAK_WORDS or before == 'thứ':
-            continue
-        units = UNITS if word in COUNTED_WORDS else MONEY_UNITS
-        paired = word in COUNTED_WORDS and folded[at + 1] and words[at + 1] in COUNTED_WORDS
-        if before in ('gấp', 'x') or folded[at + 1] in units or f'{folded[at + 1]} {folded[at + 2]}' in units or paired:
-            return True
-    return False
+    after = words[1:] + ('', '')
+    return any(word in WEAK_WORDS and ((at and words[at - 1] in OPERATORS) or after[at] in MONEY_UNITS or f'{after[at]} {after[at + 1]}' in MONEY_UNITS)
+               for at, word in enumerate(words))
 
 
 def check(text, facts, allow_verdicts=False):
