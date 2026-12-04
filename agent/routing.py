@@ -39,6 +39,49 @@ def asks_for_change(text):
     return bool(words & (CHANGE_VERBS | PLAIN_CHANGE_VERBS))
 
 
+READ_MARKERS = ('bao nhieu', 'la gi', 'how much', 'how many', 'what', 'which', 'did i')  # folded, whole words: the words of a question that reads figures
+
+
+def asks_to_change(text):
+    """True when the words are a request to change something, not a question that only mentions a change verb (BUG-056): a change verb, and no read marker ("bao nhiêu", "mấy",
+    "là gì", "how much", "how many", "what", "which", "did I") and no "?" at the end. "đặt ngân sách ăn uống 3 triệu" is one; "tháng này đặt đồ ăn hết bao nhiêu" and
+    "how much did I set for my food budget" are not. "mấy" is read as typed: without accents it is the English "may"."""
+    typed = unicodedata.normalize('NFC', str(text or '')).lower().strip()
+    folded = fold(typed)
+    asks = typed.endswith('?') or 'mấy' in {word.strip('.,;:!?"\'()[]') for word in typed.split()} or any(f' {marker} ' in folded for marker in READ_MARKERS)
+    return asks_for_change(text) and not asks
+
+
+# The language a message is written in, as the rules read it (docs/02 §2.14.1): what a turn answers in when the model is not asked or fails (BUG-054).
+VI_LETTERS = set('ăâđêôơư')
+TONE_MARKS = {'\u0300', '\u0301', '\u0303', '\u0309', '\u0323'}  # huyền, sắc, ngã, hỏi, nặng, as NFD writes them
+VI_WORDS = {'thang', 'tuan', 'nay', 'hom', 'truoc', 'bao', 'nhieu', 'chi', 'tieu', 'xin', 'chao', 'cam', 'ngan', 'sach', 'giao', 'dich', 'lai', 'uong', 'toi', 'minh', 'khong', 'duoc',
+            'cua', 'tien', 'het', 'nhe', 'vay', 'xoa', 'chep', 'nao', 'sao', 'roi', 'voi', 'ngay', 'mua', 'thu', 'nhap', 'du', 'vi'}  # Vietnamese written without accents, folded; none is an English word
+EN_WORDS = {'how', 'what', 'which', 'who', 'why', 'when', 'where', 'much', 'many', 'spend', 'spent', 'spending', 'budget', 'budgets', 'hello', 'hi', 'hey', 'thanks', 'thank', 'please',
+            'my', 'did', 'does', 'is', 'are', 'was', 'the', 'this', 'last', 'month', 'week', 'today', 'yesterday', 'income', 'expense', 'expenses', 'wallet', 'wallets', 'balance',
+            'total', 'show', 'set', 'delete', 'copy', 'you', 'your', 'can', 'i', 'earn', 'earned', 'food', 'transactions', 'transaction', 'find', 'forecast',
+            'good', 'morning', 'afternoon', 'evening', 'night', 'help', 'me', 'compare', 'with', 'save', 'saving', 'money', 'tip', 'tips', 'salary', 'any',
+            'january', 'february', 'march', 'april', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
+            'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'}  # "may" is left out: without accents it is the Vietnamese "mấy"
+
+
+def language_of(text):
+    """'vi', 'en' or None for a message, read without the model: the language of most of its words. A word is Vietnamese when it has a Vietnamese letter or tone mark ("nào") or is
+    a Vietnamese word written without accents ("thang", "nhieu"), English when it is a plain English word ("how", "spend"). None: a single word ("phở", "ok", "55k") or a tie is too
+    short to tell, and the app's language answers. The model, when it answers, decides instead."""
+    words = unicodedata.normalize('NFC', str(text or '')).lower().split()
+    if len(words) < 2:
+        return None
+    vi = en = 0
+    for word in words:
+        key = fold(word).strip()
+        if VI_LETTERS & set(word) or TONE_MARKS & set(unicodedata.normalize('NFD', word)) or key in VI_WORDS:
+            vi += 1
+        elif key in EN_WORDS:
+            en += 1
+    return 'vi' if vi > en else 'en' if en > vi else None
+
+
 ADVICE = ('tiet kiem', 'nen chi', 'loi khuyen', 'giam chi', 'chi it', 'cach tiet', 'save', 'saving', 'advice', 'tips', 'cut back', 'reduce')  # whole words and phrases, folded
 
 

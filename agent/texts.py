@@ -72,6 +72,15 @@ def no_proposal(language):
             else 'I could not suggest a change. Please say it more clearly, for example: "set the food budget to 3 million".')
 
 
+def change_needs_model(language):
+    """The reply to a request to change something when the model gate is closed or Haiku failed (BUG-056): nothing changed, a change needs the AI model, and the page where the user
+    can make it. The page names are the app's own (Ngân sách / Giao dịch, Budgets / Transactions)."""
+    return ('Thay đổi dữ liệu (đặt hay chép ngân sách, xoá giao dịch) cần mô hình AI của trợ lý, mà lúc này mô hình không dùng được, nên mình chưa thay đổi gì. '
+            'Bạn làm trực tiếp trên trang Ngân sách hoặc Giao dịch nhé.' if language == 'vi'
+            else "Changes (setting or copying budgets, deleting a transaction) need the assistant's AI model, which is not available right now, so nothing was changed. "
+                 'You can make the change on the Budgets or Transactions page.')
+
+
 MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 NAMES = {  # a Period's name (period.py) in a reply: (Vietnamese, English)
     'today': ('hôm nay', 'today'), 'yesterday': ('hôm qua', 'yesterday'),
@@ -101,6 +110,9 @@ def describe(period, language):
                 else f'{MONTHS_EN[period.start.month - 1]} {period.start.year}')
     if period.name == 'year':
         return f'năm {period.start.year}' if language == 'vi' else f'the year {period.start.year}'
+    if period.name == 'range':  # "từ 1/11 đến 15/11" (BUG-055)
+        return (f'từ {period.start:%d/%m/%Y} đến {period.end:%d/%m/%Y}' if language == 'vi'
+                else f'from {period.start:%d/%m/%Y} to {period.end:%d/%m/%Y}')
     if period.name == 'days':
         days = (period.end - period.start).days + 1
         return f'{days} ngày qua ({span(period)})' if language == 'vi' else f'the last {days} days ({span(period)})'
