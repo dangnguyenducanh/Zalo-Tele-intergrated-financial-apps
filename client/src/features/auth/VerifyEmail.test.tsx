@@ -92,7 +92,7 @@ test('TC-F1-37 verify: six digits send email, code and signupToken once, then th
   expect(storedText()).not.toContain('token-1');
 });
 
-test('TC-F1-38 the code box is a numeric one-time-code input of 6 digits that takes digits only', async () => {
+test('TC-F1-38 the code box is one numeric one-time-code input of 6 digits that takes digits only, shown as six boxes', async () => {
   const user = userEvent.setup();
   seedPending();
   renderApp('/verify-email');
@@ -105,6 +105,7 @@ test('TC-F1-38 the code box is a numeric one-time-code input of 6 digits that ta
 
   await user.type(box, '1a2-3');
   expect(box).toHaveValue('123'); // letters and dashes never get in
+  expect(box.parentElement).toHaveTextContent(/^123$/); // the six boxes under the input show the digits typed so far
   expect(fake.verifyBodies).toHaveLength(0);
 });
 
