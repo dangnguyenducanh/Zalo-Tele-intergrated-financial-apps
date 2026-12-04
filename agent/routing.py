@@ -28,28 +28,64 @@ def fold(text):
 
 
 # The words that ask for a change (docs/02 §2.11.4 C3): read as typed, so "sữa" (milk) is not "sửa" (fix), and without accents only where no other word is meant ("xoa", "chep").
-# This only ROUTES a question to the proposal skill; whether a card is shown is Express's check of the user's own message (decision D27).
-CHANGE_VERBS = {'đặt', 'sửa', 'xoá', 'xóa', 'chép', 'set', 'delete', 'copy'}
-PLAIN_CHANGE_VERBS = {'xoa', 'chep'}  # ponytail: "dat" and "sua" are left out: typed without accents they are as likely "đạt" and "sữa"; the rules answer such a question
+# This only ROUTES a question to the proposal skill; whether a card is shown is Express's check of the user's own message (decision D27). Express's hasChangeVerb
+# (server/src/services/pendingActions.js) holds the same list.
+CHANGE_VERBS = {'đặt', 'đổi', 'sửa', 'xoá', 'xóa', 'chép', 'set', 'change', 'delete', 'copy'}
+PLAIN_CHANGE_VERBS = {'xoa', 'chep'}  # ponytail: "dat", "doi" and "sua" are left out: typed without accents they are as likely "đạt", "đói" and "sữa"; the rules answer such a question
+PUNCTUATION = '.,;:!?"\'()[]'
+
+
+def typed_words(text):
+    """The words as typed, in NFC and lower case, without the punctuation around them."""
+    return [word.strip(PUNCTUATION) for word in unicodedata.normalize('NFC', str(text or '')).lower().split()]
 
 
 def asks_for_change(text):
     """True when the user's own words hold a change verb as a whole word (punctuation around it is ignored)."""
-    words = {word.strip('.,;:!?"\'()[]') for word in unicodedata.normalize('NFC', str(text or '')).lower().split()}
-    return bool(words & (CHANGE_VERBS | PLAIN_CHANGE_VERBS))
+    return bool(set(typed_words(text)) & (CHANGE_VERBS | PLAIN_CHANGE_VERBS))
 
 
 READ_MARKERS = ('bao nhieu', 'la gi', 'how much', 'how many', 'what', 'which', 'did i')  # folded, whole words: the words of a question that reads figures
+ASKING_LAST = {'khong', 'chua', 'ko'}  # the last word of a yes/no question ("ngân sách ăn uống 3tr có đủ không"), as classify's rule 4 reads it (server/src/bot/ask.js)
+POLITE = {'can', 'could', 'would', 'will', 'you', 'please', 'pls', 'ban', 'hay', 'giup', 'gium', 'lam', 'on', 'toi', 'minh', 'em', 'anh'}  # folded: "can you", "please", "bạn", "hãy", "giúp tôi", "làm ơn"
 
 
-def asks_to_change(text):
-    """True when the words are a request to change something, not a question that only mentions a change verb (BUG-056): a change verb, and no read marker ("bao nhiêu", "mấy",
-    "là gì", "how much", "how many", "what", "which", "did I") and no "?" at the end. "đặt ngân sách ăn uống 3 triệu" is one; "tháng này đặt đồ ăn hết bao nhiêu" and
-    "how much did I set for my food budget" are not. "mấy" is read as typed: without accents it is the English "may"."""
-    typed = unicodedata.normalize('NFC', str(text or '')).lower().strip()
-    folded = fold(typed)
-    asks = typed.endswith('?') or 'mấy' in {word.strip('.,;:!?"\'()[]') for word in typed.split()} or any(f' {marker} ' in folded for marker in READ_MARKERS)
-    return asks_for_change(text) and not asks
+def reads_figures(text):
+    """True when the words ask to read figures: "bao nhiêu", "mấy" (as typed: without accents it is the English "may"), "là gì", "how much", "how many", "what", "which", "did I"."""
+    return 'mấy' in typed_words(text) or any(f' {marker} ' in fold(text) for marker in READ_MARKERS)
+
+
+def verb_first(text):
+    """True when a change verb is the first word, after polite words only: "xoá khoản grab hôm nay?", "can you delete the grab of today?", "bạn đặt giúp …"."""
+    for word in typed_words(text):
+        if word in CHANGE_VERBS | PLAIN_CHANGE_VERBS:
+            return True
+        if fold(word).strip() not in POLITE:
+            return False
+    return False
+
+
+def states_a_budget(text):
+    """A budget statement (T102): a budget noun ("ngân sách", "hạn mức", "budget"; not "100 ngân sách", which is 100.000 ₫ of books) and a number left once the period words are out
+    ("tháng này chi 400 triệu ngân sách cho ăn uống", "ngân sách ăn uống là 3tr"), and the words do not end like a yes/no question ("… có đủ không"). Express's isBudgetStatement
+    (server/src/services/pendingActions.js) reads the same nouns and markers; there the amount is the one the parser finds and must be the proposal's limit."""
+    keys = fold(text).split()
+    noun = any((key == 'ngan' and keys[i + 1:i + 2] == ['sach'] and not (i and keys[i - 1].isdigit())) or (key == 'han' and keys[i + 1:i + 2] == ['muc']) or key == 'budget'
+               for i, key in enumerate(keys))
+    return noun and bool(keys) and keys[-1] not in ASKING_LAST and any(char.isdigit() for char in find_period(words_of(text)).rest)
+
+
+def asks_to_change(text, entities=()):
+    """True when the words are a request to change something, not a question that only mentions a change verb (BUG-056). No read marker (reads_figures), and either
+    - a change verb, and no "?" at the end unless the verb starts the message (polite words aside): "đặt ngân sách ăn uống 3 triệu", "xoá khoản grab hôm nay?", "can you delete the grab of today?";
+      "tháng này đặt đồ ăn hết bao nhiêu" and "how much did I set for my food budget" are not;
+    - or a budget statement (states_a_budget) that names one of the user's categories (`entities`, as the lexicon linked them), with no "?" at the end: "ngân sách ăn uống là 3tr"."""
+    if reads_figures(text):
+        return False
+    asked = str(text or '').strip().endswith('?')
+    if asks_for_change(text):
+        return not asked or verb_first(text)
+    return not asked and any(entity['kind'] == 'category' for entity in entities) and states_a_budget(text)
 
 
 # The language a message is written in, as the rules read it (docs/02 §2.14.1): what a turn answers in when the model is not asked or fails (BUG-054).

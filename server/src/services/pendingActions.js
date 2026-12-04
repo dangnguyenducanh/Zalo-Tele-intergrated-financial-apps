@@ -6,6 +6,7 @@ import mongoose from 'mongoose';
 import en from '../bot/messages.en.js';
 import vi from '../bot/messages.vi.js';
 import { amountIn } from '../bot/parser.js';
+import { toKey, wordsOf } from '../bot/period.js';
 import { AgentTurn } from '../models/AgentTurn.js';
 import { PendingAction } from '../models/PendingAction.js';
 import { MAX_MONEY } from '../models/Transaction.js';
@@ -23,22 +24,37 @@ const already = () => new AppError(409, 'ACTION_DONE', 'This action was already 
 
 // The words that ask for a change, read as typed ("sữa" is milk, not "sửa"). The same list as the agent's routing (agent/routing.py CHANGE_VERBS): there
 // it only routes a question to the proposal skill, here it decides whether a card is shown.
-const CHANGE_VERBS = new Set(['đặt', 'sửa', 'xoá', 'xóa', 'chép', 'set', 'delete', 'copy', 'xoa', 'chep']);
+const CHANGE_VERBS = new Set(['đặt', 'đổi', 'sửa', 'xoá', 'xóa', 'chép', 'set', 'change', 'delete', 'copy', 'xoa', 'chep']);
 const EDGE_PUNCTUATION = /^[.,;:!?"'()[\]]+|[.,;:!?"'()[\]]+$/g;
-export const hasChangeVerb = (text) =>
-  String(text ?? '').normalize('NFC').toLowerCase().split(/\s+/).some((word) => CHANGE_VERBS.has(word.replace(EDGE_PUNCTUATION, '')));
+const typedWords = (text) => String(text ?? '').normalize('NFC').toLowerCase().split(/\s+/).map((word) => word.replace(EDGE_PUNCTUATION, ''));
+export const hasChangeVerb = (text) => typedWords(text).some((word) => CHANGE_VERBS.has(word));
+
+// A budget statement with no verb (T102): "ngân sách ăn uống là 3tr", "tháng này chi 400 triệu ngân sách cho ăn uống". The same rule as the agent's routing.states_a_budget
+// and reads_figures (agent/routing.py): a budget noun ("ngân sách" not right after a bare number, "hạn mức", "budget"), no read marker, no "?" at the end and no yes/no
+// question word last. The amount is not read here: a set_budget's limit must equal the one amount the parser finds, as for every proposal.
+const READ_MARKERS = [' bao nhieu ', ' la gi ', ' how much ', ' how many ', ' what ', ' which ', ' did i '];
+const ASKING_LAST = ['khong', 'chua', 'ko'];
+export function isBudgetStatement(text) {
+  const keys = wordsOf(text).map(toKey).filter(Boolean);
+  const spoken = ` ${keys.join(' ')} `;
+  const noun = keys.some((key, i) => (key === 'ngan' && keys[i + 1] === 'sach' && !/^\d+$/.test(keys[i - 1] ?? '')) || (key === 'han' && keys[i + 1] === 'muc') || key === 'budget');
+  const reads = String(text ?? '').trim().endsWith('?') || typedWords(text).includes('mấy') || READ_MARKERS.some((marker) => spoken.includes(marker)) || ASKING_LAST.includes(keys.at(-1));
+  return noun && !reads;
+}
 
 // Does the user's own message support this proposal? `toolCalls` are the turn's, as the agent kept them (docs/03 `agentTurns.toolCalls`).
-//  - a change verb in the message, for every kind (a transaction's note, or a question, can never be one);
+//  - a change verb in the message, for every kind (a transaction's note, or a question, can never be one), or for a set_budget of a category a budget statement (isBudgetStatement);
 //  - set_budget: the limit is a whole number of dong equal to the one amount the parser finds in the message, never a number the model chose;
 //  - copy_budgets: adjacent months;
 //  - delete_transaction: the id is one a read tool of this turn returned.
 function holds({ kind, args }, question, toolCalls) {
-  if (!args || !hasChangeVerb(question)) return false;
+  if (!args) return false;
   if (kind === 'set_budget') {
     const { categoryId, month, limit } = args;
-    return (categoryId === null || isId(categoryId)) && isMonth(month) && Number.isSafeInteger(limit) && limit > 0 && limit <= MAX_MONEY && limit === amountIn(question);
+    const asked = hasChangeVerb(question) || (isId(categoryId) && isBudgetStatement(question));
+    return asked && (categoryId === null || isId(categoryId)) && isMonth(month) && Number.isSafeInteger(limit) && limit > 0 && limit <= MAX_MONEY && limit === amountIn(question);
   }
+  if (!hasChangeVerb(question)) return false;
   if (kind === 'copy_budgets') return isMonth(args.from) && isMonth(args.to) && args.to === shiftMonth(args.from, 1);
   if (kind === 'delete_transaction') return isId(args.id) && toolCalls.some((call) => Array.isArray(call?.ids) && call.ids.includes(args.id));
   return false;

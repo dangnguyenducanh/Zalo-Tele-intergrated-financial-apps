@@ -198,7 +198,8 @@ def on_day(year, month, day):
 
 def range_from(words, keys, first, today):
     """The range a date at words[first] opens (BUG-055): "1/11 đến 15/11", "from 1/11 to 15/11", "1/11 - 15/11", "đến ngày 15/11", "đến nay"; both days included, a period of days
-    named `range`. A day past its month's end is that month's last day ("đến 31/11" is 30/11). A year left out is the start's latest one not after today (as for one date); the end's
+    named `range`. A day past its month's end is that month's last day ("đến 31/11" is 30/11). A year left out is the start's latest one not after today (as for one date, also before
+    "đến nay": on 04/12/2026 "từ 20/12 đến nay" is 20/12/2025–04/12/2026); the end's
     is the start's, or the next when that makes the shorter range: "20/12 đến 5/1" crosses the new year, "15/11 đến 1/10" was typed the wrong way round and is 01/10–15/11.
     None when no date of a range follows."""
     at = first + 1
@@ -214,7 +215,7 @@ def range_from(words, keys, first, today):
         return None
     try:
         if year1 is None:
-            year1 = year2 - (month1 > month2) if year2 else today.year - ((month1, day1) > (today.month, today.day))
+            year1 = year2 - (month1 > month2) if year2 and not now else today.year - ((month1, day1) > (today.month, today.day))  # "đến nay": as for one date (T102)
         start = on_day(year1, month1, day1)
         if year2:
             end = on_day(year2, month2, day2)

@@ -18,7 +18,7 @@ import { PendingAction } from '../src/models/PendingAction.js';
 import { User } from '../src/models/User.js';
 import { Wallet } from '../src/models/Wallet.js';
 import { onUserRegistered } from '../src/services/auth.js';
-import { hasChangeVerb } from '../src/services/pendingActions.js';
+import { hasChangeVerb, isBudgetStatement } from '../src/services/pendingActions.js';
 import { AGENT_SECRET, AGENT_URL, createAgentStub, turnAnswer } from './helpers/agent-stub.js';
 import { registerUser, resetLoginLimit } from './helpers/auth.js';
 import { clearTestDb, startTestDb, stopTestDb } from './helpers/db.js';
@@ -297,6 +297,44 @@ describe('TC-F14-260 which proposals become a card', () => {
     expect(request.body.route).not.toBe('capture');
     expect(Boolean(request.body.action)).toBe(true);
     expect(stub.calls).toHaveLength(before + 1);
+  });
+
+  test('TC-F14-318 đổi/change are change verbs, and a budget statement with no verb is the user\'s own words for a set_budget (the agent\'s routing.states_a_budget, T102)', () => {
+    for (const yes of ['đổi ngân sách di chuyển thành 2tr', 'Đổi ngân sách', 'change my food budget to 3tr', 'CHANGE the budget']) {
+      expect([yes, hasChangeVerb(yes)]).toEqual([yes, true]);
+    }
+    for (const no of ['đói quá', 'doi ngan sach', 'changes', 'exchange']) expect([no, hasChangeVerb(no)]).toEqual([no, false]);
+    for (const yes of ['tháng này chi 400 triệu ngân sách cho ăn uống', 'ngân sách ăn uống là 3tr', 'ngân sách di chuyển tháng này 600k thôi', 'hạn mức ăn uống 2tr', 'food budget 3tr', '? ngân sách ăn uống 3tr']) {
+      expect([yes, isBudgetStatement(yes)]).toEqual([yes, true]);
+    }
+    for (const no of ['ngân sách ăn uống là bao nhiêu', 'ngân sách ăn uống mấy tiền', 'ngân sách ăn uống 3tr có đủ không', 'ngân sách ăn uống là 3tr?', 'what is my food budget 3tr', 'mua 100 ngân sách 50k', 'ăn uống 3tr', '', null]) {
+      expect([no, isBudgetStatement(no)]).toEqual([no, false]);
+    }
+  });
+
+  test('TC-F14-318 a set_budget card for a budget statement or an đổi/change request is shown with the user\'s own amount; an overall budget, another amount, a read question or another kind is not (T102, D27)', async () => {
+    const user = await webUser();
+    const transport = String((await categoryOf(user.id, 'Đi lại'))._id);
+    const budget = (limit, categoryId = transport) => ({ kind: 'set_budget', args: { categoryId, month: '2026-11', limit } });
+    const rows = [
+      { message: 'tháng này chi 400 triệu ngân sách cho đi lại', proposal: budget(400_000_000), card: true },
+      { message: 'ngân sách đi lại là 3tr', proposal: budget(3_000_000), card: true },
+      { message: 'ngân sách đi lại tháng này 600k thôi', proposal: budget(600_000), card: true },
+      { message: 'đổi ngân sách đi lại thành 2tr', proposal: budget(2_000_000), card: true },
+      { message: 'change my transport budget to 3tr', proposal: budget(3_000_000), card: true },
+      { message: 'ngân sách đi lại là 3tr', proposal: budget(5_000_000), card: false }, // not the user's number
+      { message: 'ngân sách tổng là 8tr', proposal: budget(8_000_000, null), card: false }, // the overall budget needs a verb
+      { message: 'ngân sách đi lại 3tr có đủ không', proposal: budget(3_000_000), card: false },
+      { message: '? ngân sách đi lại là bao nhiêu 3tr', proposal: budget(3_000_000), card: false },
+      { message: 'ngân sách tháng trước 3tr', proposal: { kind: 'copy_budgets', args: { from: '2026-10', to: '2026-11' } }, card: false }, // a statement only supports a set_budget
+    ];
+    for (const { message, proposal, card } of rows) {
+      agentProposes(async () => proposal);
+      const res = await user.chat(ask(message));
+      expect([message, res.status, Boolean(res.body.action), res.body.route]).toEqual([message, 200, card, 'agent']);
+      if (!card) expect(res.body.text, message).toBe(viText.proposalRefused);
+    }
+    expect(await Budget.countDocuments()).toBe(0); // a card writes nothing
   });
 
   test('TC-F14-260 a card that is not this user\'s, not in the database, already finished or already past its time is never shown', async () => {

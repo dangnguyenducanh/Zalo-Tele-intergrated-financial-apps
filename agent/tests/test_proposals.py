@@ -526,3 +526,30 @@ def test_the_turn_graph_stops_after_a_proposal_and_the_confirm_routes_are_as_doc
     assert graph.confirm_plan({'status': 'done', 'kind': 'set_budget', 'args': {'month': '2026-11', 'categoryId': None}}) == [{'tool': 'get_budgets', 'args': {'month': '2026-11', 'categoryIds': []}, 'preset': {}}]
     assert graph.confirm_plan({'status': 'pending', 'kind': 'set_budget', 'args': {'month': '2026-11'}}) == [] and graph.confirm_plan(None) == []
     assert graph.confirm_plan({'status': 'done', 'kind': 'set_budget', 'args': {}}) == [] and graph.confirm_plan({'status': 'done', 'kind': 'delete_transaction', 'args': {'id': 'x'}}) == []
+
+
+# ---- T102: budget statements and đổi/change reach the proposal skill; a read question that holds a change verb never does ----
+
+@pytest.mark.parametrize('text,limit', [('tháng này chi 400 triệu ngân sách cho đi lại', 400_000_000), ('ngân sách đi lại là 3tr', 3_000_000),
+                                        ('ngân sách đi lại tháng này 600k thôi', 600_000), ('đổi ngân sách đi lại thành 2tr', 2_000_000), ('change my Đi lại budget to 3tr', 3_000_000)])
+def test_tc_f17_106_a_budget_statement_and_doi_change_with_the_model_make_a_set_budget_card(desk, agent_db, text, limit):
+    """TC-F17-106 T102: with the gate open and Haiku proposing set_budget, a budget statement with no verb and a request with đổi/change go to the proposal skill and make one set_budget card
+    with the user's own number (Express checks it again, D27); nothing else is written"""
+    before = fingerprint(desk.world)
+    transport = str(desk.categories['Đi lại'])
+    desk.claude.script['step'] = [propose('set_budget', limit=limit, categoryIds=[transport])]
+    body = say(desk, text, requestId='statement')
+    assert body['action']['kind'] == 'set_budget' and body['action']['args'] == {'categoryId': transport, 'month': '2026-11', 'limit': limit}, body['text']
+    assert turn_row(agent_db, desk.user, 'statement')['skill'] == 'de_xuat_thao_tac' and len(pending_rows(agent_db)) == 1 and fingerprint(desk.world) == before
+
+
+@pytest.mark.parametrize('failing', [False, True])
+@pytest.mark.parametrize('text,skill', [('tháng này đặt đồ ăn hết bao nhiêu', 'thu_chi_ky'), ('ngân sách tôi đã đặt cho ăn uống là bao nhiêu', 'ngan_sach_con_lai'),
+                                        ('how much did I set for my food budget', 'ngan_sach_con_lai'), ('ngân sách ăn uống còn bao nhiêu', 'ngan_sach_con_lai')])
+def test_tc_f17_106_with_the_model_a_read_question_holding_dat_or_set_gets_its_read_skill(desk, agent_db, failing, text, skill):
+    """TC-F17-106 T102 (seen on staging with Haiku failing): with the gate open, a read question that holds "đặt"/"set" is routed by asks_to_change like with the gate closed: its read
+    skill answers with figures, whether Haiku answers or fails; never "Mình chưa đề xuất được thay đổi nào", no card, no row"""
+    desk.claude.fail = 'status' if failing else None
+    body = say(desk, text, requestId='read')
+    assert turn_row(agent_db, desk.user, 'read')['skill'] == skill and body['facts'], body['text']
+    assert body['text'] not in (texts.no_proposal(body['lang']), texts.change_needs_model(body['lang'])) and 'action' not in body and pending_rows(agent_db) == []
