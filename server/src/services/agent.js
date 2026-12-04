@@ -101,18 +101,21 @@ export async function globalGateOpen() {
   }
 }
 
-// The agent's /health, asked at most once a minute (this instance's memory; a cold start asks again) for what the web asks of it: does the agent have a key for Claude Haiku 5.5 (`haiku`: ok |
-// not_configured, docs/02 §2.15.2)? Only an answer that says `not_configured` counts as no model: a timeout, an error page or a refusal says nothing about the key (`unknown`), and the gate alone
-// decides. The failure is kept for the minute too, so a dead agent costs the drawer one short wait a minute, not one a load.
+// The agent's /health, asked at most once a minute (this instance's memory; a cold start asks again) for what the web asks of it: does the agent have a key for Claude Haiku 5.5 that Anthropic
+// accepts (`haiku`: ok | not_configured | failing, docs/02 §2.15.2)? Only an answer that says `not_configured` or `failing` counts as no model: a timeout, an error page or a refusal of /health says
+// nothing about the key (`unknown`), and the gate alone decides. The failure is kept for the minute too, so a dead agent costs the drawer one short wait a minute, not one a load.
 // ponytail: one instance's memory, so each serverless instance asks for itself; a shared cache if /health ever gets slow or busy.
 let health = { at: 0, haiku: 'unknown' };
+const HAIKU_STATES = ['ok', 'not_configured', 'failing'];
+const NO_MODEL = ['not_configured', 'failing']; // `failing`: Anthropic refuses every call with the key (BUG-057), so every answer would be a template
+const HAIKU_ERROR = /^\d{3} [a-z_]{1,40}$/; // "400 invalid_request_error": the only shape of `haikuError` passed on
 async function healthSeen() {
   if (Date.now() - health.at < HEALTH_TTL_MS) return health;
   let haiku = 'unknown';
   try {
     const res = await fetch(`${env.AGENT_URL.replace(/\/$/, '')}/health`, { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) });
     const body = res.ok ? await res.json() : null;
-    if (body && typeof body === 'object' && ['ok', 'not_configured'].includes(body.haiku)) haiku = body.haiku;
+    if (body && typeof body === 'object' && HAIKU_STATES.includes(body.haiku)) haiku = body.haiku;
   } catch {
     // unknown
   }
@@ -135,8 +138,8 @@ export async function allowLlm({ userId, channel }) {
 }
 
 // GET <AGENT_URL>/health with a 2 s timeout, read the way the health pages do (docs/02 §2.13.5): the agent is `ok` when /health answers 200 with the agent's JSON (an error status, a
-// refused connection, a timeout, a stale URL and an error page from the tunnel are all `down`), `embedder` and `haiku` are the fields it returns (`ok` | `down` and `ok` | `not_configured`, else
-// `unknown`), and with the agent down they are `unknown`: they could not be checked. With AGENT_URL unset: `not_configured`. No secret is sent (/health is open) and nothing of the answer is kept.
+// refused connection, a timeout, a stale URL and an error page from the tunnel are all `down`), `embedder` and `haiku` are the fields it returns (`ok` | `down` and `ok` | `failing` |
+// `not_configured`, else `unknown` and `not_configured`), and with the agent down they are `unknown`: they could not be checked. `haikuError` ("400 invalid_request_error", else null) comes with `failing`. With AGENT_URL unset: `not_configured`. No secret is sent (/health is open) and nothing of the answer is kept.
 export async function probeAgent() {
   if (!env.AGENT_URL) return { agent: 'not_configured', embedder: 'unknown', haiku: 'not_configured' };
   const down = { agent: 'down', embedder: 'unknown', haiku: 'not_configured' };
@@ -144,7 +147,13 @@ export async function probeAgent() {
     const res = await fetch(`${env.AGENT_URL.replace(/\/$/, '')}/health`, { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) }); // the signal also covers reading the body
     const body = res.ok ? await res.json().catch(() => null) : null;
     if (body === null || typeof body !== 'object' || Array.isArray(body)) return down;
-    return { agent: 'ok', embedder: body.embedder === 'ok' || body.embedder === 'down' ? body.embedder : 'unknown', haiku: body.haiku === 'ok' ? 'ok' : 'not_configured' };
+    const haiku = body.haiku === 'ok' || body.haiku === 'failing' ? body.haiku : 'not_configured';
+    return {
+      agent: 'ok',
+      embedder: body.embedder === 'ok' || body.embedder === 'down' ? body.embedder : 'unknown',
+      haiku,
+      ...(haiku === 'failing' && { haikuError: typeof body.haikuError === 'string' && HAIKU_ERROR.test(body.haikuError) ? body.haikuError : null }),
+    };
   } catch {
     return down;
   }
@@ -157,11 +166,11 @@ export async function agentHealth() {
 }
 
 // `ai.on` of GET /assistant/thread: would a question of this user's, asked on the web now, reach the model? The gate as a turn works it out, with an agent service to run it on, unless the agent
-// says it has no key (docs/02 §2.15.2).
+// says it has no key or that Anthropic refuses it (docs/02 §2.15.2).
 export async function modelOn(userId) {
   if (!agentConfigured()) return false;
   if (!(await allowLlm({ userId, channel: 'web' }))) return false;
-  return (await healthSeen()).haiku !== 'not_configured';
+  return !NO_MODEL.includes((await healthSeen()).haiku);
 }
 
 // → the agent's answer { route, text, facts, sources, followups, card?, steps, timingsMs }, as it sent it.

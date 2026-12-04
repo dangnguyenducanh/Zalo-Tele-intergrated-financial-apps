@@ -298,10 +298,12 @@
       "title": "Haiku 5.5",
       "states": {
         "ok": "Bật",
-        "not_configured": "Chưa cấu hình"
+        "not_configured": "Chưa cấu hình",
+        "failing": "Đang lỗi ({{error}})"
       },
       "spend": "Tháng {{month}}: {{usd}} · {{input}} vào / {{output}} ra",
-      "noKeyHelp": "Trợ lý chưa có khoá Anthropic nên trả lời theo mẫu. Hãy đặt hạn mức chi tiêu trong Anthropic Console: ứng dụng này không có hạn mức riêng."
+      "noKeyHelp": "Trợ lý chưa có khoá Anthropic nên trả lời theo mẫu. Hãy đặt hạn mức chi tiêu trong Anthropic Console: ứng dụng này không có hạn mức riêng.",
+      "failingHelp": "Anthropic từ chối mọi lần gọi với khoá này nên trợ lý trả lời theo mẫu. Hãy đặt khoá dùng được trên máy chạy trợ lý bằng tools/set-agent-secret.sh --restart (docs/06 §6.13)."
     },
     "lastGoodLabel": "Lần ổn gần nhất",
     "subs": {

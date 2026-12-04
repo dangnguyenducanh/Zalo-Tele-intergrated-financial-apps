@@ -188,20 +188,22 @@ function Content({ data }: { data: HealthResult }) {
 }
 
 // Claude Haiku 5.5, the only model (docs/05 §5.12.4, docs/02 §2.15.2): a chip and this month's spend (no limit: it is for the admin's eyes). It is not one of the parts `monitor` checks,
-// so it has no history strip, and a Haiku that is not set up is not an error: no red, no banner.
+// so it has no history strip, and a Haiku that is not set up is not an error: no red, no banner. A key Anthropic refuses (`failing`, BUG-057) is red, with the code and error type in the chip.
 function HaikuLine({ haiku, language }: { haiku: NonNullable<HealthResult['haiku']>; language: Language }) {
   const { t } = useTranslation('monitoring');
   const money = new Intl.NumberFormat(language, { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(haiku.usd);
   const tokens = new Intl.NumberFormat(language);
   return (
     <Box component="section" aria-labelledby="health-haiku">
-      <SectionHeading id="health-haiku" aside={<Tag tone={haiku.state === 'ok' ? 'ok' : 'plain'} label={t(`health.haiku.states.${haiku.state}`)} />}>
+      <SectionHeading id="health-haiku" aside={<Tag tone={haiku.state === 'ok' ? 'ok' : haiku.state === 'failing' ? 'bad' : 'plain'} label={t(`health.haiku.states.${haiku.state}`, { error: haiku.error ?? '?' })} />}>
         {t('health.haiku.title')}
       </SectionHeading>
       <Typography sx={{ mt: 1.5 }}>
         {t('health.haiku.spend', { month: `${haiku.month.slice(5)}/${haiku.month.slice(0, 4)}`, usd: money, input: tokens.format(haiku.inputTokens), output: tokens.format(haiku.outputTokens) })}
       </Typography>
-      {haiku.state === 'not_configured' && <Typography sx={{ color: 'text.secondary', mt: 0.5 }}>{t('health.haiku.noKeyHelp')}</Typography>}
+      {haiku.state !== 'ok' && (
+        <Typography sx={{ color: 'text.secondary', mt: 0.5 }}>{t(haiku.state === 'failing' ? 'health.haiku.failingHelp' : 'health.haiku.noKeyHelp')}</Typography>
+      )}
     </Box>
   );
 }

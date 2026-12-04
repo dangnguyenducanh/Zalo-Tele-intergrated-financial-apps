@@ -277,3 +277,19 @@ test('TC-F18-43 /admin/health shows Haiku 5.5 as a line under "Bây giờ" with 
   expect(within(english).getByText(/12\/2026: \$5\.00 · 1,000 in \/ 200 out/)).toBeInTheDocument();
   expect(within(english).queryByText(/limit is reached/)).not.toBeInTheDocument();
 });
+
+test('TC-F18-55 (BUG-057) /admin/health shows a Haiku key that Anthropic refuses as failing with the code and error type, never "Bật"; vi and en', async () => {
+  healthBody = health({ haiku: { state: 'failing', error: '400 invalid_request_error', month: '2026-12', usd: 0, inputTokens: 0, outputTokens: 0 } });
+  const view = renderApp('/admin/health');
+  const line = await screen.findByRole('region', { name: 'Haiku 5.5' });
+  expect(within(line).getByText('Đang lỗi (400 invalid_request_error)')).toBeInTheDocument();
+  expect(within(line).queryByText('Bật')).not.toBeInTheDocument();
+  expect(within(line).getByText(/Anthropic từ chối mọi lần gọi/)).toBeInTheDocument();
+  view.unmount();
+  await i18n.changeLanguage('en');
+  resetFake({ ...ADMIN, language: 'en' }, true);
+  renderApp('/admin/health');
+  const english = await screen.findByRole('region', { name: 'Haiku 5.5' });
+  expect(within(english).getByText('Failing (400 invalid_request_error)')).toBeInTheDocument();
+  expect(within(english).getByText(/Anthropic refuses every call/)).toBeInTheDocument();
+});
