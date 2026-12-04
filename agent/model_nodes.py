@@ -173,6 +173,14 @@ def closest_tools(skill, deps, vector, count=OFFERED):
     return sorted(names, key=lambda name: (-cosine(vector, deps.tool_vectors[name]), name))[:count]
 
 
+def candidates(state):
+    """The ids a delete may name: those the turn's last read returned, or only the first of them when the words ask for the newest ("cuối cùng", "latest": the rows come newest
+    first, and the model could not tell which is "the last one")."""
+    reads = [call for call in state['toolCalls'] if call.get('ids') is not None or call['tool'] == 'list_transactions']
+    shown = list(reads[-1].get('ids') or []) if reads else []
+    return shown[:1] if shown and routing.asks_for_latest(state['standalone']) else shown
+
+
 def pick_tool(state, deps, tools, proposing=False):
     """The model's next round in agent mode, or None when it failed or answered outside its enums: {pick, tokens}. It sees the question, the offered tools' names and descriptions,
     this user's own categories and wallets (at most 60 of each), the period the question names and the facts the rounds before found. Its `period` and ids only fill
@@ -180,9 +188,7 @@ def pick_tool(state, deps, tools, proposing=False):
     the proposal's fields, with the transactions the earlier rounds returned as the only ids it may name (a fact there carries its transaction's id)."""
     language = state['lang']
     categories, wallets = state['categories'][:MAX_ROWS], state['wallets'][:MAX_ROWS]
-    shown = [one for call in state['toolCalls'] for one in call.get('ids', [])] if proposing else None
-    if shown and routing.asks_for_latest(state['standalone']):
-        shown = shown[:1]  # the rows came newest first (list_transactions' default order): "the last one" is the first, and the model could not tell which
+    shown = candidates(state) if proposing else None
     schema = step_model(tools, [str(row['_id']) for row in categories], [str(row['_id']) for row in wallets], shown)
     named = [{'id': 'period', 'label': NAMED_PERIOD[language], 'display': texts.describe(state['period'], language)}] if state['periodNamed'] else []
     user = model_input.to_model(

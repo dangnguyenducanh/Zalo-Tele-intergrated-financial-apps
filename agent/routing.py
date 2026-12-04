@@ -117,11 +117,16 @@ COUNTED = {'ngay', 'tuan', 'thang', 'nam', 'lan', 'nguoi', 'khoan'}  # a number 
 PERIOD_BEFORE = {'thang', 'nam', 'ngay', 'tuan', 'top'}
 
 
+def indexed_tokens(text):
+    """tokens_of with the place of each word in text.split(): [(index, typed, key)]."""
+    words = [word.strip(PUNCTUATION) for word in unicodedata.normalize('NFC', str(text or '')).lower().split()]
+    return [(i, word, to_key(word)) for i, word in enumerate(words) if to_key(word) or word == '₫']
+
+
 def tokens_of(text):
     """The words of a message as [(typed, key)]: typed in NFC and lower case without the punctuation around it, key folded (period.to_key). A word that is only punctuation
-    ("?", ":", "=") is left out; "₫" is kept, it is a unit."""
-    words = [word.strip(PUNCTUATION) for word in unicodedata.normalize('NFC', str(text or '')).lower().split()]
-    return [(word, to_key(word)) for word in words if to_key(word) or word == '₫']
+    ("?", ":", "=", "-") is left out; "₫" is kept, it is a unit."""
+    return [(typed, key) for _, typed, key in indexed_tokens(text)]
 
 
 def money_at(tokens, i):
@@ -180,26 +185,77 @@ def amounts_in(text):
 
 
 # The words right before an amount that make it a bound (BUG-061): the comparisons Express's classify reads as a question (server/src/bot/ask.js rule 5a, COMPARISONS), with
-# their direction. "hơn" is "more than" unless a word of less comes before it ("nhỏ hơn", "ít hơn"); "than" counts only after "more" or "less", as there.
+# their direction. "hơn" is "more than" unless a word of less comes before it ("nhỏ hơn", "ít hơn"); "than" counts only after "more" or "less", as there. A range is a floor and a
+# ceiling at once: "từ 50k đến 400k", "from 50k to 400k", "between 50k and 400k", "50k-400k" (rule 5a's RANGE there).
 ABOVE, BELOW = {'trên'}, {'dưới'}  # as typed, as Express reads them
 ABOVE_KEYS, BELOW_KEYS = {'over', 'above'}, {'under', 'below'}
 LESS = {'nho', 'it', 'thap', 'be'}  # folded: nhỏ, ít, thấp, bé (+ hơn)
+MORE = {'lon', 'nhieu', 'cao'}  # folded: lớn, nhiều, cao (+ hơn): part of the bound's words, so a search leaves them out
+OPENERS, CONNECTORS = {'tu', 'from', 'between'}, {'den', 'toi', 'to', 'and'}  # folded: từ … đến / tới …; a "-" between the two is punctuation, already out
+DASH = re.compile(r'[-–]')
+
+
+def amount_range(tokens, first, second):
+    """The range the two money amounts first=(i, size) and second=(j, size) make, as (low, high), or None: an opener before the first, then nothing or one connector before the second."""
+    (i, size), (j, _) = first, second
+    if not i or tokens[i - 1][1] not in OPENERS or j - (i + size) > 1 or (j - (i + size) == 1 and tokens[i + size][1] not in CONNECTORS):
+        return None
+    return money_value(tokens, i, first[1]), money_value(tokens, j, second[1])
+
+
+def bound_reading(text):
+    """(low, high, words): the bound of amount_bounds and the places (in text.split()) of the words that say it: the comparison, the amount, a range's opener and connector."""
+    found, low, high, said = indexed_tokens(text), None, None, set()
+    tokens = [(typed, key) for _, typed, key in found]
+    for i, (_, key) in enumerate(tokens):  # "50k-400k": one word, both amounts with their unit
+        parts = DASH.split(key)
+        if len(parts) == 2 and all(MONEY_WORD.fullmatch(part) for part in parts):
+            pair = [money_value([(part, part)], 0, 1) for part in parts]
+            low, high, said = pair[0] or low, pair[1] or high, said | {i} | ({i - 1} if i and tokens[i - 1][1] in OPENERS else set())
+    amounts = money_words(text)
+    for n, (i, size) in enumerate(amounts):
+        span = range(i, i + size)
+        if n + 1 < len(amounts) and (pair := amount_range(tokens, (i, size), amounts[n + 1])):
+            low, high = pair[0] or low, pair[1] or high
+            said |= set(range(i - 1, amounts[n + 1][0] + amounts[n + 1][1]))
+            continue
+        typed, key = tokens[i - 1] if i else ('', '')
+        before = tokens[i - 2][1] if i > 1 else ''
+        value = money_value(tokens, i, size)
+        floor = typed in ABOVE or key in ABOVE_KEYS or (typed == 'hơn' and before not in LESS) or (key == 'than' and before == 'more')
+        ceiling = typed in BELOW or key in BELOW_KEYS or (typed == 'hơn' and before in LESS) or (key == 'than' and before == 'less')
+        if value and (floor or ceiling):
+            low, high = (value, high) if floor else (low, value)
+            said |= set(span) | {i - 1} | ({i - 2} if (typed == 'hơn' or key == 'than') and before in LESS | MORE | {'more', 'less'} else set())
+    if low and high and low > high:
+        return None, None, set()
+    return low, high, {found[j][0] for j in said if 0 <= j < len(found)}
 
 
 def amount_bounds(text):
     """(minAmount, maxAmount) the words put on the amount, in dong, either None: "trên 500k", "lớn hơn 1 triệu", "hơn 200k", "over 1m", "more than 300k" are a floor; "dưới 50k",
-    "nhỏ hơn 100k", "under 2m", "less than 80k" a ceiling. Both are inclusive, as the typed query's filters are, and the answer names them ("từ 500.000 ₫"). A floor above the
-    ceiling is no bound at all (nothing is guessed). shared/fixtures/amount-bounds.json holds the rows Express reads the same way."""
-    tokens, low, high = tokens_of(text), None, None
-    for i, size in money_words(text):
-        typed, key = tokens[i - 1] if i else ('', '')
-        before = tokens[i - 2][1] if i > 1 else ''
-        value = money_value(tokens, i, size)
-        if value and (typed in ABOVE or key in ABOVE_KEYS or (typed == 'hơn' and before not in LESS) or (key == 'than' and before == 'more')):
-            low = value
-        elif value and (typed in BELOW or key in BELOW_KEYS or (typed == 'hơn' and before in LESS) or (key == 'than' and before == 'less')):
-            high = value
-    return (None, None) if low and high and low > high else (low, high)
+    "nhỏ hơn 100k", "under 2m", "less than 80k" a ceiling; "từ 50k đến 400k", "50k-400k", "between 50k and 400k" both. Both are inclusive, as the typed query's filters are, and the
+    answer names them ("từ 500.000 ₫"). A floor above the ceiling is no bound at all (nothing is guessed). shared/fixtures/amount-bounds.json holds the rows Express reads the same way."""
+    low, high, _ = bound_reading(text)
+    return low, high
+
+
+def without_bounds(text):
+    """The text without the words of its amount bound: what a search looks for ("tìm grab trên 100k" → "tìm grab")."""
+    said = bound_reading(text)[2]
+    return ' '.join(word for i, word in enumerate(str(text or '').split()) if i not in said and not DASH.fullmatch(word))
+
+
+# The flow a question's words name (T106 review): "chi", "khoản chi", "tiêu", "expense(s)", "spent", "spending" are expenses; "thu", "khoản thu", "thu nhập", "income", "earned" income;
+# "giao dịch", "transactions" or "khoản" alone (or both flows) say neither: both.
+EXPENSE_WORDS, INCOME_WORDS = {'chi', 'tieu', 'expense', 'expenses', 'spent', 'spend', 'spending'}, {'thu', 'income', 'incomes', 'earned', 'earn', 'earning', 'earnings'}
+
+
+def flow_of(text):
+    """'expense', 'income' or None (both) as the words name it."""
+    keys = set(fold(text).split())
+    expense, income = bool(keys & EXPENSE_WORDS), bool(keys & INCOME_WORDS)
+    return 'expense' if expense and not income else 'income' if income and not expense else None
 
 
 # A request to remember something (BUG-063): "nhớ" (as typed: "nho" is grapes), "ghi nhớ" or "remember" first, polite words aside, and no read marker ("nhớ tháng trước tiêu bao nhiêu
@@ -218,6 +274,17 @@ def remember_at(text):
     if words[first] == 'nhớ' or keys[first] == 'remember':
         return first + 1
     return first + 2 if words[first:first + 2] == ['ghi', 'nhớ'] else None
+
+
+# What the assistant never keeps (T106 review, S4): a request to remember that holds one of these is refused and the words are withheld from the turn's row and its trace.
+SECRET_WORDS = ('mat khau', 'password', 'passcode', 'passwd', 'ma pin', 'pin code', 'otp', 'cvv', 'cvc', 'so the', 'card number', 'so tai khoan', 'stk', 'seed', 'seed phrase',
+                'private key', 'ma bi mat', 'khoa bi mat')  # folded, whole words; "pin" alone is also a battery: only "mã pin", "pin code" or PIN typed in capitals
+
+
+def holds_secret(text):
+    """True when the words name a password, a PIN, an OTP, a card or account number or a key."""
+    folded = fold(text)
+    return any(f' {word} ' in folded for word in SECRET_WORDS) or 'PIN' in re.findall(r'[A-Za-z]+', str(text or ''))
 
 
 def asks_to_remember(text):

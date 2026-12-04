@@ -33,7 +33,7 @@ class Skill:
     mode: str  # pipeline: the tools run in order with no model; agent: the model picks tools
     tools: list
     followups: list  # 2-3 chips, each {vi, en}; none for a skill that never answers a user (ghi_nho, T74)
-    templates: dict  # {vi|en: {answer, sources, empty?, greeting?, advice?, which?}}: `empty` is the line of a skill that had nothing to run (a search with no text to find); `greeting` and `advice` the lines of tro_chuyen with the model off
+    templates: dict  # {vi|en: {answer, sources, empty?, greeting?, advice?, which?, failed?, secret?, answer_both?, answer_income?}}: `empty` is the line of a skill that had nothing to run (a search with no text to find); `greeting` and `advice` the lines of tro_chuyen with the model off
     max_steps: int = 4
     enabled: bool = True
     version: int = 1
@@ -121,9 +121,15 @@ def build_skill(raw, where, registry, code):
                 check_template(template[part], allowed, required)
             except ValueError as problem:
                 raise ValueError(f'{where}: templates.{lang}.{part} {problem}') from None
-        for extra in ('empty', 'greeting', 'advice', 'which'):  # `greeting` and `advice` (T90, tro_chuyen): what a `direct` hit answers with the model off; `which` (de_xuat_thao_tac): several rows match
+        for extra in ('empty', 'greeting', 'advice', 'which', 'failed', 'secret'):  # `greeting` and `advice` (T90, tro_chuyen): what a `direct` hit answers with the model off; `which` (de_xuat_thao_tac): several rows match; `failed` and `secret` (ghi_nho)
             if extra in template and not text_of(template[extra]):
                 raise ValueError(f'{where}: templates.{lang}.{extra} must be a line of text')
+        for variant in ('answer_both', 'answer_income'):  # top_khoan_chi (T106): the heading of a bound list of both flows or of income
+            if variant in template:
+                try:
+                    check_template(template[variant], ANSWER_FIELDS, ('facts',))
+                except ValueError as problem:
+                    raise ValueError(f'{where}: templates.{lang}.{variant} {problem}') from None
     if not text_of(raw.get('labelVi')) or not text_of(raw.get('labelEn')) or not text_of(raw.get('description')):
         raise ValueError(f'{where}: labelVi, labelEn and description must be text')
     for key in ('examples', 'triggers'):

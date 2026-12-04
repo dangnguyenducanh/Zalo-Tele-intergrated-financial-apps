@@ -1,6 +1,6 @@
 # remember(word, categoryId | fact) (docs/02 §2.11.3 "Tools", docs/03 §3.7 `agentMemory`): the one tool that writes the agent's own memory, and only what the user confirmed by tapping or asked for in
 # their own words. A chat request "nhớ giúp tôi là …" (BUG-063, routing.asks_to_remember) runs `ghi_nho` with `fact`: the words after the verb, stored as they were typed (kind
-# `preference`, source `chat`), so `recall_memory` finds them for a later question; the reply says it was noted. The
+# `preference`, source `chat`, cut at a word past 200 characters and said so); `recall_memory` matches such rows into a later turn's trace, and no answer uses them yet. The
 # A7 tap (a category under a draft that fell back to Khác) makes Express move the draft and add the word to the category's keywords, then send a `trigger: event` turn whose skill
 # `ghi_nho` runs this. It stores the fact "word → category" with its embedding, so `suggest_category` finds the hint and `recall_memory` can too. The model never calls it: it is
 # in no agent-mode skill's tool list, and the only skill that has it is run by name from an event Express sends.
@@ -18,8 +18,10 @@ from .scope import MAX_TIME_MS, NotYours, ObjectIdText, category_name
 from .suggest_category import HINT, candidates_filter, sha
 
 MAX_ROWS = 200  # rows of memory per user (docs/03 §3.7)
-MAX_FACT = 200  # characters of a fact the user asked to remember
+MAX_FACT = 200  # characters of a fact the user asked to remember; a longer one is cut at a word
+MAX_ASKED = 2000  # characters a fact may arrive with (a turn's text is far shorter)
 NOTED = {'vi': 'Ghi chú', 'en': 'Note'}
+SHORTENED = {'vi': 'Ghi chú (đã rút gọn)', 'en': 'Note (shortened)'}
 EPOCH = datetime.min.replace(tzinfo=timezone.utc)
 
 
@@ -27,7 +29,7 @@ class Args(BaseModel):
     model_config = ConfigDict(extra='forbid')
     word: str | None = Field(None, min_length=1, max_length=40)  # the note's first word, as the keyword was added
     categoryId: ObjectIdText | None = None
-    fact: str | None = Field(None, min_length=1, max_length=MAX_FACT)  # what the user asked to remember, in their own words
+    fact: str | None = Field(None, min_length=1, max_length=MAX_ASKED)  # what the user asked to remember, in their own words
 
     @model_validator(mode='after')
     def one_kind(self):
@@ -62,6 +64,12 @@ def store(ctx, text, fields):
     trim(ctx.db, ctx.user_id)  # ponytail: two writes at once at 200 rows can leave 201 for a moment; the next write trims it
 
 
+def shorten(text):
+    """A fact cut to MAX_FACT characters at the last whole word, with "…"."""
+    head = text[:MAX_FACT - 1]
+    return (head.rsplit(' ', 1)[0] if ' ' in head else head).rstrip() + '…'
+
+
 def handle(ctx, args):
     """A fact: stores it as typed and returns ({'remembered': text}, [one fact that names it]). A tap: stores "word → category" and returns ({'remembered': text}, []). The category
     must be one of the user's own live expense categories (NotYours otherwise): the id comes from Express's event, and it is checked here as every id a tool takes is. A fact
@@ -70,8 +78,10 @@ def handle(ctx, args):
         text = model_input.clean(args.fact)
         if not text:
             raise ValueError('no fact')
+        cut = len(text) > MAX_FACT
+        text = shorten(text) if cut else text
         store(ctx, text, {'kind': 'preference', 'source': 'chat'})
-        return {'remembered': text}, [{'id': 'remembered', 'label': NOTED.get(ctx.language, NOTED['vi']), 'display': text}]
+        return {'remembered': text}, [{'id': 'remembered', 'label': (SHORTENED if cut else NOTED).get(ctx.language, NOTED['vi']), 'display': text}]
     word = model_input.clean(args.word).lower()
     category = ctx.db['categories'].find_one({**candidates_filter(ctx.user_id), '_id': ObjectId(args.categoryId)}, {'name': 1, 'names': 1}, max_time_ms=MAX_TIME_MS)
     if category is None:

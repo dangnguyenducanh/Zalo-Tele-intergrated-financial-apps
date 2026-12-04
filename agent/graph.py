@@ -40,7 +40,7 @@ from .llm import HaikuTurn
 from .trace import attach, result_summary
 from .routing import cosine
 from .tools.period import VN, count_in, day_period, default_period, find_period, meaning, period_in, unit_of, week_period, words_of
-from .tools import list_transactions, remember
+from .tools import list_transactions
 from .tools.registry import MAX_LIMIT, ToolContext
 from .tools.scope import MAX_TIME_MS, add_months
 
@@ -61,6 +61,8 @@ BOUND_SKILL = 'top_khoan_chi'  # BUG-061: where a question with an amount bound 
 LOOKUP_STOP = ['khoản', 'giao dịch', 'transaction', 'transactions', 'expense', 'expenses', 'income', 'entry', 'chi', 'thu', 'cái', 'món', 'the', 'my', 'of', 'from', 'for', 'on', 'in',
                'của', 'tôi', 'mình', 'em', 'giúp', 'giùm', 'dùm', 'hộ', 'nhé', 'nha', 'please', 'bạn', 'hãy', 'làm ơn', 'can', 'could', 'you', 'remove', 'one', 'that',
                'cuối cùng', 'gần nhất', 'mới nhất', 'latest', 'last', 'most recent', 'newest', 'recent', 'today', 'yesterday', 'this week', 'last week', 'this month', 'last month']  # English days: period.py reads them elsewhere
+WITHHELD = '[withheld: a request to remember a password or a secret code]'  # what the turn's row, its trace and every later node see instead of such a message (S4)
+BOUND_TOOLS = ('query_transactions', 'list_transactions')  # the read tools of agent mode that take an amount bound
 ASKS = 2  # the model's asks to rewrite one follow-up (the second only when the first answer is no use)
 TYPED = ('get_category_totals', 'list_transactions')  # the tools whose `type` the model's choice of flow sets (the others keep their own default: both flows)
 
@@ -131,6 +133,7 @@ class TurnState(TypedDict, total=False):
     completionTokens: int
     rewritten: bool  # the question the rules read is the model's rewrite of a follow-up, not the user's own words
     agent: bool  # agent mode (T66): retrieval said none, the gate was open and the skill hoi_tu_do is on
+    withheld: bool  # T106 (S4): a request to remember a password or a secret code: its words were replaced at ingress (WITHHELD), nothing is stored, the reply says why
     changeNeedsModel: bool  # BUG-056: the words ask for a change and the model cannot make the proposal (the gate is closed, or Haiku failed): the reply says so and names the page
     round: int  # the decide-act rounds of agent mode done so far
     maxRounds: int  # the skill's max_steps
@@ -167,7 +170,7 @@ def new_state(request, turn_id, deps, started=None, trace=None):
         deadline=started + BUDGET_SECONDS.get(request.channel, 25), command=False, blocked=None, user=None, categories=[], wallets=[],
         history=[], pendingAction=None, standalone=None, period=None, periodNamed=False, count=None, entities=[], ties=[], reply=None, queryVector=None,
         memories=[], candidates=[], retrieval='none', skillCode=None, askBack=None, filters=[], skipped=[], plan=[], toolCalls=[], facts=[], results={}, answer='', sources=[], action=None, card=None, followups=[], route='rules',
-        model=None, promptTokens=0, completionTokens=0, rewritten=False, agent=False, changeNeedsModel=False, round=0, maxRounds=0, done=False, wording=None, guard='pass', steps=[], timingsMs=[], trace=trace)
+        model=None, promptTokens=0, completionTokens=0, rewritten=False, agent=False, withheld=False, changeNeedsModel=False, round=0, maxRounds=0, done=False, wording=None, guard='pass', steps=[], timingsMs=[], trace=trace)
 
 
 # ---- helpers ----
@@ -201,9 +204,14 @@ def agent_skill(deps, code=AGENT_SKILL):
     return skill if skill and skill.enabled and skill.mode == 'agent' else None
 
 
+def takes_bound(skill, deps):
+    """True when a tool of the skill takes an amount bound (list_transactions, search_transactions, query_transactions)."""
+    return any('minAmount' in deps.registry.tools[tool.name].args.model_fields for tool in skill.tools)
+
+
 def remembering(state, deps):
     """BUG-063: a chat question (no command) whose words ask to remember something ("nhớ giúp tôi là …", routing.asks_to_remember), with the memory skill on: `ghi_nho` keeps it."""
-    return state['trigger'] == 'chat' and not state['skill'] and EVENT_SKILL in pipeline_skills(deps) and routing.asks_to_remember(state['text'] or '')
+    return state['trigger'] == 'chat' and not state['skill'] and EVENT_SKILL in pipeline_skills(deps) and (state.get('withheld') or routing.asks_to_remember(state['text'] or ''))
 
 
 def followable(deps):
@@ -221,6 +229,12 @@ def ingress(state, deps):
     text = clean_text(state['text']) if state['trigger'] == 'chat' else None
     command = state['trigger'] == 'chat' and bool(state['skill'])
     too_long = text is not None and len(text) > texts.MAX_TEXT
+    withheld = {}
+    if text is not None and not too_long and not command and routing.asks_to_remember(text) and routing.holds_secret(text):  # S4: a password is never kept, logged or traced
+        withheld = {'withheld': True, 'lang': routing.language_of(text) or state['language']}
+        text = state['text'] = WITHHELD  # this node's own copy of the state is what its span shows (traced): the trace keeps the note, not the words
+        if state.get('trace') is not None and isinstance(state['trace'].request, dict):
+            state['trace'].request['text'] = WITHHELD
     now = deps.now()
     row = {'userId': state['userId'], 'channel': state['channel'], 'threadKey': state['threadKey'], 'requestId': state['requestId'],
            'trigger': state['trigger'], 'command': command, 'question': None if too_long else text, 'standalone': None, 'skill': None,
@@ -241,7 +255,7 @@ def ingress(state, deps):
         blocked = 'capped' if used > CAPS[state['channel']] else 'too_long' if too_long else 'empty' if text is None else None
     elif too_long:
         blocked = 'too_long'
-    return {'text': None if too_long else text, 'command': command, 'blocked': blocked}
+    return {'text': None if too_long else text, 'command': command, 'blocked': blocked} | withheld
 
 
 def load_context(state, deps):
@@ -276,6 +290,8 @@ def detect_language(state, deps):
     the app's language handed back for a message too short to tell. A closed gate and a failed or odd answer use the rules' reading of the words (routing.language_of, BUG-054), and the app's
     language (`language`) when the words are too few to tell; a command (it names its skill: nothing to read) uses `language`. A schedule, an event and a confirm turn never come here. The
     language only changes what the assistant writes: Express's own replies keep the user's setting."""
+    if state['withheld']:  # ingress read the language of the words it withheld
+        return {}
     if state['skill'] or state['text'] is None or askback.DIGIT.fullmatch(state['text']):  # a bare 1-3 (an ask-back's answer) is too short to tell: no call
         return {'lang': state['language']}
     read = routing.language_of(state['text']) or state['language']
@@ -372,7 +388,14 @@ def find_skills(state, deps):
         attach(state, retrieval={'kind': 'skills', 'skills': rows, 'decision': {'retrieval': 'direct', 'reason': 'memory verb → ghi_nho', 'followed': 'rules answered',
                                                                                'embedMs': state.get('embedMs'), 'rankMs': rank_ms}})
         return {'candidates': [{'code': EVENT_SKILL, 'score': 1.0}], 'retrieval': 'direct', 'skillCode': EVENT_SKILL, 'agent': False, 'maxRounds': 0}
-    if retrieval != 'direct' and BOUND_SKILL in skills and any(routing.amount_bounds(state['standalone'] or '')):  # BUG-061: "giao dịch lớn hơn 1 triệu": the rows past the bound, biggest first
+    question = state['standalone'] or ''
+    bounded, figures = not changing and any(routing.amount_bounds(question)), routing.reads_figures(question)
+    if bounded and figures and agent_skill(deps) is not None and model_nodes.model_open(state, deps):  # S5: a sum or a count past a bound, with the model: the typed query takes the bound
+        attach(state, retrieval={'kind': 'skills', 'skills': rows, 'decision': {'retrieval': retrieval, 'reason': 'amount bound + figures → hoi_tu_do', 'followed': 'agent mode',
+                                                                               'embedMs': state.get('embedMs'), 'rankMs': rank_ms}})
+        return {'candidates': candidates, 'retrieval': retrieval, 'skillCode': AGENT_SKILL, 'agent': True, 'maxRounds': deps.skills[AGENT_SKILL].max_steps}
+    unbound = retrieval != 'direct' or (not figures and not takes_bound(skills[candidates[0]['code']], deps))  # nothing found it, or a list question found a skill that cannot use the bound
+    if bounded and unbound and BOUND_SKILL in skills:  # BUG-061: "giao dịch lớn hơn 1 triệu": the rows past the bound, biggest first, of the flow the words name
         retrieval, candidates, reason, rows = 'direct', [{'code': BOUND_SKILL, 'score': 1.0}], 'amount bound', chosen_row(rows, BOUND_SKILL, skills, state['lang'])
     if changing and not model_nodes.model_open(state, deps):  # BUG-056: a change request with the model off: one line says what to do instead (a question that only mentions "đặt" or "set" is read by the rules)
         attach(state, retrieval={'kind': 'skills', 'skills': rows, 'decision': {'retrieval': retrieval, 'reason': 'change verb, model off', 'followed': 'change needs the model',
@@ -414,7 +437,8 @@ def plan_skill(skill, state, deps):
     uses = lambda argument: any(argument in fields for fields in takes)
     language, period, today = state['lang'], state['period'], state['today']
     searching = uses('text') or uses('fact')  # a search skill: the words of the question are the text to find, so a word that names a category or a wallet is part of it, not a condition (the memory skill too)
-    search = lexicon.search_text(state['standalone'] or state['text'], skill.triggers) if uses('text') and not state['rewritten'] else None  # the model's words are never a search
+    question = state['standalone'] or state['text'] or ''
+    search = lexicon.search_text(routing.without_bounds(question), skill.triggers) if uses('text') and not state['rewritten'] else None  # the model's words are never a search; a bound is no text (B3)
     used = [entity for entity in state['entities'] if uses(ACCEPTS[entity['kind']])]
     skipped = [] if searching else [texts.entity_label(entity, language) for entity in state['entities'] if entity not in used]
     skipped += [] if searching else [texts.tie_label(tie['entities'], language) for tie in state['ties']]
@@ -423,10 +447,10 @@ def plan_skill(skill, state, deps):
         period = default_period(today, state['month']) if uses('month') else period
     if state['count'] and state['count'] > MAX_LIMIT and uses('limit'):
         skipped.append(texts.capped_count(state['count'], MAX_LIMIT, language))
-    low, high = (None, None) if uses('fact') else routing.amount_bounds(state['standalone'] or '')
+    low, high = (None, None) if uses('fact') else routing.amount_bounds(question)
     if (low or high) and not uses('minAmount'):
         skipped.append(list_transactions.bounds_text(low, high, language))
-    fact = routing.memory_text(state['text'] or '')[:remember.MAX_FACT] if uses('fact') else None
+    fact = routing.memory_text(state['text'] or '') if uses('fact') and not state['withheld'] else None  # remember cuts a long one at a word and says so
     if (uses('text') and not search) or (uses('fact') and not fact):
         return [], used, skipped, period  # nothing to find or to keep: no tool runs, and the skill's `empty` line asks what
     values = {'start': period.start.isoformat(), 'end': period.end.isoformat(), 'unit': unit_of(period), 'limit': state['count'] or (MAX_LIMIT if low or high else None), 'text': search,
@@ -437,7 +461,11 @@ def plan_skill(skill, state, deps):
         args = tool_args(fields, values, used)
         if 'month' in args and tool.month_shift:
             args['month'] = add_months(args['month'], tool.month_shift)
-        plan.append({'tool': tool.name, 'args': args, 'preset': tool.preset})
+        preset = tool.preset
+        if (low or high) and 'minAmount' in fields and 'type' in preset:  # a bound list is of the flow the words name: "giao dịch" both, "khoản thu" income (T106 review, B1)
+            flow = routing.flow_of(question)
+            preset = {key: value for key, value in preset.items() if key != 'type'} | ({'type': flow} if flow else {})
+        plan.append({'tool': tool.name, 'args': args, 'preset': preset})
     return plan, used, skipped, period
 
 
@@ -541,15 +569,15 @@ def agent_args(pick, state, deps):
     period = state['period'] if state['periodNamed'] or pick.period == 'unspecified' else meaning(*model_nodes.PERIOD_PHRASES[pick.period], today)
     entities = model_nodes.add_picked(state, pick)['entities']
     if pick.tool == 'propose_action':
-        return proposal_args(pick, today, entities)
+        return proposal_args(pick, today, entities, model_nodes.candidates(state))
+    if pick.tool == 'list_transactions' and state['skillCode'] == PROPOSE_SKILL:
+        return delete_read(state, deps)
     if pick.tool == 'query_transactions':
         filters = tool_args({'categoryIds', 'walletIds', 'minAmount', 'maxAmount'}, {'minAmount': low, 'maxAmount': high}, entities)
         return {'kind': 'aggregate', 'measure': pick.measure, 'type': pick.type, 'period': {'from': period.start.isoformat(), 'to': min(period.end, today).isoformat()},
                 'filters': filters, 'groupBy': pick.groupBy, **({'limit': state['count']} if state['count'] else {})}
-    proposing = state['skillCode'] == PROPOSE_SKILL
-    count = state['count'] or (MAX_LIMIT if proposing or low or high else None)  # a proposal to delete is shown every row of the day it may mean, a bound every row past it, not the newest 5
+    count = state['count'] or (MAX_LIMIT if state['skillCode'] == PROPOSE_SKILL or low or high else None)  # a proposal is shown every row it may mean, a bound every row past it, not the newest 5
     values = {'start': period.start.isoformat(), 'end': period.end.isoformat(), 'unit': unit_of(period), 'limit': count, 'top': state['count'], 'minAmount': low, 'maxAmount': high,
-              'lookup': lookup_text(state, deps.skills[PROPOSE_SKILL]) if proposing else None,
               'month': f'{period.start:%Y-%m}' if period.unit == 'month' else f'{today:%Y-%m}', 'type': pick.type if pick.tool in TYPED and pick.type != 'both' else None}
     return tool_args(set(deps.registry.tools[pick.tool].args.model_fields), values, entities)
 
@@ -564,23 +592,39 @@ def agent_bounds(pick, state):
 
 
 def lookup_text(state, skill):
-    """The words a delete request names its row by (BUG-062): the question without its period, the skill's verbs, the words of LOOKUP_STOP and the money amounts ("xoá khoản grab 80k
-    hôm nay" → "grab"); None when nothing is left ("delete my last expense"): then the read is by period and category alone, as before."""
-    text = lexicon.search_text(state['standalone'] or '', [*skill.triggers, *LOOKUP_STOP])
+    """The words a delete request names its row by (BUG-062): the user's own message (never a rewrite) without its period, the skill's verbs, the words of LOOKUP_STOP, the bound and
+    the money amounts ("xoá khoản grab 80k hôm nay" → "grab"); None when nothing is left ("delete my last expense")."""
+    text = lexicon.search_text(routing.without_bounds(state['text'] or ''), [*skill.triggers, *LOOKUP_STOP])
     return ' '.join(word for word in text.split() if not routing.money_words(word)) or None
 
 
-def proposal_args(pick, today, entities):
+def delete_read(state, deps):
+    """The proposal skill's read (BUG-062, T106 review B2), from the user's own words only, never from the model's guesses: their period (the one they named, else this month), the flow
+    they name ("khoản chi" expense, "khoản" both), the words that name the row (lookup_text: in the note, the merchant or the category's name), their amount ("80k": exactly that; "trên
+    50k": the bound), and a category or a wallet only when the words linked one and left no lookup words. Up to 20 rows: proposal_args and proposal_answer decide on how many came back."""
+    text, period = state['text'] or '', state['period']
+    lookup = lookup_text(state, deps.skills[PROPOSE_SKILL])
+    low, high = routing.amount_bounds(text)
+    amounts = routing.amounts_in(text)
+    if not (low or high) and len(amounts) == 1:
+        low = high = next(iter(amounts))
+    named = [] if lookup else state['entities']
+    values = {'start': period.start.isoformat(), 'end': period.end.isoformat(), 'limit': MAX_LIMIT, 'type': routing.flow_of(text), 'minAmount': low, 'maxAmount': high, 'lookup': lookup}
+    return tool_args(set(deps.registry.tools['list_transactions'].args.model_fields), values, named)
+
+
+def proposal_args(pick, today, entities, candidates):
     """The arguments of propose_action from the model's enums and the rows the words linked, or None when they do not make one proposal (kind none, a budget with no amount or with
     two categories, a delete that names no single transaction): the turn then ends with no card. The category is the one the words linked or the model named (none: the overall
-    budget); a model's category next to the one the words linked is two, so a budget for a category the user did not name is never proposed (TC-F17-106); the months are today's or the next; the transaction is one of the ids the turn's tools returned (the schema's enum), which propose_action checks again."""
+    budget); a model's category next to the one the words linked is two, so a budget for a category the user did not name is never proposed (TC-F17-106); the months are today's or the next; a delete is
+    made only when the read left exactly one candidate and the model named that one (T106 review B2: several are asked about, proposal_answer), and propose_action checks the id again."""
     month = f'{today:%Y-%m}' if pick.month == 'this_month' else add_months(f'{today:%Y-%m}', 1)
     categories = [entity['id'] for entity in entities if entity['kind'] == 'category']
     if pick.kind == 'set_budget' and pick.limit and len(categories) <= 1:
         return {'kind': 'set_budget', 'args': {'categoryId': categories[0] if categories else None, 'month': month, 'limit': pick.limit}}
     if pick.kind == 'copy_budgets':
         return {'kind': 'copy_budgets', 'args': {'from': add_months(month, -1), 'to': month}}
-    if pick.kind == 'delete_transaction' and len(pick.transactionIds) == 1:
+    if pick.kind == 'delete_transaction' and len(candidates) == 1 and list(pick.transactionIds) == candidates:
         return {'kind': 'delete_transaction', 'args': {'id': pick.transactionIds[0]}}
     return None
 
@@ -593,6 +637,8 @@ def decide_agent(state, deps):
     if skill.code == SMALL_TALK and state['retrieval'] == 'direct' and not routing.asks_for_advice(state['standalone'] or ''):  # a greeting, thanks, "who are you": no figure to read and nothing to pick
         return {'plan': [], 'done': True}
     tools = model_nodes.closest_tools(skill, deps, state['queryVector'])
+    if skill.code == AGENT_SKILL and any(routing.amount_bounds(state['standalone'] or '')):  # S5: a bound is answered only by a tool that takes it, never skipped in silence
+        tools = [name for name in model_nodes.closest_tools(skill, deps, state['queryVector'], len(skill.tools)) if name in BOUND_TOOLS]
     if skill.code == PROPOSE_SKILL:  # a proposal reads once and then proposes: a tool that already ran is not offered again (the model read the list twice and proposed nothing)
         tools = [name for name in tools if not any(call['tool'] == name for call in state['toolCalls'])]
     picked = model_nodes.pick_tool(state, deps, tools, skill.code == PROPOSE_SKILL)
@@ -672,10 +718,9 @@ def proposal_answer(state, deps):
     if action:
         return {'answer': texts.proposal(action['summary'], language), 'facts': [], 'sources': [], 'wording': None}
     failed = any(not call['ok'] for call in state['toolCalls'] if call['tool'] != 'propose_action')
-    reads = [call for call in state['toolCalls'] if call['tool'] == 'list_transactions' and call['ok']]
-    which = deps.skills[PROPOSE_SKILL].templates[language].get('which')
-    if which and reads and len(reads[-1].get('ids', [])) > 1 and not failed and not state['changeNeedsModel']:
-        rows = [fact for fact in state['facts'] if fact['id'] in reads[-1]['ids']]  # a proposal's facts keep their transaction's id
+    which, candidates = deps.skills[PROPOSE_SKILL].templates[language].get('which'), model_nodes.candidates(state)
+    if which and len(candidates) > 1 and not failed and not state['changeNeedsModel']:
+        rows = [fact for fact in state['facts'] if fact['id'] in candidates]  # a proposal's facts keep their transaction's id
         return {'answer': '\n'.join([which, *(f"- {fact['label']}: {fact['display']}" for fact in rows)]), 'facts': [], 'sources': [], 'wording': None}
     line = texts.failed(language) if failed else texts.change_needs_model(language) if state['changeNeedsModel'] else texts.no_proposal(language)
     return {'answer': line, 'facts': [], 'sources': [], 'wording': None}
@@ -757,8 +802,8 @@ def generate_answer(state, deps):
         return {'answer': texts.ask_back(state['askBack']['question'], state['askBack']['options'], language), 'facts': [], 'sources': []}
     if state['skillCode'] == SMALL_TALK:  # found by its own words and the model is off: the template, in the language of the answer
         return {'answer': small_talk_template(state, deps), 'facts': [], 'sources': []}
-    if skill and any(not call['ok'] for call in state['toolCalls']):
-        return {'answer': texts.failed(language), 'facts': [], 'sources': []}
+    if skill and any(not call['ok'] for call in state['toolCalls']):  # the skill's own line when it has one (ghi_nho: the fact was not saved, S2)
+        return {'answer': skill.templates[language].get('failed') or texts.failed(language), 'facts': [], 'sources': []}
     if skill and skill.code == digest.SKILL:
         verdict = digest.verdict(state['results'])
         if verdict != 'send':  # one line, or '' for nothing: Express sends nothing for an empty text
@@ -768,14 +813,25 @@ def generate_answer(state, deps):
         facts = '\n'.join(f"- {fact['label']}: {fact['display']}" for fact in state['facts'])
         sources = [template['sources'].format(range=texts.span(period))]
         filters = ' · ' + ', '.join(entity['name'] for entity in state['filters']) if state['filters'] else ''
-        answer = template['answer'].format(period=texts.describe(period, language), facts=facts, filter=filters)
+        answer = template.get(f'answer_{flow_listed(state)}', template['answer']).format(period=texts.describe(period, language), facts=facts, filter=filters)
         skipped = [texts.skipped(state['skipped'], language)] if state['skipped'] else []
         drafts = [draft['id'] for draft in state['results'].get('list_drafts', {}).get('drafts', [])]  # a skill that listed the waiting drafts hands Express their ids
         card = state['results'].get('pick_tip', {}).get('card') or ({'kind': 'drafts', 'ids': drafts} if drafts else None)  # or the budget the tip proposes (a proposal: nothing is written)
         return {'answer': '\n'.join([answer, *skipped, f'{texts.SOURCE[language]}: {"; ".join(sources)}']), 'sources': sources, 'card': card}
+    if skill and state['withheld'] and skill.templates[language].get('secret'):  # S4: nothing was stored and the reply says why, without the words
+        return {'answer': skill.templates[language]['secret'], 'facts': [], 'sources': []}
     if skill and skill.templates[language].get('empty') and not state['plan']:  # the skill had nothing to run (a search with no text): its own line, not the help text
         return {'answer': skill.templates[language]['empty'], 'facts': [], 'sources': []}
     return help_answer(deps, language)
+
+
+def flow_listed(state):
+    """'both' or 'income' when the turn's list was read with no flow or with income (a bound list of "giao dịch" or "khoản thu", T106), else None: the skill's `answer_both` or
+    `answer_income` template then heads it, not the one that says expenses."""
+    listed = [call['args'] for call in state['toolCalls'] if call['tool'] == 'list_transactions']
+    if not listed:
+        return None
+    return {None: 'both', 'income': 'income'}.get(listed[0].get('type'))
 
 
 def amount_line(state, answer):

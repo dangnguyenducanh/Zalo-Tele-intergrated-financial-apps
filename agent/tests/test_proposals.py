@@ -158,7 +158,7 @@ def test_a_request_to_delete_reads_the_days_rows_first_and_proposes_one_of_them(
     assert body['action'] == {'id': str(row['_id']), 'kind': 'delete_transaction', 'args': {'id': desk.pho}, 'summary': summary} and len(pending_rows(agent_db)) == 1
     assert body['steps'] == [*FIND, 'decide', 'act', 'decide', 'act', *TAIL] and tasks(desk) == ['step', 'step'] and body['text'] == texts.proposal(summary, 'vi')
     assert [(call['tool'], call['ok']) for call in turn['toolCalls']] == [('list_transactions', True), ('propose_action', True)]
-    assert turn['toolCalls'][0]['args'] == {'start': '2026-11-24', 'end': '2026-11-24', 'type': 'expense', 'categoryIds': [], 'walletIds': [], 'order': 'latest', 'limit': 20, 'lookup': 'phở'}
+    assert turn['toolCalls'][0]['args'] == {'start': '2026-11-24', 'end': '2026-11-24', 'type': None, 'categoryIds': [], 'walletIds': [], 'order': 'latest', 'limit': 20, 'lookup': 'phở'}  # "khoản" names no flow
     assert turn['toolCalls'][0]['ids'] == [desk.pho] and 'ids' not in turn['toolCalls'][1] and turn['actionId'] == row['_id'] and turn['facts'] == []
     assert schema_of(desk.claude.requests[0])['properties']['transactionIds']['type'] == 'array'  # its size (none yet) is held by the class that validates the reply (TC-F18-19)
     second = schema_of(desk.claude.requests[1])['properties']['transactionIds']

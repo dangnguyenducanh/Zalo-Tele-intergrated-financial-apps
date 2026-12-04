@@ -3,7 +3,8 @@
 # "word → category" in `agentMemory` so the next suggestion for that word is that category. It is run by name from that event and never found by a question (`searchable: false`), it
 # answers nobody (the turn's text is empty, which Express ignores), so it has no follow-ups.
 # BUG-063: a chat request to remember ("nhớ giúp tôi là tôi muốn tiết kiệm 5 triệu mỗi tháng", "remember that …": routing.asks_to_remember) runs it too, in both modes and whatever the search
-# found: `remember` stores the words after the verb as typed (graph.plan_skill `fact`) and the answer below says it was noted; with nothing after the verb, `empty` asks what to keep.
+# found: `remember` stores the words after the verb as typed (graph.plan_skill `fact`) and the answer below says it was noted; with nothing after the verb, `empty` asks what to keep;
+# a write that fails says so (`failed`); a password, a PIN, an OTP, a card or account number is never kept (`secret`: graph.ingress withholds the words from the row and the trace).
 code: ghi_nho
 labelVi: Ghi nhớ
 labelEn: Remember
@@ -26,9 +27,13 @@ templates:
       {facts}
     sources: Tin nhắn của bạn
     empty: "Bạn muốn mình ghi nhớ điều gì? Ví dụ: nhớ giúp tôi là tôi muốn tiết kiệm 5 triệu mỗi tháng"
+    failed: Mình chưa lưu được, bạn thử lại nhé.
+    secret: Mình không lưu mật khẩu, mã PIN, OTP, số thẻ hay mã bí mật nào. Bạn hãy giữ chúng ở nơi an toàn nhé.
   en:
     answer: |-
       I saved this in the assistant's memory:
       {facts}
     sources: Your message
     empty: "What should I remember? For example: remember that I want to save 5 million a month"
+    failed: I could not save it, please try again.
+    secret: I do not keep passwords, PINs, OTPs, card numbers or any secret code. Please keep them somewhere safe.
