@@ -1,16 +1,17 @@
 import { Box, Button, Snackbar, Stack, Typography } from '@mui/material';
-import { useId, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppDispatch } from '@/app/hooks';
 import { showSnackbar } from '@/app/uiSlice';
 import { apiErrorMessage } from '@/features/categories/helpers';
 import { useRestoreTransactionMutation } from '@/features/transactions/transactionsApi';
+import { needsYouSx } from '@/theme/theme';
 import { useCancelActionMutation, useConfirmActionMutation, type Action } from './assistantApi';
 
 // What this visit's tap came to. `failed` keeps the error and is translated when it is drawn, so a language switch changes it too.
 type Outcome = 'done' | 'cancelled' | 'expired' | 'already' | { failed: unknown };
 
-// The confirm card of a change the model proposed (C3, docs/05 §5.10.1, docs/02 §2.11.4): its summary, Đồng ý and Thôi. Nothing changes until Đồng ý. Every
+// The confirm slip of a change the model proposed (C3, docs/05 §5.10.1, docs/02 §2.11.4): its summary, Đồng ý and Không, with the yellow marker while it waits. Nothing changes until Đồng ý. Every
 // outcome removes the buttons: done, cancelled, 404 (over, or not this user's) and 409 (answered already) say so on the card; a reloaded thread brings the same
 // state from the server. A confirmed delete hands the transaction's id to `onDeleted`, which offers the undo (the drawer keeps it, so it outlives a refetch).
 export default function ActionCard({ action, onDeleted }: { action: Action; onDeleted: (transactionId: string) => void }) {
@@ -19,7 +20,6 @@ export default function ActionCard({ action, onDeleted }: { action: Action; onDe
   const [cancel] = useCancelActionMutation();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const busy = useRef(false); // a second press while the first is on its way is ignored; a ref, because it must change at once
-  const labelId = useId();
 
   const shown: Outcome | null = outcome ?? (action.state === 'pending' ? null : action.state);
 
@@ -40,13 +40,14 @@ export default function ActionCard({ action, onDeleted }: { action: Action; onDe
 
   const failed = typeof shown === 'object' && shown !== null;
   return (
-    <Box role="group" aria-labelledby={labelId} sx={{ mt: 1, p: 1.5, border: 1, borderColor: 'divider', borderRadius: 2, bgcolor: 'background.paper' }}>
-      <Typography id={labelId} variant="overline" component="p" sx={{ color: 'text.secondary' }}>
-        {t('action.label')}
-      </Typography>
-      <Typography sx={{ overflowWrap: 'anywhere' }}>{action.summary}</Typography>
+    <Box
+      role="group"
+      aria-label={t('action.label')}
+      sx={{ alignSelf: 'flex-start', width: '88%', p: '12px 12px 12px 16px', border: 1, borderColor: 'rule', borderRadius: '10px', bgcolor: 'background.paper', fontSize: '14.5px', ...(shown === null && needsYouSx) }}
+    >
+      <Typography sx={{ fontSize: 'inherit', overflowWrap: 'anywhere' }}>{action.summary}</Typography>
       {shown === null ? (
-        <Stack direction="row" useFlexGap spacing={1} sx={{ mt: 1.5, flexWrap: 'wrap' }}>
+        <Stack direction="row" useFlexGap spacing={1} sx={{ mt: '10px', flexWrap: 'wrap' }}>
           <Button variant="contained" size="small" aria-label={t('action.confirmLabel', { summary: action.summary })} onClick={() => void answer(true)}>
             {t('action.confirm')}
           </Button>
