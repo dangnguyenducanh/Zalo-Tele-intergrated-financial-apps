@@ -39,6 +39,33 @@ def asks_for_change(text):
     return bool(words & (CHANGE_VERBS | PLAIN_CHANGE_VERBS))
 
 
+# The language a message is written in, as the rules read it (docs/02 §2.14.1): what a turn answers in when the model is not asked or fails (BUG-054).
+VI_LETTERS = set('ăâđêôơư')
+TONE_MARKS = {'\u0300', '\u0301', '\u0303', '\u0309', '\u0323'}  # huyền, sắc, ngã, hỏi, nặng, as NFD writes them
+VI_WORDS = {'thang', 'tuan', 'nay', 'hom', 'truoc', 'bao', 'nhieu', 'chi', 'tieu', 'xin', 'chao', 'cam', 'ngan', 'sach', 'giao', 'dich', 'lai', 'uong', 'toi', 'minh', 'khong', 'duoc',
+            'cua', 'tien', 'het', 'nhe', 'vay', 'xoa', 'chep', 'nao', 'sao', 'roi', 'voi', 'ngay', 'mua', 'thu', 'nhap'}  # Vietnamese written without accents, folded; none is an English word
+EN_WORDS = {'how', 'what', 'which', 'who', 'why', 'when', 'where', 'much', 'many', 'spend', 'spent', 'spending', 'budget', 'budgets', 'hello', 'hi', 'hey', 'thanks', 'thank', 'please',
+            'my', 'did', 'does', 'is', 'are', 'was', 'the', 'this', 'last', 'month', 'week', 'today', 'yesterday', 'income', 'expense', 'expenses', 'wallet', 'wallets', 'balance',
+            'total', 'show', 'set', 'delete', 'copy', 'you', 'your', 'can', 'i', 'earn', 'earned', 'food', 'transactions', 'transaction', 'find', 'forecast'}
+
+
+def language_of(text):
+    """'vi', 'en' or None for a message, read without the model: the language of most of its words. A word is Vietnamese when it has a Vietnamese letter or tone mark ("nào") or is
+    a Vietnamese word written without accents ("thang", "nhieu"), English when it is a plain English word ("how", "spend"). None: a single word ("phở", "ok", "55k") or a tie is too
+    short to tell, and the app's language answers. The model, when it answers, decides instead."""
+    words = unicodedata.normalize('NFC', str(text or '')).lower().split()
+    if len(words) < 2:
+        return None
+    vi = en = 0
+    for word in words:
+        key = fold(word).strip()
+        if VI_LETTERS & set(word) or TONE_MARKS & set(unicodedata.normalize('NFD', word)) or key in VI_WORDS:
+            vi += 1
+        elif key in EN_WORDS:
+            en += 1
+    return 'vi' if vi > en else 'en' if en > vi else None
+
+
 ADVICE = ('tiet kiem', 'nen chi', 'loi khuyen', 'giam chi', 'chi it', 'cach tiet', 'save', 'saving', 'advice', 'tips', 'cut back', 'reduce')  # whole words and phrases, folded
 
 

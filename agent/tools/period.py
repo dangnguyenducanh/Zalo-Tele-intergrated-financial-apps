@@ -184,15 +184,43 @@ def phrase_starts(found):
     return starts
 
 
+DATE_KEY = re.compile(r'([0-9]{1,2})/([0-9]{1,2})(?:/([0-9]{4}))?')
+DASHED = re.compile(r'([0-9]{1,2}/[0-9]{1,2}(?:/[0-9]{4})?)[-–—](?=[0-9]{1,2}/[0-9]{1,2})')  # "1/11-15/11" written as one word
+TO_WORDS = {'den', 'to', 'toi'}  # "đến", "to", "tới" between the two dates of a range
+DASHES = {'-', '–', '—'}
+
+
+def range_from(words, keys, first, today):
+    """The range a date at words[first] opens (BUG-055): "1/11 đến 15/11", "from 1/11 to 15/11", "1/11 - 15/11", "đến ngày 15/11"; both days included, a period of days named
+    `range`. A year left out is the start's latest one not after today (as for one date) and the end's the start's, or the next when the end's month comes before the start's
+    ("20/12 đến 5/1"); two days of one month typed the wrong way round are the same days. None when no date of a range follows, or one of them does not exist."""
+    at = first + 1
+    if at >= len(keys) or not (keys[at] in TO_WORDS or words[at] in DASHES):
+        return None
+    at += 2 if at + 1 < len(keys) and keys[at + 1] == 'ngay' else 1
+    if at >= len(keys) or not DATE_KEY.fullmatch(keys[at]):
+        return None
+    (day1, month1, year1), (day2, month2, year2) = ([int(part) if part else None for part in DATE_KEY.fullmatch(keys[n]).groups()] for n in (first, at))
+    try:
+        if year1 is None:
+            year1 = year2 - (month1 > month2) if year2 else today.year - ((month1, day1) > (today.month, today.day))
+        start = date(year1, month1, day1)
+        end = date(year2 or year1 + (month2 < month1), month2, day2)
+    except ValueError:
+        return None
+    return Period(min(start, end), max(start, end), 'days', 'range')
+
+
 def period_in(text, today):
     """The period the first period phrase of `text` means on `today`, or None. A date that does not exist is skipped, and so is a phrase
-    that follows "so với" (or "vs", "compared to"): it names what the question compares with, not what it asks about."""
-    words = words_of(text)
+    that follows "so với" (or "vs", "compared to"): it names what the question compares with, not what it asks about. A date that opens a range ("từ 1/11 đến 15/11")
+    means the whole range (range_from)."""
+    words = words_of(DASHED.sub(r'\1 - ', str(text or '')))
     keys, found = [to_key(word) for word in words], find_period(words)
     for phrase, first in zip(found.phrases, phrase_starts(found)):
         if any(tuple(keys[max(first - len(marker), 0):first]) == marker for marker in BASELINE):
             continue
-        period = meaning(phrase['kind'], phrase['text'], today)
+        period = (phrase['kind'] == 'date' and range_from(words, keys, first, today)) or meaning(phrase['kind'], phrase['text'], today)
         if period:
             return period
     return None
