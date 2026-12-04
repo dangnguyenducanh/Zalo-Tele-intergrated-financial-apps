@@ -13,22 +13,11 @@ import type { ThemeMode } from '@/types/api';
 // "system" is stored instead of pinning the theme. The full light/dark/system choice is in Settings.
 export default function ThemeToggle() {
   const { t } = useTranslation();
-  const dispatch = useAppDispatch();
-  const { user } = useAuth();
-  const [updateMe] = useUpdateMeMutation();
+  const setThemeMode = useSetThemeMode();
   const { scheme, systemScheme } = useColorScheme();
   const target = scheme === 'dark' ? 'light' : 'dark';
   const label = t(target === 'dark' ? 'theme.toDark' : 'theme.toLight');
-
-  function toggle() {
-    const next: ThemeMode = target === systemScheme ? 'system' : target;
-    dispatch(applyThemeMode(next));
-    if (user) {
-      updateMe({ theme: next })
-        .unwrap()
-        .catch(() => dispatch(showSnackbar({ message: t('preferenceNotSaved'), severity: 'warning' })));
-    }
-  }
+  const toggle = () => setThemeMode(target === systemScheme ? 'system' : target);
 
   return (
     <Tooltip title={label}>
@@ -37,4 +26,21 @@ export default function ThemeToggle() {
       </IconButton>
     </Tooltip>
   );
+}
+
+// Applies a theme now and, when logged in, saves it to the profile (the account menu uses it too).
+// eslint-disable-next-line react-refresh/only-export-components
+export function useSetThemeMode() {
+  const { t } = useTranslation();
+  const dispatch = useAppDispatch();
+  const { user } = useAuth();
+  const [updateMe] = useUpdateMeMutation();
+  return (next: ThemeMode) => {
+    dispatch(applyThemeMode(next));
+    if (user) {
+      updateMe({ theme: next })
+        .unwrap()
+        .catch(() => dispatch(showSnackbar({ message: t('preferenceNotSaved'), severity: 'warning' })));
+    }
+  };
 }
