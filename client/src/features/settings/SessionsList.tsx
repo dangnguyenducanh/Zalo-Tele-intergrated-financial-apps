@@ -1,23 +1,26 @@
-import LogoutIcon from '@mui/icons-material/Logout';
-import { Alert, Button, Chip, IconButton, List, ListItem, ListItemText, Paper, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, IconButton, Stack, Typography } from '@mui/material';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { showSnackbar } from '@/app/uiSlice';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import LogOut from 'lucide-react/icons/log-out';
 import { apiErrorMessage } from '@/features/categories/helpers';
 import { formatDate } from '@/i18n/format';
 import { describeDevice } from './device';
+import { rowSx } from './rowSx';
 import { useGetSessionsQuery, useRevokeOtherSessionsMutation, useRevokeSessionMutation, type Session } from './settingsApi';
+import { useLogOut } from './useLogOut';
 
-// The devices logged in to this account (GET /sessions), newest first. Any other device can be logged out on its
-// own or all at once; this device logs out from the account menu instead.
+// Bảo mật › the devices logged in to this account (GET /sessions), newest first, one ruled row each. Any other device can be
+// logged out on its own or all at once; this device logs out like the account menu (Đăng xuất thiết bị này).
 export default function SessionsList() {
   const { t } = useTranslation('settings');
   const titleId = useId();
   const dispatch = useAppDispatch();
   const language = useAppSelector((s) => s.ui.language);
   const heading = useRef<HTMLHeadingElement>(null);
+  const logOut = useLogOut();
   const { data: sessions, isLoading, isError, refetch } = useGetSessionsQuery();
   const [revokeSession] = useRevokeSessionMutation();
   const [revokeOthers] = useRevokeOtherSessionsMutation();
@@ -42,8 +45,8 @@ export default function SessionsList() {
   }
 
   return (
-    <Paper component="section" variant="outlined" aria-labelledby={titleId} sx={{ p: 2 }}>
-      <Typography id={titleId} ref={heading} tabIndex={-1} variant="h6" component="h2">
+    <Box component="section" aria-labelledby={titleId} sx={{ pt: 2.5 }}>
+      <Typography id={titleId} ref={heading} tabIndex={-1} variant="h6" component="h3">
         {t('sessions.title')}
       </Typography>
       {isLoading && <Typography sx={{ color: 'text.secondary', mt: 1 }}>{t('common:loading')}</Typography>}
@@ -53,36 +56,34 @@ export default function SessionsList() {
         </Alert>
       )}
       {sessions && (
-        <List aria-labelledby={titleId}>
+        <Box component="ul" aria-labelledby={titleId} sx={{ listStyle: 'none', m: 0, p: 0 }}>
           {sessions.map((session) => (
-            <ListItem
-              key={session.id}
-              disableGutters
-              secondaryAction={
-                session.current ? (
-                  <Chip size="small" color="primary" variant="outlined" label={t('sessions.thisDevice')} />
-                ) : (
-                  <IconButton edge="end" aria-label={t('sessions.revoke', { device: deviceName(session) })} onClick={() => setPending(session)}>
-                    <LogoutIcon />
-                  </IconButton>
-                )
-              }
-              sx={{ pr: session.current ? 14 : 6 }}
-            >
-              <ListItemText
-                primary={deviceName(session)}
-                secondary={`${session.ip} · ${t('sessions.lastUsed', {
-                  date: formatDate(session.lastUsedAt, language, { dateStyle: 'medium', timeStyle: 'short' }),
-                })}`}
-                slotProps={{ primary: { sx: { overflowWrap: 'anywhere' } } }}
-              />
-            </ListItem>
+            <Box component="li" key={session.id} sx={{ ...rowSx, py: 1.5, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+              <Box sx={{ flex: '1 1 220px', minWidth: 0 }}>
+                <Stack direction="row" useFlexGap sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                  <Typography sx={{ fontWeight: 500, overflowWrap: 'anywhere' }}>{deviceName(session)}</Typography>
+                  {session.current && <Chip size="small" variant="outlined" label={t('sessions.thisDevice')} />}
+                </Stack>
+                <Typography variant="body2" sx={{ color: 'text.secondary', overflowWrap: 'anywhere' }}>
+                  {`${session.ip} · ${t('sessions.lastUsed', { date: formatDate(session.lastUsedAt, language, { dateStyle: 'medium', timeStyle: 'short' }) })}`}
+                </Typography>
+              </Box>
+              {session.current ? (
+                <Button size="small" variant="outlined" onClick={() => void logOut()}>
+                  {t('sessions.logoutThis')}
+                </Button>
+              ) : (
+                <IconButton aria-label={t('sessions.revoke', { device: deviceName(session) })} onClick={() => setPending(session)}>
+                  <LogOut size={18} strokeWidth={1.75} aria-hidden />
+                </IconButton>
+              )}
+            </Box>
           ))}
-        </List>
+        </Box>
       )}
-      {sessions && others.length === 0 && <Typography sx={{ color: 'text.secondary' }}>{t('sessions.onlyThisDevice')}</Typography>}
+      {sessions && others.length === 0 && <Typography sx={{ color: 'text.secondary', mt: 1.5 }}>{t('sessions.onlyThisDevice')}</Typography>}
       {others.length > 0 && (
-        <Button variant="outlined" color="error" startIcon={<LogoutIcon />} onClick={() => setPending('others')}>
+        <Button variant="outlined" color="error" sx={{ mt: 2 }} onClick={() => setPending('others')}>
           {t('sessions.logoutOthers')}
         </Button>
       )}
@@ -95,6 +96,6 @@ export default function SessionsList() {
         onConfirm={() => void confirm()}
         onCancel={() => setPending(null)}
       />
-    </Paper>
+    </Box>
   );
 }

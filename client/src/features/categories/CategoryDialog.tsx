@@ -25,10 +25,11 @@ type Props = {
   type: CategoryType; // the tab the dialog was opened from (used when adding)
   category?: Category; // the category to edit; absent = add a new one
   onClose: () => void;
+  onDelete?: () => void; // shown when editing a category that may be deleted (not the fallback); asks first
 };
 
-// Add/edit dialog for one category: name, icon, colour and bot keywords (docs/05 §5.7).
-export default function CategoryDialog({ type, category, onClose }: Props) {
+// Add/edit dialog for one category: name, icon, colour and bot keywords (docs/05 §5.7), and Delete when editing one that may go.
+export default function CategoryDialog({ type, category, onClose, onDelete }: Props) {
   const { t } = useTranslation('categories');
   const dispatch = useAppDispatch();
   const language = useAppSelector((s) => s.ui.language);
@@ -117,6 +118,11 @@ export default function CategoryDialog({ type, category, onClose }: Props) {
           <KeywordInput label={t('fields.keywords')} helperText={t('fields.keywordsHelp')} value={keywords} onChange={setKeywords} />
         </DialogContent>
         <DialogActions>
+          {onDelete && (
+            <Button type="button" color="error" aria-label={t('actions.delete', { name: shownName })} onClick={onDelete} sx={{ mr: 'auto' }}>
+              {t('deleteConfirm.confirm')}
+            </Button>
+          )}
           <Button type="button" onClick={onClose}>
             {t('common:cancel')}
           </Button>

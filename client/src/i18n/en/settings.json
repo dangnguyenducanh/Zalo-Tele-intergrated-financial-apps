@@ -1,5 +1,16 @@
 {
   "title": "Settings",
+  "nav": {
+    "label": "Settings sections",
+    "profile": "Profile",
+    "chats": "Linked chats",
+    "categories": "Categories",
+    "reminders": "Reminders",
+    "copilot": "Copilot",
+    "appearance": "Appearance",
+    "security": "Security",
+    "logout": "Log out"
+  },
   "profile": {
     "title": "Profile",
     "email": "Signed in as {{email}}",
@@ -11,18 +22,20 @@
     "save": "Save profile",
     "saved": "Profile saved"
   },
-  "preferences": {
-    "title": "Preferences",
-    "language": "Language",
-    "languageHelp": "The Telegram and Zalo bots reply in this language too",
-    "theme": "Theme",
-    "themes": {
-      "light": "Light",
-      "dark": "Dark",
-      "system": "Same as system"
-    },
-    "save": "Save preferences",
-    "saved": "Preferences saved"
+  "chats": {
+    "title": "Linked chats",
+    "intro": "Text “pho 45k” or send a receipt photo to Finance Copilot in the chat app you use. The entry waits for your OK on Today or right in the chat.",
+    "linkedSince": "Linked to {{name}} since {{date}}",
+    "notLinked": "Not linked",
+    "link": "Link {{app}}",
+    "sendCode": "Send this code to Finance Copilot on {{app}}",
+    "expiresIn": "expires in",
+    "copy": "Copy code",
+    "copied": "Copied /link {{code}}",
+    "copyFailed": "Could not copy. Copy the message /link {{code}} yourself and send it to the bot.",
+    "noOpen": "There is no link that opens {{app}} yet: send the message /link {{code}} to the {{app}} bot yourself.",
+    "manual": "Or send this message yourself:",
+    "loading": "Loading your linked chats…"
   },
   "reminder": {
     "title": "Reminders",
@@ -44,11 +57,27 @@
     }
   },
   "assistant": {
-    "title": "Assistant",
-    "intro": "Turn it on and the assistant may use the AI model to answer your questions. Turn it off and it still answers, but only from ready-made templates.",
-    "label": "Assistant",
-    "privacy": "The assistant's answers are made by Claude (Anthropic). Your question, the figures needed to answer it and your receipt photos are sent to Anthropic; your name, email and phone number never are. Admins may review questions and answers to fix problems.",
-    "saved": "Assistant setting saved"
+    "title": "Copilot",
+    "intro": "Turn it on and Copilot may use the AI model to answer your questions. Turn it off and it still answers, but only from ready-made templates.",
+    "label": "Copilot",
+    "privacy": "Answers are made by Claude (Anthropic). Your question, the figures needed to answer it and your receipt photos are sent to Anthropic; your name, email and phone number never are. Admins may review questions and answers to fix problems.",
+    "saved": "Copilot setting saved"
+  },
+  "preferences": {
+    "title": "Appearance",
+    "language": "Language",
+    "languageHelp": "The Telegram and Zalo bots reply in this language too",
+    "theme": "Colours",
+    "themes": {
+      "light": "Light",
+      "dark": "Dark",
+      "system": "Same as device"
+    },
+    "saved": "Preferences saved"
+  },
+  "security": {
+    "title": "Security",
+    "intro": "Change your password and see which devices are logged in to this account."
   },
   "password": {
     "title": "Change password",
@@ -77,6 +106,7 @@
     "confirm": "Log out",
     "onlyThisDevice": "Only this device is logged in.",
     "loadError": "Could not load the device list.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "logoutThis": "Log out this device"
   }
 }

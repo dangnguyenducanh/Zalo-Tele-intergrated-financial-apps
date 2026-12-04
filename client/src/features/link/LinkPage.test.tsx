@@ -7,11 +7,12 @@ import type { ChatLink } from '@/features/bot/botApi';
 import { LAN, PASSWORD, resetFake, server } from '@/test/fakeApi';
 import { renderApp } from '@/test/renderApp';
 
-// /link (docs/05 §5.9.2) and the "Not you? [Unlink]" notice on /bot (§5.9.3) against the docs/04 claim endpoints (MSW).
+// /link (docs/05 §5.9.2) and the "Not you? [Unlink]" notice in Cài đặt › Kết nối chat (§5.9.3) against the docs/04 claim endpoints (MSW).
 
 const TOKEN = 'Qm9iLWNsYWltLXRva2VuXzAxMjM0NTY3'; // 32 base64url characters, like the bot's
 const NOW = '2026-11-20T05:00:00.000Z';
-const QUESTION = 'Liên kết Zalo · Anh với Lan (lan@example.com)?';
+const QUESTION = 'Liên kết Zalo · Anh?';
+const ACCOUNT = 'Cuộc chat này sẽ được liên kết với tài khoản Lan (lan@example.com).';
 const WARNING =
   'Chỉ bấm Xác nhận nếu chính bạn vừa nhắn tin cho bot. Cuộc chat được liên kết có thể xem chi tiêu và ghi tiền vào tài khoản này.';
 const EXPIRED = 'Đường link đã hết hạn hoặc đã được dùng. Gửi một tin nhắn bất kỳ cho bot để nhận link mới.';
@@ -54,11 +55,11 @@ beforeEach(() => {
       await record(request);
       return next(claimAnswers);
     }),
-    // What /bot loads.
+    // What /settings loads.
     http.get('*/api/chat-links', () => HttpResponse.json(links)),
     http.get('*/api/wallets', () => HttpResponse.json([])),
     http.get('*/api/categories', () => HttpResponse.json([])),
-    http.get('*/api/transactions', () => HttpResponse.json({ items: [], page: 1, limit: 100, total: 0 })),
+    http.get('*/api/sessions', () => HttpResponse.json([])),
   );
 });
 
@@ -72,6 +73,7 @@ test('TC-F7-20 /link: the token leaves the address bar; the screen names the cha
   expect(question).toHaveFocus();
   expect(router.state.location).toMatchObject({ pathname: '/link', search: '' });
   expect(calls).toEqual([{ method: 'POST', url: '/api/chat-links/claim/preview', body: { token: TOKEN } }]); // in the body, not the URL
+  expect(screen.getByText(ACCOUNT)).toBeVisible();
   expect(screen.getByText(WARNING)).toBeVisible();
   const confirm = screen.getByRole('button', { name: 'Xác nhận' });
   expect(confirm).toHaveAccessibleDescription(WARNING);
@@ -80,13 +82,14 @@ test('TC-F7-20 /link: the token leaves the address bar; the screen names the cha
 
   // A language switch in the middle translates the whole screen.
   await user.click(screen.getByRole('button', { name: /^EN/ }));
-  expect(await heading('Link Zalo · Anh to Lan (lan@example.com)?')).toBeInTheDocument();
+  expect(await heading('Link Zalo · Anh?')).toBeInTheDocument();
+  expect(screen.getByText('This chat will be linked to the account Lan (lan@example.com).')).toBeVisible();
   expect(screen.getByText('Only confirm if you just messaged the bot yourself. The chat you link can see your spending and record money in this account.')).toBeVisible();
   await user.click(screen.getByRole('button', { name: /^VI/ }));
 
   await user.click(await screen.findByRole('button', { name: 'Xác nhận' }));
-  expect(await heading('Hộp thư bot')).toBeInTheDocument();
-  expect(router.state.location.pathname).toBe('/bot');
+  expect(await heading('Cài đặt')).toBeInTheDocument(); // the linked chats live in Cài đặt › Kết nối chat
+  expect(router.state.location).toMatchObject({ pathname: '/settings', hash: '#chats' });
   expect(screen.getByText('Đã liên kết ✓ Zalo · Anh')).toBeInTheDocument();
   expect(sent('/api/chat-links/claim')).toEqual([{ method: 'POST', url: '/api/chat-links/claim', body: { token: TOKEN } }]);
   expect(readClaimToken()).toBeNull();
@@ -113,12 +116,12 @@ test('TC-F7-20 /link logged out: log in first, then back to /link; the token nev
   expect(calls).toEqual([{ method: 'POST', url: '/api/chat-links/claim/preview', body: { token: TOKEN } }]);
 });
 
-test('TC-F7-20 Cancel goes to /bot without claiming and forgets the token', async () => {
+test('TC-F7-20 Cancel goes to Kết nối chat without claiming and forgets the token', async () => {
   const user = userEvent.setup();
   const { router } = renderApp(`/link?t=${TOKEN}`);
   await user.click(await screen.findByRole('button', { name: 'Huỷ' }));
-  expect(await heading('Hộp thư bot')).toBeInTheDocument();
-  expect(router.state.location.pathname).toBe('/bot');
+  expect(await heading('Cài đặt')).toBeInTheDocument();
+  expect(router.state.location).toMatchObject({ pathname: '/settings', hash: '#chats' });
   expect(sent('/api/chat-links/claim')).toEqual([]);
   expect(readClaimToken()).toBeNull();
 });
@@ -127,7 +130,7 @@ test.each([
   ['a used or expired token (preview 404)', fail(404, 'LINK_TOKEN_INVALID'), claimOk, false, EXPIRED],
   ['a token spent before Confirm (claim 404)', previewOk, fail(404, 'LINK_TOKEN_INVALID'), true, EXPIRED],
   ['a chat linked meanwhile (claim 409)', previewOk, fail(409, 'CHAT_ALREADY_LINKED'), true, TAKEN],
-])('TC-F7-20 /link with %s says so, with "Go to Bot inbox"', async (_name, preview, claim, pressConfirm, message) => {
+])('TC-F7-20 /link with %s says so, with a link to the linked chats', async (_name, preview, claim, pressConfirm, message) => {
   previewAnswers = [preview];
   claimAnswers = [claim];
   const user = userEvent.setup();
@@ -136,9 +139,9 @@ test.each([
   expect(await heading(message)).toHaveFocus();
   expect(screen.queryByRole('button', { name: 'Xác nhận' })).not.toBeInTheDocument();
   await waitFor(() => expect(readClaimToken()).toBeNull()); // dead: not kept for later
-  await user.click(screen.getByRole('link', { name: 'Đến Hộp thư bot' }));
-  expect(await heading('Hộp thư bot')).toBeInTheDocument();
-  expect(router.state.location.pathname).toBe('/bot');
+  await user.click(screen.getByRole('link', { name: 'Xem các chat đã liên kết' }));
+  expect(await heading('Cài đặt')).toBeInTheDocument();
+  expect(router.state.location).toMatchObject({ pathname: '/settings', hash: '#chats' });
 });
 
 test('TC-F7-20 /link opened with no token says the link has expired, and asks the server nothing', async () => {
@@ -167,15 +170,15 @@ test('TC-F7-20 a failed preview is an error with Retry; a failed claim keeps Con
   await user.click(screen.getByRole('button', { name: /^EN/ }));
   expect(await screen.findByText(/Cannot reach the server/)).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Confirm' }));
-  // Wait for /bot first: /link has its own snackbar, and its copy of the message is thrown away on the way there.
-  expect(await heading('Bot inbox')).toBeInTheDocument();
+  // Wait for /settings first: /link has its own snackbar, and its copy of the message is thrown away on the way there.
+  expect(await heading('Settings')).toBeInTheDocument();
   expect(screen.getByText('Linked ✓ Zalo · Anh')).toBeInTheDocument();
 });
 
 test('TC-F7-20 an explicit logout forgets a pending claim token, so the next person does not get it', async () => {
   sessionStorage.setItem('claimToken', TOKEN);
   const user = userEvent.setup();
-  renderApp('/bot');
+  renderApp('/settings');
   await user.click(await screen.findByRole('button', { name: 'Tài khoản' }));
   await user.click(await screen.findByRole('menuitem', { name: 'Đăng xuất' }));
   expect(await heading('Đăng nhập')).toBeInTheDocument();
@@ -208,7 +211,7 @@ const claimed = (id: string, platform: ChatLink['platform'], displayName: string
 });
 const byCode: ChatLink = { id: 'l3', platform: 'telegram', displayName: 'By Code', createdAt: NOW, viaClaim: false, claimNoticeDismissedAt: null };
 const notices = () => screen.queryAllByRole('group', { name: /Chat mới được liên kết từ đường link chat/ });
-const accountsHeading = () => screen.getByRole('heading', { level: 2, name: 'Tài khoản đã liên kết' });
+const accountsHeading = () => screen.getByRole('heading', { level: 2, name: 'Kết nối chat' });
 
 function dismissAnswers(status: number) {
   server.use(
@@ -232,7 +235,7 @@ test('TC-F7-22 the notice shows only for a claim-made link not yet dismissed; Di
   links = [claimed('l1', 'zalo', longName), claimed('l2', 'telegram', 'Seen', NOW), byCode];
   dismissAnswers(204);
   const user = userEvent.setup();
-  renderApp('/bot');
+  renderApp('/settings');
 
   const notice = await screen.findByRole('group', { name: /Chat mới được liên kết/ });
   expect(notices()).toHaveLength(1);
@@ -251,7 +254,7 @@ test("TC-F7-22 the notice's Unlink asks first, unlinks the chat and takes the no
   links = [claimed('l1', 'zalo', 'Anh'), byCode];
   dismissAnswers(204);
   const user = userEvent.setup();
-  renderApp('/bot');
+  renderApp('/settings');
 
   const notice = await screen.findByRole('group', { name: /Chat mới được liên kết/ });
   await user.click(within(notice).getByRole('button', { name: 'Huỷ liên kết Zalo · Anh' }));
@@ -269,7 +272,7 @@ test('TC-F7-22 Dismiss on a link unlinked meanwhile just reloads the list; anoth
   links = [claimed('l1', 'zalo', 'Anh')];
   dismissAnswers(500);
   const user = userEvent.setup();
-  renderApp('/bot');
+  renderApp('/settings');
   await user.click(await screen.findByRole('button', { name: 'Đóng thông báo về Zalo · Anh' }));
   expect(await screen.findByText('Máy chủ gặp sự cố. Vui lòng thử lại sau.')).toBeInTheDocument();
   expect(notices()).toHaveLength(1);
