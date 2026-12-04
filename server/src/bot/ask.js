@@ -20,6 +20,12 @@ const RECORD_WORDS = [' khoan ', ' giao dich ', ' transaction ', ' expense ', ' 
 const EXTRA_TIME = [' sang nay ', ' trua nay ', ' chieu nay ', ' toi nay ', ' toi qua ', ' dem qua ', ' today ', ' last night ']; // beside findPeriod's "hôm qua", "tuần trước", dates
 const COMPARISONS = ['trên', 'dưới', 'hơn']; // as typed ("đuôi" is a tail), right before the amount; "lớn hơn" ends in "hơn"
 const ENGLISH_COMPARISONS = ['over', 'above', 'under', 'below'];
+// A range of amounts (T106): "từ 50k đến 400k", "from 50k to 400k", "between 50k and 400k" (an opener, two amounts, at most one connector between), or "50k-400k" as one word.
+// The agent reads the same (agent/routing.py amount_bounds); both pass shared/fixtures/amount-bounds.json.
+const RANGE_OPENERS = ['tu', 'from', 'between'];
+const RANGE_CONNECTORS = ['den', 'toi', 'to', 'and'];
+const MONEY_PART = '\\d+(?:[.,]\\d+)*(?:k|nghin|ngan|ng|tr|trieu|cu|m|d|vnd|dong)\\d{0,3}';
+const RANGE_WORD = new RegExp(`^${MONEY_PART}[-–]${MONEY_PART}$`);
 const ADVICE = [' lam gi ', ' lam sao '];
 
 // A word as typed, in NFC and lower case: "tìm" typed with a combining accent still equals "tìm".
@@ -28,7 +34,7 @@ const typed = (word) => word.normalize('NFC').toLowerCase().replace(TRAILING_PUN
 // The chat command "/hoi" as the first word, like readCommand in core.js reads it ("/Hỏi", "/hoi@bot", NFC or NFD; "/hoiphở" is another word).
 const isHoiCommand = (text) => normalize(/^\/([\p{L}\p{M}\p{N}_]+)(?:@\w+)?(?:\s|$)/u.exec(text)?.[1]) === 'hoi';
 
-// Rule 5a: a budget noun, a delete or change verb first, a memory verb, a comparison right before the amount, or an advice marker.
+// Rule 5a: a budget noun, a delete or change verb first, a memory verb, a comparison right before the amount, a range of amounts, or an advice marker.
 function isRequest(words, keys, amounts, phrases) {
   const said = words.map(typed);
   const spoken = ` ${keys.join(' ')} `;
@@ -45,8 +51,16 @@ function isRequest(words, keys, amounts, phrases) {
   const comparing = priced.some(
     ({ indexes: [i] }) => COMPARISONS.includes(said[i - 1]) || ENGLISH_COMPARISONS.includes(keys[i - 1]) || (keys[i - 1] === 'than' && ['more', 'less'].includes(keys[i - 2])),
   );
+  const ranging =
+    keys.some((key) => RANGE_WORD.test(key)) ||
+    priced.some(({ indexes }, n) => {
+      const next = priced[n + 1];
+      if (!next || !RANGE_OPENERS.includes(keys[indexes[0] - 1])) return false;
+      const between = keys.slice(indexes.at(-1) + 1, next.indexes[0]).filter(Boolean);
+      return between.length === 0 || (between.length === 1 && RANGE_CONNECTORS.includes(between[0]));
+    });
   const advising = said.includes('nên') || keys.includes('should') || ADVICE.some((phrase) => spoken.includes(phrase));
-  return budget || deleting || changing || remembering || comparing || advising;
+  return budget || deleting || changing || remembering || comparing || ranging || advising;
 }
 
 const question = (rule) => ({ answer: 'question', rule });

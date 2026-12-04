@@ -3,6 +3,8 @@
 # changed until the user taps, and then Express does it through the same service as the web. Agent mode, so it needs the model gate open; no free question finds it (`searchable: false`):
 # find_skills sends a question here when the user's own words hold a change verb (routing.asks_for_change). The reply is our own text (templates.answer below is not used for a proposal;
 # the card's summary is rendered by propose_action), so the model words nothing and the guard has nothing to refuse.
+# A delete looks its row up by the words that name it ("grab"): in the note or the receipt merchant, any category, or in a category the words linked (BUG-062, graph.lookup_text). When
+# that read finds several rows and the model names none, `which` asks which one, with the rows.
 code: de_xuat_thao_tac
 labelVi: Đề xuất thay đổi
 labelEn: Propose a change
@@ -30,8 +32,10 @@ templates:
       Mình đề xuất thay đổi sau, bạn xác nhận thì mới thực hiện:
       {facts}
     sources: Giao dịch, ví và ngân sách đã xác nhận {range}
+    which: "Có nhiều giao dịch khớp, bạn muốn xoá khoản nào? Nhắn lại kèm ghi chú hoặc số tiền, ví dụ: xoá khoản grab 80k hôm nay"
   en:
     answer: |-
       I suggest this change; it is done only when you confirm:
       {facts}
     sources: Confirmed transactions, wallets and budgets {range}
+    which: "Several transactions match: which one should I delete? Say it again with its note or amount, for example: delete the grab of 80k today"

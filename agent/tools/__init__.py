@@ -20,8 +20,8 @@ def default_registry():
         name='compare_periods', description='Income and expense of a period against the period one calendar unit before it, and with top the categories that changed most (start, end: local days; categoryIds?; type?; top?).',
         args=compare_periods.Args, handler=compare_periods.handle, collections=('transactions', 'categories'), hidden=('unit', 'type', 'top')))
     registry.add(Tool(
-        name='list_transactions', description='The confirmed transactions over a period (start, end), newest or biggest first, at most 20 (type?, categoryIds?, walletIds?, order, limit).',
-        args=list_transactions.Args, handler=list_transactions.handle, collections=('transactions', 'categories', 'wallets')))
+        name='list_transactions', description='The confirmed transactions over a period (start, end), newest or biggest first, at most 20 (type?, categoryIds?, walletIds?, minAmount?, maxAmount?, order, limit).',
+        args=list_transactions.Args, handler=list_transactions.handle, collections=('transactions', 'categories', 'wallets'), hidden=('lookup',)))  # the delete lookup's words come from the user, never the model
     registry.add(Tool(
         name='get_budgets', description='The budgets of a month with what is spent and what is left (month: YYYY-MM; categoryIds?).',
         args=get_budgets.Args, handler=get_budgets.handle, collections=('budgets', 'transactions', 'categories')))
@@ -63,6 +63,7 @@ def default_registry():
         description='The categories of the user ranked by how near they are, by meaning, to a draft (note, merchant?, items?): the nearest first, each with its score. Expense categories only, never the fallback.',
         args=suggest_category.Args, handler=suggest_category.handle, collections=('categories', 'agentCategoryVectors', 'agentMemory')))
     registry.add(Tool(
-        name='remember', description='Store one fact the user confirmed, "word → category", so the next suggestion for that word is that category (word, categoryId). Run by name after a tap, never offered to the model.',
+        name='remember', description='Store one fact the user confirmed, "word → category", so the next suggestion for that word is that category (word, categoryId), or what the user asked to remember in their own words (fact). '
+                                     'Run by name after a tap or a request to remember, never offered to the model.',
         args=remember.Args, handler=remember.handle, side_effect='write_agent', collections=('agentMemory', 'categories')))
     return registry

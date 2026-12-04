@@ -366,7 +366,7 @@ def test_the_two_tools_are_registered_with_their_side_effects_and_are_never_the_
     assert (registry.tools['suggest_category'].side_effect, registry.tools['remember'].side_effect) == ('read', 'write_agent')
     rows = {row['name']: row for row in agent_db['agentTools'].find()}
     assert (rows['suggest_category']['sideEffect'], rows['remember']['sideEffect']) == ('read', 'write_agent') and all(len(rows[name]['embedding']) == DIMENSIONS for name in ('suggest_category', 'remember'))
-    assert set(rows['suggest_category']['parameters']['properties']) == {'note', 'merchant', 'items'} and set(rows['remember']['parameters']['properties']) == {'word', 'categoryId'}
+    assert set(rows['suggest_category']['parameters']['properties']) == {'note', 'merchant', 'items'} and set(rows['remember']['parameters']['properties']) == {'word', 'categoryId', 'fact'}
     assert rows['remember']['collections'] == ['agentMemory', 'categories'] and rows['suggest_category']['collections'] == ['categories', 'agentCategoryVectors', 'agentMemory']
     assert [code for code, skill in skills.items() if any(tool.name == 'remember' for tool in skill.tools)] == ['ghi_nho']
     assert not any(tool.name in ('remember', 'suggest_category') for skill in skills.values() if skill.mode == 'agent' for tool in skill.tools)
@@ -376,9 +376,10 @@ def test_the_two_tools_are_registered_with_their_side_effects_and_are_never_the_
 
 
 def test_no_question_and_no_command_reaches_ghi_nho(desk, agent_db):
-    """TC-F14-304 Asking for the skill by its words is not routed to it, and a chat turn that names it as a command runs no tool and writes nothing: only an event runs it"""
+    """TC-F14-304 Asking for the skill by its label is not routed to it, and a chat turn that names it as a command runs no tool and writes nothing: only an event runs it, or (BUG-063, TC-F17-110)
+    a request whose words start with "nhớ" / "ghi nhớ" / "remember"; a label that does not ("lựa chọn danh mục", "a category choice") never does"""
     start(desk, SCORES)
-    for number, text in enumerate(['ghi nhớ lựa chọn danh mục', 'remember a category choice']):
+    for number, text in enumerate(['lựa chọn danh mục', 'a category choice', 'Ghi nhớ lựa chọn danh mục bao nhiêu']):
         ask(desk.client, desk.auth, desk.user, text=text, requestId=f'free-{number}')
         assert agent_db['agentTurns'].find_one({'userId': desk.user, 'requestId': f'free-{number}'})['skill'] != 'ghi_nho'
     ask(desk.client, desk.auth, desk.user, text='', skill='ghi_nho', requestId='named')

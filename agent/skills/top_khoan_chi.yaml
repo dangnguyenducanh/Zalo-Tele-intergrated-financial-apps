@@ -1,13 +1,16 @@
 # The biggest expenses (docs/02 §2.11.3): the largest confirmed expenses of a period, biggest first, from MongoDB with no model. "5 khoản" or "top 3" is the
-# count (5 with none, at most 20); a category or wallet the question names narrows them.
+# count (5 with none, at most 20); a category or wallet the question names narrows them. An amount bound ("trên 500k", "dưới 50k", BUG-061) keeps only the rows past it, every one of
+# them (20) unless a count is named, and the answer names it ("hiển thị 20/27" when there are more); a list question with a bound that no skill able to use it found comes here
+# (graph.BOUND_SKILL). A bound list is of the flow the words name: "giao dịch" both (answer_both), "khoản thu" income (answer_income), "khoản chi" expenses (answer).
 code: top_khoan_chi
 labelVi: Khoản chi lớn nhất
 labelEn: Biggest expenses
-description: The biggest expenses of a period, by amount.
+description: The biggest expenses of a period, by amount, or the expenses above or below an amount.
 examples:
   - 5 khoản chi lớn nhất tuần trước
   - top 3 khoản chi lớn nhất tháng này
   - khoản chi lớn nhất hôm qua
+  - các khoản chi trên 500k tháng này
 triggers: [lớn nhất, to nhất, khoản lớn, biggest, largest, top expenses, big expenses]
 anchored: true
 mode: pipeline
@@ -24,9 +27,21 @@ templates:
     answer: |-
       Các khoản chi lớn nhất {period}{filter}, tính các giao dịch đã xác nhận:
       {facts}
+    answer_both: |-
+      Các giao dịch lớn nhất {period}{filter} (cả thu và chi), tính các giao dịch đã xác nhận:
+      {facts}
+    answer_income: |-
+      Các khoản thu lớn nhất {period}{filter}, tính các giao dịch đã xác nhận:
+      {facts}
     sources: Giao dịch đã xác nhận {range}, xếp theo số tiền
   en:
     answer: |-
       Biggest expenses for {period}{filter}, confirmed transactions only:
+      {facts}
+    answer_both: |-
+      Biggest transactions for {period}{filter} (income and expenses), confirmed transactions only:
+      {facts}
+    answer_income: |-
+      Biggest income for {period}{filter}, confirmed transactions only:
       {facts}
     sources: Confirmed transactions {range}, by amount

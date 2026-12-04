@@ -34,6 +34,7 @@ MAX_WORDING = 600  # characters of the model's wording of an answer
 DIGITS = re.compile(r'[0-9]+')
 PREVIOUS_PERIOD = {'vi': 'Kỳ của câu hỏi trước', 'en': 'Period of the previous question'}
 NAMED_PERIOD = {'vi': 'Kỳ trong câu hỏi', 'en': 'Period in the question'}
+BOUND = 'Only the transactions of {} this amount in dong, when the question says so ("trên 500k", "under 1m"), as the user typed it; 0 when it does not.'
 
 
 class Rewrite(BaseModel):
@@ -67,10 +68,14 @@ def choice_model(codes, category_ids, wallet_ids):
 def step_model(tools, category_ids, wallet_ids, transaction_ids=None):
     """The schema of one round of agent mode: `tool` is one of the offered tools or `answer`, the ids are this user's own, and the period, flow, measure and grouping are
     enums, so the model writes no date, no id of another user and no query. `extra='forbid'`: a `userId` or a `token` in its reply fails validation.
+    `minAmount` and `maxAmount` (BUG-061) are the bound the question puts on the amount, 0 for none: graph.agent_args keeps one only when it is an amount the user typed (as D27 checks a limit),
+    and the words' own bound wins over it (routing.amount_bounds).
     With `transaction_ids` (a list, maybe empty: the proposal skill, T68) it also says what to propose: the `kind` (or none), which of the two months, the `limit` of a budget
     (the one number the model writes: Express checks it against the user's own words, D27) and at most one transaction, from the ids this turn's tools returned."""
     fields = dict(tool=(Literal[(*tools, ANSWER)], ...), categoryIds=id_list(category_ids), walletIds=id_list(wallet_ids),
-                  period=(Literal[PERIODS], ...), type=(Literal[FLOWS], ...), measure=(Literal[MEASURES], ...), groupBy=(Literal[GROUPS], ...))
+                  period=(Literal[PERIODS], ...), type=(Literal[FLOWS], ...), measure=(Literal[MEASURES], ...), groupBy=(Literal[GROUPS], ...),
+                  minAmount=(int, Field(0, ge=0, le=MAX_MONEY, strict=True, description=BOUND.format('at least'))),
+                  maxAmount=(int, Field(0, ge=0, le=MAX_MONEY, strict=True, description=BOUND.format('at most'))))
     if transaction_ids is not None:
         fields |= dict(kind=(Literal[('none', *KINDS)], ...), month=(Literal[MONTHS], ...), limit=(int, Field(ge=0, le=MAX_MONEY, strict=True)),
                        transactionIds=(list[Literal[tuple(transaction_ids)]], Field(max_length=1)) if transaction_ids else (list[str], Field(max_length=0)))
@@ -168,6 +173,14 @@ def closest_tools(skill, deps, vector, count=OFFERED):
     return sorted(names, key=lambda name: (-cosine(vector, deps.tool_vectors[name]), name))[:count]
 
 
+def candidates(state):
+    """The ids a delete may name: those the turn's last read returned, or only the first of them when the words ask for the newest ("cuối cùng", "latest": the rows come newest
+    first, and the model could not tell which is "the last one")."""
+    reads = [call for call in state['toolCalls'] if call.get('ids') is not None or call['tool'] == 'list_transactions']
+    shown = list(reads[-1].get('ids') or []) if reads else []
+    return shown[:1] if shown and routing.asks_for_latest(state['standalone']) else shown
+
+
 def pick_tool(state, deps, tools, proposing=False):
     """The model's next round in agent mode, or None when it failed or answered outside its enums: {pick, tokens}. It sees the question, the offered tools' names and descriptions,
     this user's own categories and wallets (at most 60 of each), the period the question names and the facts the rounds before found. Its `period` and ids only fill
@@ -175,9 +188,7 @@ def pick_tool(state, deps, tools, proposing=False):
     the proposal's fields, with the transactions the earlier rounds returned as the only ids it may name (a fact there carries its transaction's id)."""
     language = state['lang']
     categories, wallets = state['categories'][:MAX_ROWS], state['wallets'][:MAX_ROWS]
-    shown = [one for call in state['toolCalls'] for one in call.get('ids', [])] if proposing else None
-    if shown and routing.asks_for_latest(state['standalone']):
-        shown = shown[:1]  # the rows came newest first (list_transactions' default order): "the last one" is the first, and the model could not tell which
+    shown = candidates(state) if proposing else None
     schema = step_model(tools, [str(row['_id']) for row in categories], [str(row['_id']) for row in wallets], shown)
     named = [{'id': 'period', 'label': NAMED_PERIOD[language], 'display': texts.describe(state['period'], language)}] if state['periodNamed'] else []
     user = model_input.to_model(

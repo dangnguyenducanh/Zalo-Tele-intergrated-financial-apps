@@ -8,20 +8,19 @@ from datetime import date, timedelta
 from typing import Annotated, Literal
 
 from bson import ObjectId
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..money import money
 from .compare_periods import compare_range, days_text, percent
 from .get_period_summary import day_start
+from .list_transactions import Money, Text, bounds_text
 from .list_transactions import label as row_label
 from .registry import Limit
-from .scope import MAX_MONEY, MAX_TIME_MS, ObjectIdText, category_name, confirmed, own_ids
+from .scope import MAX_TIME_MS, ObjectIdText, category_name, confirmed, own_ids
 
 MAX_DAYS = 400  # the longest period, both ends counted
 TZ = 'Asia/Ho_Chi_Minh'
 ADDITIVE = ('sum', 'count', 'avg_per_day')  # a total over every group and a share of it mean something
-Money = Annotated[int, Field(ge=1, le=MAX_MONEY)]
-Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50, pattern=r'^[^\x00-\x1f\x7f]+$')]  # no control character: Mongo refuses a NUL in a pattern
 
 
 class AfterToday(Exception):
@@ -143,13 +142,13 @@ WEEKDAYS = {'vi': ['Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ s�
             'en': ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']}
 TEXT = {
     'vi': {'period': 'Kỳ', 'previous': 'Kỳ trước', 'filters': 'Điều kiện', 'other': 'Khác', 'nothing': 'không có giao dịch nào', 'versus': 'so với', 'up': 'tăng', 'down': 'giảm',
-           'same': 'không đổi', 'no_before': 'kỳ trước không có số liệu', 'week': 'Tuần từ {}', 'month': 'Tháng {}', 'rows': 'Giao dịch', 'at_least': 'từ {}',
-           'at_most': 'đến {}', 'between': 'từ {} đến {}', 'containing': 'có chữ "{}"', 'types': {'expense': 'chi', 'income': 'thu', 'both': ''},
+           'same': 'không đổi', 'no_before': 'kỳ trước không có số liệu', 'week': 'Tuần từ {}', 'month': 'Tháng {}', 'rows': 'Giao dịch',
+           'containing': 'có chữ "{}"', 'types': {'expense': 'chi', 'income': 'thu', 'both': ''},
            'measures': {'sum': 'Tổng {type}', 'count': 'Số giao dịch {type}', 'avg': 'Trung bình mỗi giao dịch {type}', 'max': 'Giao dịch {type} lớn nhất',
                         'net': 'Còn lại (thu − chi)', 'avg_per_day': 'Trung bình mỗi ngày {type}'}},
     'en': {'period': 'Period', 'previous': 'Period before', 'filters': 'Conditions', 'other': 'Other', 'nothing': 'no transactions', 'versus': 'vs', 'up': 'up', 'down': 'down',
-           'same': 'no change', 'no_before': 'no figure in the period before', 'week': 'Week of {}', 'month': 'Month {}', 'rows': 'Transactions', 'at_least': 'at least {}',
-           'at_most': 'at most {}', 'between': '{} to {}', 'containing': 'containing "{}"', 'types': {'expense': 'expense', 'income': 'income', 'both': ''},
+           'same': 'no change', 'no_before': 'no figure in the period before', 'week': 'Week of {}', 'month': 'Month {}', 'rows': 'Transactions',
+           'containing': 'containing "{}"', 'types': {'expense': 'expense', 'income': 'income', 'both': ''},
            'measures': {'sum': 'Total {type}', 'count': 'Number of {type} transactions', 'avg': 'Average {type} transaction', 'max': 'Largest {type} transaction',
                         'net': 'Net (income − expense)', 'avg_per_day': 'Average {type} per day'}},
 }
@@ -232,8 +231,7 @@ def filters_text(ir, categories, wallets, language):
     f, t = ir.filters, TEXT[language]
     parts = [', '.join(categories[ObjectId(one)] for one in dict.fromkeys(f.categoryIds)), ', '.join(wallets[ObjectId(one)] for one in dict.fromkeys(f.walletIds)),
              ', '.join(WEEKDAYS[language][day - 1] for day in sorted(set(f.weekdays)))]
-    low, high = (money(f.minAmount, language) if f.minAmount else None), (money(f.maxAmount, language) if f.maxAmount else None)
-    parts.append(t['between'].format(low, high) if low and high else t['at_least'].format(low) if low else t['at_most'].format(high) if high else '')
+    parts.append(bounds_text(f.minAmount, f.maxAmount, language))  # the same words as list_transactions' bound
     parts.append(t['containing'].format(f.text) if f.text else '')
     return ' · '.join(part for part in parts if part)
 
