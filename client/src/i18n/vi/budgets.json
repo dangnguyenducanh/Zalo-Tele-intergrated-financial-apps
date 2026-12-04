@@ -1,12 +1,12 @@
 {
   "title": "Ngân sách",
-  "add": "Thêm ngân sách",
+  "add": "Thêm hạn mức",
   "copy": "Chép từ tháng trước",
-  "copied": "Đã chép ngân sách: {{count}}",
-  "nothingToCopy": "Không có ngân sách mới nào để chép từ tháng trước.",
+  "copied": "Đã chép hạn mức: {{count}}",
+  "nothingToCopy": "Không có hạn mức mới nào để chép từ tháng trước.",
   "save": "Lưu",
-  "saved": "Đã lưu ngân sách",
-  "deleted": "Đã xoá ngân sách",
+  "saved": "Đã lưu hạn mức",
+  "deleted": "Đã xoá hạn mức",
   "retry": "Thử lại",
   "loadError": "Không tải được ngân sách.",
   "empty": "Tháng này chưa có ngân sách",
@@ -26,8 +26,8 @@
     "delete": "Xoá ngân sách {{name}}"
   },
   "dialog": {
-    "addTitle": "Thêm ngân sách",
-    "editTitle": "Sửa ngân sách"
+    "addTitle": "Thêm hạn mức",
+    "editTitle": "Sửa hạn mức"
   },
   "fields": {
     "category": "Danh mục",
@@ -41,8 +41,8 @@
     "category": "Mọi danh mục chi đã có ngân sách trong tháng này."
   },
   "deleteConfirm": {
-    "title": "Xoá ngân sách?",
-    "message": "Ngân sách \"{{name}}\" của tháng này sẽ bị xoá. Các giao dịch vẫn giữ nguyên.",
+    "title": "Xoá hạn mức?",
+    "message": "Hạn mức \"{{name}}\" của tháng này sẽ bị xoá. Các giao dịch vẫn giữ nguyên.",
     "confirm": "Xoá"
   }
 }
