@@ -4,7 +4,7 @@
 # POST /v1/turn (T45) runs the question engine of graph.py behind the queue of turn_queue.py; POST /v1/receipt (T71) runs receipt_graph.py behind the same
 # queue; POST /v1/categorize (T74) runs categorize_graph behind it too. All of them inherit the bearer check, the error shape and the log line.
 # Every one of the three leaves one `turnTraces` row when it ends, whatever the answer was (trace.py, docs/02 §2.13.1): a failed insert is logged by class and never changes the answer.
-# The model (docs/02 §2.15): ANTHROPIC_API_KEY makes the one HaikuModel (llm.py); /health says whether there is a key, and nothing here needs one: with none the rules answer.
+# The model (docs/02 §2.15): ANTHROPIC_API_KEY makes the one HaikuModel (llm.py); /health says whether there is a key and whether Anthropic refuses it, and nothing here needs one: with none the rules answer.
 # When the service starts (the lifespan below) sync.py copies the skills and tools to MongoDB and embeds the new ones, and versions.py writes the version-0 rows of every prompt, skill and tool
 # and loads the active saved versions; a background task looks again every 60 s (docs/02 §2.13.4). POST /v1/config and /v1/config/activate are how an admin's draft is checked, saved and
 # made active (Express never writes those rows).
@@ -293,8 +293,10 @@ def create_app(settings=None, embedder=None, *, now=None, skills=None, queue=Non
 
     @app.get('/health')
     def health():
-        # `haiku` (docs/02 §2.15.2): `ok` with a key, `not_configured` without one. It makes no call to Anthropic and does not test the key. `embedder` is `ok` once the service has started (it loads
-        # bge-m3, on the GPU when there is one, before it serves). No user data and no secret here, ever.
-        return {'embedder': 'ok', 'model': settings.haiku_model, 'haiku': 'not_configured' if deps.haiku is None else 'ok'}
+        # `haiku` (docs/02 §2.15.2): `not_configured` without a key, `failing` while Anthropic refuses it (the last call ended 400, 401, 403 or 404; `haikuError` says "400 invalid_request_error"),
+        # else `ok`. It makes no call to Anthropic: `failing` is what the last call said. `embedder` is `ok` once the service has started (it loads bge-m3, on the GPU when there is one, before it
+        # serves). No user data and no secret here, ever.
+        haiku = {'haiku': 'not_configured'} if deps.haiku is None else {'haiku': 'failing', 'haikuError': deps.haiku.failing} if deps.haiku.failing else {'haiku': 'ok'}
+        return {'embedder': 'ok', 'model': settings.haiku_model, **haiku}
 
     return app

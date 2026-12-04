@@ -124,9 +124,9 @@ def result_summary(data, facts):
 
 
 def reason_of(failed):
-    """The reason a model call failed, the way a trace and the Errors page name it: "ModelFailed: timeout"."""
-    reason = getattr(failed, 'reason', None)
-    return f'ModelFailed: {reason}' if reason else type(failed).__name__
+    """The reason a model call failed, the way a trace and the Errors page name it: "ModelFailed: timeout", "ModelFailed: status 400 invalid_request_error"."""
+    reason, detail = getattr(failed, 'reason', None), getattr(failed, 'detail', None)
+    return f"ModelFailed: {reason}{f' {detail}' if detail else ''}" if reason else type(failed).__name__
 
 
 def attach(state, **parts):

@@ -10,13 +10,16 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 const realTools = resolve(dirname(fileURLToPath(import.meta.url)), '../../tools');
 const KEY = ['made-up', 'anthropic', 'key', '1234567890'].join('-'); // never the shape of a real key: the secret scan of TC-NF-05 reads every tracked file
 
-// The fake curl records its arguments and what came in on stdin (the key goes there, in curl's -K config), and prints the status the test chose (no -o file is written).
+// The fake curl records its arguments and what came in on stdin (the key goes there, in curl's -K config), and prints what `-w '\\n%{http_code}'` makes curl print: the body the test chose, a newline
+// and the status (no -o file is written). An error status gets Anthropic's error body, with a message that must never be shown.
 const FAKE_CURL = `#!/usr/bin/env bash
 in=""; [ -t 0 ] || in="$(cat)"
 printf '%s\\t%s\\n' "$*" "$in" >> "$FAKE_LOG_CURL"
 [ "\${FAKE_CURL_STATUS:-200}" = 000 ] && { printf 000; exit 7; }
-printf '%s' "\${FAKE_CURL_STATUS:-200}"
+printf '%s\\n%s' "\${FAKE_CURL_BODY:-{}}" "\${FAKE_CURL_STATUS:-200}"
 `;
+const ERROR_TYPES = { 400: 'invalid_request_error', 401: 'authentication_error', 403: 'permission_error', 404: 'not_found_error', 429: 'rate_limit_error', 500: 'api_error', 529: 'overloaded_error' };
+const errorBody = (status) => JSON.stringify({ type: 'error', error: { type: ERROR_TYPES[status], message: 'SENTINEL message from Anthropic' } });
 const FAKE_DOCKER = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$FAKE_LOG_DOCKER"
 `;
@@ -41,7 +44,8 @@ beforeEach(() => {
 afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
 function run(args, { input = `${KEY}\n`, status = '200', tty = false } = {}) {
-  const env = { PATH: `${at('bin')}:${process.env.PATH}`, HOME: repo, FAKE_LOG_CURL: at('curl.log'), FAKE_LOG_DOCKER: at('docker.log'), FAKE_LOG_NEVER: at('never.log'), FAKE_CURL_STATUS: status };
+  const body = ERROR_TYPES[status] ? errorBody(status) : JSON.stringify({ type: 'message', content: [{ type: 'text', text: 'Hi' }], stop_reason: 'max_tokens' });
+  const env = { PATH: `${at('bin')}:${process.env.PATH}`, HOME: repo, FAKE_LOG_CURL: at('curl.log'), FAKE_LOG_DOCKER: at('docker.log'), FAKE_LOG_NEVER: at('never.log'), FAKE_CURL_STATUS: status, FAKE_CURL_BODY: body };
   const command = ['bash', at('tools', 'set-agent-secret.sh'), ...args];
   const result = tty // a pty, so the script sees a terminal and can tell a multi-line paste from one line
     ? spawnSync('script', ['-qec', command.map((word) => `'${word}'`).join(' '), '/dev/null'], { cwd: repo, input, encoding: 'utf8', timeout: 30_000, env })
@@ -51,16 +55,28 @@ function run(args, { input = `${KEY}\n`, status = '200', tty = false } = {}) {
 }
 
 describe('TC-F17-63 the key is checked with Anthropic, then saved in agent/.env only', () => {
-  test('TC-F17-63 a wrong key (401 or 403) prints "rejected by Anthropic" and saves nothing', () => {
-    for (const status of ['401', '403']) {
+  test('TC-F17-63 TC-F18-56 (BUG-058) a key Anthropic refuses (any 4xx but 408 and 429: 400 for a key not scoped to a workspace, 401, 403, 404) prints "rejected by Anthropic" with the code and error type, never the message, and saves nothing', () => {
+    for (const status of ['400', '401', '403', '404']) {
       const r = run(['ANTHROPIC_API_KEY'], { input: `${KEY}\n-\n`, status });
-      expect(r.out, status).toMatch(/rejected by Anthropic/);
+      expect(r.out, status).toContain(`rejected by Anthropic (HTTP ${status} ${ERROR_TYPES[status]})`);
       expect(r.env ?? '', status).not.toContain('ANTHROPIC_API_KEY=');
       expect(r.out).not.toContain(KEY);
+      expect(r.out).not.toContain('SENTINEL');
     }
   });
 
-  test('TC-F17-63 a good key is saved in agent/.env (created with mode 600), not in server/.env, with no call to vercel or npx; the check is GET /v1/models/<HAIKU_MODEL> with the key sent through curl\'s stdin', () => {
+  test('TC-F18-56 a timeout (408), a rate limit (429) or an error on Anthropic\'s side (500, 529) says nothing about the key: it is saved unchecked and the script says so', () => {
+    for (const status of ['408', '429', '500', '529']) {
+      const r = run(['ANTHROPIC_API_KEY'], { status });
+      expect(r.status, r.out).toBe(0);
+      expect(r.env, status).toBe(`ANTHROPIC_API_KEY=${KEY}\n`);
+      expect(r.out, status).toContain(`could not check the key with Anthropic (HTTP ${status})`);
+      expect(r.out, status).toMatch(/saving it unchecked/);
+      expect(r.out).not.toContain('SENTINEL');
+    }
+  });
+
+  test('TC-F17-63 TC-F18-56 a good key is saved in agent/.env (created with mode 600), not in server/.env, with no call to vercel or npx; the check is a real POST /v1/messages to <HAIKU_MODEL> with max_tokens 1 and the key sent through curl\'s stdin', () => {
     const r = run(['ANTHROPIC_API_KEY']);
     expect(r.status, r.out).toBe(0);
     expect(r.env).toBe(`ANTHROPIC_API_KEY=${KEY}\n`);
@@ -71,13 +87,15 @@ describe('TC-F17-63 the key is checked with Anthropic, then saved in agent/.env 
     expect(r.out).toMatch(/agent\/\.env only; nothing sent to Vercel/);
     expect(r.curl).toHaveLength(1);
     const [args, stdin] = r.curl[0].split('\t');
-    expect(args).toContain('https://api.anthropic.com/v1/models/claude-haiku-5-5');
+    expect(args).toContain('https://api.anthropic.com/v1/messages');
+    expect(args).not.toContain('/v1/models'); // the check is the call the agent makes, not a list of models
+    expect(args).toContain('"model":"claude-haiku-5-5","max_tokens":1,');
     expect(args).toMatch(/-K -/);
     expect(args).not.toContain(KEY);
     expect(stdin).toBe(`header = "x-api-key: ${KEY}"`);
     writeFileSync(at('agent', '.env'), 'HAIKU_MODEL=claude-haiku-5-6\n', { mode: 0o600 });
     const named = run(['ANTHROPIC_API_KEY']);
-    expect(named.curl.at(-1)).toContain('/v1/models/claude-haiku-5-6'); // the model the agent is set to use is the one checked
+    expect(named.curl.at(-1)).toContain('"model":"claude-haiku-5-6"'); // the model the agent is set to use is the one checked
   });
 
   test('TC-F17-63 when Anthropic cannot be reached the key is saved unchecked and the script says so', () => {

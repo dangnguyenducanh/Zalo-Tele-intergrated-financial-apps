@@ -262,6 +262,22 @@ test('TC-F18-36 GET /admin/health answers haiku {state: ok | not_configured, mon
   expect(Object.keys(ModelUsage.schema.paths)).toContain('calls');
 });
 
+test('TC-F18-54 (BUG-057) an agent whose key Anthropic refuses (haiku failing) counts as no model: ai.on is false and the admin Haiku line says failing with the code and error type only', async () => {
+  const who = await newUser();
+  const admin = await newAdmin();
+  open();
+  await AppSetting.updateOne({ _id: 'global' }, { assistantEnabled: true }, { upsert: true });
+  stub.health = () => healthAnswer({ haiku: 'failing', haikuError: '400 invalid_request_error' });
+  expect((await who.get('/assistant/thread')).body.ai.on).toBe(false); // the drawer shows no Claude line
+  expect((await admin.get('/admin/health')).body.haiku).toEqual({ state: 'failing', error: '400 invalid_request_error', month: '2026-11', usd: 0, inputTokens: 0, outputTokens: 0 });
+  stub.health = () => healthAnswer({ haiku: 'failing', haikuError: 'This API key is not scoped <b>' }); // anything but "<code> <type>" is not passed on
+  expect((await admin.get('/admin/health')).body.haiku).toMatchObject({ state: 'failing', error: null });
+  agentSays('ok');
+  later(61);
+  expect((await who.get('/assistant/thread')).body.ai.on).toBe(true); // a call answered: on again
+  expect((await admin.get('/admin/health')).body.haiku).toEqual({ state: 'ok', month: '2026-11', usd: 0, inputTokens: 0, outputTokens: 0 });
+});
+
 test('TC-F18-37 GET /health/agent answers {agent} and nothing else (no vllm), and {agent: "not_configured"} with AGENT_URL unset; a row of agentHealthChecks with an old vllm part is read without it', async () => {
   const ok = await request(app).get('/api/health/agent');
   expect(ok.body).toEqual({ agent: 'ok' });

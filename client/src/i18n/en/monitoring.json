@@ -308,10 +308,12 @@
       "title": "Haiku 5.5",
       "states": {
         "ok": "On",
-        "not_configured": "Not set up"
+        "not_configured": "Not set up",
+        "failing": "Failing ({{error}})"
       },
       "spend": "{{month}}: {{usd}} · {{input}} in / {{output}} out",
-      "noKeyHelp": "The agent has no Anthropic key, so the assistant answers from templates. Set a spend limit in the Anthropic Console too: this app has none."
+      "noKeyHelp": "The agent has no Anthropic key, so the assistant answers from templates. Set a spend limit in the Anthropic Console too: this app has none.",
+      "failingHelp": "Anthropic refuses every call with this key, so the assistant answers from templates. Paste a working key with tools/set-agent-secret.sh --restart ANTHROPIC_API_KEY."
     }
   },
   "prompts": {
