@@ -17,12 +17,12 @@ test('TC-NF-04 a note "<img src=x onerror=alert(1)>" is shown as text on every s
   });
   await logIn(page, account.email);
 
-  // Dashboard (latest transactions), transactions table, and the edit dialog's note field.
-  await expect(page.getByRole('list', { name: 'Giao dịch gần đây' })).toContainText(XSS);
+  // Hôm nay (today's list), the Giao dịch list, and the edit dialog's note field.
+  await expect(page.getByRole('list', { name: 'Hôm nay' })).toContainText(XSS);
   await page.goto('/transactions');
-  const row = page.getByRole('row').filter({ hasText: XSS });
+  const row = page.getByRole('region', { name: 'Danh sách giao dịch' }).getByRole('button').filter({ hasText: XSS });
   await expect(row).toBeVisible();
-  await row.getByRole('button', { name: `Sửa giao dịch ${XSS}` }).click();
+  await row.click(); // a row opens its edit dialog
   await expect(page.getByRole('dialog', { name: 'Sửa giao dịch' }).getByRole('textbox', { name: 'Ghi chú' })).toHaveValue(XSS);
   await page.screenshot({ path: testInfo.outputPath('xss-as-text.png'), animations: 'disabled' });
 

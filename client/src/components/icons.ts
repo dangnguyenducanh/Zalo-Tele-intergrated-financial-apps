@@ -28,3 +28,7 @@ export { default as Wallet } from 'lucide-react/icons/wallet';
 export { default as Wrench } from 'lucide-react/icons/wrench';
 export { default as X } from 'lucide-react/icons/x';
 export { default as Sparkles } from 'lucide-react/icons/sparkles';
+export { default as BookOpen } from 'lucide-react/icons/book-open';
+export { default as ChartLine } from 'lucide-react/icons/chart-line';
+export { default as Globe } from 'lucide-react/icons/globe';
+export { default as SlidersHorizontal } from 'lucide-react/icons/sliders-horizontal';

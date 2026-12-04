@@ -1,5 +1,5 @@
 {
-  "appName": "Sổ chi tiêu",
+  "appName": "Finance Copilot",
   "loading": "Loading…",
   "skipToContent": "Skip to main content",
   "close": "Close",
@@ -9,22 +9,24 @@
   "preferenceNotSaved": "Could not save this choice to your account. It only lasts until the page is reloaded – please try again.",
   "nav": {
     "label": "Main navigation",
-    "dashboard": "Dashboard",
+    "today": "Today",
+    "todayDrafts_one": "{{label}}, {{count}} draft waiting",
+    "todayDrafts_other": "{{label}}, {{count}} drafts waiting",
     "transactions": "Transactions",
+    "month": "Month",
     "wallets": "Wallets",
+    "settings": "Settings",
+    "admin": "Admin",
+    "adminUsers": "Users",
+    "adminSkills": "Skills",
     "categories": "Categories",
     "budgets": "Budgets",
     "bot": "Bot inbox",
-    "settings": "Settings",
-    "adminUsers": "Manage users",
     "adminCategories": "Default categories",
     "adminTraces": "Traces",
     "adminErrors": "Errors",
     "adminHealth": "Health",
-    "adminPrompts": "Prompts",
-    "adminSkills": "Skills & tools",
-    "more": "More",
-    "moreTitle": "More pages"
+    "adminPrompts": "Prompts"
   },
   "theme": {
     "toDark": "Switch to dark theme",
@@ -35,8 +37,15 @@
   },
   "account": {
     "menu": "Account",
+    "open": "{{who}}, account",
     "settings": "Settings",
-    "logout": "Log out"
+    "appearance": "Appearance",
+    "themeLight": "Light",
+    "themeDark": "Dark",
+    "themeSystem": "System",
+    "language": "Language",
+    "logout": "Log out",
+    "logoutNote": "Logging out removes everything the app keeps on this device. Log out other devices in Settings › Security."
   },
   "home": {
     "title": "Hello, {{name}}",

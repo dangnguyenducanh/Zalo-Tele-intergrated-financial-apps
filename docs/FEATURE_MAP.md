@@ -2,53 +2,51 @@
 
 Where each user-facing feature of the app lives in the code, how a user reaches it, and the exact selectors and bot commands to drive it. Read it before reproducing a bug, writing or running end-to-end tests, or probing the UI; update it in the same PR when a route, accessible name, shortcut or bot command changes. How to read, generate and update it: skill `feature-map`.
 
-Written from `main` at `718e838` and audited against `staging` at `67a064c` (after the run of 2026-11-27) by reading the code and i18n files. It has not been checked in a running app, so entries say `unverified`.
+Written from `main` at `718e838` and audited against `staging` at `67a064c` (after the run of 2026-11-27) by reading the code and i18n files. It has not been checked in a running app, so entries say `unverified`. The web sections were rewritten for the Finance Copilot redesign (PR #196: the rail and bottom tabs, Hôm nay, Tháng, Cài đặt with anchored sections, the Copilot dock, `/logged-out`) from that branch's code and `client/src/i18n/{vi,en}`, also unverified in a running app.
 
-**Selector convention:** there is no `data-testid` in this repo. Reach elements by **role + accessible name** (names in vi / en with the i18n key), then `[name=…]` for inputs, then the route. MUI adds ` *` to required field labels, so match those with a regex or `[name=…]`. Layout switches at MUI breakpoints: the side navigation is shown from `md` up, the bottom navigation and the `Thêm` / `More` sheet below it; set the viewport before selecting. Staging has no bots: their webhook points at production.
+**Selector convention:** there is no `data-testid` in this repo. Reach elements by **role + accessible name** (names in vi / en with the i18n key), then `[name=…]` for inputs, then the route. MUI adds ` *` to required field labels, so match those with a regex or `[name=…]`. Layout switches at MUI breakpoints: the left rail is shown from `md` up; below it a slim top bar (brand and account avatar) and four bottom tabs, with Cài đặt and the admin pages in the account sheet; set the viewport before selecting. Staging has no bots: their webhook points at production.
 
 ## Quick reference
 
 | ID | Route or command | Main selector | Entry file |
 |---|---|---|---|
-| app-shell | all logged-in routes (layout of `/`, `/transactions`, `/wallets`, `/categories`, `/budgets`, `/bot`, `/settings`, `/admin/*`) | `main#main`; `nav[aria-label="Điều hướng chính"]`; button `Tài khoản` / `Account` | `client/src/components/AppLayout.tsx` |
+| app-shell | all logged-in routes (layout of `/`, `/transactions`, `/month`, `/wallets`, `/settings`, `/admin/*`) | `main#main`; `nav[aria-label="Điều hướng chính"]` (desktop rail or phone bottom tabs) | `client/src/components/AppLayout.tsx` |
+| account-menu | any logged-in page (rail foot on desktop, top-bar avatar on a phone) | button `<name> <email>, tài khoản` (rail) or `<initials>, tài khoản` / `<initials>, account` (phone); dialog `Tài khoản` / `Account`; button `Đăng xuất` / `Log out` | `client/src/components/UserMenu.tsx` |
+| redirects | `/bot` → `/`, `/budgets` → `/month`, `/categories` → `/settings#categories` | the target page's heading | `client/src/features/bot/routes.tsx`, `client/src/features/budgets/routes.tsx`, `client/src/features/categories/routes.tsx` |
 | login-page | `/login` | heading level 1 `Đăng nhập` / `Log in`; button `Đăng nhập` / `Log in`; link `Quên mật khẩu?` / `Forgot password?` | `client/src/features/auth/LoginPage.tsx` |
 | register-page | `/register` | heading level 1 `Tạo tài khoản` / `Create an account`; button `Đăng ký` / `Register` | `client/src/features/auth/RegisterPage.tsx` |
 | verify-email-page | `/verify-email` (reached from `/register` when a code was emailed) | heading level 1 `Kiểm tra email của bạn` / `Check your email`; textbox `Mã xác nhận` / `Confirmation code`; button `Xác nhận` / `Confirm` | `client/src/features/auth/VerifyEmailPage.tsx` |
 | forgot-password-page | `/forgot-password` (link on `/login`) | heading level 1 `Quên mật khẩu` / `Forgot password`, then `Nhập mã và mật khẩu mới` / `Enter the code and a new password`; button `Gửi mã` / `Send code` | `client/src/features/auth/ForgotPasswordPage.tsx` |
+| logged-out-page | `/logged-out` (where Đăng xuất lands) | heading level 1 `Bạn đã đăng xuất.` / `You are logged out.`; links `Đăng nhập lại` / `Log in again`, `Dùng tài khoản khác` / `Use another account` | `client/src/features/auth/LoggedOutPage.tsx` |
 | link-page | `/link` (token is passed as `?t=…`) | heading level 1 (focused); button `Xác nhận` / `Confirm` | `client/src/features/link/LinkPage.tsx` |
 | not-found-page | `*` (any unknown path) | heading level 1 `Không tìm thấy trang` / `Page not found`; link `Về trang chủ` / `Go to the home page` | `client/src/features/notFound/NotFoundPage.tsx` |
-| dashboard-page | `/` (index route; nav link `Tổng quan` / `Dashboard`) | role `heading` level 1 `Xin chào, {name}` / `Hello, {name}` (common:home.title) | `client/src/features/dashboard/DashboardPage.tsx` |
-| dashboard-page (month picker) | `/` (shared `MonthPicker`) | role `button` `Tháng trước` / `Previous month` (common:month.previous), `Tháng sau` / `Next month` (common:month.next) | `client/src/components/MonthPicker.tsx` |
-| dashboard-page (balance and summary cards) | `/` | region `Tổng số dư` / `Total balance` (dashboard:wallet.title); articles `Thu nhập` / `Income`, `Chi tiêu` / `Expenses`, `Chênh lệch (thu − chi)` / `Net (income − expenses)`, `Ngân sách còn lại` / `Budget left` | `client/src/features/dashboard/DashboardPage.tsx` |
-| dashboard-month-compare | `/` | figure `Chi tiêu tháng này` / `Spending this month` (dashboard:compare.expense); switch group `Xem` / `Show` (dashboard:compare.switch) | `client/src/features/dashboard/Charts.tsx` |
-| dashboard-category-breakdown | `/` | figure `Chi tiêu theo danh mục` / `Spending by category` (dashboard:byCategory.title) | `client/src/features/dashboard/Charts.tsx` |
-| dashboard-latest-transactions | `/` | region `Giao dịch gần đây` / `Recent transactions` (dashboard:latest.title); link `Xem tất cả` / `See all` | `client/src/features/dashboard/DashboardPage.tsx` |
-| dashboard-page (proactive-message banner, drafts banner, budget warnings, load error) | `/` | role `status` (message from the bot `Tin nhắn từ bot` / `Message from the bot`, drafts banner, budget warning); role `alert` + button `Thử lại` / `Retry` (dashboard:retry) | `client/src/features/dashboard/DashboardPage.tsx` |
-| transactions-page | `/transactions` (nav link `Giao dịch` / `Transactions`) | role `heading` level 1 `Giao dịch` / `Transactions` (transactions:title) | `client/src/features/transactions/TransactionsPage.tsx` |
-| transactions-filters | `/transactions?q=&from=&to=&type=&walletId=&categoryId=&status=&page=` | role `search` `Bộ lọc giao dịch` / `Transaction filters` (transactions:filters.label) | `client/src/features/transactions/TransactionFilters.tsx` |
-| transactions-list | `/transactions` | role `region` (table, `sm` and up) or role `list` (phone), name `Danh sách giao dịch` / `Transaction list` (transactions:listLabel) | `client/src/features/transactions/TransactionList.tsx` |
-| transaction-dialog | `/transactions` (Add / Edit buttons) and QuickAdd (full form / chip) | role `dialog` named `Thêm giao dịch` / `Add transaction`, `Sửa giao dịch` / `Edit transaction`, `Sửa dòng thêm nhanh` / `Edit quick-add line` | `client/src/features/transactions/TransactionDialog.tsx` |
-| transaction-delete-undo | `/transactions` | button `Xoá giao dịch {name}` / `Delete transaction {name}`; Snackbar button `Hoàn tác` / `Undo` (transactions:undo) | `client/src/features/transactions/TransactionsPage.tsx` |
-| quick-add | `/` and `/transactions` | textbox `Thêm nhanh` / `Quick add` (transactions:quickAdd.label); question chip `Đây là câu hỏi · Hỏi Sổ chi tiêu ›` / `This is a question · Ask Sổ chi tiêu ›` | `client/src/components/QuickAdd.tsx` |
-| wallets-page | `/wallets` | heading level 1 `Ví` / `Wallets` (wallets:title); button `Thêm ví` / `Add wallet` (wallets:add) | `client/src/features/wallets/WalletsPage.tsx` |
-| wallet-dialog | `/wallets` (dialog) | dialog titled `Thêm ví` / `Add wallet` or `Sửa ví` / `Edit wallet` (wallets:dialog.*); textbox `Tên ví` / `Wallet name` | `client/src/features/wallets/WalletDialog.tsx` |
-| categories-page | `/categories` | heading level 1 `Danh mục` / `Categories` (categories:title); tablist `Loại danh mục` / `Category type` | `client/src/features/categories/CategoriesPage.tsx` |
-| category-dialog | `/categories` (dialog) | dialog titled `Thêm danh mục chi` / `Add expense category` (categories:dialog.addTitle.expense); textbox `Tên danh mục` / `Category name` | `client/src/features/categories/CategoryDialog.tsx` |
-| budgets-page | `/budgets` | heading level 1 `Ngân sách` / `Budgets` (budgets:title); button `Thêm ngân sách` / `Add budget` (budgets:add) | `client/src/features/budgets/BudgetsPage.tsx` |
-| budget-dialog | `/budgets` (dialog) | dialog titled `Thêm ngân sách` / `Add budget` or `Sửa ngân sách` / `Edit budget` (budgets:dialog.*); textbox `Hạn mức (₫)` / `Limit (₫)` | `client/src/features/budgets/BudgetDialog.tsx` |
-| assistant-drawer | any signed-in page (Dashboard button) | button `Hỏi Sổ chi tiêu` / `Ask Sổ chi tiêu` (assistant:open) opens the dialog of the same name; under its title the line `Câu trả lời do Claude (Anthropic) tạo ra.` / `Answers are made by Claude (Anthropic).` (assistant:claude, T91); no model picker and no consent dialog since T91 | `client/src/features/assistant/AssistantDrawer.tsx` |
-| bot-inbox | `/bot` | heading level 1 `Hộp thư bot` / `Bot inbox` (bot:title) | `client/src/features/bot/BotInboxPage.tsx` |
-| bot-receipt-upload | `/bot` | button `Chọn ảnh hoá đơn` / `Choose receipt photo` (bot:upload.button) | `client/src/features/bot/ReceiptUpload.tsx` |
-| bot-drafts | `/bot` | region `Bản nháp chờ duyệt` / `Drafts to review` (bot:drafts.title); per card button `Xác nhận` / `Confirm` | `client/src/features/bot/DraftList.tsx`, `DraftCard.tsx` |
-| bot-link-card | `/bot` | button `Tạo mã liên kết` / `Create link code` (bot:link.generate) | `client/src/features/bot/LinkCard.tsx` |
-| bot-linked-accounts | `/bot` | region `Tài khoản đã liên kết` / `Linked accounts` (bot:accounts.title) | `client/src/features/bot/LinkedAccounts.tsx` |
-| settings-page | `/settings` | heading level 1 `Cài đặt` / `Settings` (settings:title) | `client/src/features/settings/SettingsPage.tsx` |
-| settings-profile | `/settings` | form `Hồ sơ` / `Profile`; textbox `Họ tên` / `Name` | `client/src/features/settings/ProfileForm.tsx` |
-| settings-preferences | `/settings` | form `Tuỳ chọn` / `Preferences`; radiogroup `Ngôn ngữ` / `Language` | `client/src/features/settings/PreferencesForm.tsx` |
-| settings-assistant | `/settings` | region `Trợ lý` / `Assistant`; switch `Trợ lý` / `Assistant` (settings:assistant.label) | `client/src/features/settings/AssistantForm.tsx` |
-| settings-reminder | `/settings` | region `Nhắc nhở` / `Reminders`; radiogroup `Nhắc nhở` / `Reminders` | `client/src/features/settings/ReminderForm.tsx` |
-| settings-password | `/settings` | form `Đổi mật khẩu` / `Change password`; `getByLabelText(/Mật khẩu hiện tại/)` | `client/src/features/settings/PasswordForm.tsx` |
-| settings-sessions | `/settings` | region `Thiết bị đang đăng nhập` / `Logged-in devices` | `client/src/features/settings/SessionsList.tsx` |
+| today-page | `/` (nav link `Hôm nay` / `Today`, or `Hôm nay, {n} bản nháp chờ`) | heading level 1 `Hôm nay` / `Today` (visually hidden); region `Còn được tiêu` / `Left to spend` (or `Đã vượt hạn mức`, `Đã chi tháng này`); region `/^Hôm nay/` (today's list) | `client/src/features/dashboard/DashboardPage.tsx` |
+| today-page (side column, ≥ md) | `/` | region named by the month (`Tháng 11`) with link `Xem cả tháng` / `See the month`; region `Trong ví` / `In your wallets` with link `Ví` / `Wallets` | `client/src/features/dashboard/DashboardPage.tsx` |
+| today-page (Copilot note) | `/` | role `status` `Copilot nhắn lúc {time} {day}`; button `Đã xem tin nhắn` / `Seen, dismiss the message` | `client/src/features/dashboard/NoticeBanner.tsx` |
+| composer | `/` | textbox `Ghi một khoản` / `Record an entry`; list `Xem trước` / `Preview`; chip `Đây là câu hỏi · Hỏi Copilot ›`; button `Mở form đầy đủ` / `Open full form` | `client/src/components/QuickAdd.tsx` |
+| receipt-photo | `/` (composer camera) | button `Ảnh hoá đơn` / `Receipt photo`; hidden `input[type=file]` `Chọn ảnh hoá đơn`; status `Đọc ảnh hoá đơn` | `client/src/components/QuickAdd.tsx`, `client/src/features/bot/ReceiptUpload.ts` |
+| today-drafts | `/` | region `Chờ bạn xác nhận {n}` / `Waiting for you {n}`; per draft a form named by its title with buttons `OK`, `Sửa` / `Edit`, `Bỏ` / `Discard` | `client/src/features/bot/DraftList.tsx`, `DraftCard.tsx` |
+| transactions-page | `/transactions` (nav link `Giao dịch` / `Transactions`) | heading level 1 `Giao dịch` / `Transactions`; button `Thêm giao dịch` / `Add transaction`; month picker; `dl` `Tổng của danh sách` / `Totals of the list` | `client/src/features/transactions/TransactionsPage.tsx` |
+| transactions-filters | `/transactions?q=&from=&to=&type=&walletId=&categoryId=&source=&status=&page=` | role `search` `Bộ lọc giao dịch` / `Transaction filters`; chips `Chi và thu`, `Ví`, `Danh mục`, `Nguồn`, `Khoảng ngày`, `Nháp ({n})` | `client/src/features/transactions/TransactionFilters.tsx` |
+| transactions-list | `/transactions` | role `region` `Danh sách giao dịch` / `Transaction list`, one region per day; rows are buttons | `client/src/features/transactions/TransactionList.tsx` |
+| transaction-dialog | `/transactions` (`Thêm` or a row) and the composer (`Mở form đầy đủ`, a preview part) | role `dialog` `Thêm giao dịch` / `Add transaction`, `Sửa giao dịch` / `Edit transaction`, `Sửa dòng thêm nhanh` / `Edit quick-add line` | `client/src/features/transactions/TransactionDialog.tsx` |
+| transaction-delete-undo | `/transactions` (edit dialog) | button `Xoá` / `Delete` in the edit dialog; snackbar button `Hoàn tác` / `Undo` | `client/src/features/transactions/TransactionsPage.tsx` |
+| month-page | `/month` (nav link `Tháng` / `Month`; old `/budgets`) | heading level 1 `Tháng {m}, {y}` / `{Month} {y}`; buttons `Chép hạn mức tháng {m}`, `Thêm hạn mức` / `Add limit`; `figure` with a hidden figcaption; table `Hạn mức theo danh mục` / `Limits by category` | `client/src/features/month/MonthPage.tsx`, `MonthChart.tsx`, `BudgetTable.tsx` |
+| budget-dialog | `/month` (`Thêm hạn mức`) | dialog `Thêm hạn mức` / `Add limit`; textbox `Hạn mức (₫)` / `Limit (₫)` | `client/src/features/budgets/BudgetDialog.tsx` |
+| wallets-page | `/wallets` (nav link `Ví` / `Wallets`) | heading level 1 `Ví` / `Wallets`; button `Thêm ví` / `Add wallet`; list `Ví` / `Wallets` of row buttons | `client/src/features/wallets/WalletsPage.tsx` |
+| wallet-dialog | `/wallets` (`Thêm ví` or a row) | dialog `Thêm ví` / `Add wallet` or `Sửa ví` / `Edit wallet`; textbox `Tên ví` / `Wallet name`; edit: `Lưu trữ ví {name}`, `Xoá ví {name}` | `client/src/features/wallets/WalletDialog.tsx` |
+| copilot-dock | every signed-in page (bottom-right corner; key `/`) | button `Hỏi Copilot` / `Ask Copilot`; dialog `Finance Copilot`; textbox `Câu hỏi của bạn` / `Your question`; buttons `Thu nhỏ` / `Minimize`, `Đóng` / `Close` | `client/src/features/assistant/AssistantDrawer.tsx` |
+| settings-page | `/settings` (rail link or account menu `Cài đặt` / `Settings`) | heading level 1 `Cài đặt` / `Settings`; nav `Mục cài đặt` / `Settings sections` with anchors `#profile #chats #categories #reminders #copilot #appearance #security` | `client/src/features/settings/SettingsPage.tsx` |
+| settings-profile | `/settings#profile` | region and form `Hồ sơ` / `Profile`; textbox `Họ tên` / `Name` | `client/src/features/settings/ProfileForm.tsx` |
+| settings-chats | `/settings#chats` (old `/bot` link card) | region `Kết nối chat` / `Linked chats`; button `Liên kết {app}` / `Link {app}`; `Huỷ liên kết {name}` / `Unlink {name}` | `client/src/features/bot/LinkCard.tsx` |
+| settings-claim-notice | `/settings#chats` | group "Không phải bạn?"; buttons `Đóng thông báo về {name}`, `Huỷ liên kết {name}` | `client/src/features/bot/LinkedAccounts.tsx` |
+| settings-categories | `/settings#categories` (old `/categories`) | region `Danh mục` / `Categories`; group `Loại danh mục` / `Category type`; button `Thêm danh mục chi` / `Add expense category` | `client/src/features/settings/CategoriesSection.tsx` |
+| category-dialog | `/settings#categories` (dialog) | dialog `Thêm danh mục chi` / `Add expense category` or `Sửa danh mục` / `Edit category`; textbox `Tên danh mục` / `Category name` | `client/src/features/categories/CategoryDialog.tsx` |
+| settings-reminder | `/settings#reminders` | region `Nhắc nhở` / `Reminders`; radiogroup `Nhắc nhở` / `Reminders` | `client/src/features/settings/ReminderForm.tsx` |
+| settings-copilot | `/settings#copilot` | region `Copilot`; switch `Copilot` | `client/src/features/settings/AssistantForm.tsx` |
+| settings-appearance | `/settings#appearance` | region `Giao diện` / `Appearance`; groups `Ngôn ngữ` / `Language`, `Màu nền` / `Colours` | `client/src/features/settings/PreferencesForm.tsx` |
+| settings-password | `/settings#security` | form `Đổi mật khẩu` / `Change password`; `getByLabelText(/Mật khẩu hiện tại/)` | `client/src/features/settings/PasswordForm.tsx` |
+| settings-sessions | `/settings#security` | region `Thiết bị đang đăng nhập` / `Logged-in devices`; button `Đăng xuất thiết bị này` / `Log out this device` | `client/src/features/settings/SessionsList.tsx` |
 | admin-users | `/admin/users` | heading level 1 `Quản trị người dùng` / `Manage users` (admin:users.title); switch `Mô hình AI của trợ lý` / `Assistant AI model` (admin:users.assistant.label) | `client/src/features/admin/AdminUsersPage.tsx` |
 | admin-categories | `/admin/categories` | heading level 1 `Danh mục mặc định` / `Default categories` (admin:categories.title) | `client/src/features/admin/AdminCategoriesPage.tsx` |
 | admin-template-dialog | `/admin/categories` (dialog) | dialog `Sửa danh mục mặc định` / `Edit default category` | `client/src/features/admin/TemplateDialog.tsx` |
@@ -56,67 +54,102 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
 | admin-errors *(built, T85)* | `/admin/errors` (nav link `Lỗi` / `Errors`) | heading level 1 `Lỗi` / `Errors`; regions `Yêu cầu thất bại: N nhóm` / `Failed requests: N groups`; per group link `Xem trace: <cause>` / `See traces: <cause>` | `client/src/features/admin/ErrorsPage.tsx` |
 | admin-health *(built, T85)* | `/admin/health` (nav link `Tình trạng` / `Health`) | heading level 1 `Tình trạng` / `Health`; regions `Bây giờ` / `Now` and `Lịch sử 24 giờ` / `Last 24 hours`; banner `role="alert"` `Không có dữ liệu từ máy chủ trợ lý từ …` / `No data from the agent host since …` | `client/src/features/admin/HealthPage.tsx` |
 | admin-prompts *(built, T86)* | `/admin/prompts` (nav link `Prompt` / `Prompts`) | heading level 1 `Prompt` / `Prompts`; list `Các phiên bản` / `Versions`; buttons `Lưu` / `Save`, `Roll back v<N>`, `Đặt lại theo code` / `Reset to code` | `client/src/features/admin/PromptsPage.tsx` |
-| admin-skills *(built, T86)* | `/admin/skills` (nav link `Kỹ năng & công cụ` / `Skills & tools`) | heading level 1 `Kỹ năng & công cụ` / `Skills & tools`; regions `Kỹ năng` / `Skills` and `Công cụ` / `Tools`; switch `Bật <key>` / `On <key>`; same version controls and save dialog as `admin-prompts` | `client/src/features/admin/SkillsPage.tsx` |
+| admin-skills *(built, T86)* | `/admin/skills` (nav link `Kỹ năng` / `Skills`) | heading level 1 `Kỹ năng & công cụ` / `Skills & tools`; regions `Kỹ năng` / `Skills` and `Công cụ` / `Tools`; switch `Bật <key>` / `On <key>`; same version controls and save dialog as `admin-prompts` | `client/src/features/admin/SkillsPage.tsx` |
 | admin-monitoring-api *(built: `GET /api/admin/traces`, `/traces/:id`, `/traces/:id/session`, T83 and T84; `/errors`, `/health` and the public `GET /api/health/agent`, T85; the four `config` routes, T86)* | `GET /api/admin/traces`, `/traces/:id`, `/traces/:id/session`, `/errors`, `/health`, `/config/:kind`, `/config/:kind/:key/versions`; `POST /api/admin/config/:kind/:key` and `…/activate`; public `GET /api/health/agent` | 403 `FORBIDDEN` for a non-admin on every `/api/admin/*` row; 422 `CONFIG_INVALID`; 503 `AGENT_UNAVAILABLE` on a save with the agent down | `server/src/routes/admin.js`, `server/src/services/admin.js` (`listTraces`, `getTrace`, `getTraceSession`, `getErrors`, `getHealth`, `listConfig`, `listConfigVersions`), `server/src/services/agent.js` (`writeStub`, `probeAgent`, `agentHealth`, `saveConfig`, `activateConfig`) |
 | bot-telegram | Telegram bot, webhook `POST /api/webhooks/telegram`; commands `/start CODE`, `/link CODE`, then every command of `bot-reports` and `/hoi`, `/sua` | header `X-Telegram-Bot-Api-Secret-Token`; callback data `c:<id>` / `x:<id>` / `k:<id>:<categoryId>` / `q:<n>` / `ao:` / `an:` / `bc:` / `bs:` / `b:` / `ba:` / `bn` | `server/src/bot/telegram.js` |
 | bot-zalo | Zalo bot, webhook `POST /api/webhooks/zalo`; same commands plus typed `ok` / `huy` / bare amount / category name / `chia N` / `hoàn tác` / `khôi phục` | header `X-Bot-Api-Secret-Token`; events `message.text.received`, `message.image.received` | `server/src/bot/zalo.js` |
 | bot-whatsapp | WhatsApp bot, webhooks `GET` + `POST /api/webhooks/whatsapp`; same commands | `hub.verify_token`; header `X-Hub-Signature-256`; button ids `c:<id>` / `x:<id>` / `e:<id>` | `server/src/bot/whatsapp.js` |
 | bot-capture | any text line with an amount, e.g. `phở 45k`, `+lương 15tr`; `ok` / `huy`; `/sua …`, `hoàn tác` / `undo`, `khôi phục`, `chia N`; a question (`? …`, `/hoi …`, `bao nhiêu…`) is never captured | draft reply `messages.draft` ("📝 ..."), `buttons.save/discard/edit` | `server/src/bot/core.js` (`handleMessage`, `createDrafts`), `server/src/bot/parser.js` |
 | bot-reports | `/today`, `/month`, `/dubao`, `/hoi <question>`, `/lang vi\|en`, `/nhac toi\|tuan\|tat`, `/tongket`, `/tuan`, `/thang`, `/visao`, `/ngansach <danh mục> <số tiền>`, `/chep`, `/dunggoiy`, `/dinhky`, `/dongy`, `/thoi`, `/help` (and any unknown `/cmd`); Telegram buttons `bc:<YYYY-MM>`, `bs:<YYYY-MM>`, `b:<categoryId>:<limit>`, `ba:<YYYY-MM>:<categoryId>:<limit>`, `bn`, `ao:<actionId>`, `an:<actionId>` | reply keys `today`, `month`, `languageSet`, `notifyDaily`, `notifyWeekly`, `notifyOff`, `notifyUsage`, `digestQuiet`, `copyDone`, `suggestDone`, `recurringHeader`, `recurringItem`, `help` | `server/src/bot/core.js` (`runCommand`, `setNotify`, `askAgent`, `budgetOffer`, `recurringList`, `sendExplanation`, `budgetCommand`, `handleBudgetTip`, `sendCard`, `answerCard`, `handleActionTap`), `server/src/services/pendingActions.js` |
-| daily-cron | `GET /api/cron/daily` (Vercel cron `0 13 * * *`), `POST /api/admin/cron/daily` (button `Chạy ngay` / `Run now` on `/admin/users`); the evening digest, the Sunday weekly report, the day-1 monthly report and the recurring-bill drafts it sends | header `Authorization: Bearer <CRON_SECRET>` (cron), admin JWT (button) | `server/src/services/cron.js`, `server/src/routes/cron.js` |
+| daily-cron | `GET /api/cron/daily` (Vercel cron `0 13 * * *`), `POST /api/admin/cron/daily` (button `Chạy nhắc nhở hằng ngày` / `Run the daily reminders` on `/admin/users`); the evening digest, the Sunday weekly report, the day-1 monthly report and the recurring-bill drafts it sends | header `Authorization: Bearer <CRON_SECRET>` (cron), admin JWT (button) | `server/src/services/cron.js`, `server/src/routes/cron.js` |
 | bot-linking | `/start CODE`, `/link CODE`, claim link `<APP_URL>/link?t=<token>`; API `/api/chat-links/*` | reply keys `linked`, `invalidCode`, `alreadyLinked`, `pleaseLink`, `tapToLink` | `server/src/services/chatLinks.js`, `server/src/routes/chatLinks.js` |
 | bot-receipt-photos | photo sent in chat; web `POST /api/receipts` | reply keys `readingReceipt`, `receiptItems`, `receiptUnreadable`, `receiptUnavailable`, `receiptCapReached` | `server/src/services/receipts.js`, `server/src/services/receiptQwen.js`, `server/src/services/agent.js` (`readReceipt`), `server/src/bot/core.js` (`readReceipt`) |
 | webhooks-api | `POST /api/webhooks/telegram`, `POST /api/webhooks/zalo`, `GET\|POST /api/webhooks/whatsapp` | secret header or HMAC, see section | `server/src/routes/webhooks.js` |
 
-## App shell (router, layout, navigation, theme, language, logout)
+## App shell (router, layout, navigation)
 - **ID:** `app-shell`
 - **Source Entry Points:**
-  - UI: `client/src/router.tsx`, `client/src/App.tsx`, `client/src/components/AppLayout.tsx`, `client/src/components/navItems.tsx`, `client/src/components/NavList.tsx`, `client/src/components/NavDrawer.tsx`, `client/src/components/BottomNav.tsx`, `client/src/components/UserMenu.tsx`, `client/src/components/ThemeToggle.tsx`, `client/src/components/LanguageSwitch.tsx`, `client/src/components/BrandMark.tsx`, `client/src/components/AppSnackbar.tsx`, `client/src/components/ConfirmDialog.tsx`, `client/src/components/Splash.tsx`, `client/src/components/RouteError.tsx`, `client/src/components/EmptyState.tsx`, `client/src/features/assistant/AssistantDrawer.tsx` (mounted once here, see `assistant-drawer`)
+  - UI: `client/src/router.tsx`, `client/src/App.tsx`, `client/src/components/AppLayout.tsx`, `client/src/components/navItems.tsx`, `client/src/components/NavList.tsx`, `client/src/components/NavDrawer.tsx` (the desktop rail), `client/src/components/BottomNav.tsx` (the phone tabs), `client/src/components/UserMenu.tsx` (see `account-menu`), `client/src/components/BrandMark.tsx`, `client/src/components/AppSnackbar.tsx`, `client/src/components/ConfirmDialog.tsx`, `client/src/components/Splash.tsx`, `client/src/components/RouteError.tsx`, `client/src/components/EmptyState.tsx`, `client/src/features/assistant/AssistantDrawer.tsx` (mounted once here, see `copilot-dock`)
   - Route guards / state: `client/src/auth/ProtectedRoute.tsx`, `client/src/auth/AdminRoute.tsx`, `client/src/auth/AuthContext.tsx`, `client/src/auth/session.ts`, `client/src/auth/usersApi.ts`
-  - API: `server/src/routes/auth.js` (`POST /api/auth/logout`, `POST /api/auth/refresh`, `GET /api/auth/me`), `server/src/routes/users.js` (`PATCH /api/users/me`, used by the theme and language switches when logged in)
+  - API: `server/src/routes/auth.js` (`POST /api/auth/logout`, `POST /api/auth/refresh`, `GET /api/auth/me`); the draft count of `Hôm nay` reads `GET /api/transactions?status=draft` (`useDraftCount` in `navItems.tsx`)
   - Bot: none
 - **Sub-features:**
-  - `Route table`: `router.tsx` has public `/login`, `/register`, `/forgot-password`, `/verify-email`, `/link`. Under `ProtectedRoute` and `AppLayout` it has `/`, `/transactions`, `/wallets`, `/categories`, `/budgets`, `/bot`, `/settings`. Under `AdminRoute` it has `/admin/users` and `/admin/categories`. `*` is the not-found page. `Splash` is the hydrate fallback and `RouteError` is the error element.
+  - `Route table`: `router.tsx` has public `/login`, `/register`, `/forgot-password`, `/verify-email`, `/logged-out` and `/link`. Under `ProtectedRoute` and `AppLayout` it has `/`, `/transactions`, `/month`, `/wallets`, `/settings`, and the three redirects `/bot`, `/budgets`, `/categories` (see `redirects`). Under `AdminRoute` it has `/admin/users`, `/admin/categories`, `/admin/traces`, `/admin/errors`, `/admin/health`, `/admin/prompts` and `/admin/skills`. `*` is the not-found page. `Splash` is the hydrate fallback and `RouteError` is the error element.
   - `ProtectedRoute`: a logged-out visitor is sent to `/login` with `state.from` = path + search + hash.
   - `AdminRoute`: a non-admin sees a 403 EmptyState with heading `Không có quyền truy cập` / `Access denied` and body `Trang này chỉ dành cho quản trị viên.` / `This page is for administrators only.` (common:forbidden.title, common:forbidden.body).
   - `Session restore`: `App.tsx` shows `Splash` while auth status is `loading`.
   - `Skip link`: link `Bỏ qua tới nội dung chính` / `Skip to main content` (common:skipToContent), `href="#main"`. It is only visible when focused.
-  - `App bar`: `Brand` is shown only below `md`. On the right are `LanguageSwitch`, `ThemeToggle` and `UserMenu`.
-  - `Side drawer (desktop ≥ md)`: `NavDrawer` has `Brand`, the `nav` list and the user's name and email at the foot.
-  - `Bottom nav (phone < md)`: four tabs (Dashboard, Transactions, Bot inbox, Budgets) plus a `More` button that opens a bottom-sheet dialog with the other pages.
-  - `Nav items` (path, common key, vi / en): `/` nav.dashboard "Tổng quan" / "Dashboard"; `/transactions` nav.transactions "Giao dịch" / "Transactions"; `/bot` nav.bot "Hộp thư bot" / "Bot inbox"; `/budgets` nav.budgets "Ngân sách" / "Budgets"; `/wallets` nav.wallets "Ví" / "Wallets"; `/categories` nav.categories "Danh mục" / "Categories"; `/settings` nav.settings "Cài đặt" / "Settings"; admin only: `/admin/users` nav.adminUsers "Quản trị người dùng" / "Manage users"; admin only: `/admin/categories` nav.adminCategories "Danh mục mặc định" / "Default categories"; admin only: `/admin/traces` nav.adminTraces "Trace" / "Traces"; admin only: `/admin/errors` nav.adminErrors "Lỗi" / "Errors"; admin only: `/admin/health` nav.adminHealth "Tình trạng" / "Health"; admin only: `/admin/prompts` nav.adminPrompts "Prompt" / "Prompts"; admin only: `/admin/skills` nav.adminSkills "Kỹ năng & công cụ" / "Skills & tools".
-  - `Theme toggle`: one icon button that switches to the opposite of the current scheme. Picking the OS scheme stores `system`. When logged in it calls `PATCH /users/me {theme}`. On failure it shows a warning snackbar (common:preferenceNotSaved).
-  - `Language switch`: toggles vi and en. When logged in it calls `PATCH /users/me {language}`. On failure it shows the same warning snackbar.
-  - `Account menu`: shows the user's name and email, a `Settings` item that goes to `/settings`, and `Log out`.
-  - `Logout`: calls `POST /api/auth/logout` (local logout happens even if the call fails), then navigates to a plain `/login` with replace.
+  - `Desktop rail (≥ md)`: `NavDrawer`, an `aside` 236 px wide, always shown, with no top app bar. From top to bottom: the brand, the four places, for an admin the group `Quản trị` / `Admin` (common:nav.admin) with the seven admin links, then `Cài đặt` / `Settings` at the foot of the `nav` and the account block under it (see `account-menu`).
+  - `Phone (< md)`: a slim top bar (`header`, role `banner`) with the brand and the account avatar, and the four places as tabs fixed at the bottom (icon above an always-visible label). There is no `More` tab: `Cài đặt` and the admin pages are in the account sheet.
+  - `The four places` (path, common key, vi / en): `/` nav.today `Hôm nay` / `Today`; `/transactions` nav.transactions `Giao dịch` / `Transactions`; `/month` nav.month `Tháng` / `Month`; `/wallets` nav.wallets `Ví` / `Wallets`. `/settings` nav.settings `Cài đặt` / `Settings` is in the rail and the account menu. Admin links (rail group and phone account sheet): `/admin/users` nav.adminUsers `Người dùng` / `Users`; `/admin/categories` nav.adminCategories `Danh mục mặc định` / `Default categories`; `/admin/traces` nav.adminTraces `Trace` / `Traces`; `/admin/errors` nav.adminErrors `Lỗi` / `Errors`; `/admin/health` nav.adminHealth `Tình trạng` / `Health`; `/admin/prompts` nav.adminPrompts `Prompt` / `Prompts`; `/admin/skills` nav.adminSkills `Kỹ năng` / `Skills`.
+  - `Draft count`: while drafts wait, the `Hôm nay` link shows a yellow count badge (decorative) and its accessible name becomes `Hôm nay, {n} bản nháp chờ` / `Today, {n} draft(s) waiting` (common:nav.todayDrafts, `_one` / `_other`), so the name starts with the visible text. The count refreshes on focus and every minute.
+  - `Current page`: `NavLink` sets `aria-current="page"`; the label is also shown in ink, bolder, with the yellow highlighter behind it.
+  - `Money colours`: money out is red and money in is green everywhere (`MoneyText flow`, `SignedMoney`); the sign is always shown too, so colour is never the only signal.
   - `Snackbar`: `AppSnackbar` is mounted in `AppLayout` and in the link page frame. It auto-hides after 6 s.
   - `ConfirmDialog` (shared, opened by feature pages): role `dialog` labelled by its title.
-  - `QuickAdd`: not in the shell. `client/src/components/QuickAdd.tsx` is mounted by `DashboardPage.tsx` and `TransactionsPage.tsx`. It is owned by the dashboard and transactions scanners.
+  - `Language, theme and log out`: in the account menu (see `account-menu`), not in a top bar.
 - **User Navigation Path:**
   1. Open `/login`, sign in as userA → the app opens at `/` (or at `state.from`) with the shell visible.
-  2. Desktop: click link `Giao dịch` / `Transactions` inside `nav[aria-label="Điều hướng chính"]` (role `link`). The current page link has `aria-current="page"`.
-  3. Phone: click link `Giao dịch` in the bottom `nav`. For wallets, categories, settings or admin: click button `Thêm` / `More` → in the dialog `Các mục khác` / `More pages`, click the link.
-  4. Switch theme: click button `Chuyển sang giao diện tối` / `Switch to dark theme` (the name flips to `Chuyển sang giao diện sáng` / `Switch to light theme`).
-  5. Switch language: click button `EN – Đổi ngôn ngữ sang English` (when the UI is in vi).
-  6. Log out: click button `Tài khoản` / `Account` → click menuitem `Đăng xuất` / `Log out` → lands on `/login`.
-- **Shortcuts:** none in the shell. The only shortcut is the skip link, reached by Tab from the top. (`QuickAdd` has its own `onKeyDown`, in the dashboard and transactions scope.) **Bot commands:** none.
+  2. Desktop: click link `Giao dịch` / `Transactions` inside `nav[aria-label="Điều hướng chính"]` in the rail. The current page link has `aria-current="page"`.
+  3. Phone: click link `Giao dịch` in the bottom `nav` of the same name. For Cài đặt or an admin page: click the avatar `<initials>, tài khoản` in the top bar → in the dialog `Tài khoản` / `Account`, click the link.
+- **Shortcuts:** the skip link (Tab from the top). `/` opens Copilot on every signed-in page (see `copilot-dock`). **Bot commands:** none.
 - **Programmatic Selectors:**
   - Route: any protected path. An unauthenticated visit redirects to `/login`.
-  - Container: `main#main` (also `[id="main"]`, role `main`). Header is role `banner` (`AppBar component="header"`).
+  - Container: `main#main` (role `main`). On a phone the top bar is role `banner`; on a desktop there is no `banner`.
   - Skip link: role `link`, name `Bỏ qua tới nội dung chính` / `Skip to main content` (common:skipToContent).
-  - Navigation (desktop and the phone bottom bar): role `navigation`, name `Điều hướng chính` / `Main navigation` (common:nav.label). Links are by the nav names above. Current page: `[aria-current="page"]`.
-  - Phone More button: role `button`, name `Thêm` / `More` (common:nav.more), `aria-haspopup="dialog"`.
-  - More dialog: role `dialog`, name `Các mục khác` / `More pages` (common:nav.moreTitle, `h2#more-title`). It contains a `nav` with the same aria-label and a close button `Đóng` / `Close` (common:close).
-  - Theme toggle: role `button`, name `Chuyển sang giao diện tối` / `Switch to dark theme` (common:theme.toDark) or `Chuyển sang giao diện sáng` / `Switch to light theme` (common:theme.toLight).
-  - Language switch: role `button`, name `EN – Đổi ngôn ngữ sang English` in vi, `VI – Change language to Tiếng Việt` in en (`${LANG} – ` + common:language.switch).
-  - Account button: role `button`, name `Tài khoản` / `Account` (common:account.menu), `aria-haspopup="menu"`, `aria-controls="account-menu"` once open.
-  - Account menu: `#account-menu`, role `menu`. Items: role `menuitem` `Cài đặt` / `Settings` (common:account.settings) and role `menuitem` `Đăng xuất` / `Log out` (common:account.logout).
-  - Brand: text `Sổ chi tiêu` (common:appName). It is not a heading.
+  - Navigation (desktop rail and phone tabs): role `navigation`, name `Điều hướng chính` / `Main navigation` (common:nav.label). Links by the names above; current page `[aria-current="page"]`. Phone tab hrefs are exactly `/`, `/transactions`, `/month`, `/wallets`.
+  - Admin group (desktop rail): role `group` named `Quản trị` / `Admin`, inside the main navigation.
+  - Brand: text `Finance Copilot` (common:appName) beside the mark. It is not a heading or a link. Document titles end with ` · Finance Copilot`.
   - Splash and route loading: role `progressbar`, name `Đang tải…` / `Loading…` (common:loading).
   - Route error screen (`RouteError`): heading level 1 `Đã có lỗi xảy ra. Vui lòng thử lại.` / `Something went wrong. Please try again.` (errors:GENERIC) and button `Tải lại trang` / `Reload the page` (common:reload).
   - Snackbar: role `alert` (MUI Alert). Its close button is MUI's default name `Close`, not translated.
   - ConfirmDialog: role `dialog` named by its title; buttons `Huỷ` / `Cancel` (common:cancel, autofocused) and `Đồng ý` / `OK` (common:confirm, unless `confirmLabel` is passed).
-- **Verification / Triage Notes:** the layout switches at the MUI `md` breakpoint. The bottom nav only exists below `md` and the side drawer only at or above it, so set the viewport before selecting. Admin nav items need a user with `role === 'admin'`. Preference changes (theme, language) call `PATCH /api/users/me` only when logged in. A failed save shows the warning snackbar but the UI still changes. After logout the URL is a plain `/login` with no `from`. Nothing was run; this was read from code only (unverified).
+- **Verification / Triage Notes:** the layout switches at the MUI `md` breakpoint: the rail exists only at or above it, the top bar and bottom tabs only below it, so set the viewport before selecting. The rail's admin group and the phone sheet's admin links need a user with `role === 'admin'`. Tests: `client/src/components/AppLayout.test.tsx` (TC-NAV-01 … 04). Read from code only (unverified in a running app).
+
+## Account menu (language, theme, Cài đặt, admin, log out)
+- **ID:** `account-menu`
+- **Source Entry Points:**
+  - UI: `client/src/components/UserMenu.tsx` (variant `rail` in `NavDrawer.tsx`, variant `avatar` in the phone top bar of `AppLayout.tsx`), `client/src/components/initials.ts`, `client/src/components/LanguageSwitch.tsx` (`useSetLanguage`), `client/src/components/ThemeToggle.tsx` (`useSetThemeMode`), `client/src/components/NavList.tsx`
+  - API / state: `client/src/app/uiSlice.ts` (`applyLanguage`, `applyThemeMode`), `PATCH /api/users/me {language}` / `{theme}` (`client/src/auth/usersApi.ts`, `server/src/routes/users.js`), `POST /api/auth/logout` (`client/src/auth/AuthContext.tsx`)
+  - Bot: none
+- **Sub-features:**
+  - `Trigger (desktop)`: the user block at the foot of the rail (avatar letters, name, e-mail), a button named by its own text plus a hidden `, tài khoản`: `<name> <email>, tài khoản` / `<name> <email>, account` (common:account.open with an empty `who`). It opens a popover above it.
+  - `Trigger (phone)`: the avatar in the top bar, `aria-label` `<initials>, tài khoản` / `<initials>, account` (common:account.open), opening a bottom sheet.
+  - `Content`: the name and e-mail (they wrap), a link `Cài đặt` / `Settings` (common:account.settings) to `/settings`, the row `Giao diện` / `Appearance` with three toggle buttons `Sáng` / `Light`, `Tối` / `Dark`, `Theo máy` / `System`, the row `Ngôn ngữ` / `Language` with `Tiếng Việt` and `English`, on a phone for an admin a `nav` `Quản trị` / `Admin` with the seven admin links, then the button `Đăng xuất` / `Log out` (red) and the note `Đăng xuất xoá mọi thứ app lưu trên máy này. Đăng xuất các máy khác ở Cài đặt › Bảo mật.` (common:account.logoutNote).
+  - `Theme and language`: apply on this device at once; when logged in they also call `PATCH /users/me`. A failed save shows the warning snackbar `common:preferenceNotSaved`, and the choice still applies until reload.
+  - `Log out`: closes the menu, calls `POST /api/auth/logout` (local logout happens even if the call fails), then navigates with replace to `/logged-out` with `state.email` (see `logged-out-page`). No `from` page or filters are kept (BUG-013).
+- **User Navigation Path:**
+  1. Sign in as userA → any page.
+  2. Desktop: click the button `<name> <email>, tài khoản` at the foot of the rail. Phone: click the avatar `L, tài khoản` in the top bar.
+  3. Wait for role `dialog` named `Tài khoản` / `Account`; pick a theme or language, follow `Cài đặt`, or click `Đăng xuất`.
+- **Shortcuts:** Escape closes the popover or sheet. **Bot commands:** none.
+- **Programmatic Selectors:**
+  - Route: any logged-in page.
+  - Trigger: role `button`, name matching `/^<name>\s?\S+@\S+\s?, tài khoản$/` (rail) or `<initials>, tài khoản` / `<initials>, account` (phone); `aria-haspopup="dialog"`, `aria-expanded`.
+  - Container: role `dialog`, name `Tài khoản` / `Account` (common:account.menu); `aria-modal` on the phone sheet.
+  - Items: role `link` `Cài đặt` / `Settings`; groups labelled `Giao diện` / `Appearance` and `Ngôn ngữ` / `Language` holding toggle buttons (`aria-pressed`); phone + admin: role `navigation` `Quản trị` / `Admin`; role `button` `Đăng xuất` / `Log out` (common:account.logout).
+- **Verification / Triage Notes:** the desktop popover has no admin links (they are in the rail). The trigger's name includes the e-mail, so match it with a regex. Tests: `client/src/components/AppLayout.test.tsx` (TC-NAV-03, TC-NAV-04). Unverified in a running app.
+
+## Redirects from the old pages
+- **ID:** `redirects`
+- **Source Entry Points:**
+  - UI: `client/src/features/bot/routes.tsx` (`/bot` → `/`), `client/src/features/budgets/routes.tsx` (`/budgets` → `/month`), `client/src/features/categories/routes.tsx` (`/categories` → `/settings#categories`); all inside `ProtectedRoute` and `AppLayout`
+  - API / state: none
+  - Bot: the Telegram ✏️ button and the WhatsApp edit reply still open `<APP_URL>/bot` (`server/src/bot/telegram.js`, `server/src/bot/whatsapp.js`), which lands on `/` where the drafts wait
+- **Sub-features:**
+  - `/bot` (the old Bot inbox): drafts and the receipt photo moved to `Hôm nay`, chat linking to `Cài đặt › Kết nối chat`.
+  - `/budgets` (the old Budgets page): the limits moved to `Tháng`.
+  - `/categories` (the old Categories page): moved to `Cài đặt › Danh mục`.
+  - Each is a `<Navigate replace>`, so Back does not return to the old address.
+- **User Navigation Path:**
+  1. Signed in, open `/bot` → heading level 1 `Hôm nay` / `Today`, path `/`.
+  2. Open `/budgets` → heading level 1 `Tháng {m}, {y}`, path `/month`.
+  3. Open `/categories` → `/settings#categories`, the `Danh mục` / `Categories` section scrolled into view.
+- **Shortcuts:** none. **Bot commands:** none.
+- **Programmatic Selectors:**
+  - Route: `/bot`, `/budgets`, `/categories` (signed in; a logged-out visit goes to `/login` first).
+  - State indicators: `location.pathname` after the redirect.
+- **Verification / Triage Notes:** TC-F9-08 (`/bot` opens Hôm nay, `client/src/features/dashboard/DashboardPage.test.tsx`). Unverified in a running app.
 
 ## Login page
 - **ID:** `login-page`
@@ -131,8 +164,8 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - `Show/hide password` button.
   - `Forgot-password link`: a link under the password field, to `/forgot-password`.
   - `Password-changed notice`: arriving from a finished reset (`state.passwordChanged`), a success `Alert` with role `status` says `Mật khẩu đã được đổi, hãy đăng nhập lại` / `Password changed, please log in` (auth:login.passwordChanged). It is read once and the history entry is cleared, so a reload does not show it again. A successful login also clears a half-finished reset kept for the tab.
-  - `Language and theme switches` in the page header (the same `LanguageSwitch` and `ThemeToggle`).
-  - `Showcase`: a decorative `aside` (hidden below `md`, `aria-hidden` mockup). Its text is auth:showcase.* (title, body and three bullet points).
+  - `Language and theme` (shared `AuthLayout`): the header holds the brand and a toggle group `Ngôn ngữ` / `Language` (auth:layout.language) with `Tiếng Việt` and `English` (`VI` and `EN` on a phone); the footer holds `Finance Copilot · dữ liệu của bạn chỉ bạn xem được` and the theme button.
+  - `Showcase`: from `md` up, an ink panel on the right with a Copilot chat on Telegram (`aria-hidden`, decorative; text auth:showcase.*).
   - `Link to register`.
 - **User Navigation Path:**
   1. Open `/login` → wait for heading level 1 `Đăng nhập` / `Log in`.
@@ -142,14 +175,14 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
 - **Shortcuts:** none (the form submits on Enter; the email field is autofocused). **Bot commands:** none.
 - **Programmatic Selectors:**
   - Route: `/login`
-  - Container: `main#main`; heading level 1 `Đăng nhập` / `Log in` (auth:login.title); document title `Đăng nhập · Sổ chi tiêu`.
+  - Container: `main#main`; heading level 1 `Đăng nhập` / `Log in` (auth:login.title); document title `Đăng nhập · Finance Copilot`.
   - Primary action: role `button`, name `Đăng nhập` / `Log in` (auth:login.submit), `type=submit`.
   - Inputs: role `textbox`, name `Email *` (auth:fields.email, `[name="email"]`, `type=email`, autofocus). Password: `[name="password"]`, label `Mật khẩu` / `Password` (auth:fields.password), exposed as `getByLabel`. A password input has no `textbox` role. MUI adds ` *` to the name of required fields and generates the input `id`, so prefer `[name=…]`.
   - Show/hide password: role `button`, name `Hiện mật khẩu` / `Show password` (auth:password.show), then `Ẩn mật khẩu` / `Hide password` (auth:password.hide).
   - Link to register: role `link`, name `Đăng ký` / `Register` (auth:login.toRegister), `href="/register"`. Preceding text `Chưa có tài khoản?` / `No account yet?`.
   - Forgot-password link: role `link`, name `Quên mật khẩu?` / `Forgot password?` (auth:login.forgot), `href="/forgot-password"`.
   - Password-changed notice: role `status`, text `Mật khẩu đã được đổi, hãy đăng nhập lại` / `Password changed, please log in`.
-  - Header switches: button `EN – Đổi ngôn ngữ sang English`, button `Chuyển sang giao diện tối` (same as the shell).
+  - Header and footer switches: role `group` `Ngôn ngữ` / `Language` with toggle buttons `Tiếng Việt`, `English` (`aria-pressed`); role `button` `Chuyển sang giao diện tối` / `Switch to dark theme` (or `…sáng` / `…light`).
   - State indicators: role `alert` for a server error (text from `errors:*`). Field errors are in `helperText` (`validation.required` "Vui lòng nhập thông tin này" / "Please fill in this field"; `validation.email` "Email không hợp lệ" / "Enter a valid email address"). The submit button shows MUI `loading` while busy.
 - **Verification / Triage Notes:** the form uses `noValidate`, so every error comes from `validateLogin`, not the browser. The server rate-limits login (`RATE_LIMITED`). A locked user (`ACCOUNT_LOCKED`) cannot get a session, and the alert can come from a failed refresh, not only from submit. The refresh cookie `rt` is httpOnly, path `/api/auth`. The tests are in `client/src/features/auth/AuthPages.test.tsx`. Nothing was run (unverified).
 
@@ -165,7 +198,7 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - `Server errors`: shown in an alert (for example `EMAIL_TAKEN`) and `fieldErrorsFromApi` marks the field named in the API `details`.
   - `Redirect`: an already logged-in user goes to `/`.
   - `Link to login`.
-  - `Language and theme switches`, and the same showcase panel as the login page.
+  - The same language group, theme button and showcase panel as the login page (`AuthLayout`).
 - **User Navigation Path:**
   1. Open `/register` (or click link `Đăng ký` on `/login`) → wait for heading level 1 `Tạo tài khoản` / `Create an account`.
   2. Fill `Họ tên` / `Full name`, `Email`, `Mật khẩu` / `Password`, `Nhập lại mật khẩu` / `Repeat password`.
@@ -241,6 +274,30 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - State indicators: role `alert` for an API error; role `status` line for the new-code and wait notices; the code box in error state with the wrong-code text.
 - **Verification / Triage Notes:** needs the server to be able to send codes (outside production always, in production only with the Gmail settings; otherwise step 1 ends in the `Not set up` alert). The end-to-end server's mail stub records the code: read it with `mailedCode(email, not)` in `client/e2e/helpers.ts`, passing the sign-up code as `not` to get the reset code (see `client/e2e/forgot-password.spec.ts`). The code lives 10 minutes and allows 5 tries. Tests: `client/src/features/auth/ForgotPassword.test.tsx`. Because the answer is 202 for any address, a test cannot tell a real account from an unknown one by the screen. The reset signs out all sessions and the linked chats, so a test that logs in again afterwards needs the new password. Nothing was run (unverified).
 
+## Logged-out page
+- **ID:** `logged-out-page`
+- **Source Entry Points:**
+  - UI: `client/src/features/auth/LoggedOutPage.tsx`, `client/src/features/auth/AuthLayout.tsx`, route in `client/src/features/auth/routes.tsx` (public)
+  - API / state: none of its own; it reads `location.state.email`, set by the log out of `account-menu`, the Settings sub-nav and `Đăng xuất thiết bị này` (`client/src/features/settings/useLogOut.ts`)
+  - Bot: none
+- **Sub-features:**
+  - `What was cleared`: `Máy này không còn lưu gì của tài khoản <b>{email}</b>.` / `This device keeps nothing from the account {email}.` (auth:loggedOut.cleared). Without an e-mail in the navigation state (a reload, a shared link): `Máy này không còn lưu gì của tài khoản của bạn.` / `This device keeps nothing from your account.` (auth:loggedOut.clearedNoEmail).
+  - `The bots keep recording`: `Copilot trên Telegram và Zalo vẫn ghi khoản bạn nhắn; chúng chờ bạn xác nhận ở lần đăng nhập sau.` (auth:loggedOut.bots).
+  - `Log in again`: link to `/login` with `state.email`, so the e-mail is filled in and the password field has focus.
+  - `Use another account`: link to an empty `/login`.
+  - A visitor who is still logged in is sent to `/`.
+- **User Navigation Path:**
+  1. Signed in, open the account menu and click `Đăng xuất` / `Log out` → `/logged-out`.
+  2. Wait for heading level 1 `Bạn đã đăng xuất.` / `You are logged out.`
+  3. Click `Đăng nhập lại` / `Log in again` or `Dùng tài khoản khác` / `Use another account`.
+- **Shortcuts:** none. **Bot commands:** none.
+- **Programmatic Selectors:**
+  - Route: `/logged-out`
+  - Container: the sign-in frame (`main#main`); heading level 1 `Bạn đã đăng xuất.` / `You are logged out.` (auth:loggedOut.title); document title `Bạn đã đăng xuất. · Finance Copilot`.
+  - Primary action: role `link` `Đăng nhập lại` / `Log in again` (auth:loggedOut.again); secondary role `link` `Dùng tài khoản khác` / `Use another account` (auth:loggedOut.other).
+  - State indicators: the e-mail is a `<b>` element inside the first sentence.
+- **Verification / Triage Notes:** TC-F1-67 (`client/src/features/auth/AuthPages.test.tsx`) and TC-NAV-04. The e-mail lives only in the navigation state, never in the URL. Unverified in a running app.
+
 ## Link chat page
 - **ID:** `link-page`
 - **Source Entry Points:**
@@ -251,29 +308,29 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - `Token intake`: `takeClaimTokenFromAddressBar()` runs when `routes.tsx` is imported. It moves `?t=…` into sessionStorage and rewrites the URL to `/link`. `LinkPage` does the same if `?t=` is reached by in-app navigation.
   - `Logged-out visitor`: redirected to `/login` with `state.from = '/link'`, and after login returns to `/link`. This page is outside `ProtectedRoute` on purpose.
   - `Preview and confirm`: shows which chat is linked to which account (`name (email)`), a warning, and the buttons Confirm and Cancel. The claim token is sent in the POST body.
-  - `Confirm`: calls `POST /chat-links/claim`, shows a success snackbar `Đã liên kết ✓ {{name}}` / `Linked ✓ {{name}}` (bot:link.linked), then goes to `/bot` with replace.
-  - `Cancel`: forgets the token and goes to `/bot`. It is disabled while the claim is in flight.
-  - `Dead ends`: `LINK_TOKEN_INVALID` or a missing token shows the `expired` screen. `CHAT_ALREADY_LINKED` shows the `alreadyLinked` screen. Both have a link to the inbox.
+  - `Confirm`: calls `POST /chat-links/claim`, shows a success snackbar `Đã liên kết ✓ {{name}}` / `Linked ✓ {{name}}` (bot:link.linked), then goes to `/settings#chats` with replace.
+  - `Cancel`: forgets the token and goes to `/settings#chats`. It is disabled while the claim is in flight.
+  - `Dead ends`: `LINK_TOKEN_INVALID` or a missing token shows the `expired` screen. `CHAT_ALREADY_LINKED` shows the `alreadyLinked` screen. Both have a link to the linked chats in Settings.
   - `Failed preview`: shows the API error message and a Retry button (`refetch()`).
   - `Frame`: its own page without the app navigation, with `Brand`, `LanguageSwitch`, `ThemeToggle` and `AppSnackbar`.
-  - `Claim notice dismiss`: `dismissClaimNotice` and the i18n keys `link:notice.*` are used by the bot inbox, not by this page.
+  - `Claim notice dismiss`: `dismissClaimNotice` and the i18n keys `link:notice.*` are used by the `settings-claim-notice` in Cài đặt › Kết nối chat, not by this page.
 - **User Navigation Path:**
   1. Open `/link?t=<token>` (the address is rewritten to `/link`). If logged out, sign in on `/login` and you come back to `/link`.
   2. Wait for the heading level 1 (focused) `Liên kết <chat> với <name> (<email>)?` / `Link <chat> to <name> (<email>)?`.
-  3. Click button `Xác nhận` / `Confirm` → snackbar `Đã liên kết ✓ …` and redirect to `/bot`.
-  4. Or click button `Huỷ` / `Cancel` → `/bot`.
+  3. Click button `Xác nhận` / `Confirm` → snackbar `Đã liên kết ✓ …` and redirect to `/settings#chats`.
+  4. Or click button `Huỷ` / `Cancel` → `/settings#chats`.
 - **Shortcuts:** none (the heading takes focus on each state). **Bot commands:** none on this page. The link comes from the chat's "tap to link" message.
 - **Programmatic Selectors:**
   - Route: `/link` (entered as `/link?t=<token>`)
-  - Container: `main#main`; state heading is level 1 and focusable (`tabIndex=-1`); document title `Liên kết chat · Sổ chi tiêu` / `Link a chat · Sổ chi tiêu` (link:title).
+  - Container: `main#main`; state heading is level 1 and focusable (`tabIndex=-1`); document title `Liên kết chat · Finance Copilot` / `Link a chat · Finance Copilot` (link:title).
   - Primary action: role `button`, name `Xác nhận` / `Confirm` (link:confirm), `aria-describedby` the warning. Secondary: role `button`, name `Huỷ` / `Cancel` (common:cancel).
   - Question heading text: `Liên kết <chat/> với <account/>?` / `Link <chat/> to <account/>?` (link:question). The chat and account names are `<strong>` elements.
   - Warning: MUI Alert with `role="none"` (not an alert). Text link:warning: `Chỉ bấm Xác nhận nếu chính bạn vừa nhắn tin cho bot. …` / `Only confirm if you just messaged the bot yourself. …`.
   - Loading: role `progressbar`, name `Đang kiểm tra đường link…` / `Checking the link…` (link:loading).
   - Failed preview: heading is the API error text, button `Thử lại` / `Retry` (link:retry).
-  - Dead ends: heading `Đường link đã hết hạn hoặc đã được dùng. Gửi một tin nhắn bất kỳ cho bot để nhận link mới.` / `This link has expired or was already used. Send any message to the bot to get a new one.` (link:expired), or `Cuộc chat này đã được liên kết với một tài khoản.` / `This chat is already linked to an account.` (link:alreadyLinked). Both with role `link`, name `Đến Hộp thư bot` / `Go to Bot inbox` (link:toInbox), `href="/bot"`.
+  - Dead ends: heading `Đường link đã hết hạn hoặc đã được dùng. Gửi một tin nhắn bất kỳ cho bot để nhận link mới.` / `This link has expired or was already used. Send any message to the bot to get a new one.` (link:expired), or `Cuộc chat này đã được liên kết với một tài khoản.` / `This chat is already linked to an account.` (link:alreadyLinked). Both with role `link`, name `Xem các chat đã liên kết` / `See your linked chats` (link:toChats), `href="/settings#chats"`.
   - Claim error: role `alert` (text from `apiErrorMessage`).
-  - Header switches: same as the shell (`LanguageSwitch`, `ThemeToggle`).
+  - Header switches: `LanguageSwitch` and `ThemeToggle` (this page has its own frame, outside the app shell).
 - **Verification / Triage Notes:** needs a valid live claim token from the bot (a real chat message, or a token seeded in the server), otherwise the page shows the `expired` screen. Opening `/link` with no token also shows `expired` (the token is read from sessionStorage). The token must never appear in the URL after load, which is a check worth asserting. The preview is not cached (`keepUnusedDataFor: 0`). Tests exist in `client/src/features/link/LinkPage.test.tsx`. Nothing was run (unverified).
 
 ## Not-found page
@@ -283,7 +340,7 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - API / state: none
   - Bot: none
 - **Sub-features:**
-  - `Catch-all route` (`*`): any unmatched path renders an `EmptyState` with a heading, a description and a link home. It sits outside `AppLayout`, so there is no navigation or app bar.
+  - `Catch-all route` (`*`): any unmatched path renders an `EmptyState` with a heading, a description and a link home. It sits outside `AppLayout`, so there is no rail, tab bar or Copilot.
   - `Back link`: a button-styled link to `/`.
 - **User Navigation Path:**
   1. Open any unknown path, for example `/does-not-exist` → wait for heading level 1 `Không tìm thấy trang` / `Page not found`.
@@ -291,801 +348,612 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
 - **Shortcuts:** none. **Bot commands:** none.
 - **Programmatic Selectors:**
   - Route: `*` (for example `/does-not-exist`)
-  - Container: `main#main`; heading level 1 `Không tìm thấy trang` / `Page not found` (notFound:title); document title `Không tìm thấy trang · Sổ chi tiêu`.
+  - Container: `main#main`; heading level 1 `Không tìm thấy trang` / `Page not found` (notFound:title); document title `Không tìm thấy trang · Finance Copilot`.
   - Primary action: role `link`, name `Về trang chủ` / `Go to the home page` (notFound:home), `href="/"` (rendered with `Button component={Link}`, so it is a link, not a button).
   - Description text: `Đường dẫn này không tồn tại hoặc đã bị đổi.` / `This link does not exist or has moved.` (notFound:body).
   - State indicators: none.
 - **Verification / Triage Notes:** works logged in or logged out (it is a public route). Unknown paths under `/admin/` for a non-admin hit the 403 screen of `AdminRoute` rather than this page. Unverified (not run).
 
-## Dashboard page
-- **ID:** `dashboard-page`
+## Hôm nay page (Today, `/`)
+- **ID:** `today-page` (was `dashboard-page`)
 - **Source Entry Points:**
-  - UI: `client/src/features/dashboard/DashboardPage.tsx` (the route is in `client/src/features/dashboard/routes.tsx`, an index route, lazy-loaded). Also `client/src/features/dashboard/Charts.tsx`, `client/src/features/dashboard/weekly.ts`, `client/src/features/dashboard/sameDays.ts`, `client/src/features/dashboard/sliceColors.ts`, `client/src/components/MoneyText.tsx`, `client/src/components/MonthPicker.tsx`, `client/src/components/QuickAdd.tsx`, `client/src/features/dashboard/NoticeBanner.tsx`, `client/src/features/assistant/AssistantButton.tsx`.
-  - API / state: `client/src/features/dashboard/statsApi.ts` calls `GET /api/stats/summary?month=YYYY-MM`, `GET /api/stats/by-category?month=&type=expense` and `GET /api/stats/daily?month=`. Server: `server/src/routes/stats.js`, `server/src/services/stats.js` (`monthSummary`, `byCategory`, `daily`).
-  - The page also reads `useGetBudgetsQuery(month)`, `useGetWalletsQuery({includeArchived:true})`, `useGetCategoriesQuery()` and `useGetTransactionsQuery({status:'confirmed'})` and `({status:'draft'})`.
-  - Bot: none.
+  - UI: `client/src/features/dashboard/DashboardPage.tsx` (index route in `client/src/features/dashboard/routes.tsx`, lazy), `client/src/features/dashboard/DayStrip.tsx`, `client/src/features/dashboard/today.ts` (`plan`, `clock`, `dayMonth`), `client/src/features/dashboard/bits.tsx` (`SignedMoney`, `SourceMark`, `Dot`), `client/src/features/dashboard/NoticeBanner.tsx`, `client/src/components/QuickAdd.tsx` (see `composer`), `client/src/features/bot/DraftList.tsx` (see `today-drafts`), `client/src/components/MoneyText.tsx`
+  - API / state: `client/src/features/dashboard/statsApi.ts` (`GET /api/stats/summary?month=`, `GET /api/stats/daily?month=`), `useGetBudgetsQuery(month)`, `useGetWalletsQuery({includeArchived:true})`, `useGetTransactionsQuery({status:'confirmed', from: today, to: today, limit: 100})`, `useGetDraftsQuery()`, `client/src/features/dashboard/noticesApi.ts` (`GET /api/notices/latest`, `POST /api/notices/:id/seen`). Every query refetches when the page opens and on window focus (BUG-046). Server: `server/src/routes/stats.js`, `server/src/services/stats.js`, `server/src/routes/notices.js`.
+  - Bot: none (drafts and notices come from the bots).
 - **Sub-features:**
-  - `Greeting + month picker`: h1 `Xin chào, {name}` / `Hello, {name}` (common:home.title) and the shared `MonthPicker`. The month lives in the redux `ui.month`, so it is shared with Budgets.
-  - `Assistant button`: `AssistantButton` beside the month picker, button `Hỏi Sổ chi tiêu` / `Ask Sổ chi tiêu` (assistant:open; icon only below `sm`, the name stays) opens the drawer (see `assistant-drawer`).
-  - `Quick add`: the `QuickAdd` box is mounted here (see the `quick-add` section).
-  - `Message from the bot banner` (T55): `NoticeBanner`, `Alert` with role `status` named `Tin nhắn từ bot` / `Message from the bot` (dashboard:notice.title), shown only when `GET /api/notices/latest` (`client/src/features/dashboard/noticesApi.ts`) answers a notice; it holds the server-written text (line breaks kept), a link `Mở hộp thư Bot` / `Open Bot inbox` (dashboard:notice.openInbox) to `/bot` and a button `Đã xem, ẩn tin nhắn` / `Seen, dismiss the message` (dashboard:notice.dismiss) that sends `POST /api/notices/:id/seen`. Server: `server/src/routes/notices.js`, `server/src/services/notices.js`.
-  - `Drafts banner`: `Alert` with role `status`, shown only when there are draft transactions (dashboard:drafts, `Có {n} giao dịch nháp đang chờ xác nhận.` / `{n} draft transaction(s) are waiting for confirmation.`). It holds a link-styled button `Xem các bản nháp` / `Review drafts` (dashboard:openInbox) that goes to `/bot`.
-  - `Load-error alert`: if any dashboard query fails, `Alert` (error) `Không tải được số liệu của tháng.` / `Could not load this month's numbers.` (dashboard:loadError). Its button `Thử lại` / `Retry` (dashboard:retry) refetches every query.
-  - `Budget warnings`: `Alert` with role `status`, titled `Ngân sách cần chú ý` / `Budgets to watch` (dashboard:budgetAlert.title). It lists category budgets past 80 % or 100 %. The button `Xem ngân sách` / `See budgets` (dashboard:budgetAlert.open) goes to `/budgets`. Rows read `{category}: {level} · {detail}` using the budgets namespace. It renders nothing when no category budget is flagged.
-  - `Loading spinner`: role `progressbar` named `Đang tải…` / `Loading…` (common:loading). It shows while the summary is first loading.
-  - `Balance card`: `<section>` labelled by `Tổng số dư` / `Total balance` (dashboard:wallet.title). It shows `{n} ví` / `Wallets: {n}` (dashboard:wallet.count), the sum of the non-archived wallets, the wallet names joined by ` · `, and `Tháng này +{income} thu` / `This month +{income} in` and `−{expense} chi` / `{expense} out`. It renders only when the summary and the wallets have both loaded.
-  - `Summary cards`: four `<article>`s (role `article`), each named by its label. They are `Thu nhập` / `Income` (cards.income), `Chi tiêu` / `Expenses` (cards.expense), `Chênh lệch (thu − chi)` / `Net (income − expenses)` (cards.net) and `Ngân sách còn lại` / `Budget left` (cards.budgetLeft). The money is shown through `MoneyText`.
-  - `Budget-left card`: with an overall budget it shows a determinate progress bar that is `aria-hidden` and the text `Hạn mức {limit}` / `Limit {limit}` (cards.budgetOf), plus `Đã vượt ngân sách · ` / `Over budget · ` (cards.budgetOver) when over. Without one it shows `Chưa đặt ngân sách tổng` / `No overall budget set` (cards.noBudget) and the link `Đặt hạn mức` / `Set a limit` (cards.setBudget) to `/budgets`.
-  - `Month compare (weekly columns)`: see the `dashboard-month-compare` section.
-  - `Category breakdown`: see the `dashboard-category-breakdown` section.
-  - `Latest transactions`: see the `dashboard-latest-transactions` section.
+  - `Hero`: a `section` named by its label: `Còn được tiêu` / `Left to spend` with an overall limit, `Đã vượt hạn mức` / `Over the limit by` when over (the figure in red, never a negative "còn"), or `Đã chi tháng này` / `Spent this month` without a limit (then a link `Đặt hạn mức tháng` / `Set a monthly limit` to `/month`). Above it the eyebrow `{date} · {month} còn {n} ngày` (dashboard:eyebrow). Beside the figure the per-day allowance `mỗi ngày, đến hết {end}` / `a day, until {end}` (or `cho hôm nay, ngày cuối tháng`). Under it the day strip (an `aria-hidden` picture with a sentence `Chi tiêu từng ngày: …` for screen readers, and a legend) and, with a limit, the status line `Đã chi {spent} / {limit}` and `Quá kế hoạch` / `Dưới kế hoạch` `{amount}`.
+  - `Composer`: see `composer`.
+  - `Drafts waiting`: see `today-drafts`.
+  - `Today's list`: a `section` labelled by the h2 `Hôm nay` / `Today` (dashboard:today.title) with the day's spending in the heading (`Đã chi hôm nay` visually hidden, then the amount). One `li` per confirmed entry of today: on a desktop `time · note · category · wallet · source · amount`, on a phone two lines. Empty: `Hôm nay chưa có khoản nào.` / `Nothing recorded today yet.` More than 100: a link `Xem cả {n} khoản hôm nay` / `See all {n} entries today` to `/transactions`.
+  - `Copilot note`: `NoticeBanner`, role `status` labelled by an h3 `Copilot nhắn lúc {time} {day}` / `Copilot wrote at {time} {day}`, with the server-written text and a button `Đã xem` / `Seen` (name `Đã xem tin nhắn` / `Seen, dismiss the message`) that sends `POST /api/notices/:id/seen`. Shown only when `GET /api/notices/latest` has a notice.
+  - `Side column (≥ md)`: an `aside` with two sections: the month's category limits (h3 = the month's name, e.g. `Tháng 11`; link `Xem cả tháng` / `See the month` to `/month`; up to four rows, the fullest first, `Vượt` / `Over by` in red or `còn` / `left:` and a 5 px bar), or `Chưa đặt hạn mức cho danh mục nào.`; and `Trong ví` / `In your wallets` (link `Ví` / `Wallets` to `/wallets`; the total, then one row per wallet, a credit card in debt marked `dư nợ` / `balance owed`).
+  - `Load error`: one `Alert` `Không tải được số liệu. Các con số chưa đúng cho đến khi tải lại được.` with `Thử lại` / `Retry` (dashboard:retry), which refetches every query; never a made-up 0 ₫ (BUG-022).
+  - The old dashboard's month picker, balance and figure cards, weekly columns, category breakdown and latest transactions are gone: the month's chart and limits are on `month-page`.
 - **User Navigation Path:**
-  1. Open `/login`, sign in as userA → the app lands on `/` (the route is `index`). Wait for the page heading `Xin chào, {name}` / `Hello, {name}` (role `heading` level 1).
-  2. From elsewhere, click link `Tổng quan` / `Dashboard` (common:nav.dashboard, role `link`, href `/`) in the main navigation (`Điều hướng chính` / `Main navigation`).
-- **Shortcuts:** none (no key handler in this feature). **Bot commands:** none.
+  1. Open `/login`, sign in as userA → the app lands on `/`. Wait for the region `Còn được tiêu` / `Left to spend` (the h1 `Hôm nay` / `Today` is visually hidden).
+  2. From elsewhere, click link `Hôm nay` / `Today` (or `Hôm nay, {n} bản nháp chờ`) in the main navigation.
+- **Shortcuts:** the composer's Enter and Shift+Enter (see `composer`). **Bot commands:** none.
 - **Programmatic Selectors:**
   - Route: `/`
-  - Container: role `main` (`#main`), heading level 1 `Xin chào, {name}` / `Hello, {name}`. The document title is `Tổng quan · Sổ chi tiêu` / `Dashboard · {common:appName}`.
-  - Month picker: role `button` `Tháng trước` / `Previous month` (common:month.previous), role `button` `Tháng sau` / `Next month` (common:month.next), and the label is an `<output aria-live="polite">`, for example `tháng 11 năm 2026`.
-  - Primary actions: the drafts banner button `Xem các bản nháp` / `Review drafts`; `Xem ngân sách` / `See budgets`; `Đặt hạn mức` / `Set a limit` (role `link`); `Thử lại` / `Retry` (role `button`).
-  - Cards: role `article` named `Thu nhập` / `Income`, `Chi tiêu` / `Expenses`, `Chênh lệch (thu − chi)` / `Net (income − expenses)`, `Ngân sách còn lại` / `Budget left`. Balance card: role `region` named `Tổng số dư` / `Total balance`.
-  - State indicators: role `progressbar` `Đang tải…` / `Loading…`, role `alert` (load error), role `status` (drafts banner, budget warnings).
-- **Verification / Triage Notes:** needs a seeded user with at least one wallet. Seed a draft transaction to see the banner, an overall budget for the budget-left card, and a category budget past 80 % for the warnings. The balance card and the summary cards only render after `summary` has loaded, and the compare chart only after both this month's and last month's daily data have loaded. The loading spinner appears only while the summary is first fetched. Tabs and tooltips inside the chart are not meaningful selectors. The `MoneyText` amounts use non-breaking spaces and the `₫` sign: `45.000 ₫` (vi), `₫45,000` (en). The budget-left card's progress bar is `aria-hidden`, so it is not reachable by role. The `Drafts` banner count uses `total` of `GET /transactions?status=draft`. Marked `(unverified)`: the app was not run, this map comes from code only.
+  - Container: role `main`; heading level 1 `Hôm nay` / `Today` (dashboard:title, visually hidden); document title `Hôm nay · Finance Copilot`.
+  - Hero: role `region` named `Còn được tiêu` / `Left to spend`, `Đã vượt hạn mức` / `Over the limit by` or `Đã chi tháng này` / `Spent this month`; link `Đặt hạn mức tháng` / `Set a monthly limit` (no limit).
+  - Today's list: role `region` named `/^Hôm nay/` (its h2), role `list`; link `Xem cả {n} khoản hôm nay` / `See all {n} entries today`.
+  - Side column: role `region` named by the month name (`/^Tháng 11/`) with link `Xem cả tháng` / `See the month`; role `region` `/^Trong ví/` / `/^In your wallets/` with link `Ví` / `Wallets`.
+  - Copilot note: role `status` named `Copilot nhắn lúc …`; button `Đã xem tin nhắn` / `Seen, dismiss the message`.
+  - State indicators: a skeleton labelled `Đang tải…` / `Loading…` while the hero loads; role `alert` with button `Thử lại` / `Retry`.
+- **Verification / Triage Notes:** needs a seeded user with at least one wallet. An overall budget for the month gives the `Còn được tiêu` hero and the per-day figure; category budgets fill the side column (desktop only). Today is the Vietnamese calendar day (`vnToday()`). Tests: `client/src/features/dashboard/DashboardPage.test.tsx` (TC-F6-10, TC-F6-11, TC-F6-07, TC-F9-08, TC-F14-56). Unverified in a running app.
 
-## Dashboard month compare (weekly columns)
-- **ID:** `dashboard-month-compare`
+## Composer (QuickAdd) on Hôm nay
+- **ID:** `composer` (was `quick-add`)
 - **Source Entry Points:**
-  - UI: `client/src/features/dashboard/Charts.tsx` (`MonthCompare`, `ChartFigure`), `client/src/features/dashboard/weekly.ts` (`weekTotals`, `previousMonth`), `client/src/features/dashboard/sameDays.ts` (`sameDays`, `sumDays`).
-  - API / state: `GET /api/stats/daily?month=` for the shown month and for the previous month (`client/src/features/dashboard/statsApi.ts` `useGetDailyQuery`); `server/src/routes/stats.js`, `server/src/services/stats.js` `daily`.
-  - Bot: none.
+  - UI: `client/src/components/QuickAdd.tsx` (mounted by `client/src/features/dashboard/DashboardPage.tsx` only; `/transactions` no longer has it), `client/src/features/bot/ReceiptUpload.ts` (`useReceiptUpload`, see `receipt-photo`), `client/src/features/assistant/drafts.ts` (`isComplete`, `toInput`), `client/src/features/transactions/TransactionDialog.tsx`, `client/src/features/transactions/useDebounced.ts`
+  - API / state: `POST /api/transactions/parse` (RTK `query` `parseTransactions`, cached per text, saves nothing) and `POST /api/transactions` once per line; `client/src/features/transactions/transactionsApi.ts`; `server/src/routes/transactions.js` (`parseBody`: text 1 to 2000 characters; runs `classify` first and answers `{ question: true, drafts: [] }` for a question), `server/src/services/transactions.js` `parseTransactions`, `server/src/services/draftHints.js`
+  - Bot: the parser mirrors the bot's text syntax; the question rule is shared with the bots (`server/src/bot/ask.js`, `classify`). The question chip opens Copilot through `assistantAsked` in `client/src/app/uiSlice.ts`.
 - **Sub-features:**
-  - `Flow switch`: `ToggleButtonGroup` (aria-label `Xem` / `Show`, dashboard:compare.switch) with two toggle buttons, `Chi tiêu` / `Spending` (compare.toExpense, the default) and `Thu nhập` / `Income` (compare.toIncome). It changes the figure heading, the colour, the figure and the sentence.
-  - `Heading`: h2 `Chi tiêu tháng này` / `Spending this month` (compare.expense) or `Thu nhập tháng này` / `Income this month` (compare.income). The figure is labelled by it (role `figure`).
-  - `Big figure`: the total for the same days (the current month up to today, otherwise whole against whole), and the sub-text `So với cùng kỳ tháng trước` / `Compared with the same days last month` (compare.versus).
-  - `Legend`: `Tháng trước` / `Last month` (compare.lastMonth) and `Tháng này` / `This month` (compare.thisMonth), shown as text with decorative dots.
-  - `Weekly columns`: Recharts `BarChart` (an svg, with `accessibilityLayer` off) with four weeks, x labels `Tuần 1`..`Tuần 4` / `Week 1`..`Week 4` (compare.week), two bars per week (last month, this month). Days 1–7, 8–14, 15–21 and 22 to the end of the month. Hover shows a tooltip. The chart is not keyboard-reachable on purpose.
-  - `Text summary`: `<figcaption>` with the sentence for screen readers (compare.more / less / same, plus compare.peak `Tuần cao nhất: tuần {n}, {amount}.` / `Highest week: week {n}, {amount}.`; compare.empty `Hai tháng này chưa có giao dịch nào.` / `No transactions in these two months yet.`).
+  - `Text box`: label `Ghi một khoản` / `Record an entry` (dashboard:composer.label; visually hidden below `sm`), placeholder `Ghi một khoản… phở 45k`, a `+` icon before it and the camera button `Ảnh hoá đơn` / `Receipt photo` after it (see `receipt-photo`). Beside the label: `gõ như nhắn cho Copilot trên Zalo` / `type it like a message to Copilot on Zalo`. One transaction per line, up to 10 lines.
+  - `Preview`: 300 ms after typing stops the server parser runs; `Sẽ lưu:` / `Will save:` then a list named `Xem trước` / `Preview` (quickAdd.preview), one item per line: `Chi` / `Spend` or `Thu` / `Income` + amount (red or green), category (with its colour dot, or `Chưa có danh mục` / `No category`), wallet (or `Chưa có ví` / `No wallet`) and the day (`hôm nay`, `hôm qua` or a date). Each part is a text button whose name is its visible text and whose `title` is `Đổi {value}` / `Change {value}`; a click opens the line in the dialog `Sửa dòng thêm nhanh` / `Edit quick-add line` (submit `Áp dụng` / `Apply`). Under a line the server's double-check: `Lớn gấp {times} lần khoản {category} thường ngày ({median}). Gõ nhầm?` (quickAdd.hintBig) or `Giống một khoản {category} vừa nhập trong 10 phút qua. Nhập trùng?` (quickAdd.hintDuplicate); advice only.
+  - `Save`: Enter (desktop shows `Enter để lưu` / `Enter to save` as a `kbd` hint) or, on a phone, the button `Lưu` / `Save` (quickAdd.save). It creates every line in order, clears the box and shows `Đã lưu giao dịch: {n}` / `Transactions saved: {n}`.
+  - `Full form`: Shift+Enter or the button `Mở form đầy đủ` / `Open full form` opens `Thêm giao dịch` / `Add transaction` pre-filled with the first line (or the text as a note).
+  - `Question mode`: a text the server reads as a question shows no preview; the helper text says `Câu hỏi không được lưu thành giao dịch: Enter và Lưu không lưu gì.`, and a chip `Đây là câu hỏi · Hỏi Copilot ›` / `This is a question · Ask Copilot ›` (quickAdd.question) in a `status` region named `Câu hỏi cho Copilot` / `Question for Copilot` opens Copilot and sends the text. Enter, Save, Shift+Enter and Open full form do nothing for a question.
+  - `Messages` (helper text, shown only for an error or a notice; the usual hint `Enter để lưu, Shift+Enter mở form đầy đủ. …` stays for screen readers): quickAdd.incomplete, quickAdd.noAmountLines, quickAdd.tooManyLines, or the API error.
 - **User Navigation Path:**
-  1. Open `/`, sign in as userA → wait for the heading `Xin chào, {name}` / `Hello, {name}`.
-  2. Wait for the figure titled `Chi tiêu tháng này` / `Spending this month` (role `figure`, h2). It appears only after both months' daily data have loaded.
-  3. Click the toggle button `Thu nhập` / `Income` in the group `Xem` / `Show` to switch the flow.
-  4. Use the month picker (`Tháng trước` / `Previous month`) to compare other months.
+  1. Sign in as userA → `/`.
+  2. Click textbox `Ghi một khoản` / `Record an entry`, type `phở 45k`.
+  3. Wait for the list `Xem trước` / `Preview`.
+  4. Press Enter (or click `Lưu` / `Save` on a phone). Wait for the snackbar `Đã lưu giao dịch: 1`.
+- **Shortcuts:** `onKeyDown` in `QuickAdd.tsx`: Enter saves every line (no newline; a second press while one runs is ignored; ignored while an IME composes); Shift+Enter opens the full form. **Bot commands:** none (a typed `/hoi …` counts as a question).
+- **Programmatic Selectors:**
+  - Route: `/`
+  - Inputs: role `textbox` `Ghi một khoản` / `Record an entry` (a multiline `<textarea>`; MUI generates its id).
+  - Preview: role `list` `Xem trước` / `Preview`; its parts are role `button` named by their text (for example `Chi 45.000 ₫`, `Ăn uống`, `Tiền mặt`, `hôm nay`).
+  - Question chip: role `button` `Đây là câu hỏi · Hỏi Copilot ›` / `This is a question · Ask Copilot ›`, inside role `status` `Câu hỏi cho Copilot`.
+  - Primary action: Enter; role `button` `Lưu` / `Save` (phone only, while there is text); role `button` `Mở form đầy đủ` / `Open full form`.
+  - State indicators: the helper text; the snackbar `Đã lưu giao dịch: {n}` / `Transactions saved: {n}`.
+- **Verification / Triage Notes:** needs a seeded user with a wallet and a fallback category per type. Wait for the `Xem trước` list (or the question chip) before pressing Enter. Shift+Enter is not a newline here; paste multi-line text. The `Lưu` button is hidden from `sm` up. Tests: `DashboardPage.test.tsx` (TC-F13-04, TC-F14-56) and `client/src/features/transactions/TransactionsPage.test.tsx` (the quick-add cases, which mount the component on its own route). Unverified in a running app.
+
+## Receipt photo (the composer's camera)
+- **ID:** `receipt-photo` (was `bot-receipt-upload`)
+- **Source Entry Points:**
+  - UI: `client/src/components/QuickAdd.tsx` (the camera button and the hidden file input), `client/src/features/bot/ReceiptUpload.ts` (`useReceiptUpload`), `client/src/features/bot/resizeImage.ts`
+  - API / state: `client/src/features/bot/botApi.ts` (`uploadReceipt`), `server/src/routes/receipts.js` (`POST /api/receipts`, multipart field `image`, 4.5 MB limit), `server/src/services/receipts.js`, `server/src/services/agent.js` (`readReceipt`)
+  - Bot: the same reading for a photo sent in chat (see `bot-receipt-photos`)
+- **Sub-features:**
+  - `Camera button`: icon button `Ảnh hoá đơn` / `Receipt photo` (dashboard:composer.photo) at the end of the composer; it opens a hidden `input[type=file][accept="image/*"]` (a phone offers its camera). The browser shrinks the photo to 1600 px or less as JPEG, then uploads it. The button shows a spinner and is disabled while busy.
+  - `Status`: a `status` line named `Đọc ảnh hoá đơn` / `Receipt photo reading` says `Đang đọc hoá đơn… (khoảng 20–40 giây)` and then `Đã tạo bản nháp từ hoá đơn. Kiểm tra rồi bấm OK ở mục Chờ bạn xác nhận.` (bot:upload.reading, bot:upload.done). The draft appears in `today-drafts`.
+  - `Error`: an `Alert` under the composer with the translated code (`UNSUPPORTED_MEDIA_TYPE`, `RECEIPT_UNREADABLE`, `AGENT_UNAVAILABLE`, `AGENT_BUSY`, `RATE_LIMITED`, `PAYLOAD_TOO_LARGE`, `FEATURE_NOT_CONFIGURED`, …).
+- **User Navigation Path:**
+  1. Open `/`.
+  2. Click button `Ảnh hoá đơn` / `Receipt photo`, or set files on the hidden input.
+  3. Wait for the status text `Đã tạo bản nháp từ hoá đơn…` and the draft under `Chờ bạn xác nhận`.
 - **Shortcuts:** none. **Bot commands:** none.
 - **Programmatic Selectors:**
   - Route: `/`
-  - Container: role `figure` named `Chi tiêu tháng này` / `Spending this month` (changes to `Thu nhập tháng này` / `Income this month` when the flow is income).
-  - Primary action: role `group` named `Xem` / `Show`, with role `button` `Chi tiêu` / `Spending` and `Thu nhập` / `Income` (these are toggle buttons with `aria-pressed`).
-  - Inputs: none.
-  - State indicators: the figcaption text (compare.empty when both months have no data); the `figure` is absent while either month's daily request is pending.
-- **Verification / Triage Notes:** the seed needs confirmed transactions in both the shown month and the month before (any flow) to see non-empty columns. Assert on the figcaption sentence and the big figure, not on the svg bars: the bars have no accessible names and the chart layers are tabindex -1 (BUG-023 workaround via MutationObserver). Comparison for the current month uses `vnToday()`, so the figure depends on the date the test runs. `(unverified)`.
+  - Primary action: role `button` `Ảnh hoá đơn` / `Receipt photo`.
+  - Inputs: `input[type="file"][accept="image/*"]`, `aria-label` `Chọn ảnh hoá đơn` / `Choose receipt photo` (bot:upload.button). It is `hidden`, so use `setInputFiles` on the locator.
+  - State indicators: role `status` named `Đọc ảnh hoá đơn` / `Receipt photo reading`; role `alert` on failure.
+- **Verification / Triage Notes:** the e2e server needs the agent service or a stub of `/v1/receipt`; otherwise the call returns `AGENT_UNAVAILABLE` or `FEATURE_NOT_CONFIGURED`. The server reads JPEG or PNG only (the client always re-encodes to JPEG). Unverified in a running app.
 
-## Dashboard category breakdown
-- **ID:** `dashboard-category-breakdown`
+## Drafts waiting (Hôm nay)
+- **ID:** `today-drafts` (was `bot-drafts`)
 - **Source Entry Points:**
-  - UI: `client/src/features/dashboard/Charts.tsx` (`CategoryBreakdown`, `ChartFigure`), `client/src/features/dashboard/sliceColors.ts`.
-  - API / state: `GET /api/stats/by-category?month=&type=expense` (`client/src/features/dashboard/statsApi.ts` `useGetByCategoryQuery`); `server/src/routes/stats.js`, `server/src/services/stats.js` `byCategory`. Colours come from `useGetCategoriesQuery`.
-  - Bot: none.
+  - UI: `client/src/features/bot/DraftList.tsx`, `client/src/features/bot/DraftCard.tsx`, `client/src/features/dashboard/bits.tsx` (`SourceMark`), `client/src/components/ConfirmDialog.tsx`; mounted by `client/src/features/dashboard/DashboardPage.tsx` under the composer
+  - API / state: `client/src/features/bot/botApi.ts` (`getDrafts`, `confirmDraft`), `client/src/features/transactions/transactionsApi.ts` (`deleteTransaction`), `server/src/routes/transactions.js` (`GET /` with `status=draft`, `POST /:id/confirm`, `DELETE /:id`), `server/src/services/transactions.js`. The list refetches when the page opens and on focus (BUG-004).
+  - Bot: drafts come from the chat bots and receipts and can be answered there by ✅ / `ok` / `huy`
 - **Sub-features:**
-  - `Ranked list`: `<ul role="list">` of the month's spending by category, biggest first. Each `<li>` reads as one sentence, `{name}: {amount} ({percent}%)`, built from visually hidden `: ` and ` (…)` text. The row has a colour dot (decorative) and a bar (`aria-hidden`).
-  - `Total`: the sum of the shown rows, in the heading area (hidden when there are no rows).
-  - `Empty state`: `Tháng này chưa có khoản chi nào.` / `No spending this month yet.` (byCategory.empty) in the figcaption.
+  - `List`: a `section` labelled by the h2 `Chờ bạn xác nhận {n}` / `Waiting for you {n}` (bot:drafts.title plus the total). Hidden when there are none.
+  - `Draft slip`: a `form` named by its title (the note, the receipt's shop, or `(không ghi chú)` / `(no note)`): where and when it came from (`SourceMark`: the chat app's mark, `Ảnh` for a receipt, `Web`), the note, `category · wallet · day`, the signed amount, and for a receipt `{n} món` / `{n} items` (a toggle button, `aria-expanded`) that shows the line items and whether they add up to the total.
+  - `OK`: `OK` (bot:drafts.confirm, submit) sends `POST /transactions/:id/confirm` with any edited fields; snackbar `Đã lưu giao dịch` / `Transaction saved`, or the budget warning `Đã lưu. Bạn đã dùng {percent}% ngân sách tháng này.`
+  - `Sửa`: `Sửa` / `Edit` (bot:drafts.edit, `aria-expanded`) opens the fields under the slip: `Loại` / `Type`, `Số tiền (₫)` / `Amount (₫)`, `Danh mục` / `Category`, `Ví` / `Wallet`, `Thời gian` / `Date and time`, `Ghi chú` / `Note`.
+  - `Bỏ`: `Bỏ` / `Discard` asks first (dialog `Bỏ bản nháp?` / `Discard the draft?`), then `DELETE /transactions/:id`; snackbar `Đã bỏ bản nháp` / `Draft discarded`.
+  - A slip that leaves takes focus to the list heading, or to the `Hôm nay` list heading when it was the last one. A 404 or 409 on OK (answered in the chat meanwhile) removes the slip.
 - **User Navigation Path:**
-  1. Open `/`, sign in as userA → wait for the heading `Xin chào, {name}` / `Hello, {name}`.
-  2. Find the figure `Chi tiêu theo danh mục` / `Spending by category` (role `figure`, h2).
-- **Shortcuts:** none. **Bot commands:** none.
+  1. Open `/` with at least one draft (a receipt or a bot message makes one). The `Hôm nay` link reads `Hôm nay, {n} bản nháp chờ`.
+  2. In the region `Chờ bạn xác nhận {n}`, find the form named by the draft title.
+  3. Click `OK`, or `Sửa` to change fields first, or `Bỏ` and confirm.
+- **Shortcuts:** none. **Bot commands:** none here (the bots use ✅ / `ok` / `huy`).
 - **Programmatic Selectors:**
   - Route: `/`
-  - Container: role `figure` named `Chi tiêu theo danh mục` / `Spending by category` (dashboard:byCategory.title); its list is role `list`.
-  - Primary action: none (display only).
-  - Inputs: none.
-  - State indicators: the empty text `Tháng này chưa có khoản chi nào.` / `No spending this month yet.`
-- **Verification / Triage Notes:** only confirmed expense transactions of the shown month count (server `confirmedInMonth`). The figure only renders after `by-category` has loaded. Rows are plain list items: match them by text (category name plus amount). The key `byCategory.item` exists in the JSON but the component builds the sentence from hidden spans instead. `(unverified)`.
-
-## Dashboard latest transactions
-- **ID:** `dashboard-latest-transactions`
-- **Source Entry Points:**
-  - UI: `client/src/features/dashboard/DashboardPage.tsx` (`LatestTransactions`), `client/src/features/transactions/helpers.ts` (`signedMoney`).
-  - API / state: `useGetTransactionsQuery({status:'confirmed'})` → `GET /api/transactions?status=confirmed` (first page, 5 shown); `server/src/routes/transactions.js`, `server/src/services/transactions.js` `listTransactions`.
-  - Bot: none.
-- **Sub-features:**
-  - `Latest five`: the 5 newest confirmed transactions of any month, each a list item with the category icon tile (decorative), the note (or the category name), `{category} · {wallet}`, the signed amount (`+` for income, `−` for expense) and the date `dd/mm`.
-  - `See all link`: link `Xem tất cả` / `See all` (dashboard:latest.all) goes to `/transactions`.
-  - `Empty state`: `Chưa có giao dịch nào.` / `No transactions yet.` (latest.empty).
-  - The rows have no buttons: no edit or delete here.
-- **User Navigation Path:**
-  1. Open `/`, sign in as userA → wait for the heading `Xin chào, {name}` / `Hello, {name}`.
-  2. Find the region `Giao dịch gần đây` / `Recent transactions` (h2, `<section>` named by it).
-  3. Click link `Xem tất cả` / `See all` to open `/transactions`.
-- **Shortcuts:** none. **Bot commands:** none.
-- **Programmatic Selectors:**
-  - Route: `/`
-  - Container: role `region` named `Giao dịch gần đây` / `Recent transactions` (dashboard:latest.title); its list is role `list` with the same name.
-  - Primary action: role `link` `Xem tất cả` / `See all`.
-  - Inputs: none.
-  - State indicators: the text `Chưa có giao dịch nào.` / `No transactions yet.`
-- **Verification / Triage Notes:** this list is not filtered by the selected month. Drafts are excluded. A newly saved QuickAdd line shows up here without a reload because the transaction mutations invalidate the `Transaction` tag. `(unverified)`.
+  - Container: role `region` named `/^Chờ bạn xác nhận/` / `/^Waiting for you/`; each slip role `form` named by its title.
+  - Primary action: role `button` `OK` (`type=submit`); secondary `Sửa` / `Edit`, `Bỏ` / `Discard`.
+  - Inputs (after `Sửa`): `[name="type"]` (native select), `[name="amount"]`, `[name="categoryId"]`, `[name="walletId"]`, `[name="occurredAt"]` (`datetime-local`), `[name="note"]`.
+  - Dialog: role `dialog` `Bỏ bản nháp?` / `Discard the draft?`, buttons `Huỷ` / `Cancel` (focused first) and `Bỏ` / `Discard`.
+- **Verification / Triage Notes:** needs a seeded draft (`status: draft`) and a wallet and category of the matching type. While the discard dialog is open, the slip's own `Bỏ` is behind the modal, so `getByRole('button', { name: 'Bỏ' })` finds the dialog's button. A failed draft load shows in the page's one error with Retry. Unverified in a running app.
 
 ## Transactions page
 - **ID:** `transactions-page`
 - **Source Entry Points:**
-  - UI: `client/src/features/transactions/TransactionsPage.tsx` (route in `client/src/features/transactions/routes.tsx`, path `/transactions`, lazy-loaded), `client/src/features/transactions/TransactionList.tsx`, `client/src/features/transactions/TransactionFilters.tsx`, `client/src/features/transactions/TransactionDialog.tsx`, `client/src/features/transactions/helpers.ts`, `client/src/features/transactions/useDebounced.ts`, `client/src/components/QuickAdd.tsx`, `client/src/components/EmptyState.tsx`.
-  - API / state: `client/src/features/transactions/transactionsApi.ts`; `server/src/routes/transactions.js`, `server/src/services/transactions.js`. Endpoints used: `GET /api/transactions` (`from,to,type,walletId,categoryId,status,q,page`, limit 20, sort `-occurredAt`), `POST /api/transactions/parse`, `POST /api/transactions`, `PATCH /api/transactions/:id`, `DELETE /api/transactions/:id` (soft delete), `POST /api/transactions/:id/restore`. `POST /api/transactions/:id/confirm` and `GET /api/transactions/:id` exist on the server but this page does not call them.
+  - UI: `client/src/features/transactions/TransactionsPage.tsx` (route `/transactions` in `client/src/features/transactions/routes.tsx`, lazy), `client/src/features/transactions/TransactionList.tsx`, `client/src/features/transactions/TransactionFilters.tsx`, `client/src/features/transactions/TransactionDialog.tsx`, `client/src/features/transactions/helpers.ts`, `client/src/features/transactions/useDebounced.ts`, `client/src/components/MonthPicker.tsx`
+  - API / state: `client/src/features/transactions/transactionsApi.ts`; `server/src/routes/transactions.js`, `server/src/services/transactions.js`. Endpoints: `GET /api/transactions` (`from,to,type,walletId,categoryId,status,source,q,page`, limit 20, sort `-occurredAt`; a second call with `status=draft&limit=1` counts the drafts for the chip), `POST /api/transactions`, `PATCH /api/transactions/:id`, `DELETE /api/transactions/:id` (soft delete), `POST /api/transactions/:id/restore`; `GET /api/stats/summary` and `GET /api/stats/daily` for the month's figures and the day nets (only without filters). Every query refetches when the page opens (BUG-004).
   - Bot: none.
 - **Sub-features:**
-  - `Add button`: opens the add dialog (see `transaction-dialog`).
-  - `Quick add`: the `QuickAdd` box is mounted above the filters (see `quick-add`).
-  - `Filter bar`: see `transactions-filters`.
+  - `Header`: h1 `Giao dịch` / `Transactions`, the month picker (it sets the list's date range; the month is `ui.month`, shared with `/month`) and the button `Thêm` (name `Thêm giao dịch` / `Add transaction`).
+  - `Figures`: a `dl` named `Tổng của danh sách` / `Totals of the list` (transactions:figures.label): `Chi` / `Spent` (red), `Thu` / `Received` (green) and `Khoản` / `Entries`. With a filter only `Khoản` shows (the month's totals are not the list's). A failed totals request shows `Không tải được tổng chi và thu của tháng này.` with Retry.
+  - `Filters`: see `transactions-filters`.
   - `List`: see `transactions-list`.
-  - `Total line`: `Tổng: {n} giao dịch` / `Total: {n} transaction(s)` (transactions:total).
-  - `Pagination`: shown when there is more than one page of 20; see Programmatic Selectors.
-  - `Empty states`: `Chưa có giao dịch nào` / `No transactions yet` (transactions:empty, h2) with the hint `Gõ vào ô Thêm nhanh, ví dụ "phở 45k", rồi nhấn Enter.` / `Type in the Quick add box, e.g. "pho 45k", and press Enter.`; with filters active `Không có giao dịch nào khớp bộ lọc` / `No transactions match these filters` (transactions:noMatch).
-  - `Delete + Undo`: see `transaction-delete-undo`.
-  - `Load error`: `Alert` (error) `Không tải được danh sách giao dịch.` / `Could not load your transactions.` with the button `Thử lại` / `Retry`.
-  - `Loading`: role `progressbar` named `Đang tải…` / `Loading…`.
+  - `Dialog and delete`: see `transaction-dialog` and `transaction-delete-undo`.
+  - `Pagination`: shown when there is more than one page of 20.
+  - The composer is not on this page any more (it is on `Hôm nay`).
 - **User Navigation Path:**
-  1. Open `/login`, sign in as userA.
-  2. Click link `Giao dịch` / `Transactions` (common:nav.transactions, role `link`, href `/transactions`) in the main navigation. Wait for the page heading `Giao dịch` / `Transactions` (h1; it is focusable with tabindex -1).
-  3. Or open `/transactions` directly. Filters can be preset through the query string.
-- **Shortcuts:** none at page level. Quick add keys are in the `quick-add` section. **Bot commands:** none.
+  1. Sign in as userA.
+  2. Click link `Giao dịch` / `Transactions` in the main navigation. Wait for heading level 1 `Giao dịch` / `Transactions` (focusable, tabindex -1).
+  3. Or open `/transactions` directly; filters can be preset through the query string.
+- **Shortcuts:** none. **Bot commands:** none.
 - **Programmatic Selectors:**
-  - Route: `/transactions`, optionally `?q=…&from=YYYY-MM-DD&to=YYYY-MM-DD&type=expense|income&walletId=<id>&categoryId=<id>&status=confirmed|draft&page=N`. A filter change replaces the history entry and drops `page`.
-  - Container: role `main`; role `heading` level 1 `Giao dịch` / `Transactions`. Document title `Giao dịch · Sổ chi tiêu` / `Transactions · …`.
-  - Primary action: role `button` `Thêm giao dịch` / `Add transaction` (transactions:add).
-  - Pagination: role `navigation` named `Chọn trang` / `Choose a page` (transactions:pagination). Items: `Trang đầu` / `First page`, `Trang trước` / `Previous page`, `Trang {n}` / `Page {n}`, `Trang sau` / `Next page`, `Trang cuối` / `Last page` (transactions:pages.*).
-  - Total: text `Tổng: {n} giao dịch` / `Total: {n} transactions`.
-  - State indicators: role `progressbar` `Đang tải…` / `Loading…`; role `alert` + button `Thử lại` / `Retry` (transactions:retry); empty-state h2 `Chưa có giao dịch nào` / `No transactions yet`.
-- **Verification / Triage Notes:** needs a seeded user with wallets and categories (the Add dialog and filters need them). More than 20 transactions are needed to see pagination. Free-text search is debounced 300 ms before the request. A page beyond the last is redirected to the last page (`replace`). The snackbar `Đã lưu giao dịch` / `Transaction saved` comes from the shared app snackbar. The list renders as a table at width `sm` and above and as a card list below it (see `transactions-list`). `(unverified)`.
+  - Route: `/transactions`, optionally `?q=…&from=YYYY-MM-DD&to=YYYY-MM-DD&type=expense|income&walletId=<id>&categoryId=<id>&source=web|telegram|zalo|whatsapp|receipt&status=draft&page=N`.
+  - Container: heading level 1 `Giao dịch` / `Transactions`; document title `Giao dịch · Finance Copilot`.
+  - Primary action: role `button` `Thêm giao dịch` / `Add transaction` (aria-label; visible text `Thêm` / `Add`).
+  - Month picker: buttons `Tháng trước` / `Previous month`, `Tháng sau` / `Next month` (common:month.*), label in an `output`.
+  - Figures: role `definition` values inside the `dl` named `Tổng của danh sách`.
+  - Pagination: role `navigation` `Chọn trang` / `Choose a page` (transactions:pagination).
+  - State indicators: role `progressbar` `Đang tải…`; role `alert` with `Thử lại` / `Retry`.
+- **Verification / Triage Notes:** needs a seeded user with wallets and categories. More than 20 transactions show pagination. A custom date range (the date chip) wins over the month picker. Tests: `client/src/features/transactions/TransactionsPage.test.tsx`. Unverified in a running app.
 
 ## Transaction filters
 - **ID:** `transactions-filters`
 - **Source Entry Points:**
-  - UI: `client/src/features/transactions/TransactionFilters.tsx`; filter keys in `client/src/features/transactions/helpers.ts` (`FILTER_KEYS`).
-  - API / state: the values live in the URL query string (`useSearchParams` in `TransactionsPage.tsx`) and go to `GET /api/transactions`; `server/src/routes/transactions.js` `listQuery`.
+  - UI: `client/src/features/transactions/TransactionFilters.tsx`; filter keys in `client/src/features/transactions/helpers.ts` (`FILTER_KEYS`: `q`, `from`, `to`, `type`, `walletId`, `categoryId`, `status`, `source`).
+  - API / state: the values live in the URL query string (`useSearchParams` in `TransactionsPage.tsx`) and go to `GET /api/transactions`.
   - Bot: none.
 - **Sub-features:**
-  - `Search`: `type="search"` text box; the request is sent after a 300 ms pause.
-  - `Date range`: two `type="date"` inputs, `from` and `to` (Vietnamese calendar days, inclusive).
-  - `Type`, `Status`, `Wallet`, `Category`: native `<select>` elements (MUI `select: { native: true }`) with an `Tất cả` / `All` first option. The wallet list includes archived wallets. The category list is grouped in `<optgroup>` labelled `Chi` / `Expense` and `Thu` / `Income`, and shows only the matching group when `type` is set.
-  - `Clear`: button resets the whole query string (including `page`).
+  - `Search`: a search box `Tìm theo ghi chú` / `Search notes`; the request goes 300 ms after typing stops.
+  - `Chips`: pill buttons `Chi và thu` / `Spending and income` (type), `Ví` / `Wallet`, `Danh mục` / `Category`, `Nguồn` / `Source`; each opens a menu of `menuitemradio` options with `Tất cả` / `All` first, and once set shows the chosen value instead of its name. The category menu is grouped by `Chi` / `Thu` and follows the type. The chips scroll sideways on a phone; the page never does.
+  - `Date range`: chip `Khoảng ngày` / `Date range` (`aria-haspopup="dialog"`) opens two date fields `Từ ngày` / `From` and `Đến ngày` / `To` and `Theo tháng` / `By month` to go back to the month picker; once set it shows the range.
+  - `Drafts`: toggle chip `Nháp ({n})` / `Drafts ({n})` (`aria-pressed`) sets `status=draft`.
+  - `Clear`: `Xoá bộ lọc` / `Clear filters` resets the whole query string.
 - **User Navigation Path:**
-  1. Open `/transactions` (see `transactions-page`) → wait for the heading `Giao dịch` / `Transactions`.
-  2. Find the form region role `search` named `Bộ lọc giao dịch` / `Transaction filters`.
-  3. Fill or pick a filter; the list and the URL update.
+  1. Open `/transactions`.
+  2. Find role `search` `Bộ lọc giao dịch` / `Transaction filters`.
+  3. Type in the search box or open a chip and pick an option; the list and the URL update.
 - **Shortcuts:** none. **Bot commands:** none.
 - **Programmatic Selectors:**
-  - Route: `/transactions` (URL keys `q`, `from`, `to`, `type`, `walletId`, `categoryId`, `status`).
-  - Container: role `search` named `Bộ lọc giao dịch` / `Transaction filters` (transactions:filters.label).
-  - Inputs (label → `[name]`; MUI generates the ids, so use the label or the name):
-    - role `searchbox` `Tìm theo ghi chú` / `Search notes` (filters.q) → `[name="q"]`
-    - label `Từ ngày` / `From` (filters.from) → `[name="from"]` (date)
-    - label `Đến ngày` / `To` (filters.to) → `[name="to"]` (date)
-    - role `combobox` `Loại` / `Type` (filters.type) → `[name="type"]`; options `Chi` / `Expense`, `Thu` / `Income`
-    - role `combobox` `Trạng thái` / `Status` (filters.status) → `[name="status"]`; options `Đã xác nhận` / `Confirmed`, `Nháp` / `Draft`
-    - role `combobox` `Ví` / `Wallet` (filters.wallet) → `[name="walletId"]`; options are the wallet names
-    - role `combobox` `Danh mục` / `Category` (filters.category) → `[name="categoryId"]`; options are the category names
-  - Primary action: role `button` `Xoá bộ lọc` / `Clear filters` (filters.clear).
-  - State indicators: the empty state `Không có giao dịch nào khớp bộ lọc` / `No transactions match these filters`.
-- **Verification / Triage Notes:** the select is a native `<select>`, so use `selectOption` (Playwright) rather than clicking a listbox. The category options depend on the type filter. Changing any filter resets `page`. `(unverified)`.
+  - Route: `/transactions` (URL keys above).
+  - Container: role `search` `Bộ lọc giao dịch` / `Transaction filters` (transactions:filters.label).
+  - Inputs: role `searchbox` (or `textbox`) `Tìm theo ghi chú` / `Search notes`; chip buttons by their name (`aria-haspopup="menu"`, `aria-expanded`); menu options role `menuitemradio` with `aria-checked`; date fields by label `Từ ngày` / `Đến ngày`.
+  - Primary action: role `button` `Xoá bộ lọc` / `Clear filters`; role `button` `Nháp ({n})` (`aria-pressed`).
+- **Verification / Triage Notes:** a chip's name changes to the chosen value once set (for example `Ví` becomes `MoMo`). Changing a filter drops `page`. Unverified in a running app.
 
 ## Transaction list
 - **ID:** `transactions-list`
 - **Source Entry Points:**
-  - UI: `client/src/features/transactions/TransactionList.tsx`; shared helper `client/src/features/transactions/helpers.ts` (`signedMoney`).
-  - API / state: data from `GET /api/transactions` via `TransactionsPage.tsx`; edit and delete callbacks come from the page.
+  - UI: `client/src/features/transactions/TransactionList.tsx`; `client/src/features/dashboard/bits.tsx` (`SignedMoney`).
+  - API / state: data from `GET /api/transactions` via `TransactionsPage.tsx`; the day nets from `GET /api/stats/daily`.
   - Bot: none.
 - **Sub-features:**
-  - `Table` (viewport `sm` and up): focusable region, `tabindex=0`, columns `Ngày` / `Date`, `Mô tả` / `Description`, `Ví` / `Wallet`, `Số tiền` / `Amount`, `Thao tác` / `Actions` (transactions:columns.*). The row header cell holds the category (or the note when there is no category) and, below it, the note or `(không ghi chú)` / `(no note)`.
-  - `Card list` (below `sm`): `List` named `Danh sách giao dịch` / `Transaction list`, each item with the signed amount, the draft chip and `note · category · wallet · date`, and the two action buttons.
-  - `Draft chip`: `Nháp` / `Draft` (transactions:draft) on draft transactions.
-  - `Row actions`: icon buttons `Sửa giao dịch {name}` / `Edit transaction {name}` and `Xoá giao dịch {name}` / `Delete transaction {name}`, where `{name}` is the note, or the category name when the note is empty.
-  - `Amount`: `−45.000 ₫` for expense and `+45.000 ₫` for income (the sign carries the type).
+  - `Days`: the list is grouped by Vietnamese calendar day: one `section` per day labelled by its h2 (`hôm nay`, `hôm qua` or the date) with the day's net beside it.
+  - `Rows`: each row is a button that opens the edit dialog. Desktop: time, note (with a yellow `Nháp` / `Draft` tag on drafts), category · wallet, source mark, amount. Phone: two lines.
+  - `Amount`: `−45.000 ₫` in red for spending and `+15.000.000 ₫` in green for income; the sign carries the type.
+  - `Empty states`: no transactions yet, or none matching the filters.
 - **User Navigation Path:**
-  1. Open `/transactions` → wait for the heading `Giao dịch` / `Transactions`.
-  2. The list shows once the request returns at least one item.
-  3. Click `Sửa giao dịch {name}` / `Edit transaction {name}` to open the edit dialog; click `Xoá giao dịch {name}` / `Delete transaction {name}` to delete.
+  1. Open `/transactions`.
+  2. Find role `region` `Danh sách giao dịch` / `Transaction list`.
+  3. Click a row to edit it (and delete it from the dialog).
 - **Shortcuts:** none. **Bot commands:** none.
 - **Programmatic Selectors:**
   - Route: `/transactions`
-  - Container: role `region` named `Danh sách giao dịch` / `Transaction list` (table layout; contains role `table`) or role `list` with that name (phone layout, `useMediaQuery(down('sm'))`).
-  - Primary action: role `button` `Sửa giao dịch {name}` / `Edit transaction {name}`; role `button` `Xoá giao dịch {name}` / `Delete transaction {name}` (the buttons contain only an `aria-hidden` icon, so the aria-label is the accessible name).
-  - Inputs: none.
-  - State indicators: chip text `Nháp` / `Draft`; column headers role `columnheader`.
-- **Verification / Triage Notes:** `{name}` is the note, so two rows with the same note have the same button names: scope the query to the row (`getByRole('row', { name: … })`) in the table layout. The layout switches at the `sm` breakpoint, so set the viewport before asserting on roles (`table` vs `list`). `(unverified)`.
+  - Container: role `region` `Danh sách giao dịch` / `Transaction list` (transactions:listLabel); inside it role `region` per day named by its h2.
+  - Rows: role `button` named by the row's text (note, category, wallet, amount); there are no per-row edit or delete icon buttons any more.
+  - State indicators: tag text `Nháp` / `Draft`.
+- **Verification / Triage Notes:** scope a row by its day region when two rows share a note. Unverified in a running app.
 
 ## Transaction add/edit dialog
 - **ID:** `transaction-dialog`
 - **Source Entry Points:**
-  - UI: `client/src/features/transactions/TransactionDialog.tsx`; opened from `client/src/features/transactions/TransactionsPage.tsx` (add and edit) and from `client/src/components/QuickAdd.tsx` (full form and preview chips). Amount parsing in `client/src/features/transactions/helpers.ts` (`parseAmount`, `toDateTimeInput`, `fromDateTimeInput`).
+  - UI: `client/src/features/transactions/TransactionDialog.tsx`; opened from `client/src/features/transactions/TransactionsPage.tsx` (add, edit with delete) and from `client/src/components/QuickAdd.tsx` (full form, preview parts). Helpers in `client/src/features/transactions/helpers.ts` (`parseAmount`, `toDateTimeInput`, `fromDateTimeInput`).
   - API / state: `POST /api/transactions` (add), `PATCH /api/transactions/:id` (edit) through `transactionsApi.ts`; `server/src/routes/transactions.js` `createBody` and `updateBody`.
   - Bot: none.
 - **Sub-features:**
-  - `Add mode`: title `Thêm giao dịch` / `Add transaction` (transactions:dialog.addTitle), submit `Lưu` / `Save` (dialog.save). Opened with the page button `Thêm giao dịch` / `Add transaction`, or from QuickAdd with the button `Mở form đầy đủ` / `Open full form` or Shift+Enter.
-  - `Edit mode`: title `Sửa giao dịch` / `Edit transaction` (dialog.editTitle), submit `Lưu` / `Save`. Opened with the row button `Sửa giao dịch {name}` / `Edit transaction {name}`.
-  - `Quick-add line mode`: title `Sửa dòng thêm nhanh` / `Edit quick-add line` (dialog.draftTitle), submit `Áp dụng` / `Apply` (dialog.apply). It changes one preview line and saves nothing. Opened from a preview chip in QuickAdd.
-  - `Type`: radio group named `Loại` / `Type` with radios `Chi` / `Expense` and `Thu` / `Income` (default `Chi`). Changing it clears the category.
-  - `Amount`: accepts `45000`, `45k`, `1.5tr`, `1tr5`, `150.000`; helper text `Ví dụ: 45000, 45k, 1.5tr` / `For example: 45000, 45k, 1.5tr`, then `= {amount}` once valid; on blur the text is reformatted. Maximum 10^13 ₫ (`Tối đa {max}` / `At most {max}`). The field is focused when the dialog opens.
-  - `Category`, `Wallet`: native selects; the category list follows the type; archived wallets are hidden except the one already in use; the wallet defaults to the user's default wallet, else the first active one.
-  - `Date and time`: `datetime-local`, Vietnam time (UTC+7), default now.
-  - `Note`: text, at most 200 characters.
-  - `Validation`: errors show after the first submit and focus moves to the first wrong field. Messages: `Nhập số tiền lớn hơn 0, ví dụ 45000 hoặc 45k` / `Enter an amount above 0, e.g. 45000 or 45k`, `Chọn danh mục` / `Choose a category`, `Chọn ví` / `Choose a wallet`, `Chọn thời gian` / `Choose a date and time`. A server error shows as an `Alert` inside the dialog and the dialog stays open.
-  - `Success`: add or edit shows the app snackbar `Đã lưu giao dịch` / `Transaction saved`. The dialog is full-screen below `sm`.
+  - `Add mode`: title `Thêm giao dịch` / `Add transaction`, submit `Lưu` / `Save`. Opened with `Thêm` on `/transactions`, or from the composer with `Mở form đầy đủ` / Shift+Enter.
+  - `Edit mode`: title `Sửa giao dịch` / `Edit transaction`, submit `Lưu` / `Save`, and `Xoá` / `Delete` (red, left) that deletes with Undo (see `transaction-delete-undo`). Opened by clicking a row.
+  - `Quick-add line mode`: title `Sửa dòng thêm nhanh` / `Edit quick-add line`, submit `Áp dụng` / `Apply`; changes one preview line, saves nothing.
+  - `Fields`: `Loại` / `Type` (radios `Chi`, `Thu`; changing it clears the category), `Số tiền (₫)` / `Amount (₫)` (accepts `45000`, `45k`, `1.5tr`, `1tr5`, `150.000`; at most 10^13 ₫; focused on open), `Danh mục` / `Category` and `Ví` / `Wallet` (native selects), `Thời gian` / `Date and time` (`datetime-local`, Vietnam time), `Ghi chú` / `Note` (≤ 200). Where it came from is shown, not editable.
+  - `Validation`: errors show after the first submit; focus goes to the first wrong field; a server error is an `Alert` inside the dialog.
 - **User Navigation Path:**
-  1. Open `/transactions` → wait for the heading `Giao dịch` / `Transactions`.
-  2. Click button `Thêm giao dịch` / `Add transaction` → wait for role `dialog` named `Thêm giao dịch` / `Add transaction`.
-  3. Fill the fields, click `Lưu` / `Save`. The dialog closes and the list refreshes.
-  4. For edit: click the row button `Sửa giao dịch {name}` / `Edit transaction {name}`.
-- **Shortcuts:** none in the dialog besides the form's own Enter-to-submit (native form submit) and Esc (MUI Dialog close). The key handler for Enter / Shift+Enter is in QuickAdd, not here. **Bot commands:** none.
+  1. Open `/transactions`.
+  2. Click `Thêm giao dịch` / `Add transaction`, or a row → wait for role `dialog` named `Thêm giao dịch` or `Sửa giao dịch`.
+  3. Fill the fields, click `Lưu` / `Save`.
+- **Shortcuts:** Enter submits (native form), Escape closes. **Bot commands:** none.
 - **Programmatic Selectors:**
-  - Route: `/transactions` (also opens over `/`, from QuickAdd).
+  - Route: `/transactions` (also over `/` from the composer).
   - Container: role `dialog` named `Thêm giao dịch` / `Add transaction`, `Sửa giao dịch` / `Edit transaction` or `Sửa dòng thêm nhanh` / `Edit quick-add line`.
-  - Primary action: role `button` `Lưu` / `Save` (transactions:dialog.save) or `Áp dụng` / `Apply` (transactions:dialog.apply), `type="submit"`; secondary `Huỷ` / `Cancel` (common:cancel).
-  - Inputs:
-    - role `radiogroup` `Loại` / `Type` (`#transaction-type-label`), radios `Chi` / `Expense`, `Thu` / `Income`, `[name="type"]`
-    - role `textbox` `Số tiền (₫)` / `Amount (₫)` → `[name="amount"]`
-    - role `combobox` `Danh mục` / `Category` → `[name="categoryId"]`
-    - role `combobox` `Ví` / `Wallet` → `[name="walletId"]`
-    - label `Thời gian` / `Date and time` → `[name="occurredAt"]` (`datetime-local`)
-    - role `textbox` `Ghi chú` / `Note` → `[name="note"]`
-  - State indicators: field helper texts and errors listed above; role `alert` for the server error; the submit button shows a loading state while saving.
-- **Verification / Triage Notes:** the required fields show a `*` in the label (MUI `required`), so match names with a regex or `exact: false`. The category and wallet selects are native, so use `selectOption`. In QuickAdd the same dialog is rendered with a different title and submit label. `(unverified)`.
+  - Primary action: role `button` `Lưu` / `Save` or `Áp dụng` / `Apply`; `Huỷ` / `Cancel`; edit only: `Xoá` / `Delete` (transactions:dialog.delete).
+  - Inputs: role `radiogroup` `Loại` / `Type` (`#transaction-type-label`), `[name="amount"]`, `[name="categoryId"]`, `[name="walletId"]`, `[name="occurredAt"]`, `[name="note"]`.
+- **Verification / Triage Notes:** required labels carry `*`, so match with a regex or `[name=…]`. Selects are native: use `selectOption`. Unverified in a running app.
 
 ## Transaction delete and undo
 - **ID:** `transaction-delete-undo`
 - **Source Entry Points:**
-  - UI: `client/src/features/transactions/TransactionsPage.tsx` (`remove`, `undo`, `closeUndo`, the `Snackbar`), `client/src/features/transactions/TransactionList.tsx` (the delete buttons).
-  - API / state: `DELETE /api/transactions/:id` (soft delete, 204) and `POST /api/transactions/:id/restore` through `transactionsApi.ts`; `server/src/routes/transactions.js`, `server/src/services/transactions.js` (`deleteTransaction`, `restoreTransaction`).
+  - UI: `client/src/features/transactions/TransactionsPage.tsx` (`remove`, `undo`, `closeUndo`, the `Snackbar`), `client/src/features/transactions/TransactionDialog.tsx` (the `Xoá` button)
+  - API / state: `DELETE /api/transactions/:id` (soft delete) and `POST /api/transactions/:id/restore`; `server/src/services/transactions.js` (`deleteTransaction`, `restoreTransaction`).
   - Bot: none.
 - **Sub-features:**
-  - `Delete`: the row button `Xoá giao dịch {name}` / `Delete transaction {name}` deletes at once, with no confirm dialog.
-  - `Undo snackbar`: message `Đã xoá giao dịch` / `Transaction deleted` (transactions:deleted) with the button `Hoàn tác` / `Undo` (transactions:undo). It hides after 8 s, and not while Undo has focus. Focus moves to Undo when it appears; if the snackbar closes while Undo has focus, focus goes to the page h1.
-  - `Restore`: clicking Undo calls restore and shows the app snackbar `Đã khôi phục giao dịch` / `Transaction restored` (transactions:restored).
-  - `Errors`: a failed delete or restore shows an error snackbar with the server error message.
+  - `Delete`: `Xoá` / `Delete` in the edit dialog closes it and deletes at once, with no confirm dialog.
+  - `Undo snackbar`: `Đã xoá “{note}”` / `Deleted “{note}”` (or `Đã xoá giao dịch` / `Transaction deleted` without a note) with `Hoàn tác` / `Undo`; 8 s; focus moves to Undo, and back to the h1 if the snackbar closes while Undo has it.
+  - `Restore`: Undo calls restore and shows `Đã khôi phục giao dịch` / `Transaction restored`.
 - **User Navigation Path:**
-  1. Open `/transactions` with at least one transaction → wait for the heading `Giao dịch` / `Transactions`.
-  2. Click `Xoá giao dịch {name}` / `Delete transaction {name}` → the row disappears and the snackbar `Đã xoá giao dịch` / `Transaction deleted` shows.
-  3. Click button `Hoàn tác` / `Undo` within 8 s → the row returns.
+  1. Open `/transactions`, click a row → dialog `Sửa giao dịch`.
+  2. Click `Xoá` / `Delete` → the row leaves and the snackbar shows.
+  3. Click `Hoàn tác` / `Undo` within 8 s → the row returns.
 - **Shortcuts:** none. **Bot commands:** none.
 - **Programmatic Selectors:**
   - Route: `/transactions`
-  - Container: the page Snackbar (MUI, role `presentation` wrapper with message text `Đã xoá giao dịch` / `Transaction deleted`).
-  - Primary action: role `button` `Hoàn tác` / `Undo`; delete: role `button` `Xoá giao dịch {name}` / `Delete transaction {name}`.
-  - Inputs: none.
-  - State indicators: the text `Đã khôi phục giao dịch` / `Transaction restored` (app snackbar, role `alert`).
-- **Verification / Triage Notes:** only the most recent deletion can be undone (one `undoable` state; a second delete replaces it). Wait for Undo within 8 s, so do not add long sleeps. The undo snackbar is page-local (not the shared `AppSnackbar`) and sits above the bottom navigation on phones (`bottom: 80`). `(unverified)`.
+  - Primary action: role `button` `Xoá` / `Delete` inside the dialog; role `button` `Hoàn tác` / `Undo` in the page snackbar.
+- **Verification / Triage Notes:** only the latest deletion can be undone. The snackbar sits above the bottom tabs on phones (`bottom: 80`). Unverified in a running app.
 
-## QuickAdd box
-- **ID:** `quick-add`
+## Tháng page (Month, `/month`)
+- **ID:** `month-page` (replaces `budgets-page` and the old dashboard charts)
 - **Source Entry Points:**
-  - UI: `client/src/components/QuickAdd.tsx` (mounted by `client/src/features/dashboard/DashboardPage.tsx` and `client/src/features/transactions/TransactionsPage.tsx`); uses `client/src/features/assistant/drafts.ts` (`isComplete`, `toInput`), `client/src/features/transactions/TransactionDialog.tsx`, `client/src/features/transactions/helpers.ts` (`signedMoney`), `client/src/features/transactions/useDebounced.ts`.
-  - API / state: `POST /api/transactions/parse` (a RTK `query` named `parseTransactions`, cached per text, saves nothing) and `POST /api/transactions` once per line; `client/src/features/transactions/transactionsApi.ts`; `server/src/routes/transactions.js` (`parseBody`: text 1 to 2000 characters), which runs `classify` first and answers `{ question: true, drafts: [] }` for a question, `server/src/services/transactions.js` `parseTransactions`.
-  - Bot: the parser mirrors the bot's text syntax; there is no bot code in this feature. The question rule is shared with the chat bots (`server/src/bot/ask.js`, `classify`), and the double-check hints come from `server/src/services/draftHints.js`. The chip opens `client/src/features/assistant/AssistantDrawer.tsx` through `assistantAsked` in `client/src/app/uiSlice.ts`.
+  - UI: `client/src/features/month/MonthPage.tsx` (route `/month` in `client/src/features/month/routes.tsx`, lazy), `client/src/features/month/MonthChart.tsx`, `client/src/features/month/BudgetTable.tsx`, `client/src/features/month/monthMath.ts` (`cumulative`, `projection`, `overSince`, `ticks`, `shortMoney`, `daysInMonth`), `client/src/features/budgets/BudgetDialog.tsx` (see `budget-dialog`), `client/src/features/dashboard/sameDays.ts`, `client/src/components/MonthPicker.tsx`, `client/src/components/ConfirmDialog.tsx`
+  - API / state: `GET /api/stats/summary?month=`, `GET /api/stats/daily?month=` (the month and the month before), `GET /api/stats/by-category?month=&type=expense`, `client/src/features/budgets/budgetsApi.ts` (`GET /api/budgets?month=`, `POST /api/budgets`, `PATCH /api/budgets/:id`, `DELETE /api/budgets/:id`, `POST /api/budgets/copy`); `server/src/routes/stats.js`, `server/src/routes/budgets.js`, `server/src/services/budgets.js`
+  - Bot: `/month`, `/dubao` and `/ngansach` work on the same data (see `bot-reports`).
 - **Sub-features:**
-  - `Text box`: multiline `TextField` (up to 6 rows), label `Thêm nhanh` / `Quick add`, placeholder `Bạn vừa chi gì? — ví dụ: phở 45k` / `What did you spend on? — e.g. pho 45k`. One transaction per line, up to 10 lines.
-  - `Question mode`: a text the server reads as a question, not money (a leading `?`, a leading `/hoi`, a trailing `?`, `bao nhiêu`, `so với`, `top …` and so on; since T90, rule 7b: a single line with a letter and no number at all, so "xin chào", "cảm ơn" and "phở" alone too; one rule list, `server/src/bot/ask.js` `classify`) answers `POST /transactions/parse` with `question: true` and no drafts. The hint becomes `Câu hỏi không được lưu thành giao dịch: Enter và Lưu không lưu gì.` / `A question is not saved as a transaction: Enter and Save store nothing.` (quickAdd.questionHint), there is no preview list, and a chip `Đây là câu hỏi · Hỏi Sổ chi tiêu ›` / `This is a question · Ask Sổ chi tiêu ›` (quickAdd.question, in a `role=status` region) appears. Clicking the chip opens the assistant drawer and sends the text. Enter, `Lưu` / `Save`, Shift+Enter and `Mở form đầy đủ` / `Open full form` do nothing for a question: nothing is saved, the box keeps its text and no snackbar appears.
-  - `Hint line` (helper text): `Enter để lưu, Shift+Enter mở form đầy đủ. Mỗi dòng là một giao dịch.` / `Enter saves, Shift+Enter opens the full form. One transaction per line.` (quickAdd.hint). It is replaced by the parse warning or error when there is one.
-  - `Live preview`: 300 ms after typing stops, the server parser runs; a list named `Xem trước` / `Preview` (quickAdd.preview, role `list`) shows one item per parsed line. Each item has four outlined chips: signed amount, category (or `Chưa có danh mục` / `No category`), wallet (or `Chưa có ví` / `No wallet`), date. Under the chips, a line of caption text appears when the server attached a double-check (docs/02 §2.11.2, A6): `Lớn gấp {times} lần khoản {category} thường ngày ({median}). Gõ nhầm?` / `{times} times your usual {category} amount ({median}). A typo?` (quickAdd.hintBig) or `Giống một khoản {category} vừa nhập trong 10 phút qua. Nhập trùng?` / `Same amount as a recent {category} entry in the last 10 minutes. Entered twice?` (quickAdd.hintDuplicate). These are advice only: saving is not blocked.
-  - `Preview chips`: each chip is a button with `aria-label` `Đổi {value}` / `Change {value}` (quickAdd.change), where `{value}` is the chip's text, for example `Đổi −45.000 ₫` / `Change −45.000 ₫`. Clicking opens the dialog in quick-add line mode (title `Sửa dòng thêm nhanh` / `Edit quick-add line`, submit `Áp dụng` / `Apply`); applying changes that line only, and only while the text is unchanged.
-  - `Save` (Enter or the button `Lưu` / `Save`, quickAdd.save): parses, checks, then creates every line in order, one request per line. It clears the box and shows the app snackbar `Đã lưu giao dịch: {n}` / `Transactions saved: {n}` (quickAdd.saved).
-  - `Full form` (button `Mở form đầy đủ` / `Open full form`, quickAdd.fullForm, or Shift+Enter): opens the add dialog (title `Thêm giao dịch` / `Add transaction`, submit `Lưu` / `Save`) prefilled with the first parsed line, or the text as a note when there is no amount. Saving there creates one transaction and clears the box.
-  - `Error and warning messages` (helper text, the field turns to error state on save errors): `Hãy chọn ví và danh mục: bấm vào thẻ xem trước để đổi.` / `Choose a wallet and a category: click a preview chip to change it.` (quickAdd.incomplete); `Dòng {lines} không có số tiền. Hãy sửa hoặc xoá dòng đó rồi lưu.` / `Lines without an amount: {lines}. Fix or remove them, then save.` (quickAdd.noAmountLines); `Mỗi lần chỉ lưu được 10 dòng. Hãy lưu phần còn lại sau.` / `Up to 10 lines can be saved at once. Save the rest afterwards.` (quickAdd.tooManyLines); an API error message (for example NO_AMOUNT_FOUND) in the user's language.
+  - `Header`: h1 `Tháng {m}, {y}` / `{Month} {y}` (month:heading), the month picker's arrows (its label is visually hidden, the h1 names the month), `Chép hạn mức tháng {m}` / `Copy {Month}'s limits` (`POST /api/budgets/copy` from the month before; snackbar `budgets:copied` or `budgets:nothingToCopy`) and `Thêm hạn mức` / `Add limit` (opens `budget-dialog`).
+  - `Lead sentence`: `Đến hôm nay bạn đã chi {amount}, nhiều hơn cùng kỳ tháng trước {diff} ({percent}%).` for the current month (same days, the rule of `sameDays`), whole month against whole month otherwise; `Chưa có khoản thu chi nào trong tháng {m}.` when empty.
+  - `Figures`: a `dl` with `Thu` / `Income` (green), `Chi` / `Spent` (red), `Còn lại` / `Left` (red when below 0).
+  - `Chart`: a `figure` with a legend (this month, the month before dashed, `Theo đà này` / `At this pace` dotted, `Hạn mức` / `Limit` dashed red), an `aria-hidden` SVG of the running total by day with gridlines and a `hôm nay` marker, and a visually hidden figcaption that says it in words (month:chart.summary, summaryLimit, summaryPace).
+  - `Callouts` (beside the chart on a desktop): h3 `Theo đà này` / `At this pace` with the projection (`Nếu cứ tiêu như {n} ngày qua, … chạm hạn mức vào khoảng {date} …`, or `Bạn đã vượt hạn mức cả tháng từ ngày {date}.`), and h3 `Tuần chi nhiều nhất` / `Biggest spending week` with `Tuần {n} ({from}–{to}/{m}): {amount}`.
+  - `Limits by category`: a `section` and a `table` (ARIA grid of `row`, `columnheader`, `rowheader`, `cell`) labelled `Hạn mức theo danh mục` / `Limits by category`, columns `Danh mục`, `Đã chi`, `Hạn mức`, `Còn lại`; the first row is `Cả tháng` / `Whole month` (the overall limit), then one row per expense category with its colour dot and a 5 px bar with a tick at the expected pace (`Vạch dọc = dự kiến đến hôm nay`). State: `còn {amount}`, `còn {amount} · sắp hết`, or `Vượt {amount}` in red with an icon.
+  - `Inline limit edit`: a row without a limit has `Đặt hạn mức` (name `Đặt hạn mức {name}` / `Set limit {name}`); a row with one shows its amount as a button `{amount}, sửa hạn mức {name}` / `{amount}, edit limit {name}`. Either turns the row into a form with the textbox `Hạn mức {name} (₫)`, `Lưu` / `Save`, `Huỷ` / `Cancel` and the trash button `Xoá hạn mức {name}` / `Delete limit {name}` (asks first). Validation `budgets:validation.limit` / `limitMax` shows in a `role="alert"` line.
+  - `Load error`: one `Alert` `Không tải được số liệu của tháng này.` with `Thử lại` / `Retry` that refetches every query (BUG-022, BUG-015).
 - **User Navigation Path:**
-  1. Open `/login`, sign in as userA → the dashboard `/` opens with QuickAdd below the heading. Or open `/transactions` (QuickAdd sits under the heading, above the filters).
-  2. Click textbox `Thêm nhanh` / `Quick add`, type `phở 45k`.
-  3. Wait for the list `Xem trước` / `Preview` and its chips.
-  4. Press Enter, or click button `Lưu` / `Save`. Wait for the snackbar `Đã lưu giao dịch: 1` / `Transactions saved: 1`.
-- **Shortcuts:** key handler `onKeyDown` in `client/src/components/QuickAdd.tsx`: `Enter` saves every line (and prevents a newline; a second press while one is running is ignored); `Shift+Enter` opens the full form; both do nothing while the text is a question. Enter while an IME is composing is ignored. There are no other global shortcuts. **Bot commands:** none (the text syntax mirrors the bot, for example `phở 45k`, and a typed `/hoi …` counts as a question here, but no command runs).
+  1. Sign in as userA → click link `Tháng` / `Month` in the main navigation (or open `/month`, or the old `/budgets`).
+  2. Wait for heading level 1 `Tháng {m}, {y}` (for example `Tháng 11, 2026`).
+  3. Optional: `Tháng trước` / `Previous month`, `Tháng sau` / `Next month`.
+  4. In the table `Hạn mức theo danh mục`, click `Đặt hạn mức Ăn uống`, type `2tr`, click `Lưu`.
+- **Shortcuts:** Enter saves an inline limit (the row is a form); Escape is not bound. **Bot commands:** none on this page.
 - **Programmatic Selectors:**
-  - Route: `/` and `/transactions`
-  - Container: the `<form>` around the textbox; the preview is a `list` named `Xem trước` / `Preview` (quickAdd.preview).
-  - Question chip: role `button`, name `Đây là câu hỏi · Hỏi Sổ chi tiêu ›` / `This is a question · Ask Sổ chi tiêu ›` (quickAdd.question); it exists only while the typed text is a question.
-  - Primary action: role `button` `Lưu` / `Save` (`type="submit"`, quickAdd.save); role `button` `Mở form đầy đủ` / `Open full form` (quickAdd.fullForm). On `/transactions` there are also `Thêm giao dịch` / `Add transaction` and, once the dialog is open, a second `Lưu` / `Save`, so scope the QuickAdd button to the form.
-  - Inputs: role `textbox` `Thêm nhanh` / `Quick add` (transactions:quickAdd.label), multiline `<textarea>`. No `name` or `id` is set in code (MUI generates the id), so use the label.
-  - Preview chips: role `button` named `Đổi {value}` / `Change {value}` (aria-label), for example `Đổi −45.000 ₫`, `Đổi Ăn uống`, `Đổi Tiền mặt`, `Đổi {dd/mm/yyyy}`. Four per preview line.
-  - State indicators: the field's helper text (hint, warning or error); the Save button shows a loading state while saving; the app snackbar `Đã lưu giao dịch: {n}` / `Transactions saved: {n}`.
-- **Verification / Triage Notes:** needs a seeded user with at least one wallet and a fallback category per type; otherwise the preview shows `Chưa có danh mục` / `No category` or `Chưa có ví` / `No wallet` and saving fails with `Hãy chọn ví và danh mục…`. The preview needs the server parser (no stub is needed for the dev server). The preview waits 300 ms, so wait for the `Xem trước` / `Preview` list before pressing Enter. If one of several lines fails midway, the earlier lines stay saved and the text stays (code comment `ponytail: one request per line`). Multi-line text must be entered with paste or by typing Shift+Enter is NOT a newline here: Shift+Enter opens the full form, and plain Enter saves. A question needs the server parser (`question: true`), so wait for the question chip, not the `Xem trước` / `Preview` list, before asserting. The chips in the page are the QuickAdd preview chips, the question chip and the draft chip `Nháp` / `Draft` in the list. `(unverified)`.
+  - Route: `/month`
+  - Container: heading level 1 `Tháng {m}, {y}` / `{Month} {y}` (month:heading); document title `Tháng {m}, {y} · Finance Copilot`.
+  - Primary actions: role `button` `Chép hạn mức tháng {m}` / `Copy {Month}'s limits` (loading state while posting); role `button` `Thêm hạn mức` / `Add limit`.
+  - Chart: role `figure` (the SVG is hidden; read the figcaption); callouts by role `heading` level 3 `Theo đà này` / `At this pace`, `Tuần chi nhiều nhất` / `Biggest spending week`.
+  - Limits: role `region` and role `table` named `Hạn mức theo danh mục` / `Limits by category`; rows by role `row` with a `rowheader` (category name or `Cả tháng`); buttons `Đặt hạn mức {name}`, `{amount}, sửa hạn mức {name}`, `Xoá hạn mức {name}`; input role `textbox` `Hạn mức {name} (₫)`.
+  - State indicators: role `status` `Đang tải…` (skeletons) while loading; role `alert` with `Thử lại`; the delete dialog `Xoá hạn mức?` / `Delete limit?`.
+- **Verification / Triage Notes:** the month is `ui.month`, shared with `/transactions`. The projection (`projection()` in `monthMath.ts`) is tested against the server's `pace()` fixture (TC-F14-33, `monthMath.test.ts`). The page must not scroll sideways at 360/390 px (the figcaption uses plain px for its hiding). Tests: `client/src/features/month/MonthPage.test.tsx`. Unverified in a running app.
+
+## Budget dialog (add a limit)
+- **ID:** `budget-dialog`
+- **Source Entry Points:**
+  - UI: `client/src/features/budgets/BudgetDialog.tsx` (opened by `Thêm hạn mức` on `client/src/features/month/MonthPage.tsx`), helpers `client/src/features/transactions/helpers.ts` (`parseAmount`, `formatNumber`, `isOverMax`, `MAX_MONEY`)
+  - API / state: `POST /api/budgets` (`client/src/features/budgets/budgetsApi.ts`, `server/src/routes/budgets.js`)
+  - Bot: none
+- **Sub-features:**
+  - Pick the overall limit or an expense category without a limit this month (taken ones are left out), and enter the limit; the bot's shortcuts work (`2tr`, `500k`, `2.000.000`), reformatted on blur with `= <money>` under it.
+  - Editing a limit happens inline in the table on `/month`, not in this dialog.
+  - Validation after the first Save: above 0 and at most MAX_MONEY; `BUDGET_EXISTS` (409) shows in an alert.
+- **User Navigation Path:**
+  1. Open `/month`.
+  2. Click `Thêm hạn mức` / `Add limit` → dialog `Thêm hạn mức` / `Add limit` (budgets:dialog.addTitle).
+  3. Pick the category, type the limit, click `Lưu` / `Save`.
+- **Shortcuts:** Enter submits, Escape closes. **Bot commands:** none.
+- **Programmatic Selectors:**
+  - Route: `/month` (dialog, no own route)
+  - Container: role `dialog` `Thêm hạn mức` / `Add limit`.
+  - Inputs: native select `Danh mục` / `Category` (`[name="categoryId"]`; first option `Tổng chi tiêu (mọi danh mục)` / `All spending (every category)`, value `overall`); role `textbox` `Hạn mức (₫)` / `Limit (₫)` (`[name="limit"]`).
+  - Primary action: role `button` `Lưu` / `Save`; `Huỷ` / `Cancel`.
+  - State indicators: helper `Ví dụ: 2tr, 500k hoặc 2.000.000`; snackbar `budgets:saved`.
+- **Verification / Triage Notes:** the dialog adds to the month in `ui.month`. Use `selectOption` on the native select. Unverified in a running app.
 
 ## Wallets page
 - **ID:** `wallets-page`
 - **Source Entry Points:**
-  - UI: `client/src/features/wallets/WalletsPage.tsx` (route in `client/src/features/wallets/routes.tsx`, mounted in `client/src/router.tsx`; nav item in `client/src/components/navItems.tsx`)
-  - API / state: `client/src/features/wallets/walletsApi.ts` (RTK Query tag `Wallet`), `server/src/routes/wallets.js`, `server/src/services/wallets.js`
-  - Bot (if any): none in this area (the bot parser reads `defaultWalletId` and wallet aliases: `server/src/bot/parser.js`)
+  - UI: `client/src/features/wallets/WalletsPage.tsx` (route in `client/src/features/wallets/routes.tsx`; nav item in `client/src/components/navItems.tsx`)
+  - API / state: `client/src/features/wallets/walletsApi.ts` (tag `Wallet`), `server/src/routes/wallets.js`, `server/src/services/wallets.js`
+  - Bot: none here (the bot parser reads `defaultWalletId` and wallet aliases: `server/src/bot/parser.js`)
 - **Sub-features:**
-  - Wallet cards: one `article` per wallet (type icon, name as `h3`, type label, balance computed by the server, alias chips). Balance is red when below 0.
-  - Archived section: a `section` titled `Ví đã lưu trữ` / `Archived wallets` (wallets:archivedTitle), shown only when an archived wallet exists. Cards there carry a chip `Đã lưu trữ` / `Archived` (wallets:archived).
-  - Add / edit: opens `WalletDialog` (see Wallet dialog).
-  - Archive / unarchive: icon button on the card calls `PATCH /api/wallets/:id` with `{archived}`. No confirm dialog. The server clears `user.defaultWalletId` when the wallet is archived, and the client does the same to the session user (`forgetIfDefault`).
-  - Delete: opens a confirm dialog. `DELETE /api/wallets/:id` is refused with `WALLET_IN_USE` (409) while confirmed transactions use the wallet. The error appears in a snackbar.
-  - Default wallet: no control on this page. It is set in Settings (`client/src/features/settings/ProfileForm.tsx`, field `defaultWalletId`, owned by another scanner). The server creates a default `Tiền mặt / Cash` wallet at registration (`createDefaultWallet`).
-  - Empty / error states: empty heading, error alert with Retry.
+  - `Total`: `Tổng trong {n} ví` / `Total in {n} wallet(s)` and the big sum of the active wallets; with a credit card in debt, `Đã trừ {amount} dư nợ thẻ tín dụng.`
+  - `Rows`: a list `Ví` / `Wallets`; each wallet is one button row (name, `Mặc định` / `Default` tag on the default wallet, balance in red below 0, type and `dư nợ` for a credit card in debt) that opens the edit dialog.
+  - `Archived`: a toggle `Đã lưu trữ ({n})` / `Archived ({n})` (`aria-expanded`) shows the list `Đã lưu trữ` / `Archived` (`#archived-wallets`).
+  - `Add / edit / archive / delete`: all in `WalletDialog` (see `wallet-dialog`). Delete asks first; `WALLET_IN_USE` (409) shows as a snackbar.
 - **User Navigation Path:**
-  1. Open `/login`, sign in as userA → wait for the app shell
-  2. Click link `Ví` / `Wallets` (common:nav.wallets) in the main navigation (role `navigation`, name `Điều hướng chính` / `Main navigation`). On phones it sits under the `Thêm` / `More` bottom-nav item (common:nav.more), because only dashboard, transactions, bot and budgets are in the bottom nav.
-  3. Wait for the heading level 1 `Ví` / `Wallets`. The page `<title>` is `Ví · Sổ chi tiêu` / `Wallets · Sổ chi tiêu`.
+  1. Sign in as userA → click link `Ví` / `Wallets` in the main navigation (a phone tab too).
+  2. Wait for heading level 1 `Ví` / `Wallets`.
 - **Shortcuts:** none. **Bot commands:** none.
 - **Programmatic Selectors:**
   - Route: `/wallets`
-  - Container: heading level 1 `Ví` / `Wallets` (wallets:title); each wallet is role `article` labelled by its name (heading level 3, id `wallet-<id>`); archived section is role `region` named `Ví đã lưu trữ` / `Archived wallets` (`#archived-wallets`)
-  - Primary action: role `button`, name `Thêm ví` / `Add wallet` (wallets:add)
-  - Card actions (role `button`, aria-label with `{{name}}` = wallet name):
-    - `Sửa ví {{name}}` / `Edit wallet {{name}}` (wallets:actions.edit)
-    - `Lưu trữ ví {{name}}` / `Archive wallet {{name}}` (wallets:actions.archive), shown on active wallets
-    - `Bỏ lưu trữ ví {{name}}` / `Unarchive wallet {{name}}` (wallets:actions.unarchive), shown on archived wallets
-    - `Xoá ví {{name}}` / `Delete wallet {{name}}` (wallets:actions.delete)
-  - Delete confirm dialog: role `dialog` titled `Xoá ví?` / `Delete wallet?` (wallets:deleteConfirm.title). Message: `Ví "{{name}}" sẽ bị xoá. Ví đang có giao dịch thì không xoá được, khi đó hãy lưu trữ ví.` / `The wallet "{{name}}" will be deleted. A wallet with transactions cannot be deleted; archive it instead.` Buttons `Huỷ` / `Cancel` (common:cancel, has initial focus) and `Xoá` / `Delete` (wallets:deleteConfirm.confirm).
-  - State indicators: role `progressbar` named `Đang tải…` / `Loading…` (common:loading); role `alert` `Không tải được danh sách ví.` / `Could not load your wallets.` (wallets:loadError) with button `Thử lại` / `Retry` (wallets:retry); empty heading level 2 `Bạn chưa có ví nào` / `You have no wallets yet` (wallets:empty); snackbars `Đã xoá ví` / `Wallet deleted` (wallets:deleted), plus the translated `WALLET_IN_USE` text (`Ví đang có giao dịch nên không xoá được. Bạn có thể lưu trữ ví thay vì xoá.` / `This wallet has transactions, so it cannot be deleted. You can archive it instead.`)
-- **Verification / Triage Notes:** Needs a signed-in user. A fresh user has one default wallet (`Tiền mặt` / `Cash`). The list is fetched with `includeArchived=true`, so archived wallets show on the same page. To see `WALLET_IN_USE`, create a confirmed transaction in the wallet first. Archive and unarchive give no success snackbar. Delete does. Test file: `client/src/features/wallets/WalletsPage.test.tsx`. Not run against a live app (unverified).
+  - Container: heading level 1 `Ví` / `Wallets` (wallets:title); document title `Ví · Finance Copilot`; role `list` `Ví` / `Wallets`, rows role `button` whose name starts with the wallet name (`/^Tiền mặt/`).
+  - Primary action: role `button` `Thêm ví` / `Add wallet` (wallets:add).
+  - Archived: role `button` `Đã lưu trữ ({n})`; role `list` `Đã lưu trữ` / `Archived`.
+  - Delete confirm dialog: role `dialog` `Xoá ví?` / `Delete wallet?`, buttons `Huỷ` / `Cancel` and `Xoá` / `Delete`.
+  - State indicators: role `progressbar` `Đang tải…`; role `alert` `Không tải được danh sách ví.` with `Thử lại`; empty text `Bạn chưa có ví nào` / `You have no wallets yet`; snackbar `Đã xoá ví` / `Wallet deleted`.
+- **Verification / Triage Notes:** a fresh user has one wallet (`Tiền mặt` / `Cash`). The list is fetched with `includeArchived=true`. Tests: `client/src/features/wallets/WalletsPage.test.tsx`, `client/e2e/wallets-categories.spec.ts`. Unverified in a running app.
 
 ## Wallet dialog (add / edit)
 - **ID:** `wallet-dialog`
 - **Source Entry Points:**
   - UI: `client/src/features/wallets/WalletDialog.tsx`, with the chip input `client/src/features/categories/KeywordInput.tsx` and helpers `client/src/features/categories/helpers.ts`
-  - API / state: `POST /api/wallets`, `PATCH /api/wallets/:id` (`client/src/features/wallets/walletsApi.ts`, `server/src/routes/wallets.js`, `server/src/services/wallets.js`)
-  - Bot (if any): none
+  - API / state: `POST /api/wallets`, `PATCH /api/wallets/:id` (also `{archived}`), `DELETE /api/wallets/:id` (`client/src/features/wallets/walletsApi.ts`, `server/src/routes/wallets.js`, `server/src/services/wallets.js`)
+  - Bot: none
 - **Sub-features:**
-  - Add / edit: the same form. Edit pre-fills the wallet's values.
-  - Validation: name 1 to 40 characters. Opening balance must be a whole number (`.`, `,` and spaces are ignored) within ±MAX_MONEY. A negative balance is allowed only for type credit (an existing wallet saved below zero before that rule can keep its type and balance). The first invalid field gets focus.
-  - Aliases: chip input of bot short names, normalised to lower case without diacritics. Enter, a comma or leaving the field turns the text into a chip.
-  - Server errors (for example `NAME_TAKEN`) show as an alert inside the dialog.
+  - Add / edit: the same form; edit pre-fills it.
+  - Validation: name 1 to 40 characters; opening balance a whole number within ±MAX_MONEY; a negative balance only for type credit (BUG-038). The first invalid field gets focus.
+  - Aliases: chip input of bot short names, normalised to lower case without diacritics.
+  - Edit only: `Lưu trữ` / `Archive` (or `Bỏ lưu trữ` / `Unarchive`) and `Xoá` / `Delete` (red), with the wallet name in their accessible names. Archiving or deleting the default wallet clears it on the server and in the session (`forgetIfDefault`).
 - **User Navigation Path:**
-  1. Open `/wallets` (see Wallets page)
-  2. Add: click button `Thêm ví` / `Add wallet`. Edit: click button `Sửa ví {{name}}` / `Edit wallet {{name}}`.
-  3. Wait for the dialog titled `Thêm ví` / `Add wallet` (wallets:dialog.addTitle) or `Sửa ví` / `Edit wallet` (wallets:dialog.editTitle)
-- **Shortcuts:** `Enter` in the alias field adds a chip. `Enter` in the other fields submits the form. `Escape` closes the dialog. **Bot commands:** none.
+  1. Open `/wallets`.
+  2. Add: click `Thêm ví` / `Add wallet`. Edit: click the wallet's row.
+  3. Wait for the dialog `Thêm ví` / `Add wallet` or `Sửa ví` / `Edit wallet`.
+- **Shortcuts:** Enter in the alias field adds a chip; elsewhere Enter submits; Escape closes. **Bot commands:** none.
 - **Programmatic Selectors:**
   - Route: `/wallets` (dialog, no own route)
-  - Container: role `dialog`, name = the title above. Full screen below the `sm` breakpoint.
-  - Primary action: role `button` (type submit), name `Lưu` / `Save` (wallets:save). Secondary: `Huỷ` / `Cancel` (common:cancel).
-  - Inputs:
-    - role `textbox`, name `Tên ví` / `Wallet name` (wallets:fields.name), `[name="name"]`, required, maxlength 40, autofocus
-    - role `radiogroup` labelled `Loại ví` / `Wallet type` (wallets:fields.type, label id `wallet-type-label`, group `[name="type"]`) with role `radio` names: `Tiền mặt` / `Cash` (types.cash), `Ngân hàng` / `Bank account` (types.bank), `Ví điện tử` / `E-wallet` (types.ewallet), `Thẻ tín dụng` / `Credit card` (types.credit). The default is cash.
-    - role `textbox`, name `Số dư ban đầu (₫)` / `Opening balance (₫)` (wallets:fields.initialBalance), `[name="initialBalance"]`, inputmode numeric
-    - role `combobox`, name `Tên gọi tắt cho bot` / `Short names for the bot` (wallets:fields.aliases). Its inner input has `[name="keywords"]`. Each chip has a delete control.
-  - State indicators: field errors `Tên ví từ 1 đến 40 ký tự` / `Wallet name must be 1 to 40 characters` (wallets:validation.name); `Nhập số tiền nguyên, ví dụ 200000` / `Enter a whole amount, for example 200000` (validation.initialBalance); `Chỉ thẻ tín dụng mới được có số dư âm` / `Only credit cards can start below zero` (validation.initialBalanceCreditOnly); a range message (validation.initialBalanceMax); a server error role `alert`; the Save button shows a loading state while saving; snackbar `Đã lưu ví` / `Wallet saved` (wallets:saved)
-- **Verification / Triage Notes:** The dialog has no own route. The `type` radios have no per-radio ids. Select them by role `radio` plus name. The `[name="keywords"]` selector is shared with the category dialog's keyword input, so scope it to the open dialog. Unverified against a live app.
+  - Container: role `dialog`, name `Thêm ví` / `Add wallet` or `Sửa ví` / `Edit wallet`.
+  - Primary action: role `button` `Lưu` / `Save` (wallets:save); `Huỷ` / `Cancel`; edit only: role `button` `Lưu trữ ví {name}` / `Archive wallet {name}` or `Bỏ lưu trữ ví {name}` / `Unarchive wallet {name}`, and `Xoá ví {name}` / `Delete wallet {name}` (wallets:actions.*; visible text `Lưu trữ`, `Bỏ lưu trữ`, `Xoá`).
+  - Inputs: role `textbox` `Tên ví` / `Wallet name` (`[name="name"]`); role `radiogroup` `Loại ví` / `Wallet type` (`#wallet-type-label`) with radios `Tiền mặt`, `Ngân hàng`, `Ví điện tử`, `Thẻ tín dụng`; role `textbox` `Số dư ban đầu (₫)` / `Opening balance (₫)` (`[name="initialBalance"]`); role `combobox` `Tên gọi tắt cho bot` / `Short names for the bot` (inner `[name="keywords"]`).
+  - State indicators: field errors (wallets:validation.*); server error role `alert`; snackbar `Đã lưu ví` / `Wallet saved`.
+- **Verification / Triage Notes:** `[name="keywords"]` is shared with the category dialog; scope it to the open dialog. Unverified in a running app.
 
-## Categories page
-- **ID:** `categories-page`
+## Copilot dock
+- **ID:** `copilot-dock` (was `assistant-drawer`)
 - **Source Entry Points:**
-  - UI: `client/src/features/categories/CategoriesPage.tsx` (route in `client/src/features/categories/routes.tsx`), row icons from `client/src/features/categories/icons.ts`
-  - API / state: `client/src/features/categories/categoriesApi.ts` (tags `Category`, and delete also invalidates `Transaction` and `Stats`), `server/src/routes/categories.js`, `server/src/services/categories.js`
-  - Bot (if any): none in this area (category keywords feed the bot parser)
+  - UI: `client/src/features/assistant/AssistantDrawer.tsx` (mounted once in `client/src/components/AppLayout.tsx`, so it stays while the user moves between pages), `client/src/features/assistant/Mascot.tsx`, `client/src/features/assistant/CaptureCard.tsx`, `client/src/features/assistant/ActionCard.tsx` (the confirm card and the delete undo); open state in `client/src/app/uiSlice.ts` (`assistantOpened`, `assistantClosed`, `assistantAsked`). `AssistantButton.tsx` is no longer rendered.
+  - API / state: `client/src/features/assistant/assistantApi.ts` (`getThread`, `chat`, `clearThread`, `confirmAction`, `cancelAction`), `client/src/features/dashboard/noticesApi.ts` (the unread badge), `server/src/routes/assistant.js` (`POST /api/assistant/chat`, `GET` and `DELETE /api/assistant/thread`, `POST /api/assistant/actions/:id/confirm` and `/cancel`), `server/src/services/agent.js`, `server/src/services/pendingActions.js`
+  - Bot: the same questions in Telegram and Zalo (`/hoi`), see the bot sections.
 - **Sub-features:**
-  - Tabs `Chi` / `Expense` and `Thu` / `Income` filter the list by type (client-side). Expense is the default.
-  - Category rows: coloured icon avatar, name (for an unrenamed default copy, the name in the UI language), keyword chips, and a chip `Danh mục dự phòng` / `Fallback category` (categories:fallback) on the fallback ("Khác / Other").
-  - Add: opens `CategoryDialog` for the active tab's type.
-  - Edit: opens `CategoryDialog` pre-filled (the type cannot change).
-  - Delete: confirm dialog. The server moves the category's transactions to the fallback category of the same type. The fallback row has no delete button, and the server refuses it with `FALLBACK_CATEGORY`.
-  - Default category: there is no "set default" action. Default categories are per-user copies of server templates (`server/src/seed/templates.js`, copied by `server/src/services/categories.js`). The admin page `/admin/categories` is owned by another scanner. The fallback marker is the only "default" notion here.
+  - `Mascot`: a button in the bottom-right corner of every signed-in page (above the phone tabs), named `Hỏi Copilot` / `Ask Copilot` (assistant:open); the eyes blink unless the user asked for less motion. A yellow `1` badge shows a Copilot note the user has not seen since (described by `Có 1 thông báo mới` / `1 new notice`). Until the user opens Copilot once, a teaser `Hỏi Copilot về chi tiêu` sits beside it with a close button `Ẩn lời nhắc` / `Hide the tip` (remembered in localStorage).
+  - `Panel`: role `dialog` labelled by its title `Finance Copilot` (assistant:title), subtitle `trả lời từ số liệu của bạn`, and the buttons `Xoá cuộc trò chuyện` / `Clear the conversation`, `Thu nhỏ` / `Minimize`, `Đóng` / `Close`. Desktop: a 408 px panel in the corner, not modal; the page stays usable beside it. Phone: a modal sheet under the top bar over a scrim; focus is trapped; a tap on the scrim minimizes.
+  - `Minimize and close`: minimize hides the panel but keeps the chat (the draft text, a pending answer, the scroll); Đóng unmounts it, so the next open loads the thread again. Focus returns to what opened Copilot, else the mascot. Logging out closes it.
+  - `Thread`: role `log` `Cuộc trò chuyện` / `Conversation`; an empty chat greets (`Chào bạn. Hỏi mình bất cứ điều gì về tiền của bạn, hoặc gõ một khoản như “phở 45k” để ghi luôn.`) and offers four starters in a group `Câu hỏi gợi ý` / `Suggested questions`. Each answer has a badge `Theo mẫu` / `Template` or `AI · Haiku`, its facts behind `Số liệu` / `Figures`, a sources line, and follow-ups `Hỏi tiếp` / `Ask next` or ask-back options `Chọn một ý` / `Pick one` under the newest one. The answer is in the language of the question (T88, §2.14.1).
+  - `Footer`: `Trả lời do Claude (Anthropic) tạo từ số liệu của bạn.` / `Answers are made by Claude (Anthropic) from your own figures.` (assistant:claude; not shown while the model is off) and `Còn {n} câu hỏi hôm nay` / `{n} questions left today`. There is no model picker and no consent dialog (T91).
+  - `Capture card`: money typed in the chat (`phở 45k`) is answered with a group `Giao dịch từ câu này` / `Transactions from this message`: the amount, category, wallet and date chips, the double-check lines, and `Lưu` / `Save` (one transaction per line, then `Đã lưu giao dịch: {n}`). Without a wallet or category it says so and Save stays off.
+  - `Confirm card (T69)`: a change the model proposed and the server checked comes as a group `Đề xuất của Copilot` / `Copilot's suggestion` with `Đồng ý` / `Yes` (name `Đồng ý: <summary>` / `Yes, do this: <summary>`) and `Không` / `No` (name `Không, giữ nguyên: <summary>` / `No, keep it as it is: <summary>`); results `Đã xong.`, `Đã huỷ, không có gì thay đổi.`, `Thao tác này đã hết hạn hoặc không còn hiệu lực.` (404), `Thao tác này đã được xử lý rồi.` (409). A confirmed delete shows `Đã xoá giao dịch` with `Hoàn tác` / `Undo` for 8 s. A free change request needs a leading `?` or `/hoi`.
+  - `Links out`: a budget tip answer has `Đặt hạn mức ở trang Tháng` / `Set a limit on the Month page` to `/month`; the model-off line for a user who turned Copilot off links `Bật lại trong Cài đặt` / `Turn it on in Settings` to `/settings#copilot`. On a phone a link minimizes the sheet; on a desktop the panel stays.
+  - `Model off (T64)`: `Trợ lý AI đang tắt, chỉ trả lời theo mẫu` (the user's own switch) or `Trợ lý AI đang tạm tắt, chỉ trả lời theo mẫu` (admin switch, `ASSISTANT_ENABLED`, no key). Questions are still sent.
+  - `Cap, Stop and errors`: at 0 left the input says `Hôm nay bạn đã hỏi đủ 30 câu, mai hỏi tiếp nhé` and `Lệnh /today và /month trong Telegram và Zalo vẫn dùng được.`; while answering, `Dừng` / `Stop` cancels and puts the question back; `Trợ lý đang bận bảo trì, thử lại sau` or `Trợ lý đang trả lời nhiều người, thử lại sau vài giây` with `Thử lại` / `Try again` and `Trang Hôm nay và Giao dịch vẫn hiện số liệu của bạn.`
+  - `Opened by`: the mascot, the `/` key, and the composer's question chip (which sends its text once the thread has loaded).
 - **User Navigation Path:**
-  1. Open `/login`, sign in as userA → wait for the app shell
-  2. Click link `Danh mục` / `Categories` (common:nav.categories) in the main navigation (role `navigation`). On phones it sits under `Thêm` / `More`.
-  3. Wait for the heading level 1 `Danh mục` / `Categories`
-  4. Optional: click tab `Thu` / `Income` to switch type
-- **Shortcuts:** none. **Bot commands:** none.
+  1. Sign in as userA → any page.
+  2. Click the button `Hỏi Copilot` / `Ask Copilot` in the bottom-right corner, or press `/`.
+  3. Wait for role `dialog` `Finance Copilot`; type in `Câu hỏi của bạn` / `Your question`, press Enter.
+  4. Press Escape (or `Thu nhỏ`) to minimize; move to another page and open it again: the chat is still there.
+- **Shortcuts:** `/` opens Copilot (not while typing in a field or while another modal dialog has focus; no Ctrl/Meta/Alt). In the panel: Enter sends, Shift+Enter adds a line, Escape minimizes. **Bot commands:** none here.
 - **Programmatic Selectors:**
-  - Route: `/categories`
-  - Container: heading level 1 `Danh mục` / `Categories` (categories:title). Role `tablist` named `Loại danh mục` / `Category type` (categories:typesLabel). Role `tabpanel` `#category-panel`, labelled by `#category-tab-expense` or `#category-tab-income`.
-  - Primary action: role `button`, name `Thêm danh mục` / `Add category` (categories:add)
-  - Tabs: role `tab`, name `Chi` / `Expense` (types.expense, `#category-tab-expense`); role `tab`, name `Thu` / `Income` (types.income, `#category-tab-income`)
-  - Row actions (role `button`, aria-label, `{{name}}` is the displayed category name):
-    - `Sửa danh mục {{name}}` / `Edit category {{name}}` (categories:actions.edit)
-    - `Xoá danh mục {{name}}` / `Delete category {{name}}` (categories:actions.delete), not rendered for the fallback
-  - Rows: role `listitem` labelled by the name (`#category-<id>`)
-  - Delete confirm dialog: title `Xoá danh mục?` / `Delete category?` (categories:deleteConfirm.title). Message: `Các giao dịch của danh mục "{{name}}" sẽ chuyển sang danh mục "{{fallback}}".` / `The transactions in "{{name}}" will move to "{{fallback}}".` Buttons `Huỷ` / `Cancel` and `Xoá` / `Delete` (categories:deleteConfirm.confirm).
-  - State indicators: role `progressbar` named `Đang tải…` / `Loading…`; role `alert` `Không tải được danh sách danh mục.` / `Could not load your categories.` with button `Thử lại` / `Retry`; snackbar `Đã xoá danh mục` / `Category deleted`; server errors via `apiErrorMessage` (`FALLBACK_CATEGORY`: `Không thể xoá danh mục "Khác".` / `The "Other" category cannot be deleted.`)
-- **Verification / Triage Notes:** Needs a signed-in user with seeded default categories (copied at registration). The list is fetched once and filtered by tab, so switching tabs does not refetch. There is no empty state for a type with zero rows. Test file: `client/src/features/categories/CategoriesPage.test.tsx`. Unverified against a live app.
-
-## Category dialog (add / edit)
-- **ID:** `category-dialog`
-- **Source Entry Points:**
-  - UI: `client/src/features/categories/CategoryDialog.tsx`, `client/src/features/categories/KeywordInput.tsx`, `client/src/features/categories/icons.ts`, `client/src/features/categories/helpers.ts`
-  - API / state: `POST /api/categories`, `PATCH /api/categories/:id` (`client/src/features/categories/categoriesApi.ts`, `server/src/routes/categories.js`)
-  - Bot (if any): none
-- **Sub-features:**
-  - Add: the title depends on the tab (`Thêm danh mục chi` / `Add expense category`, `Thêm danh mục thu` / `Add income category`).
-  - Edit: title `Sửa danh mục` / `Edit category`. The type is fixed. The name is sent only if the user changed it, so an unrenamed default copy keeps following the UI language.
-  - Icon select of 13 Material icons with localised labels. Colour picker. Keyword chips, normalised to lower case without diacritics.
-  - Validation: name 1 to 40 characters. A server `NAME_TAKEN` shows in an alert inside the dialog.
-- **User Navigation Path:**
-  1. Open `/categories`, pick a tab
-  2. Click button `Thêm danh mục` / `Add category`, or the row's `Sửa danh mục {{name}}` / `Edit category {{name}}`
-  3. Wait for the dialog title
-- **Shortcuts:** `Enter` in the keyword field adds a chip. `Enter` elsewhere submits. `Escape` closes. **Bot commands:** none.
-- **Programmatic Selectors:**
-  - Route: `/categories` (dialog, no own route)
-  - Container: role `dialog` named by its title (categories:dialog.addTitle.expense / addTitle.income / editTitle). Full screen below `sm`.
-  - Primary action: role `button` (submit), name `Lưu` / `Save` (categories:save). Secondary: `Huỷ` / `Cancel`.
-  - Inputs:
-    - role `textbox`, name `Tên danh mục` / `Category name` (categories:fields.name), `[name="name"]`, required, maxlength 40, autofocus
-    - role `combobox` (MUI select), name `Biểu tượng` / `Icon` (categories:fields.icon), `[name="icon"]`. Options by role `option`, names from categories:icons.* (e.g. `Ăn uống` / `Food` for Restaurant, `Xe cộ` / `Car` for DirectionsCar, `Mua sắm` / `Shopping`, `Hoá đơn` / `Bill`, `Nhà` / `Home`, `Phim ảnh` / `Movie`, `Y tế` / `Health`, `Học tập` / `School`, `Khác` / `Other`, `Tiền` / `Money`, `Cúp thưởng` / `Trophy`, `Quà tặng` / `Gift`, `Tiết kiệm` / `Savings`)
-    - Colour input: label `Màu` / `Colour` (categories:fields.color), `input[type="color"][name="color"]`
-    - role `combobox`, name `Từ khoá cho bot` / `Keywords for the bot` (categories:fields.keywords), inner input `[name="keywords"]`
-  - State indicators: field error `Tên danh mục từ 1 đến 40 ký tự` / `Category name must be 1 to 40 characters` (categories:validation.name); server error role `alert`; snackbar `Đã lưu danh mục` / `Category saved` (categories:saved)
-- **Verification / Triage Notes:** A `type="color"` input is awkward to drive in automation, so set its value through the DOM or leave it unchanged. The keyword chip control and its `[name="keywords"]` selector are the same as in the wallet dialog. Unverified against a live app.
-
-## Budgets page
-- **ID:** `budgets-page`
-- **Source Entry Points:**
-  - UI: `client/src/features/budgets/BudgetsPage.tsx` (route in `client/src/features/budgets/routes.tsx`), shared `client/src/components/MonthPicker.tsx`, `client/src/components/ConfirmDialog.tsx`, `client/src/components/EmptyState.tsx`
-  - API / state: `client/src/features/budgets/budgetsApi.ts` (tag `Budget`, list also provides `Category`; `budgetLevel()` lives here), `server/src/routes/budgets.js`, `server/src/services/budgets.js`
-  - Bot (if any): the over-80 % warning is `budgetWarning()` in `server/src/services/budgets.js`, shown in the bot inbox by `client/src/features/bot/DraftCard.tsx` (other scanner)
-- **Sub-features:**
-  - Month picker: shared `uiSlice.month` (the same month as the dashboard). Previous and next month buttons.
-  - Budget cards: one `article` per budget with a name (the category name, or `Tổng chi tiêu` / `All spending` (budgets:overall) for the overall budget), a level pill, a native progress bar, a usage line and a left or over line.
-  - Budget levels (`budgetLevel`, exact amounts): `ok` when spent is under 80 % of the limit (`Trong hạn mức` / `On track`, budgets:level.ok, green); `warn` from 80 % up to and including 100 % (`Sắp hết` / `Almost used up`, budgets:level.warn, amber); `over` above 100 % (`Vượt ngân sách` / `Over budget`, budgets:level.over, red). The label is text beside a dot, so colour is never the only signal.
-  - Warnings: usage line `Đã chi {{spent}} / {{limit}} ({{percent}}%)` / `Spent {{spent}} of {{limit}} ({{percent}}%)` (budgets:usage). Under it `Còn {{amount}}` / `{{amount}} left` (budgets:left), or in red `Vượt {{amount}}` / `{{amount}} over` (budgets:over). The dashboard reuses `budgetLevel` for its bars and alert (other scanner). The bot reply or inbox warning is a separate path (`budgetWarning`, thresholds 80 and 100).
-  - Daily-limit chip (A2): on a card the server gives a `pace.perDay` (from day 5 of the month, and not once the limit is reached), a small outlined chip under the left or over line reads `tối đa {amount}/ngày` / `at most {amount} a day` (budgets:pace). The page works nothing out; the figure is the server's.
-  - Add budget: opens `BudgetDialog`. Edit: opens `BudgetDialog` (limit only). Delete: confirm dialog.
-  - Copy from last month: `POST /api/budgets/copy {from: previous month, to: selected month}`. Budgets the target month already has are kept. The snackbar shows the number copied, or an info message if nothing is new.
-  - Empty state when the month has no budgets: heading level 2 with a hint.
-  - No default-budget action exists.
-- **User Navigation Path:**
-  1. Open `/login`, sign in as userA → wait for the app shell
-  2. Click link `Ngân sách` / `Budgets` (common:nav.budgets) in the main navigation. It is one of the four phone bottom-nav tabs.
-  3. Wait for the heading level 1 `Ngân sách` / `Budgets`
-  4. Optional: use the month buttons `Tháng trước` / `Previous month` and `Tháng sau` / `Next month` (common:month.previous / next)
-- **Shortcuts:** none. **Bot commands:** none on this page.
-- **Programmatic Selectors:**
-  - Route: `/budgets`
-  - Container: heading level 1 `Ngân sách` / `Budgets` (budgets:title). Each budget is role `article`, labelled by its name (heading level 2, id `budget-<id>`).
-  - Primary actions: role `button`, `Thêm ngân sách` / `Add budget` (budgets:add); role `button`, `Chép từ tháng trước` / `Copy from last month` (budgets:copy, shows a loading state while posting)
-  - Month picker: role `button` `Tháng trước` / `Previous month`; role `button` `Tháng sau` / `Next month`; the current month label is an `output` element (aria-live polite), e.g. `tháng 11 năm 2026` formatted by `formatDate` (the exact string is locale dependent)
-  - Card actions (role `button`, aria-label): `Sửa ngân sách {{name}}` / `Edit budget {{name}}` (budgets:actions.edit); `Xoá ngân sách {{name}}` / `Delete budget {{name}}` (budgets:actions.delete)
-  - Progress: the native `<progress>` has implicit role `progressbar`, labelled by the budget name (`aria-labelledby="budget-<id>"`) and described by `#budget-<id>-usage`. Its `value` is `min(spent, limit)` and `max` is `limit`.
-  - Daily-limit chip: plain text inside the card, `tối đa {amount}/ngày` / `at most {amount} a day` (budgets:pace), not a button.
-  - Level text: `Trong hạn mức` / `On track`, `Sắp hết` / `Almost used up`, `Vượt ngân sách` / `Over budget` (budgets:level.*)
-  - Delete confirm dialog: title `Xoá ngân sách?` / `Delete budget?` (budgets:deleteConfirm.title). Message: `Ngân sách "{{name}}" của tháng này sẽ bị xoá. Các giao dịch vẫn giữ nguyên.` / `The "{{name}}" budget of this month will be deleted. Your transactions stay as they are.` Buttons `Huỷ` / `Cancel` and `Xoá` / `Delete` (budgets:deleteConfirm.confirm).
-  - State indicators: role `progressbar` named `Đang tải…` / `Loading…` while the first fetch runs (the card progress bars have the same role, so tell them apart by name); role `alert` `Không tải được ngân sách.` / `Could not load your budgets.` with button `Thử lại` / `Retry`; empty heading level 2 `Tháng này chưa có ngân sách` / `No budgets for this month yet`, with hint `Thêm hạn mức chi cho từng danh mục hoặc cho tổng chi tiêu, hoặc chép ngân sách của tháng trước.` / `Set a spending limit for a category or for all spending, or copy last month's budgets.`; snackbars `Đã chép ngân sách: {{count}}` / `Budgets copied: {{count}}` (budgets:copied), `Không có ngân sách mới nào để chép từ tháng trước.` / `There are no new budgets to copy from last month.` (budgets:nothingToCopy), `Đã xoá ngân sách` / `Budget deleted` (budgets:deleted)
-- **Verification / Triage Notes:** Needs a signed-in user with expense categories. To check levels, seed confirmed expenses at under 80 %, 80 to 100 % and over 100 % of a limit. Month keys are Vietnamese calendar months (`YYYY-MM`). The page uses `currentData`, so a month switch shows a spinner instead of the old month's data. Test file: `client/src/features/budgets/BudgetsPage.test.tsx`. Unverified against a live app.
-
-## Budget dialog (add / edit)
-- **ID:** `budget-dialog`
-- **Source Entry Points:**
-  - UI: `client/src/features/budgets/BudgetDialog.tsx`, with helpers `client/src/features/transactions/helpers.ts` (`parseAmount`, `formatNumber`, `isOverMax`, `MAX_MONEY`)
-  - API / state: `POST /api/budgets`, `PATCH /api/budgets/:id` (`client/src/features/budgets/budgetsApi.ts`, `server/src/routes/budgets.js`)
-  - Bot (if any): none
-- **Sub-features:**
-  - Add: pick the overall budget or an expense category that has no budget yet this month (taken ones are removed from the options). Enter a limit.
-  - Edit: only the limit can change, and the category select is not rendered. A subtitle shows `<name> · <month label>`.
-  - The limit accepts the bot's shortcuts (`2tr`, `500k`, `2.000.000`). On blur it is reformatted, and the helper text shows `= <formatted money>`.
-  - Validation shows only after the first Save: the limit must be above 0 and at most MAX_MONEY. A category must be selectable. `BUDGET_EXISTS` (409) shows in an alert.
-- **User Navigation Path:**
-  1. Open `/budgets`
-  2. Click button `Thêm ngân sách` / `Add budget`, or the card's `Sửa ngân sách {{name}}` / `Edit budget {{name}}`
-  3. Wait for the dialog titled `Thêm ngân sách` / `Add budget` (budgets:dialog.addTitle) or `Sửa ngân sách` / `Edit budget` (budgets:dialog.editTitle)
-- **Shortcuts:** `Enter` submits. `Escape` closes. **Bot commands:** none.
-- **Programmatic Selectors:**
-  - Route: `/budgets` (dialog, no own route)
-  - Container: role `dialog`, named by its title. Full screen below `sm`.
-  - Primary action: role `button` (submit), name `Lưu` / `Save` (budgets:save). Secondary: `Huỷ` / `Cancel`.
-  - Inputs:
-    - Add mode only: a native `<select>` (role `combobox`), name `Danh mục` / `Category` (budgets:fields.category), `[name="categoryId"]`. Options by role `option`: `Tổng chi tiêu (mọi danh mục)` / `All spending (every category)` (budgets:fields.overallOption, value `overall`), then one option per expense category without a budget, labelled with the category name.
-    - role `textbox`, name `Hạn mức (₫)` / `Limit (₫)` (budgets:fields.limit), `[name="limit"]`, required. Autofocus in edit mode. In add mode the category select has focus.
-  - State indicators: helper `Ví dụ: 2tr, 500k hoặc 2.000.000` / `For example: 2tr, 500k or 2,000,000` (budgets:fields.limitHelp); errors `Nhập số tiền lớn hơn 0, ví dụ 2tr hoặc 2.000.000` / `Enter an amount above 0, for example 2tr or 2,000,000` (validation.limit), `Tối đa {{max}}` / `At most {{max}}` (validation.limitMax), `Mọi danh mục chi đã có ngân sách trong tháng này.` / `Every expense category already has a budget this month.` (validation.category); server alert `Danh mục này đã có ngân sách cho tháng đã chọn.` / `This category already has a budget for the selected month.` (errors:BUDGET_EXISTS); snackbar `Đã lưu ngân sách` / `Budget saved` (budgets:saved)
-- **Verification / Triage Notes:** The category field is a native select (`slotProps.select.native`), so use `selectOption` by label or value and not a click on a listbox. The dialog is created against the month in `uiSlice.month`. Switch the month before opening it. Unverified against a live app.
-
-## Assistant drawer
-- **ID:** `assistant-drawer`
-- **Source Entry Points:**
-  - UI: `client/src/features/assistant/AssistantButton.tsx` (Dashboard header), `client/src/features/assistant/AssistantDrawer.tsx` (mounted once in `AppLayout`), `client/src/features/assistant/CaptureCard.tsx`, `client/src/features/assistant/ActionCard.tsx` (the confirm card and the delete undo)
-  - API / state: `client/src/features/assistant/assistantApi.ts` (`getThread`, `chat`, `clearThread`, `confirmAction`, `cancelAction`), `server/src/routes/assistant.js` (`POST /api/assistant/chat`, `GET` and `DELETE /api/assistant/thread`, `POST /api/assistant/actions/:id/confirm` and `/cancel`), `server/src/services/agent.js` (`turn`, `allowLlm`, `modelOn`), `server/src/services/pendingActions.js` (`chatTurn`, `confirmAction`, `cancelAction`)
-  - Bot (if any): the same questions in Telegram and Zalo (`/hoi`), see the bot sections
-- **Sub-features:**
-  - `Thread`: the last 6 answered turns; each answer has a badge `Theo mẫu` / `Template` (route `rules`), `AI · Haiku` (route `agent`, provider `anthropic`) or a plain `AI` (a row a model no longer in use, Qwen, answered before T91), its facts behind a `Số liệu` / `Figures` button, a sources line and follow-up chips under the newest one. `Xoá` hides the thread and gives no question back.
-  - `Reply language (T88, §2.14.1)`: the answer, its chips, the ask-back options and the confirm card are in the language of the question (`lang` on the turn, from the `detect_language` call), not the app setting: an English question from a user whose app is in Vietnamese gets an English answer, and the sources line (`Nguồn` / `Sources`) is written in the same language.
-  - `Claude line (T91, §2.15.2)`: under the title, `Câu trả lời do Claude (Anthropic) tạo ra.` / `Answers are made by Claude (Anthropic).` (assistant:claude), not shown while the model is off. There is **no model picker** any more: the chat bar has the input `Câu hỏi của bạn` / `Your question` and the send button only (T89's select `Mô hình trả lời`, its `GET /api/assistant/models` and its snackbar are removed).
-  - `Consent dialog (T89)`: **removed by T91**: nothing asks the user before an answer is made by Claude; the Claude line in the drawer and in Settings → `Trợ lý` says it.
-  - `Small talk (T90, §2.14.3)`: "xin chào", "cảm ơn", "bạn là ai?", "how are you" and spending advice ("làm sao để tiết kiệm?") are answered by the skill `tro_chuyen` as Chi Tiêu Bot (Vietnamese) or Financial Bot (English) with two follow-up chips; with the model off, the greeting and advice templates answer.
-  - `Capture card`: when the text typed in the drawer is money (`phở 45k`) and not a question, the answer is a group `Giao dịch từ câu này` / `Transactions from this message` (assistant:capture.label) with the same four chips as the QuickAdd preview (amount, category, wallet, date), the two double-check lines (`Lớn gấp … lần`, `Giống một khoản …`) when they apply, and a button `Lưu` / `Save` (assistant:capture.save). Nothing is saved until the button is pressed; it saves one transaction per line, then shows `Đã lưu giao dịch: {n}` / `Transactions saved: {n}`. With no wallet or category it says so and Save stays off.
-  - `Ask-back and follow-ups`: under the newest answer, a group `Chọn một ý` / `Pick one` (assistant:askBack) has one chip per option when the agent asks "which one?", and a group `Hỏi tiếp` / `Ask next` (assistant:followups) has the suggested next questions; a chip sends its text. A question handed over by the QuickAdd chip is sent by the drawer once the thread has loaded.
-  - `Daily cap and Stop`: the footer shows `Còn {N} câu hỏi hôm nay` / `{N} questions left today`; at 0 the input helper says `Hôm nay bạn đã hỏi đủ 30 câu, mai hỏi tiếp nhé` / `You have asked all 30 questions for today, ask again tomorrow` and a line names the bot commands that still work. While an answer is pending a button `Dừng` / `Stop` (assistant:stop) cancels it and puts the question back in the input.
-  - `Model-off line (T64)`: when `GET /api/assistant/thread` answers `ai.on: false`, a quiet line under the title. The user's own "Trợ lý" off: `Trợ lý AI đang tắt, chỉ trả lời theo mẫu` / `The AI assistant is off: answers follow templates only` with a link `Bật lại trong Cài đặt` / `Turn it on in Settings` (assistant:modelOff.settings) to `/settings`, which closes the drawer. Otherwise (the admin switch, `ASSISTANT_ENABLED`, the agent has no key): `Trợ lý AI đang tạm tắt, chỉ trả lời theo mẫu` / `The AI assistant is off for now: answers follow templates only`, no link. Questions are still sent.
-  - `Confirm card (T69)`: when the model proposed a change that passed the server's check (the user's own message has a change verb such as `đặt`, `xoá`, `chép`, and a budget limit equals the one amount typed in it), the answer carries a group `Đề xuất của trợ lý` / `Assistant's suggestion` (assistant:action.label) with the summary and two buttons, `Đồng ý` / `Yes` and `Thôi` / `No` (assistant:action.confirm, assistant:action.cancel), whose accessible names are `Đồng ý: <summary>` / `Yes, do this: <summary>` and `Thôi, không thay đổi: <summary>` / `No, change nothing: <summary>`. Đồng ý shows `Đã xong.` / `Done.`, Thôi `Đã huỷ, không có gì thay đổi.` / `Cancelled, nothing was changed.`; an expired card (404) shows `Thao tác này đã hết hạn hoặc không còn hiệu lực.`, an answered one (409) `Thao tác này đã được xử lý rồi.`; every outcome removes the buttons, and a reloaded thread shows each card in its state. After a confirmed delete a snackbar `Đã xoá giao dịch` / `Transaction deleted` has the button `Hoàn tác` / `Undo` (8 seconds). A free change request needs a leading `?` or `/hoi` (`? đặt ngân sách đi lại 600k`), otherwise it is a capture.
-- **User Navigation Path:**
-  1. Open `/login`, sign in as userA → wait for the app shell
-  2. On `/`, click the button `Hỏi Sổ chi tiêu` / `Ask Sổ chi tiêu` (assistant:open; icon only on phones, the name stays) or the QuickAdd question chip
-  3. Wait for the dialog `Hỏi Sổ chi tiêu` / `Ask Sổ chi tiêu`
-- **Shortcuts:** Enter sends, Shift+Enter adds a line, Esc closes. **Bot commands:** none here.
-- **Programmatic Selectors:**
-  - Route: none (a right-hand drawer over the current page)
-  - Container: role `dialog` named `Hỏi Sổ chi tiêu` / `Ask Sổ chi tiêu`; thread role `log` named `Cuộc trò chuyện` / `Conversation` (assistant:thread)
-  - Inputs: role `textbox` named `Câu hỏi của bạn` / `Your question` (assistant:input.label); send button `Gửi` / `Send`; close button `Đóng` / `Close`; `Dừng` / `Stop` while answering; `Xoá` / `Clear` for the thread; starter chips in a group `Câu hỏi gợi ý` / `Suggested questions`; the confirm card's buttons by their full names above (inside the group `Đề xuất của trợ lý` / `Assistant's suggestion`)
-  - State indicators: `Còn {N} câu hỏi hôm nay` / `{N} questions left today`; the model-off line above; the error bubbles `Trợ lý đang bận bảo trì, thử lại sau` and `Trợ lý đang trả lời nhiều người, thử lại sau vài giây` with `Thử lại`
-- **Verification / Triage Notes:** Verified by `client/e2e/assistant.spec.ts` (TC-F17-23 an English answer for a Vietnamese-app user, TC-F18-50 no picker, the Claude line and the `AI · Haiku` badge, TC-F17-90 small talk). Needs a logged-in user and an agent stub (the end-to-end server stubs it, with `ASSISTANT_ENABLED` true and the stub's `/health` saying `haiku: ok`). With `ASSISTANT_ENABLED` unset (the default) `ai.on` is false, so the "for now" line shows for every user and the badge is always `Theo mẫu`.
-
-## Bot inbox page
-- **ID:** `bot-inbox`
-- **Source Entry Points:**
-  - UI: `client/src/features/bot/BotInboxPage.tsx`, route in `client/src/features/bot/routes.tsx` (lazy, inside ProtectedRoute and AppLayout)
-  - API / state: `client/src/features/bot/botApi.ts` (RTK Query), `server/src/routes/chatLinks.js`, `server/src/routes/receipts.js`, `server/src/routes/transactions.js`
-  - Bot (if any): none in this area (the bots redeem link codes and create drafts; see the bot scanners)
-- **Sub-features:**
-  - `Receipt upload`: see `bot-receipt-upload`
-  - `Drafts to review`: see `bot-drafts`
-  - `Link card`: see `bot-link-card`
-  - `Linked accounts`: see `bot-linked-accounts`
-  - Layout: two columns from the `md` breakpoint (upload and drafts on the left, link card and linked accounts on the right); one column on a phone.
-- **User Navigation Path:**
-  1. Open `/login`, sign in as userA → wait for the app shell
-  2. Click link `Hộp thư bot` / `Bot inbox` (common:nav.bot) in the navigation (role `link`; it is also in the bottom nav on a phone), or open `/bot`
-  3. Wait for heading level 1 `Hộp thư bot` / `Bot inbox`
-- **Shortcuts:** none. **Bot commands:** none on this page (it lists what the bots create).
-- **Programmatic Selectors:**
-  - Route: `/bot`
-  - Container: heading level 1 `Hộp thư bot` / `Bot inbox` (bot:title); intro text `bot:intro`; document title `Hộp thư bot · Sổ chi tiêu`
-  - Primary action: see the four sub-feature sections
-  - State indicators: each part has its own loading, error and empty state (see below)
-- **Verification / Triage Notes:** Needs a logged-in user with at least one wallet and category. The page loads `GET /chat-links` and `GET /transactions?status=draft&limit=100`. Both refetch every time the page opens (`refetchOnMountOrArgChange`). Nothing here is admin-only.
-
-## Receipt upload (bot inbox)
-- **ID:** `bot-receipt-upload`
-- **Source Entry Points:**
-  - UI: `client/src/features/bot/ReceiptUpload.tsx`, `client/src/features/bot/resizeImage.ts`
-  - API / state: `client/src/features/bot/botApi.ts` (`uploadReceipt`), `server/src/routes/receipts.js` (`POST /api/receipts`, multipart field `image`, 4.5 MB limit), `server/src/services/receipts.js`
-  - Bot (if any): none
-- **Sub-features:**
-  - `Choose receipt photo`: opens a hidden `input[type=file]` (`accept="image/*"`). The browser shrinks the photo to 1600 px or less as JPEG, then uploads it.
-  - `Reading status`: a polite status line says reading (about 20–40 s) and then done. The new draft appears in `bot-drafts`.
-  - `Error`: failure codes go through `errorMessage`: `UNSUPPORTED_MEDIA_TYPE` (file the browser can't open as an image), `RECEIPT_UNREADABLE`, `AGENT_UNAVAILABLE`, `AGENT_BUSY`, `RATE_LIMITED`, `PAYLOAD_TOO_LARGE`, `FEATURE_NOT_CONFIGURED`, etc.
-- **User Navigation Path:**
-  1. Open `/bot` (see `bot-inbox`)
-  2. In the region `Tải ảnh hoá đơn` / `Upload a receipt`, click button `Chọn ảnh hoá đơn` / `Choose receipt photo`, or set files directly on the hidden input
-  3. Wait for status text `Đã tạo bản nháp từ hoá đơn…` / `A draft was created from the receipt…` (bot:upload.done)
-- **Shortcuts:** none. **Bot commands:** none.
-- **Programmatic Selectors:**
-  - Route: `/bot`
-  - Container: region (section) named by h2 `Tải ảnh hoá đơn` / `Upload a receipt` (bot:upload.title)
-  - Primary action: role `button`, name `Chọn ảnh hoá đơn` / `Choose receipt photo` (bot:upload.button); shows a loading state while busy
-  - Inputs: `input[type="file"][accept="image/*"]` with aria-label `Chọn ảnh hoá đơn` / `Choose receipt photo`. It has the `hidden` attribute, so it is not in the accessibility tree: use `setInputFiles` on the `input[type=file]` locator rather than `getByRole`.
-  - State indicators: role `status` text `Đang đọc hoá đơn… (khoảng 20–40 giây)` / `Reading the receipt… (about 20–40 seconds)` (bot:upload.reading), then bot:upload.done; error is an `Alert` (role `alert`) with the `errors` text
-- **Verification / Triage Notes:** The real `POST /api/receipts` is read by Claude Haiku 5.5 through the agent service (`POST ${AGENT_URL}/v1/receipt`, a few seconds, 60 s budget). The e2e server needs the agent service or a stub of `/v1/receipt`; otherwise the call returns `AGENT_UNAVAILABLE` or `FEATURE_NOT_CONFIGURED`. Server errors come back as codes, not text. Only the error text follows a language switch. The upload accepts any image, but the server only supports JPEG or PNG (the client always re-encodes to JPEG). The button and the hidden input share a name, so use the role `button` query for the click.
-
-## Drafts to review (bot inbox)
-- **ID:** `bot-drafts`
-- **Source Entry Points:**
-  - UI: `client/src/features/bot/DraftList.tsx`, `client/src/features/bot/DraftCard.tsx`, `client/src/features/bot/sourceIcon.tsx`, `client/src/components/ConfirmDialog.tsx`
-  - API / state: `client/src/features/bot/botApi.ts` (`getDrafts`, `confirmDraft`), `client/src/features/transactions/transactionsApi.ts` (`deleteTransaction`), `server/src/routes/transactions.js` (`GET /` with `status=draft`, `POST /:id/confirm`, `DELETE /:id`), `server/src/services/transactions.js`
-  - Bot (if any): drafts also come from the chat bots (`server/src/bot/`) and can be confirmed there by ✅ / `ok` / `huy`
-- **Sub-features:**
-  - `Draft list`: heading with the total, `Bản nháp chờ duyệt (N)` / `Drafts to review (N)`, newest 100 drafts, no paging.
-  - `Draft card`: an inline form with a source chip (Telegram, Zalo, WhatsApp, Hoá đơn / Receipt, Web), a title (the note, or `(không ghi chú)` / `(no note)`) and editable fields.
-  - `Receipt line items`: a native `<details>` with `summary` `N dòng hàng` text (bot:drafts.items; en `Line items: N`), e.g. `2 dòng hàng · khớp tổng tiền`, and `khớp tổng tiền` / `match the total` or `không khớp tổng tiền` / `do not match the total`. It appears only for drafts that have receipt items.
-  - `Confirm`: `POST /transactions/:id/confirm`, sending the changed fields if any. Snackbar `Đã lưu giao dịch` / `Transaction saved`, or the budget warning `Đã lưu. Bạn đã dùng N% ngân sách tháng này.` / `Saved. You have used N% of this month's budget.`
-  - `Discard`: confirm dialog, then `DELETE /transactions/:id`; snackbar `Đã bỏ bản nháp` / `Draft discarded`.
-  - A 404 or 409 on confirm (already confirmed or deleted in the chat) also removes the card.
-- **User Navigation Path:**
-  1. Open `/bot` (see `bot-inbox`), with at least one draft (a receipt upload or a bot message creates one)
-  2. In the region `Bản nháp chờ duyệt` / `Drafts to review`, find the form named by the draft title
-  3. Edit fields if needed, then click `Xác nhận` / `Confirm`, or click `Bỏ` / `Discard` and confirm in the dialog
-- **Shortcuts:** none. **Bot commands:** none (the bots use ✅ / `ok` / `huy`, see the bot scanners).
-- **Programmatic Selectors:**
-  - Route: `/bot`
-  - Container: region named by h2 `Bản nháp chờ duyệt` / `Drafts to review` (bot:drafts.title); each card is role `form` named by its h3 title (the note text, or `(không ghi chú)` / `(no note)`, transactions:noNote)
-  - Primary action: role `button`, name `Xác nhận` / `Confirm` (bot:drafts.confirm, `type=submit`)
-  - Secondary action: role `button`, name `Bỏ` / `Discard` (bot:drafts.discard)
-  - Inputs (per card, all inside the form, label text with `*` added on required fields):
-    - `[name="type"]`: role `combobox` (native select), `Loại` / `Type`, options `Chi` / `Expense`, `Thu` / `Income`
-    - `[name="amount"]`: role `textbox`, `Số tiền (₫)` / `Amount (₫)`, with helper `= <formatted money>`
-    - `[name="categoryId"]`: role `combobox`, `Danh mục` / `Category`
-    - `[name="walletId"]`: role `combobox`, `Ví` / `Wallet`
-    - `[name="occurredAt"]`: `input[type=datetime-local]`, `Thời gian` / `Date and time`
-    - `[name="note"]`: role `textbox`, `Ghi chú` / `Note` (max 200 characters)
-  - Dialog (discard): role `dialog` named `Bỏ bản nháp?` / `Discard the draft?` (bot:drafts.discardTitle), message `Bản nháp "{name}" sẽ bị xoá…` / `The draft "{name}" will be deleted…`, buttons `Huỷ` / `Cancel` (focused first, common:cancel) and `Bỏ` / `Discard` (the confirm button, destructive)
-  - State indicators: role `progressbar` named `Đang tải…` / `Loading…` (common:loading); error Alert with retry button `Thử lại` / `Retry` (bot:retry) and text `Không tải được bản nháp.` / `Could not load the drafts.`; empty text `drafts.empty`; validation helper texts from `transactions:validation.*`, shown after the first Confirm
-- **Verification / Triage Notes:** Needs a seeded draft (a transaction with `status: draft`) plus at least one wallet and category of the matching type. Validation errors appear only after the first Confirm, and focus then goes to the first wrong field. While the discard dialog is open, the card's own `Bỏ` button is hidden behind the modal, so `getByRole('button', {name: 'Bỏ'})` finds the dialog's button. Selects are native (`<select>`), so use `selectOption`. The money helper text depends on the UI language.
-
-## Link card (bot inbox)
-- **ID:** `bot-link-card`
-- **Source Entry Points:**
-  - UI: `client/src/features/bot/LinkCard.tsx`, `client/src/features/bot/qrCode.ts`
-  - API / state: `client/src/features/bot/botApi.ts` (`createLinkCode`, `getChatLinks` polled every 5 s while a code is live), `server/src/routes/chatLinks.js` (`POST /api/chat-links/code`, limit 5 per 10 minutes), `server/src/services/chatLinks.js`
-  - Bot (if any): the bot redeems the code: `/link CODE` (and Telegram/WhatsApp deep links) in `server/src/bot/` (see the bot scanners)
-- **Sub-features:**
-  - `Generate code`: creates a one-time code valid for 10 minutes. After it, the button is replaced by the code block.
-  - `Code block`: the code, a countdown `Hết hạn sau m:ss` / `Expires in m:ss`, and the manual line `/link CODE`. Focus moves to it.
-  - `App picker`: a toggle group `Telegram` / `WhatsApp` / `Zalo`, shown only when the server returns links for more than one app. It starts on the first app not yet linked.
-  - `Open app button`: a link (`<a href target=_blank>`), one per app. For Zalo the click also copies `/link CODE` to the clipboard.
-  - `QR code`: an SVG of the same link for desktop users.
-  - `Linked ✓`: when the 5 s check finds a chat link made while the code was valid, the card shows `Đã liên kết ✓ {name}` / `Linked ✓ {name}` and the generate button returns as `Tạo mã mới` / `Create a new code`.
-  - `Expired`: info alert `Mã đã hết hạn. Hãy tạo mã mới.` / `The code has expired. Please create a new one.`
-- **User Navigation Path:**
-  1. Open `/bot` (see `bot-inbox`)
-  2. In the region `Liên kết Telegram / WhatsApp / Zalo` / `Link Telegram / WhatsApp / Zalo`, click `Tạo mã liên kết` / `Create link code`
-  3. Wait for role `timer` text `Hết hạn sau …` / `Expires in …`; pick an app (if the toggle group is shown) and click the open-app link
-  4. After the bot redeems the code, wait for text `Đã liên kết ✓ …` / `Linked ✓ …`
-- **Shortcuts:** none. **Bot commands:** `/link CODE` (sent to the bot to redeem the code).
-- **Programmatic Selectors:**
-  - Route: `/bot`
-  - Container: region named by h2 `Liên kết Telegram / WhatsApp / Zalo` / `Link Telegram / WhatsApp / Zalo` (bot:link.heading); description `bot:link.description`
-  - Primary action: role `button`, name `Tạo mã liên kết` / `Create link code` (bot:link.generate), or `Tạo mã mới` / `Create a new code` (bot:link.regenerate) after a code exists, expired or linked
-  - App picker: role `group` with aria-label `Ứng dụng chat` / `Chat app` (bot:link.app) holding three toggle buttons (role `button`, `aria-pressed`) named `Telegram`, `WhatsApp`, `Zalo` (bot:sources.*)
-  - Open-app link: role `link`, name `Mở Telegram` / `Open Telegram` (bot:link.openTelegram), `Mở WhatsApp` / `Open WhatsApp` (bot:link.openWhatsapp), `Chép mã & mở Zalo` / `Copy & open Zalo` (bot:link.openZalo)
-  - QR code: role `img`, name `Mã QR mở Telegram với mã liên kết` / `QR code that opens Telegram with the link code` (bot:link.qrFor, `{app}` filled in); for Zalo `Mã QR mở bot Zalo` / `QR code that opens the Zalo bot` (bot:link.qrZalo)
-  - Code text: label text `Mã liên kết` / `Link code` (bot:link.code); the code is plain text in monospace, and the manual line is a `<code>` element `/link <CODE>`
-  - State indicators: role `timer` (countdown), role `status` (the copy result `Đã chép /link CODE` / `Copied /link CODE`, or `Không chép được…` / `Could not copy…`; and the "Linked ✓" region), error Alert (role `alert`, e.g. `RATE_LIMITED` after 5 codes in 10 minutes), the button's loading state while the code is requested
-- **Verification / Triage Notes:** The open-app links and the QR code appear only for apps the server has settings for (`links[app]` not null); with none configured, only the code and the manual `/link CODE` line show. Redeeming needs a bot (or a test that inserts a chat link with `createdAt` inside the code window) and takes up to 5 s to show. The countdown ticks every second and runs `m:ss` (10:00 down to 0:00). The Zalo copy needs the Clipboard API; on plain-http pages it shows the failure message. The name in "Linked ✓" is `<platform> · <displayName>`, for example `Zalo · Anh`. `bot:link.title`, `bot:link.telegram`, `bot:link.qr` and `bot:link.zalo` exist in the i18n files but the component doesn't use them.
-
-## Linked accounts (bot inbox)
-- **ID:** `bot-linked-accounts`
-- **Source Entry Points:**
-  - UI: `client/src/features/bot/LinkedAccounts.tsx`, `client/src/features/bot/sourceIcon.tsx`, `client/src/components/ConfirmDialog.tsx`
-  - API / state: `client/src/features/bot/botApi.ts` (`getChatLinks`, `deleteChatLink`), `client/src/features/link/linkApi.ts` (`dismissClaimNotice`), `server/src/routes/chatLinks.js` (`GET /`, `DELETE /:id`, `PATCH /:id/claim-notice`), `server/src/services/chatLinks.js`
-  - Bot (if any): none
-- **Sub-features:**
-  - `Linked list`: one row per linked chat, with the name `<platform> · <displayName>` (a chat with no name shows the platform) and `Liên kết ngày <date>` / `Linked on <date>`.
-  - `Unlink`: an icon button per row opens a destructive confirm dialog, then `DELETE /chat-links/:id`; snackbar `Đã huỷ liên kết {name}` / `Unlinked {name}`.
-  - `"Not you?" notice`: for links made from a chat's claim link (`viaClaim`) and not yet dismissed. It is a warning with a dismiss button and an `Huỷ liên kết` / `Unlink` button.
-  - `Empty and error states`: empty text and an error with retry.
-- **User Navigation Path:**
-  1. Open `/bot` (see `bot-inbox`)
-  2. In the region `Tài khoản đã liên kết` / `Linked accounts`, find the row
-  3. Click the unlink icon button, then confirm in the dialog
-- **Shortcuts:** none. **Bot commands:** none.
-- **Programmatic Selectors:**
-  - Route: `/bot`
-  - Container: region named by h2 `Tài khoản đã liên kết` / `Linked accounts` (bot:accounts.title); the list is role `list`
-  - Primary action: role `button` (icon button), aria-label `Huỷ liên kết {name}` / `Unlink {name}` (bot:accounts.unlink), where `{name}` is like `Telegram · Anh`
-  - Dialog: role `dialog` named `Huỷ liên kết?` / `Unlink?` (bot:accounts.unlinkTitle), message bot:accounts.unlinkMessage, buttons `Huỷ` / `Cancel` (common:cancel, focused first) and `Huỷ liên kết` / `Unlink` (bot:accounts.unlinkConfirm)
-  - Claim notice: role `group` named by its sentence (link:notice.text, `Chat mới được liên kết từ đường link chat: … Không phải bạn?` / `New chat linked from a chat link: … Not you?`); dismiss button aria-label `Đóng thông báo về {name}` / `Dismiss notice for {name}` (link:notice.dismiss); its unlink button has visible text `Huỷ liên kết` / `Unlink` (link:notice.unlink) but the same aria-label as the row button (`Huỷ liên kết {name}` / `Unlink {name}`)
-  - State indicators: empty text `Chưa liên kết tài khoản chat nào.` / `No chat account is linked yet.` (bot:accounts.empty); error Alert `Không tải được danh sách tài khoản.` / `Could not load the linked accounts.` with button `Thử lại` / `Retry` (bot:retry)
-- **Verification / Triage Notes:** Needs a seeded chat link (`platform`, `displayName`; set `viaClaim: true` and no `claimNoticeDismissedAt` to get the notice). With a claim notice and a list row for the same chat, two buttons share the accessible name `Unlink {name}`; scope by role `group` or `list`. After unlink or dismiss, focus returns to the h2. The `/link` claim page (`client/src/features/link/LinkPage.tsx`, route `/link`) is outside this scan; it is public, shows `Liên kết …?` / `Link … to …?` with buttons `Xác nhận` / `Confirm` and `Huỷ` / `Cancel`, and sends the user to `/bot` on success.
+  - Route: none (it floats over every signed-in page).
+  - Mascot: role `button` `Hỏi Copilot` / `Ask Copilot`; teaser close role `button` `Ẩn lời nhắc` / `Hide the tip`.
+  - Container: role `dialog` named `Finance Copilot`; thread role `log` `Cuộc trò chuyện` / `Conversation`.
+  - Inputs: role `textbox` `Câu hỏi của bạn` / `Your question` (assistant:input.label); role `button` `Gửi` / `Send`; `Thu nhỏ` / `Minimize`; `Đóng` / `Close`; `Xoá cuộc trò chuyện` / `Clear the conversation`; `Dừng` / `Stop`; groups `Câu hỏi gợi ý`, `Hỏi tiếp`, `Chọn một ý`, `Giao dịch từ câu này`, `Đề xuất của Copilot`.
+  - State indicators: `Còn {n} câu hỏi hôm nay`; the model-off line; the error bubbles with `Thử lại`; a hidden `status` that announces `Copilot trả lời: …` once per answer.
+- **Verification / Triage Notes:** needs a logged-in user and an agent stub (the end-to-end server stubs it). With `ASSISTANT_ENABLED` unset `ai.on` is false, so the "for now" line shows and the badge is `Theo mẫu`. The panel is hidden (not removed) while minimized, so query by role, which skips hidden nodes. Tests: `client/src/features/assistant/AssistantDrawer.test.tsx`, `client/e2e/assistant.spec.ts` (TC-F17-23, TC-F18-50, TC-F17-90). Unverified in a running app.
 
 ## Settings page
 - **ID:** `settings-page`
 - **Source Entry Points:**
-  - UI: `client/src/features/settings/SettingsPage.tsx`, route in `client/src/features/settings/routes.tsx` (lazy, inside ProtectedRoute and AppLayout)
-  - API / state: `client/src/features/settings/settingsApi.ts`, `client/src/features/settings/useSaveProfile.ts`, `client/src/auth/usersApi.ts` (`PATCH /users/me`), `server/src/routes/users.js`, `server/src/routes/sessions.js`, `server/src/services/users.js`, `server/src/services/sessions.js`
-  - Bot (if any): none
+  - UI: `client/src/features/settings/SettingsPage.tsx` (route in `client/src/features/settings/routes.tsx`), `client/src/features/settings/Section.tsx`, `client/src/features/settings/useLogOut.ts`
+  - API / state: `client/src/features/settings/settingsApi.ts`, `client/src/features/settings/useSaveProfile.ts`, `client/src/auth/usersApi.ts` (`PATCH /users/me`), `server/src/routes/users.js`, `server/src/routes/sessions.js`
+  - Bot: none
 - **Sub-features:**
-  - `Profile`, `Preferences`, `Assistant`, `Reminders`, `Password`, `Sessions`: see the six sections below. Each saves on its own.
-  - Layout: two columns from the `md` breakpoint (profile, preferences, assistant and reminders on the left, password and sessions on the right).
+  - `Sections in page order` (each a `section` with an h2 and an anchor id): `#profile` `Hồ sơ` / `Profile`, `#chats` `Kết nối chat` / `Linked chats`, `#categories` `Danh mục` / `Categories`, `#reminders` `Nhắc nhở` / `Reminders`, `#copilot` `Copilot`, `#appearance` `Giao diện` / `Appearance`, `#security` `Bảo mật` / `Security` (password and devices). Each part saves on its own.
+  - `Sub-nav`: a `nav` `Mục cài đặt` / `Settings sections` with one anchor link per section and a `Đăng xuất` / `Log out` button (the same log out as the account menu). Desktop (≥ lg): sticky beside the sections, the section in view marked with `aria-current="true"` and the highlighter (scroll-spy). Phone: a row under the title that scrolls sideways.
+  - `Anchors`: opening `/settings#chats` (or any id above) scrolls to that section and marks it current; a sub-nav click moves focus to the section's h2 and replaces the hash.
 - **User Navigation Path:**
-  1. Open `/login`, sign in as userA → wait for the app shell
-  2. Click the account menu button `Tài khoản` / `Account` (common:account.menu), then menu item `Cài đặt` / `Settings` (common:account.settings); or the navigation link `Cài đặt` / `Settings` (common:nav.settings; on a phone it is in the `Thêm` / `More` sheet); or open `/settings`
-  3. Wait for heading level 1 `Cài đặt` / `Settings`
+  1. Desktop: click link `Cài đặt` / `Settings` at the foot of the rail. Either size: open the account menu and click `Cài đặt`. Or open `/settings`.
+  2. Wait for heading level 1 `Cài đặt` / `Settings`.
+  3. Click a sub-nav link (for example `Kết nối chat`) or open `/settings#chats`.
 - **Shortcuts:** none. **Bot commands:** none.
 - **Programmatic Selectors:**
-  - Route: `/settings`
-  - Container: heading level 1 `Cài đặt` / `Settings` (settings:title); document title `Cài đặt · Sổ chi tiêu`
-  - Primary action: see the six sections below
-  - State indicators: snackbar messages per form; errors as Alerts inside each form
-- **Verification / Triage Notes:** Needs a logged-in user. Page parts load `GET /wallets` and `GET /sessions`. Not admin-only.
+  - Route: `/settings`, `/settings#profile|chats|categories|reminders|copilot|appearance|security`
+  - Container: heading level 1 `Cài đặt` / `Settings` (settings:title); document title `Cài đặt · Finance Copilot`; role `navigation` `Mục cài đặt` / `Settings sections`.
+  - Sub-nav: role `link` per section (settings:nav.*), current one `[aria-current="true"]`; role `button` `Đăng xuất` / `Log out`.
+  - Sections: role `region` named by each h2.
+- **Verification / Triage Notes:** the scroll-spy needs `IntersectionObserver` (absent in jsdom, so unit tests see the hash rule only). Tests: `client/src/features/settings/SettingsPage.test.tsx`, `ChatLinks.test.tsx`, `CategoriesSection.test.tsx`, `client/e2e/settings.spec.ts`. Unverified in a running app.
 
 ## Settings: profile
 - **ID:** `settings-profile`
 - **Source Entry Points:**
   - UI: `client/src/features/settings/ProfileForm.tsx`, `client/src/features/settings/useSaveProfile.ts`
   - API / state: `client/src/auth/usersApi.ts` (`PATCH /users/me`), `server/src/routes/users.js`, `client/src/features/wallets/walletsApi.ts` (wallet options)
-  - Bot (if any): none (the default wallet is what the bots and quick add use when no wallet is named)
+  - Bot: none (the default wallet is what the bots and the composer use when no wallet is named)
 - **Sub-features:**
+  - `Signed-in line` under the heading: `Đăng nhập bằng {email}` / `Signed in as {email}`.
   - `Name`: 1 to 60 characters, validated on submit.
-  - `Default wallet`: a native select of the user's wallets, with a `Không chọn` / `None` option (empty value).
-  - `Signed-in email line`: `Đăng nhập bằng {email}` / `Signed in as {email}` (read-only text).
+  - `Default wallet`: a native select with `Không chọn` / `None`; help `Bot và thêm nhanh dùng ví này khi bạn không ghi tên ví`.
 - **User Navigation Path:**
-  1. Open `/settings` (see `settings-page`)
-  2. Edit `Họ tên` / `Name` and/or `Ví mặc định` / `Default wallet`
-  3. Click `Lưu hồ sơ` / `Save profile` → wait for snackbar `Đã lưu hồ sơ` / `Profile saved`
+  1. Open `/settings#profile`.
+  2. Edit `Họ tên` / `Name` and/or `Ví mặc định` / `Default wallet`.
+  3. Click `Lưu hồ sơ` / `Save profile` → snackbar `Đã lưu hồ sơ` / `Profile saved`.
 - **Shortcuts:** none. **Bot commands:** none.
 - **Programmatic Selectors:**
-  - Route: `/settings`
-  - Container: role `form` named `Hồ sơ` / `Profile` (settings:profile.title, h2)
-  - Primary action: role `button`, name `Lưu hồ sơ` / `Save profile` (settings:profile.save, `type=submit`)
-  - Inputs: `[name="name"]`, role `textbox`, `Họ tên` / `Name` (required, `autocomplete=name`); `[name="defaultWalletId"]`, role `combobox` (native select), `Ví mặc định` / `Default wallet`
-  - State indicators: field error `Họ tên từ 1 đến 60 ký tự` / `Name must be 1 to 60 characters` (settings:profile.nameError); server error Alert (role `alert`); snackbar `Đã lưu hồ sơ` / `Profile saved` (settings:profile.saved); the button's loading state
-- **Verification / Triage Notes:** The form starts from the signed-in user's values. After save, the new name shows in the shell at once (no re-login). Validation focuses the name field.
+  - Route: `/settings#profile`
+  - Container: role `region` `Hồ sơ` / `Profile` (`#profile`), holding role `form` `Hồ sơ` / `Profile`.
+  - Primary action: role `button` `Lưu hồ sơ` / `Save profile` (`type=submit`).
+  - Inputs: `[name="name"]` role `textbox` `Họ tên` / `Name`; `[name="defaultWalletId"]` role `combobox` (native select) `Ví mặc định` / `Default wallet`.
+  - State indicators: `Họ tên từ 1 đến 60 ký tự`; server error `alert`; snackbar `Đã lưu hồ sơ`.
+- **Verification / Triage Notes:** after save, the new name shows in the account block at once. Unverified in a running app.
 
-## Settings: preferences
-- **ID:** `settings-preferences`
+## Settings: linked chats
+- **ID:** `settings-chats` (was `bot-link-card` and the list of `bot-linked-accounts`)
 - **Source Entry Points:**
-  - UI: `client/src/features/settings/PreferencesForm.tsx`, `client/src/features/settings/useSaveProfile.ts`
-  - API / state: `client/src/app/uiSlice.ts` (`applyLanguage`, `applyThemeMode`), `client/src/auth/usersApi.ts` (`PATCH /users/me`), `server/src/routes/users.js` (`language`, `theme: light|dark|system`)
-  - Bot (if any): none (the bots reply in the saved language)
+  - UI: `client/src/features/bot/LinkCard.tsx` (`ChatLinks`, rendered by `SettingsPage.tsx`), `client/src/features/bot/qrCode.ts`, `client/src/components/ChatLogo.tsx`, `client/src/features/settings/useUnlink.tsx`, `client/src/components/ConfirmDialog.tsx`
+  - API / state: `client/src/features/bot/botApi.ts` (`getChatLinks`, polled every 5 s while a code is live; `createLinkCode`; `deleteChatLink`), `server/src/routes/chatLinks.js` (`GET /api/chat-links`, `POST /api/chat-links/code`, limit 5 per 10 minutes, `DELETE /api/chat-links/:id`), `server/src/services/chatLinks.js`. The list refetches when the section mounts.
+  - Bot: the bot redeems the code: `/link CODE` and the Telegram / WhatsApp deep links (see `bot-linking`). An unlinked chat is told to open `<APP_URL>/settings#chats`.
 - **Sub-features:**
-  - `Language`: radio group `Tiếng Việt` / `English`. Nothing changes until Save.
-  - `Theme`: radio group `Sáng` / `Light`, `Tối` / `Dark`, `Theo hệ thống` / `Same as system` (settings:preferences.themes.*).
-  - The radios follow the current app setting until the user picks something else.
+  - `Intro`: `Nhắn “phở 45k” hoặc gửi ảnh hoá đơn cho Finance Copilot trong app chat bạn hay dùng. …` (settings:chats.intro).
+  - `One row per app`, in the order Telegram, Zalo, WhatsApp (one row per linked chat when an app has several): logo, name and status. Not linked: `Chưa liên kết` / `Not linked` and a button `Liên kết {app}` / `Link {app}`. Linked: `Đã liên kết với {name} từ {date}` / `Linked to {name} since {date}` and `Huỷ liên kết` / `Unlink` (name `Huỷ liên kết {name}` / `Unlink {name}`), which asks first (`Huỷ liên kết?` / `Unlink?`).
+  - `The slip`: `Liên kết {app}` makes a one-time code (`POST /chat-links/code`) and opens a slip under the row: `Gửi mã này cho Finance Copilot trên {app}`, the code, `hết hạn sau m:ss` (role `timer`), `Mở {app}` (Telegram and WhatsApp links carry the code; Zalo's button `Chép mã & mở Zalo` also copies `/link CODE`), `Chép mã` / `Copy code`, the steps line, `Hoặc tự gửi tin nhắn: /link CODE`, and the QR of the same link. One live code serves every app: another app's button moves the slip. An expired code shows `Mã đã hết hạn. Hãy tạo mã mới.` and `Tạo mã mới` / `Create a new code`.
+  - `Linked ✓`: when the 5 s check finds a chat link made while the code was valid, a `status` says `Đã liên kết ✓ {name}` / `Linked ✓ {name}`.
+  - `Not you?` notices: see `settings-claim-notice`.
 - **User Navigation Path:**
-  1. Open `/settings` (see `settings-page`)
-  2. Pick a language and/or a theme in the form `Tuỳ chọn` / `Preferences`
-  3. Click `Lưu tuỳ chọn` / `Save preferences` → wait for snackbar `Đã lưu tuỳ chọn` / `Preferences saved`
-- **Shortcuts:** none. **Bot commands:** none.
+  1. Open `/settings#chats` (or the sub-nav link `Kết nối chat`).
+  2. Click `Liên kết Telegram` / `Link Telegram` → the slip with the code and `hết hạn sau …`.
+  3. Click `Mở Telegram` (or send `/link CODE` in the chat) → after the bot redeems it, `Đã liên kết ✓ …`.
+- **Shortcuts:** none. **Bot commands:** `/link CODE`, `/start CODE`.
 - **Programmatic Selectors:**
-  - Route: `/settings`
-  - Container: role `form` named `Tuỳ chọn` / `Preferences` (settings:preferences.title, h2)
-  - Primary action: role `button`, name `Lưu tuỳ chọn` / `Save preferences` (settings:preferences.save, `type=submit`)
-  - Inputs: role `radiogroup` (`[name="language"]`) in a `group` (fieldset) with legend `Ngôn ngữ` / `Language` (settings:preferences.language), radios named `Tiếng Việt` and `English` (the same in both UI languages, each in its own `lang`); role `radiogroup` (`[name="theme"]`) in a group with legend `Giao diện` / `Theme` (settings:preferences.theme), radios `Sáng`/`Light`, `Tối`/`Dark`, `Theo hệ thống`/`Same as system`
-  - State indicators: snackbar `Đã lưu tuỳ chọn` / `Preferences saved` (shown in the newly chosen language); if the profile save fails, a warning snackbar `common:preferenceNotSaved` (the choice still applies on this device until reload)
-- **Verification / Triage Notes:** The language and theme apply on this device at Save, before the server answers. The app bar has separate language and theme buttons (app shell scanner); a change made there shows up in these radios too.
+  - Route: `/settings#chats`
+  - Container: role `region` `Kết nối chat` / `Linked chats` (`#chats`); role `list` of the same name.
+  - Primary action: role `button` `Liên kết Telegram` / `Link Telegram` (settings:chats.link with `{app}`); after linking role `button` `Huỷ liên kết {name}` / `Unlink {name}` (bot:accounts.unlink).
+  - Slip: role `timer` (countdown); role `link` `Mở Telegram` / `Open Telegram`, `Mở WhatsApp` / `Open WhatsApp`, `Chép mã & mở Zalo` / `Copy & open Zalo`; role `button` `Chép mã` / `Copy code`; role `img` `Mã QR mở {app} với mã liên kết` (or `Mã QR mở bot Zalo`); role `status` for the copy result (`Đã chép /link CODE`) and for `Đã liên kết ✓ …`.
+  - Dialog: role `dialog` `Huỷ liên kết?` / `Unlink?`, buttons `Huỷ` / `Cancel` and `Huỷ liên kết` / `Unlink`.
+  - State indicators: `Đang tải các chat đã liên kết…`; error `Không tải được danh sách tài khoản.` with `Thử lại`; `RATE_LIMITED` after 5 codes in 10 minutes.
+- **Verification / Triage Notes:** the open links and QR appear only for apps the server has settings for. Redeeming needs a bot (or a test that inserts a chat link inside the code window) and takes up to 5 s to show. The Zalo copy needs the Clipboard API. The `/link?t=` claim page lands here after Confirm or Cancel. Tests: `client/src/features/settings/ChatLinks.test.tsx`. Unverified in a running app.
 
-## Settings: assistant
-- **ID:** `settings-assistant`
+## Settings: "Not you?" notice
+- **ID:** `settings-claim-notice` (was the notice part of `bot-linked-accounts`)
 - **Source Entry Points:**
-  - UI: `client/src/features/settings/AssistantForm.tsx`, `client/src/features/settings/useSaveProfile.ts`
-  - API / state: `client/src/auth/usersApi.ts` (`PATCH /users/me { assistantOn }`), `server/src/routes/users.js` (`assistantOn: boolean`), `server/src/services/agent.js` (`allowLlm`)
-  - Bot (if any): none
+  - UI: `client/src/features/bot/LinkedAccounts.tsx` (`ClaimNotices`, rendered at the top of `settings-chats`)
+  - API / state: `client/src/features/link/linkApi.ts` (`dismissClaimNotice`: `PATCH /api/chat-links/:id/claim-notice`), `client/src/features/bot/botApi.ts` (`deleteChatLink`), `server/src/routes/chatLinks.js`
+  - Bot: none
 - **Sub-features:**
-  - `Assistant switch`: one switch `Trợ lý` / `Assistant`, on by default (a user saved before the field existed, or a server that sends none, shows on). Off closes the AI model for this user's questions only: the drawer and the bots still answer from templates. It saves at once; there is no Save button.
-  - `Claude line (T91, §2.15.2; the privacy line before)`: `Câu trả lời của trợ lý do Claude (Anthropic) tạo ra. Câu hỏi, các con số cần để trả lời và ảnh hoá đơn của bạn được gửi tới Anthropic; tên, email và số điện thoại thì không bao giờ. Quản trị viên có thể xem lại câu hỏi và câu trả lời để sửa lỗi.` / `The assistant's answers are made by Claude (Anthropic). Your question, the figures needed to answer it and your receipt photos are sent to Anthropic; your name, email and phone number never are. Admins may review questions and answers to fix problems.` (settings:assistant.privacy), tied to the switch with `aria-describedby`.
+  - For each chat linked from a claim link (`viaClaim`) and not yet dismissed: a warning `Chat mới được liên kết từ đường link chat: … Không phải bạn?` (link:notice.text) with a close button and `Huỷ liên kết` / `Unlink`.
+  - After a button the notice leaves and focus goes back to the section heading.
 - **User Navigation Path:**
-  1. Open `/settings` (see `settings-page`)
-  2. In the region `Trợ lý` / `Assistant`, click the switch → wait for snackbar `Đã lưu cài đặt Trợ lý` / `Assistant setting saved`
+  1. Link a chat with `/link?t=<token>` and Confirm → `/settings#chats` shows the notice.
+  2. Click the close button or `Huỷ liên kết`.
 - **Shortcuts:** none. **Bot commands:** none.
 - **Programmatic Selectors:**
-  - Route: `/settings`
-  - Container: region (`section`) named `Trợ lý` / `Assistant` (settings:assistant.title, h2), between Preferences and Reminders
-  - Inputs: role `switch` named `Trợ lý` / `Assistant` (settings:assistant.label), accessible description = the privacy line
-  - State indicators: snackbar `Đã lưu cài đặt Trợ lý` / `Assistant setting saved` (settings:assistant.saved); on a failed save an error snackbar and the switch goes back to the saved value; the switch is disabled while a save runs
-- **Verification / Triage Notes:** Starts from the signed-in user's `assistantOn` (default `true`). The switch sends `{ assistantOn }` only. With the model off globally (the default: `ASSISTANT_ENABLED` unset) the switch still saves, and the drawer shows its own line either way.
+  - Route: `/settings#chats`
+  - Container: role `group` named by its sentence.
+  - Buttons: `Đóng thông báo về {name}` / `Dismiss notice for {name}` (link:notice.dismiss); `Huỷ liên kết {name}` / `Unlink {name}` (the same name as the row's button, so scope by the `group`).
+- **Verification / Triage Notes:** seed a chat link with `viaClaim: true` and no `claimNoticeDismissedAt`. Unverified in a running app.
+
+## Settings: categories
+- **ID:** `settings-categories` (was `categories-page`)
+- **Source Entry Points:**
+  - UI: `client/src/features/settings/CategoriesSection.tsx`, `client/src/features/categories/CategoryDialog.tsx` (see `category-dialog`), `client/src/features/categories/helpers.ts`
+  - API / state: `client/src/features/categories/categoriesApi.ts` (tag `Category`; delete also invalidates `Transaction` and `Stats`), `server/src/routes/categories.js`, `server/src/services/categories.js`
+  - Bot: none here (category names and keywords feed the bot parser)
+- **Sub-features:**
+  - `Type switch`: toggle buttons `Chi` / `Expense` and `Thu` / `Income` in a group `Loại danh mục` / `Category type` beside the heading; expense first.
+  - `Rows`: one ruled row per category (`li` labelled by its name): colour dot, name, `Danh mục dự phòng` / `Fallback category` chip on the fallback, up to five keyword chips then `+N` (read as `và {n} từ khoá khác`), and a pencil `Sửa {name}` / `Edit {name}` that opens the dialog.
+  - `Add`: `Thêm` / `Add` (name `Thêm danh mục chi` / `Add expense category` or `Thêm danh mục thu`).
+  - `Delete`: in the edit dialog (not for the fallback); asks first, then the transactions move to the fallback of the same type.
+  - Intro: `Copilot dùng từ khoá để đoán danh mục khi bạn nhắn.` / `Copilot uses keywords to guess the category when you text.`
+- **User Navigation Path:**
+  1. Open `/settings#categories` (or the old `/categories`, or the sub-nav link `Danh mục`).
+  2. Optional: click `Thu` / `Income`.
+  3. Click `Sửa Ăn uống` to edit, or `Thêm danh mục chi` to add.
+- **Shortcuts:** none. **Bot commands:** none.
+- **Programmatic Selectors:**
+  - Route: `/settings#categories`
+  - Container: role `region` `Danh mục` / `Categories` (`#categories`); role `group` `Loại danh mục` / `Category type` with toggle buttons `Chi`, `Thu` (`aria-pressed`); role `list` `Chi` / `Expense` (or `Thu` / `Income`).
+  - Primary action: role `button` `Thêm danh mục chi` / `Add expense category` (categories:dialog.addTitle.<type>); row role `button` `Sửa {name}` / `Edit {name}` (categories:actions.edit).
+  - Delete confirm dialog: `Xoá danh mục?` / `Delete category?`, buttons `Huỷ` and `Xoá`.
+  - State indicators: role `progressbar` `Đang tải…`; role `alert` `Không tải được danh sách danh mục.` with `Thử lại`; snackbar `Đã xoá danh mục` / `Category deleted`; `FALLBACK_CATEGORY` text.
+- **Verification / Triage Notes:** default categories are copied at registration. The list is fetched once and filtered by type. Tests: `client/src/features/settings/CategoriesSection.test.tsx`. Unverified in a running app.
+
+## Category dialog (add / edit)
+- **ID:** `category-dialog`
+- **Source Entry Points:**
+  - UI: `client/src/features/categories/CategoryDialog.tsx`, `client/src/features/categories/KeywordInput.tsx`, `client/src/features/categories/icons.ts`, `client/src/features/categories/helpers.ts`; opened by `client/src/features/settings/CategoriesSection.tsx`
+  - API / state: `POST /api/categories`, `PATCH /api/categories/:id`, `DELETE /api/categories/:id` (`client/src/features/categories/categoriesApi.ts`, `server/src/routes/categories.js`)
+  - Bot: none
+- **Sub-features:**
+  - Add: title `Thêm danh mục chi` / `Add expense category` or `Thêm danh mục thu` / `Add income category`, for the type shown in the section.
+  - Edit: title `Sửa danh mục` / `Edit category`; the type is fixed; the name is sent only if changed, so an unrenamed default copy follows the UI language. Edit of a non-fallback category also has `Xoá` / `Delete` (red), which asks first.
+  - Icon select, colour picker, keyword chips (lower case, no diacritics). Name 1 to 40 characters; `NAME_TAKEN` shows in an alert.
+- **User Navigation Path:**
+  1. Open `/settings#categories`.
+  2. Click `Thêm danh mục chi` or a row's `Sửa {name}`.
+  3. Wait for the dialog title.
+- **Shortcuts:** Enter in the keyword field adds a chip; elsewhere Enter submits; Escape closes. **Bot commands:** none.
+- **Programmatic Selectors:**
+  - Route: `/settings#categories` (dialog, no own route)
+  - Container: role `dialog` named by its title.
+  - Primary action: role `button` `Lưu` / `Save`; `Huỷ` / `Cancel`; edit only: role `button` `Xoá danh mục {name}` / `Delete category {name}` (categories:actions.delete; visible text `Xoá`).
+  - Inputs: role `textbox` `Tên danh mục` / `Category name` (`[name="name"]`); role `combobox` `Biểu tượng` / `Icon` (`[name="icon"]`); colour `input[type="color"][name="color"]` labelled `Màu` / `Colour`; role `combobox` `Từ khoá cho bot` / `Keywords for the bot` (inner `[name="keywords"]`).
+  - State indicators: `Tên danh mục từ 1 đến 40 ký tự`; server error `alert`; snackbar `Đã lưu danh mục` / `Category saved`.
+- **Verification / Triage Notes:** a `type="color"` input is awkward to drive; set it through the DOM or leave it. Unverified in a running app.
 
 ## Settings: reminders
 - **ID:** `settings-reminder`
 - **Source Entry Points:**
   - UI: `client/src/features/settings/ReminderForm.tsx`, `client/src/features/settings/useSaveProfile.ts`
   - API / state: `client/src/auth/usersApi.ts` (`PATCH /users/me { notify }`), `server/src/routes/users.js` (`notify: off|daily|weekly`), `server/src/services/cron.js`
-  - Bot (if any): `/nhac toi|tuan|tat` sets the same field
+  - Bot: `/nhac toi|tuan|tat` sets the same field
 - **Sub-features:**
-  - `Reminder choice`: three radios `Tắt` / `Off`, `Mỗi tối` / `Every evening`, `Hằng tuần` / `Weekly` (settings:reminder.choices.*), each with a description of what it sends (Mỗi tối and Hằng tuần also name the drafts for recurring bills; Tắt does not). It saves at once; there is no Save button.
-  - `Where it arrives`: a line under the title (Telegram directly; Zalo with the next bot reply; on the web as a banner on the Dashboard at the next visit).
+  - `Reminder choice`: radios `Tắt` / `Off`, `Mỗi tối` / `Every evening`, `Hằng tuần` / `Weekly` (settings:reminder.choices.*), each with a line of what it sends. It saves at once; there is no Save button.
+  - `Where it arrives`: the section's description (Telegram directly; Zalo with the next bot reply; on the web as the Copilot note on `Hôm nay`).
 - **User Navigation Path:**
-  1. Open `/settings` (see `settings-page`)
-  2. In the region `Nhắc nhở` / `Reminders`, click a radio → wait for snackbar `Đã lưu cách nhắc nhở` / `Reminder choice saved`
+  1. Open `/settings#reminders`.
+  2. Click a radio → snackbar `Đã lưu cách nhắc nhở` / `Reminder choice saved`.
 - **Shortcuts:** none. **Bot commands:** `/nhac toi`, `/nhac tuan`, `/nhac tat`.
 - **Programmatic Selectors:**
-  - Route: `/settings`
-  - Container: region (`section`) named `Nhắc nhở` / `Reminders` (settings:reminder.title, h2)
-  - Inputs: role `radiogroup` (`[name="notify"]`) named `Nhắc nhở` / `Reminders`, described by the "where it arrives" line; radios `Tắt` / `Off`, `Mỗi tối` / `Every evening`, `Hằng tuần` / `Weekly`, each described by its own line (`aria-describedby`)
-  - State indicators: snackbar `Đã lưu cách nhắc nhở` / `Reminder choice saved` (settings:reminder.saved); on a failed save an error snackbar and the radios go back to the saved choice; the radios are disabled while a save runs
-- **Verification / Triage Notes:** Starts from the signed-in user's `notify` (default `off`). The choice sends `{ notify }` only. Weekly users get the weekly and monthly reports but no evening digest (D21).
+  - Route: `/settings#reminders`
+  - Container: role `region` `Nhắc nhở` / `Reminders` (`#reminders`).
+  - Inputs: role `radiogroup` `Nhắc nhở` / `Reminders` (`[name="notify"]`), described by the "where" line; radios `Tắt`, `Mỗi tối`, `Hằng tuần`.
+  - State indicators: snackbar `Đã lưu cách nhắc nhở`; on failure an error snackbar and the radios go back; disabled while saving.
+- **Verification / Triage Notes:** starts from the user's `notify` (default `off`). Weekly users get no evening digest (D21). Unverified in a running app.
+
+## Settings: Copilot
+- **ID:** `settings-copilot` (was `settings-assistant`)
+- **Source Entry Points:**
+  - UI: `client/src/features/settings/AssistantForm.tsx`, `client/src/features/settings/useSaveProfile.ts`
+  - API / state: `client/src/auth/usersApi.ts` (`PATCH /users/me { assistantOn }`), `server/src/routes/users.js`, `server/src/services/agent.js` (`allowLlm`)
+  - Bot: none
+- **Sub-features:**
+  - `Switch`: `Copilot` (settings:assistant.label), on by default. Off closes the AI model for this user's questions only; Copilot and the bots still answer from templates. It saves at once.
+  - `Intro and Claude line`: `Bật để Copilot dùng mô hình AI khi trả lời câu hỏi của bạn. …` (settings:assistant.intro) and `Câu trả lời do Claude (Anthropic) tạo. Câu hỏi, các con số cần để trả lời và ảnh hoá đơn …` (settings:assistant.privacy), tied to the switch with `aria-describedby`.
+- **User Navigation Path:**
+  1. Open `/settings#copilot` (the model-off line in Copilot links here).
+  2. Click the switch → snackbar `Đã lưu cài đặt Copilot` / `Copilot setting saved`.
+- **Shortcuts:** none. **Bot commands:** none.
+- **Programmatic Selectors:**
+  - Route: `/settings#copilot`
+  - Container: role `region` `Copilot` (`#copilot`).
+  - Inputs: role `switch` `Copilot` (settings:assistant.label), described by the Claude line.
+  - State indicators: snackbar `Đã lưu cài đặt Copilot`; on failure an error snackbar and the switch goes back; disabled while saving.
+- **Verification / Triage Notes:** the region and the switch share the name `Copilot`; query by role. Unverified in a running app.
+
+## Settings: appearance
+- **ID:** `settings-appearance` (was `settings-preferences`)
+- **Source Entry Points:**
+  - UI: `client/src/features/settings/PreferencesForm.tsx`, `client/src/features/settings/useSaveProfile.ts`
+  - API / state: `client/src/app/uiSlice.ts` (`applyLanguage`, `applyThemeMode`), `client/src/auth/usersApi.ts` (`PATCH /users/me {language, theme}`), `server/src/routes/users.js`
+  - Bot: none (the bots reply in the saved language)
+- **Sub-features:**
+  - `Ngôn ngữ` / `Language`: toggle buttons `Tiếng Việt` and `English` (each in its own `lang`), described by `Bot Telegram và Zalo cũng trả lời bằng ngôn ngữ này`.
+  - `Màu nền` / `Colours`: toggle buttons `Sáng` / `Light`, `Tối` / `Dark`, `Theo máy` / `Same as device`.
+  - A choice applies at once and saves both values; there is no Save button. A failed save shows `common:preferenceNotSaved` and the choice lasts until reload. The account menu's toggles change the same values.
+- **User Navigation Path:**
+  1. Open `/settings#appearance`.
+  2. Click `English` or `Tối` → snackbar `Đã lưu tuỳ chọn` / `Preferences saved` (in the newly chosen language).
+- **Shortcuts:** none. **Bot commands:** none.
+- **Programmatic Selectors:**
+  - Route: `/settings#appearance`
+  - Container: role `region` `Giao diện` / `Appearance` (`#appearance`).
+  - Inputs: role `group` labelled `Ngôn ngữ` / `Language` with role `button` `Tiếng Việt`, `English` (`aria-pressed`); role `group` labelled `Màu nền` / `Colours` with `Sáng`, `Tối`, `Theo máy`.
+  - State indicators: snackbar `Đã lưu tuỳ chọn` or the warning `common:preferenceNotSaved`.
+- **Verification / Triage Notes:** pressing the current value does nothing. Unverified in a running app.
 
 ## Settings: change password
 - **ID:** `settings-password`
 - **Source Entry Points:**
-  - UI: `client/src/features/settings/PasswordForm.tsx`, `client/src/features/auth/PasswordField.tsx`
+  - UI: `client/src/features/settings/PasswordForm.tsx` (inside the `Bảo mật` / `Security` section), `client/src/features/auth/PasswordField.tsx`
   - API / state: `client/src/features/settings/settingsApi.ts` (`changePassword`: `PATCH /users/me/password`), `server/src/routes/users.js`, `server/src/services/users.js`
-  - Bot (if any): none
+  - Bot: none
 - **Sub-features:**
-  - `Three password fields`: current, new, and repeat new. Each has a show/hide button.
-  - `Validation`: required current password; new password of at least 8 characters and at most 72 bytes; the repeat must match.
-  - `Server check`: `INVALID_CREDENTIALS` shows `Mật khẩu hiện tại không đúng` / `The current password is wrong` on the current-password field.
-  - `Side effect`: the server logs out every other device.
+  - Three password fields (current, new, repeat) with show/hide buttons; new password 8 characters to 72 bytes; the repeat must match; `INVALID_CREDENTIALS` shows `Mật khẩu hiện tại không đúng` on the current field. The server logs out every other device.
 - **User Navigation Path:**
-  1. Open `/settings` (see `settings-page`)
-  2. In the form `Đổi mật khẩu` / `Change password`, fill the three password fields
-  3. Click `Đổi mật khẩu` / `Change password` → wait for snackbar `Đã đổi mật khẩu. Các thiết bị khác đã bị đăng xuất.` / `Password changed. Your other devices were logged out.`
+  1. Open `/settings#security`.
+  2. In the form `Đổi mật khẩu` / `Change password` (h3), fill the three fields.
+  3. Click `Đổi mật khẩu` / `Change password` → snackbar `Đã đổi mật khẩu. Các thiết bị khác đã bị đăng xuất.`
 - **Shortcuts:** none. **Bot commands:** none.
 - **Programmatic Selectors:**
-  - Route: `/settings`
-  - Container: role `form` named `Đổi mật khẩu` / `Change password` (settings:password.title, h2)
-  - Primary action: role `button`, name `Đổi mật khẩu` / `Change password` (settings:password.submit, `type=submit`; the h2 has the same text, so use role `button`)
-  - Inputs (password inputs have no role, so use label or name): `[name="currentPassword"]` `Mật khẩu hiện tại` / `Current password` (autocomplete `current-password`); `[name="newPassword"]` `Mật khẩu mới` / `New password` (hint settings:password.hint); `[name="confirm"]` `Nhập lại mật khẩu mới` / `Repeat new password`. Labels get a `*` (required), so use a regex or `[name=…]`. A hidden `input[name="username"]` holds the email for password managers.
-  - Show/hide: role `button`, `Hiện mật khẩu` / `Show password` (auth:password.show), `Ẩn mật khẩu` / `Hide password` (auth:password.hide); one per field, so three on the form
-  - State indicators: field errors `Mật khẩu mới cần ít nhất 8 ký tự` / `The new password must be at least 8 characters` (settings:password.length), auth:validation.* messages, server error Alert (role `alert`), the button's loading state
-- **Verification / Triage Notes:** Changing the password logs out all other sessions, so a multi-session test should re-create them afterwards. After success the three fields are cleared. Validation focuses the first wrong field.
+  - Route: `/settings#security`
+  - Container: role `region` `Bảo mật` / `Security` (`#security`); role `form` `Đổi mật khẩu` / `Change password` (h3).
+  - Primary action: role `button` `Đổi mật khẩu` / `Change password` (`type=submit`; the h3 has the same text, so use role `button`).
+  - Inputs: `[name="currentPassword"]`, `[name="newPassword"]`, `[name="confirm"]` (labels `Mật khẩu hiện tại`, `Mật khẩu mới`, `Nhập lại mật khẩu mới`, with `*`); show/hide buttons `Hiện mật khẩu` / `Show password`.
+  - State indicators: field errors, server error `alert`, the button's loading state.
+- **Verification / Triage Notes:** a multi-session test must re-create the other sessions afterwards. Unverified in a running app.
 
 ## Settings: logged-in devices
 - **ID:** `settings-sessions`
 - **Source Entry Points:**
-  - UI: `client/src/features/settings/SessionsList.tsx`, `client/src/features/settings/device.ts`, `client/src/components/ConfirmDialog.tsx`
-  - API / state: `client/src/features/settings/settingsApi.ts` (`getSessions`, `revokeSession`, `revokeOtherSessions`), `server/src/routes/sessions.js` (`GET /api/sessions`, `DELETE /api/sessions/:id`, `DELETE /api/sessions?others=true`), `server/src/services/sessions.js`
-  - Bot (if any): none
+  - UI: `client/src/features/settings/SessionsList.tsx` (inside `Bảo mật` / `Security`), `client/src/features/settings/device.ts`, `client/src/features/settings/useLogOut.ts`, `client/src/components/ConfirmDialog.tsx`
+  - API / state: `client/src/features/settings/settingsApi.ts` (`getSessions`, `revokeSession`, `revokeOtherSessions`), `server/src/routes/sessions.js` (`GET /api/sessions`, `DELETE /api/sessions/:id`, `DELETE /api/sessions?others=true`)
+  - Bot: none
 - **Sub-features:**
-  - `Device list`: newest first; name is `<browser> · <system>` from the user agent (for example `Chrome · Windows`), else `Thiết bị không rõ` / `Unknown device`; secondary line `<ip> · dùng lần cuối <date>` / `<ip> · last used <date>`.
-  - `This device`: a chip `Thiết bị này` / `This device` (settings:sessions.thisDevice), with no logout button. This device logs out from the account menu.
-  - `Log out one device`: icon button, then a confirm dialog.
-  - `Log out other devices`: button (only when other devices exist), then a confirm dialog.
+  - `Device list`: name `<browser> · <system>` (or `Thiết bị không rõ`), `<ip> · dùng lần cuối <date>`.
+  - `This device`: chip `Thiết bị này` / `This device` and a button `Đăng xuất thiết bị này` / `Log out this device` (the same log out as the account menu, to `/logged-out`).
+  - `Other devices`: an icon button `Đăng xuất {device}` each, and `Đăng xuất các thiết bị khác` / `Log out other devices`; both ask first.
 - **User Navigation Path:**
-  1. Open `/settings` (see `settings-page`)
-  2. In the region `Thiết bị đang đăng nhập` / `Logged-in devices`, click the logout icon button of a device (or `Đăng xuất các thiết bị khác` / `Log out other devices`)
-  3. Confirm in the dialog → wait for the snackbar
+  1. Open `/settings#security`.
+  2. In the region `Thiết bị đang đăng nhập` / `Logged-in devices` (h3), click a device's log-out button or `Đăng xuất các thiết bị khác`.
+  3. Confirm in the dialog → snackbar.
 - **Shortcuts:** none. **Bot commands:** none.
 - **Programmatic Selectors:**
-  - Route: `/settings`
-  - Container: region named by h2 `Thiết bị đang đăng nhập` / `Logged-in devices` (settings:sessions.title); the list is role `list`
-  - Primary action: role `button`, name `Đăng xuất các thiết bị khác` / `Log out other devices` (settings:sessions.logoutOthers); per-device icon button, aria-label `Đăng xuất {device}` / `Log out {device}` (settings:sessions.revoke)
-  - Dialog: role `dialog` titled `Đăng xuất thiết bị?` / `Log out device?` (settings:sessions.revokeTitle) or `Đăng xuất các thiết bị khác?` / `Log out other devices?` (settings:sessions.logoutOthersTitle); buttons `Huỷ` / `Cancel` (focused first) and `Đăng xuất` / `Log out` (settings:sessions.confirm)
-  - State indicators: loading text `Đang tải…` / `Loading…`; error Alert `Không tải được danh sách thiết bị.` / `Could not load the device list.` with button `Thử lại` / `Try again` (settings:sessions.retry); text `Chỉ có thiết bị này đang đăng nhập.` / `Only this device is logged in.` when there are no others; snackbars `Đã đăng xuất {device}` / `Logged out {device}` and `Đã đăng xuất các thiết bị khác` / `Other devices logged out`
-- **Verification / Triage Notes:** To see other devices, a test must create extra sessions (extra logins as the same user). Two sessions with the same browser and system show the same `{device}` name, so the per-device buttons then share an accessible name; scope by list item. After success, focus moves to the h2.
+  - Route: `/settings#security`
+  - Container: role `region` `Thiết bị đang đăng nhập` / `Logged-in devices` (h3); role `list`.
+  - Primary action: role `button` `Đăng xuất thiết bị này` / `Log out this device`; role `button` `Đăng xuất {device}` / `Log out {device}`; role `button` `Đăng xuất các thiết bị khác` / `Log out other devices`.
+  - Dialog: `Đăng xuất thiết bị?` / `Log out device?` or `Đăng xuất các thiết bị khác?`, buttons `Huỷ` and `Đăng xuất` / `Log out`.
+  - State indicators: error `Không tải được danh sách thiết bị.` with `Thử lại` / `Try again`; `Chỉ có thiết bị này đang đăng nhập.`; snackbars `Đã đăng xuất {device}`, `Đã đăng xuất các thiết bị khác`.
+- **Verification / Triage Notes:** two sessions with the same browser and system share a button name; scope by list item. Unverified in a running app.
 
 ## Admin: users
 - **ID:** `admin-users`
@@ -1098,27 +966,27 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - `Search and filters`: search text, role filter and status filter. They apply when the form is submitted (Enter or the button), not on each keystroke.
   - `User table`: 20 per page, with role chip (`Người dùng` / `User`, `Quản trị viên` / `Administrator`), status chip (`Đang hoạt động` / `Active`, `Đã khoá` / `Locked`) and a `(bạn)` / `(you)` mark on your own row.
   - `Lock / unlock`: lock logs the user out everywhere; each action goes through a confirm dialog.
-  - `Make / remove admin`: the change applies within 15 minutes (per the dialog text).
-  - `Pagination`: shown only when there is more than one page.
+  - `Make / remove admin`: in the row's `…` menu (`Thêm thao tác cho {name}` / `More actions for {name}`); the change applies within 15 minutes (per the dialog text).
+  - `Pagination`: a line `{from}–{to} trong {total} người dùng` / `{from}–{to} of {total} users`, and previous / next buttons when there is more than one page.
   - Only the actions that change something are offered per row (no `Khoá` on a locked account).
-  - `Run now`: button `Chạy ngay` / `Run now` beside the heading (admin:users.cron.run) runs the daily cron once (`POST /api/admin/cron/daily`). The button waits while it runs; a snackbar shows the counts (`admin:users.cron.done`: users, sent, waiting for Zalo, stored only, skipped, failed; a warning when `failed` is above 0). A second press the same day sends nothing again.
-  - `Assistant AI model switch`: switch `Mô hình AI của trợ lý` / `Assistant AI model` (admin:users.assistant.label) under `Chạy ngay`, the runtime switch for the local model (`GET` and `PATCH /api/admin/assistant`). It saves at once; a snackbar says `Đã bật mô hình AI cho mọi người.` / `AI model turned on for everyone.` or the `tắt` / off one (admin:users.assistant.on, off). Its description (`aria-describedby`) says the assistant still answers from templates while it is off, and, when the server has `ASSISTANT_ENABLED` false, that the model stays off whatever the switch says. It is not shown when its read fails.
+  - `Daily reminders button`: `Chạy nhắc nhở hằng ngày` / `Run the daily reminders` beside the heading (admin:users.cron.run) runs the daily cron once (`POST /api/admin/cron/daily`). The button waits while it runs; a snackbar shows the counts (`admin:users.cron.done`: users, sent, waiting for Zalo, stored only, skipped, failed; a warning when `failed` is above 0). A second press the same day sends nothing again.
+  - `Assistant AI model switch`: switch `Mô hình AI của trợ lý` / `Assistant AI model` (admin:users.assistant.label) under the cron button, the runtime switch for the local model (`GET` and `PATCH /api/admin/assistant`). It saves at once; a snackbar says `Đã bật mô hình AI cho mọi người.` / `AI model turned on for everyone.` or the `tắt` / off one (admin:users.assistant.on, off). Its description (`aria-describedby`) says the assistant still answers from templates while it is off, and, when the server has `ASSISTANT_ENABLED` false, that the model stays off whatever the switch says. It is not shown when its read fails.
   - `Haiku switch (T89)`: **removed by T91**: the admin users page has the one switch `Mô hình AI của trợ lý` only, and `PATCH /api/admin/assistant` takes `{ assistantEnabled }` only.
 - **User Navigation Path:**
   1. Open `/login`, sign in as an admin → wait for the app shell
-  2. Click navigation link `Quản trị người dùng` / `Manage users` (common:nav.adminUsers; shown only for admins), or open `/admin/users`
+  2. Click link `Người dùng` / `Users` (common:nav.adminUsers) in the rail group `Quản trị` / `Admin` (admins only; on a phone it is in the account sheet), or open `/admin/users`
   3. Wait for heading level 1 `Quản trị người dùng` / `Manage users`
   4. Click a row action, then confirm in the dialog
 - **Shortcuts:** none. **Bot commands:** none.
 - **Programmatic Selectors:**
   - Route: `/admin/users`. A non-admin sees the forbidden page: heading `Không có quyền truy cập` / `Access denied` text from `common:forbidden.title` (en wording not read; use the key), body `common:forbidden.body`.
   - Container: heading level 1 `Quản trị người dùng` / `Manage users` (admin:users.title); search landmark role `search`; table region (role `region`, focusable) named by its caption `Số người dùng tìm thấy: {N}` / `Users found: {N}` (admin:users.caption)
-  - Primary action: button `Chạy ngay` / `Run now`, described by the line under it; switch `Mô hình AI của trợ lý` / `Assistant AI model`, described by its help line; row buttons, aria-label `<action> <user name>`: `Khoá {name}` / `Lock {name}`, `Mở khoá {name}` / `Unlock {name}`, `Cấp quyền quản trị {name}` / `Make admin {name}`, `Bỏ quyền quản trị {name}` / `Remove admin {name}` (admin:users.lock, unlock, makeAdmin, removeAdmin)
-  - Inputs: `[name="q"]` role `searchbox`, `Tìm theo tên hoặc email` / `Search by name or email` (max 100); `[name="role"]` role `combobox` (native select), `Vai trò` / `Role`, options `Tất cả` / `All`, `Người dùng` / `User`, `Quản trị viên` / `Administrator`; `[name="status"]` role `combobox`, `Trạng thái` / `Status`, options `Tất cả` / `All`, `Đang hoạt động` / `Active`, `Đã khoá` / `Locked`; submit button `Tìm` / `Search` (admin:users.apply)
+  - Primary action: button `Chạy nhắc nhở hằng ngày` / `Run the daily reminders`, described by the line under it; switch `Mô hình AI của trợ lý` / `Assistant AI model`, described by its help line; row button `Khoá {name}` / `Lock {name}` or `Mở khoá {name}` / `Unlock {name}` (admin:users.lock, unlock); row menu button `Thêm thao tác cho {name}` / `More actions for {name}` (`aria-haspopup="menu"`) with role `menuitem` `Cấp quyền quản trị` / `Make admin` or `Bỏ quyền quản trị` / `Remove admin`
+  - Inputs: `[name="q"]` role `searchbox`, `Tìm theo tên hoặc email` / `Search by name or email` (max 100); `[name="role"]` role `combobox` (native select), `Vai trò` / `Role`, options `Tất cả` / `All`, `Người dùng` / `User`, `Quản trị viên` / `Administrator`; `[name="status"]` role `combobox`, `Trạng thái` / `Status`, options `Tất cả` / `All`, `Đang hoạt động` / `Active`, `Đã khoá` / `Locked`; submit button `Lọc` / `Filter` (admin:users.apply)
   - Dialog: role `dialog` with the title from `admin:users.confirm.<action>.title` (for example `Khoá tài khoản này?` / `Lock this account?`) and message with name and email; buttons `Huỷ` / `Cancel` (focused first) and a confirm button named like the action (`Khoá` / `Lock`, `Mở khoá` / `Unlock`, `Cấp quyền quản trị` / `Make admin`, `Bỏ quyền quản trị` / `Remove admin`); lock and remove-admin are styled destructive
-  - Pagination: role `navigation` (MUI Pagination), buttons aria-label `Trang {n}` / `Page {n}`, `Trang đầu` / `First page`, `Trang cuối` / `Last page`, `Trang sau` / `Next page`, `Trang trước` / `Previous page` (admin:users.pagination.*)
+  - Pagination: role `navigation` `Trang danh sách người dùng` / `Pages of users` (admin:users.pagination.label) with buttons `Trang trước` / `Previous page` and `Trang sau` / `Next page`
   - State indicators: caption shows `Đang tải…` / `Loading…` until loaded; empty row `Không có người dùng nào khớp với bộ lọc.` / `No users match these filters.`; error Alert (`errors:GENERIC` text) with button `Thử lại` / `Retry` (admin:retry); snackbars `admin:users.done.<action>` (for example `Đã khoá {name} và đăng xuất trên mọi thiết bị.` / `{name} is locked and logged out everywhere.`); error snackbar from the API code, e.g. `LAST_ADMIN`
-- **Verification / Triage Notes:** Needs a seeded admin user and at least one other user (two for pagination: more than 20 users). Locking or demoting the last admin fails with `LAST_ADMIN`. A row for your own account also offers lock and remove-admin. Role changes take effect in the target user's session within 15 minutes (token lifetime), so a test of the promoted user's access should log in again. Pressing Search with the same filters again refetches. The one runtime switch in the admin area is the assistant AI model switch, which writes `appSettings` (no redeploy) and only closes the model gate: with `ASSISTANT_ENABLED` unset or false on the server the model stays off whatever it says.
+- **Verification / Triage Notes:** Needs a seeded admin user and at least one other user (two for pagination: more than 20 users). Locking or demoting the last admin fails with `LAST_ADMIN`. A row for your own account also offers lock and remove-admin. Role changes take effect in the target user's session within 15 minutes (token lifetime), so a test of the promoted user's access should log in again. Pressing Lọc with the same filters again refetches. The one runtime switch in the admin area is the assistant AI model switch, which writes `appSettings` (no redeploy) and only closes the model gate: with `ASSISTANT_ENABLED` unset or false on the server the model stays off whatever it says.
 
 ## Admin: default categories
 - **ID:** `admin-categories`
@@ -1135,7 +1003,7 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - `Template dialog` (see `admin-template-dialog` section below).
 - **User Navigation Path:**
   1. Open `/login`, sign in as an admin → wait for the app shell
-  2. Click navigation link `Danh mục mặc định` / `Default categories` (common:nav.adminCategories; admins only), or open `/admin/categories`
+  2. Click link `Danh mục mặc định` / `Default categories` (common:nav.adminCategories) in the rail group `Quản trị` / `Admin` (admins only; on a phone in the account sheet), or open `/admin/categories`
   3. Wait for heading level 1 `Danh mục mặc định` / `Default categories`
   4. Pick a tab, then click `Thêm danh mục` / `Add category`, or a row `Sửa` / `Edit` or `Xoá` / `Delete`
 - **Shortcuts:** none. **Bot commands:** none.
@@ -1187,7 +1055,7 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - `Stub trace`: an outage call, or one the agent refused (wrong secret, invalid body), shows its error code and reason (for example `AGENT_UNAVAILABLE`, `TypeError`) and no steps.
 - **User Navigation Path:**
   1. Open `/login`, sign in as an admin → wait for the app shell
-  2. Click navigation link `Trace` / `Traces` (common:nav.adminTraces; under `Thêm` / `More` on a phone), or open `/admin/traces`
+  2. Click navigation link `Trace` / `Traces` (common:nav.adminTraces; rail group `Quản trị` / `Admin`, on a phone in the account sheet), or open `/admin/traces`
   3. Wait for heading level 1 `Trace` / `Traces`; optionally set filters and press `Lọc` / `Filter`
   4. Click the question button of a row → the detail opens beside the list (below `md`, in place of it, with a `Về danh sách` / `Back to the list` button); click a span card's header or its timeline block to open it; click a tab
 - **Shortcuts:** Enter on the question button of a row opens it. **Bot commands:** none.
@@ -1211,7 +1079,7 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - `Cards`: `Số lỗi` / `Errors`, `Tỉ lệ lỗi` / `Error rate` (failed ÷ all traces, as a percent), `Nhóm lỗi nhiều nhất` / `Most frequent group` with its count.
   - Two regions named by their captions: `Yêu cầu thất bại: N nhóm` / `Failed requests: N groups` (grouped by status + reason) and `Bước lỗi nhưng yêu cầu vẫn trả lời: N nhóm` / `Failed steps with an answer: N groups` (grouped by node + reason): count, first and last seen, channels, link `Xem trace` / `See traces` (accessible name `Xem trace: <status or node> · <reason>`) to `/admin/traces?status=&reason=&from=&to=` (a failed group) or `?node=&reason=&from=&to=` (a degraded group), the range as Vietnam days.
 - **User Navigation Path:**
-  1. Sign in as an admin → click navigation link `Lỗi` / `Errors` (common:nav.adminErrors; under `Thêm` / `More` on a phone), or open `/admin/errors`
+  1. Sign in as an admin → click navigation link `Lỗi` / `Errors` (common:nav.adminErrors; rail group `Quản trị` / `Admin`, on a phone in the account sheet), or open `/admin/errors`
   2. Wait for heading level 1 `Lỗi` / `Errors`; click `Xem trace` / `See traces` on a row → `/admin/traces` with that group's filter in the form
 - **Shortcuts:** none. **Bot commands:** none.
 - **Programmatic Selectors:**
@@ -1235,7 +1103,7 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - `Banner` (`role="alert"`): `Không có dữ liệu từ máy chủ trợ lý từ 09:12` / `No data from the agent host since 09:12` (or `Chưa nhận được dữ liệu nào từ máy chủ trợ lý` / `No data has arrived from the agent host yet`), and `Trợ lý không trả lời từ 09:12…` / `The assistant has not been answering since 09:12…` when the agent is unreachable for 5 minutes or more.
   - A `Làm mới` / `Refresh` button; opening the page runs the live check.
 - **User Navigation Path:**
-  1. Sign in as an admin → click navigation link `Tình trạng` / `Health` (common:nav.adminHealth; under `Thêm` / `More` on a phone), or open `/admin/health`
+  1. Sign in as an admin → click navigation link `Tình trạng` / `Health` (common:nav.adminHealth; rail group `Quản trị` / `Admin`, on a phone in the account sheet), or open `/admin/health`
   2. Wait for heading level 1 `Tình trạng` / `Health` (opening it runs one live check)
 - **Shortcuts:** none. **Bot commands:** none.
 - **Programmatic Selectors:**
@@ -1258,7 +1126,7 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - `Save dialog` (`Lưu phiên bản mới` / `Save a new version`, for an edit of text; a draft that changes only the switch saves at once): an optional note (200 characters) and the warning `Prompt và kỹ năng thường được kiểm tra bằng bộ eval trước khi đổi (docs/07 §7.9.6); lưu ở đây bỏ qua bước đó.` / `Prompts and skills are normally checked with the skill eval before a change; saving here skips it.` A bad draft → 422 `CONFIG_INVALID`: its reason in a `role="alert"` Alert inside the dialog, the draft stays, nothing is saved; an agent that is down → the translated `AGENT_UNAVAILABLE`.
   - `Going live`: within 60 s the agent reloads when its set of active `(kind, key, version)` rows changes (a save, a roll back or a reset); the next trace's `Config used` shows the new version.
 - **User Navigation Path:**
-  1. Sign in as an admin → click navigation link `Prompt` / `Prompts` or `Kỹ năng & công cụ` / `Skills & tools` (common:nav.adminPrompts, nav.adminSkills; under `Thêm` / `More` on a phone), or open `/admin/prompts`, `/admin/skills`
+  1. Sign in as an admin → click link `Prompt` / `Prompts` or `Kỹ năng` / `Skills` (common:nav.adminPrompts, nav.adminSkills; rail group `Quản trị` / `Admin`, on a phone in the account sheet), or open `/admin/prompts`, `/admin/skills`
   2. Pick a key (for example `generate_answer.vi`), edit, click `Lưu` / `Save` → the dialog with the warning → `Lưu phiên bản` / `Save version`
   3. Click `Roll back` on an older version, or `Đặt lại theo code` / `Reset to code`
 - **Shortcuts:** Esc closes the dialog. **Bot commands:** none.
@@ -1277,7 +1145,7 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - Scripted steps: `tools/bot-e2e/scenarios.json` (TG-01 to TG-11)
 - **Sub-features:**
   - `Private chats only`: updates whose `message.chat.type` is not `private` are ignored (a group would expose the money).
-  - `Draft buttons`: each draft is sent with an inline keyboard ✅ save, ❌ discard and, only when `APP_URL` starts with `https://`, ✏️ (a URL button to `<APP_URL>/bot`).
+  - `Draft buttons`: each draft is sent with an inline keyboard ✅ save, ❌ discard and, only when `APP_URL` starts with `https://`, ✏️ (a URL button to `<APP_URL>/bot`, which redirects to `/`, Hôm nay, where the drafts wait).
   - `Button press`: on success the draft message is edited into the result text (buttons removed); on failure `answerCallbackQuery` shows the reason (max 200 chars). Every press is answered.
   - `Category buttons`: an expense draft the parser filed under the fallback `Khác` / `Other` gets a second row with the user's 3 most used categories, one button each (`k:<draftId>:<categoryId>`, callback data 51 bytes). A tap moves the draft there, teaches that category the note's first word and edits the message (the draft keeps ✅ / ❌); a late second tap changes nothing.
   - `Ask-back buttons`: when the agent asks "which one?" its numbered text comes with one button per option (`q:1` to `q:3`); a tap acts as if the user had typed that number.
@@ -1287,7 +1155,7 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - `Non-text messages` (stickers etc.): treated as empty text, so they get the help reply (or the link instructions when unlinked).
   - `Deep link`: `https://t.me/<TELEGRAM_BOT_USERNAME>?start=<CODE>` makes Telegram send `/start CODE`.
 - **User Navigation Path:**
-  1. Web app `/bot` page, create a link code (`POST /api/chat-links/code`), open the Telegram link, tap Start (sends `/start <CODE>`) → reply starts with "Đã liên kết với tài khoản" (TG-01)
+  1. Web app Cài đặt › Kết nối chat (`/settings#chats`), press `Liên kết Telegram` (`POST /api/chat-links/code`), open the Telegram link, tap Start (sends `/start <CODE>`) → reply starts with "Đã liên kết với tài khoản" (TG-01)
   2. Send `phở 45k` → reply "📝 Chi 45.000 ₫ ..." with buttons "✅ Lưu" / "❌ Huỷ" (TG-02)
   3. Press "✅ Lưu" → message becomes "✅ Đã lưu: Chi 45.000 ₫ ..." (TG-03)
   4. Send two lines `grab 32k` / `cafe 25k` → two drafts (TG-04); press "❌ Huỷ" → "❌ Đã huỷ: ..." (TG-05)
@@ -1320,7 +1188,7 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - `Private chats only`: `chat_type` must be `PRIVATE`; only text and image events are handled.
   - `Link`: the Zalo link from the Bot page (`ZALO_BOT_URL`) carries no data, so the user pastes `/link CODE`.
 - **User Navigation Path:**
-  1. Open the Zalo bot from the web `/bot` page link, send `/link <CODE>` → "Đã liên kết với tài khoản" (ZL-01)
+  1. Open the Zalo bot from `Chép mã & mở Zalo` on `/settings#chats`, send `/link <CODE>` → "Đã liên kết với tài khoản" (ZL-01)
   2. Send `grab 32k` → "📝 Chi 32.000 ₫ ..." ending with the "ok / huy" hint (ZL-02)
   3. Send `ok` → "✅ Đã lưu: ..." (ZL-03)
   4. Send `cafe 25k`, then `huy` → "❌ Đã huỷ: ..." (ZL-04, ZL-05)
@@ -1346,12 +1214,12 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - `Webhook verification`: Meta's setup GET is answered with `hub.challenge` only when `hub.mode=subscribe` and the verify token matches (else 403 `FORBIDDEN`).
   - `Signed POST`: `X-Hub-Signature-256` = `sha256=` + HMAC-SHA256 of the raw body with the app secret; bad or missing gives 401. 503 `FEATURE_NOT_CONFIGURED` when any of the four WhatsApp settings is missing.
   - `BSUID keys`: chat is keyed by `message.from_user_id`; the phone number is never read or stored; replies go to that id.
-  - `Reply buttons`: ✅ save, ❌ discard, ✏️ edit (✏️ only when `APP_URL` set; answered with `<APP_URL>/bot` as a message). The result is a new message (WhatsApp can't edit).
+  - `Reply buttons`: ✅ save, ❌ discard, ✏️ edit (✏️ only when `APP_URL` set; answered with `<APP_URL>/bot` as a message, which redirects to `/`). The result is a new message (WhatsApp can't edit).
   - `Ignored`: group messages, `reaction`, `system`, `statuses[]`, fields other than `messages`.
   - `Long replies`: split in pieces of 4096 chars; button message body cut at 1024.
   - `Deep link`: `https://wa.me/<WHATSAPP_NUMBER>?text=/link <CODE>` (URL-encoded), only when WhatsApp is fully configured.
 - **User Navigation Path:**
-  1. Web `/bot` page, create a link code, open the WhatsApp link (text `/link <CODE>` prefilled), send → linked reply
+  1. Web `/settings#chats`, press `Liên kết WhatsApp`, open the WhatsApp link (text `/link <CODE>` prefilled), send → linked reply
   2. Send `phở 45k` → interactive message with buttons "✅ Lưu", "❌ Huỷ", "✏️ Sửa"
   3. Tap "✅ Lưu" → new message "✅ Đã lưu: ..."
   4. Send `/today` or `/month`
@@ -1360,7 +1228,7 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - Route: `GET /api/webhooks/whatsapp?hub.mode=subscribe&hub.verify_token=…&hub.challenge=…`; `POST /api/webhooks/whatsapp` (200 always once signed)
   - Auth: query `hub.verify_token` = `WHATSAPP_VERIFY_TOKEN`; header `X-Hub-Signature-256` with `WHATSAPP_APP_SECRET`
   - Payload: `entry[].changes[].value.messages[]`, `message.type` = `text` | `image` | `interactive` (`button_reply.id`)
-  - Button reply ids: `c:<24-hex id>` confirm, `x:<24-hex id>` discard, `e:<24-hex id>` edit (opens `<APP_URL>/bot`); regex `^([cxe]):([0-9a-f]{24})$`
+  - Button reply ids: `c:<24-hex id>` confirm, `x:<24-hex id>` discard, `e:<24-hex id>` edit (opens `<APP_URL>/bot`, which redirects to `/`); regex `^([cxe]):([0-9a-f]{24})$`
   - Button titles: vi `✅ Lưu` / `❌ Huỷ` / `✏️ Sửa`, en `✅ Save` / `❌ Discard` / `✏️ Edit`
   - Reply keys: same as Telegram
 - **Verification / Triage Notes:** Staging has no bots (webhook points at production). No WhatsApp steps exist in `tools/bot-e2e/scenarios.json` (only TG and ZL), so WhatsApp flows are (unverified) by script. Webhook is off without all four WhatsApp env settings.
@@ -1385,12 +1253,12 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - `Split the bill` (A5): `chia N` (N from 2 to 50) inside a line (`cơm 1tr2 chia 4`) makes the draft one share: each share is rounded up to the next 1.000 ₫ and the note ends with `(1.200.000 ₫ ÷ 4)`. Typed alone it does the same to the waiting draft, receipt drafts too (`nothingToSplit` when nothing waits).
   - `Confirm`: same service as the web, adds a budget warning line (`budgetWarning`, over at 100%).
   - `Discard`: soft delete of a draft only.
-  - `Correction`: Zalo only, bare-amount reply edits the waiting draft; Telegram and WhatsApp use the ✏️ button which opens the web Bot inbox `/bot`.
+  - `Correction`: Zalo only, bare-amount reply edits the waiting draft; Telegram and WhatsApp use the ✏️ button which opens `<APP_URL>/bot`, redirected to `/` (Hôm nay) where the draft can be edited with `Sửa`.
   - `Locked user`: web-locked accounts get `locked` and nothing is recorded.
 - **User Navigation Path:**
   1. Linked chat: send `phở 45k` → draft message "📝 Chi 45.000 ₫ · <category> · <wallet> · <date> · phở"
   2. Telegram/WhatsApp: tap "✅ Lưu" or "❌ Huỷ"; Zalo: reply `ok` or `huy`
-  3. Optional correction: Zalo reply `55k`; Telegram/WhatsApp tap "✏️ Sửa" (opens web `/bot`)
+  3. Optional correction: Zalo reply `55k`; Telegram/WhatsApp tap "✏️ Sửa" (opens web `/bot` → `/`, then `Sửa` on the draft)
   4. Multi-line: send `grab 32k` + newline + `cafe 25k` → two drafts
 - **Shortcuts / Bot commands:** All platforms: free text lines `<note> <amount> [wallet alias] [hôm qua|dd/mm]`, `+<note> <amount>` for income, `ok`, `huy`, `hoàn tác` / `undo`, `khôi phục`, `chia N`, `/sua <changes>`. Zalo only: bare amount (e.g. `55k`) and a typed category name. Telegram only: category buttons. A question typed in plain words or after `/hoi` goes to the assistant (`bot-reports`), not to capture.
 - **Programmatic Selectors:**
@@ -1448,7 +1316,7 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
 ## Bot linking (link codes, deep links, claim links)
 - **ID:** `bot-linking`
 - **Source Entry Points:**
-  - UI: `client/src/features/bot`, `client/src/features/link` (owned by the web scanners; the `/link?t=<token>` screen and the `/bot` page)
+  - UI: `client/src/features/bot`, `client/src/features/link` (owned by the web scanners; the `/link?t=<token>` screen and Cài đặt › Kết nối chat, `/settings#chats`)
   - API / state: `server/src/routes/chatLinks.js` (mounted at `/api/chat-links`), `server/src/services/chatLinks.js`
   - Bot: `server/src/bot/core.js` (`linkChat`, `linkInstructions`, `sendLinked`)
 - **Sub-features:**
@@ -1460,13 +1328,13 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
   - `List / unlink`: `GET /api/chat-links`, `DELETE /api/chat-links/:id` (204; also kills the chat's pending claim link), `PATCH /api/chat-links/:id/claim-notice` (204, dismisses the "Not you? Unlink" notice).
   - Unlinked chats store nothing except the claim row; the message text is not kept.
 - **User Navigation Path:**
-  1. Web: open `/bot`, create a link code (`POST /api/chat-links/code`), open the Telegram / WhatsApp link, or in Zalo send `/link <CODE>`
+  1. Web: open `/settings#chats`, press `Liên kết <app>` (`POST /api/chat-links/code`), open the Telegram / WhatsApp link, or in Zalo send `/link <CODE>`
   2. Or from an unlinked chat send any message, tap the `<APP_URL>/link?t=<token>` link, sign in on the web and confirm (claim)
   3. Chat replies "✅ Đã liên kết với tài khoản <name>. Thử gửi: phở 45k"
 - **Shortcuts / Bot commands:** `/start CODE`, `/link CODE` (all three platforms; Telegram deep link sends `/start CODE`, WhatsApp deep link prefills `/link CODE`).
 - **Programmatic Selectors:**
   - Routes: `POST /api/chat-links/code`, `GET /api/chat-links`, `DELETE /api/chat-links/:id`, `POST /api/chat-links/claim/preview`, `POST /api/chat-links/claim`, `PATCH /api/chat-links/:id/claim-notice` (all need a JWT)
-  - Web claim route: `/link?t=<token>`; Bot page: `/bot`
+  - Web claim route: `/link?t=<token>`; linking section: `/settings#chats` (the old `/bot` redirects to `/`)
   - Reply keys: `linked`, `invalidCode`, `alreadyLinked`, `pleaseLink`, `tapToLink`, `locked`
 - **Verification / Triage Notes:** Code expires in 10 minutes; `bot-e2e.mjs code` makes a fresh one (TG-01, ZL-01, TG-09 for the refusal). Staging has no bots, so the chat half cannot be run there. The claim message (`sendLinked`) is sent after the 201 response; a failed send is only logged.
 
@@ -1497,21 +1365,21 @@ Written from `main` at `718e838` and audited against `staging` at `67a064c` (aft
 - **ID:** `daily-cron`
 - **Source Entry Points:**
   - API / state: `server/src/routes/cron.js` (mounted at `/api/cron`), `server/src/routes/admin.js` (`POST /cron/daily`), `server/src/services/cron.js` (`runDaily`, `reportsDue`, `isoWeek`), `server/src/models/Notice.js`, `server/src/routes/notices.js`, `server/src/services/notices.js`, `server/src/services/agent.js` (`turn`, `trigger: schedule`), `server/src/services/recurring.js`, `vercel.json` (`crons`)
-  - UI: the `Chạy ngay` / `Run now` button in `client/src/features/admin/AdminUsersPage.tsx` (`admin-users`), the banner in `client/src/features/dashboard/NoticeBanner.tsx`
+  - UI: the `Chạy nhắc nhở hằng ngày` / `Run the daily reminders` button in `client/src/features/admin/AdminUsersPage.tsx` (`admin-users`), the banner in `client/src/features/dashboard/NoticeBanner.tsx`
   - Bot: `server/src/bot/core.js` (`sendProactive`, `carryNotices`, `fitLines`, `earlyWarningText`, `showRecurringDraft`, `showWaitingRecurring`)
 - **Sub-features:**
   - `GET /api/cron/daily`: Vercel's cron (`0 13 * * *`, 20:00 Vietnam time; the function may run 300 s) with `Authorization: Bearer <CRON_SECRET>`; with `CRON_SECRET` unset every call is 401. Answers `{ users, sent, pending, stored, skipped, failed }`.
-  - `POST /api/admin/cron/daily` ("Chạy ngay"): admin only, the same loop; a second press sends nothing again.
+  - `POST /api/admin/cron/daily` ("Chạy nhắc nhở hằng ngày"): admin only, the same loop; a second press sends nothing again.
   - The loop: active users whose `notify` is `daily` or `weekly` (none saved counts as off), one after the other. Each message has its own `notices` row (`digest` keyed by the Vietnam date, `week` by the ISO week, `month` by the month that ended), written before the send, so a second run sends nothing again.
   - What each user is due: `daily` users get the evening digest (agent skill `ban_tin_toi`), which starts with the early over-budget warning (at most 3 budgets, once per budget per week, kind `pace`); `daily` and `weekly` users get the weekly report on Sunday evening (`tong_ket_tuan`) and the monthly report on day 1 (`tong_ket_thang`, about the month that ended); every looped user may get the recurring bill due tomorrow as a draft (Telegram and Zalo only). An empty text writes nothing.
-  - Delivery: the user's first chat in the order Telegram, Zalo, WhatsApp (WhatsApp has no proactive send yet). Telegram directly (the digest then lists the waiting drafts again with buttons; the monthly report carries `bc:` / `bs:` buttons); Zalo-only: the text waits (`pending`) and rides on the user's next text reply while Zalo's count is under 2,000; no chat at all: the row only, and the web shows it as the `Tin nhắn từ bot` banner on the Dashboard (see `dashboard-page`). A recurring draft on Zalo is made flagged `undelivered` and comes with the next reply.
+  - Delivery: the user's first chat in the order Telegram, Zalo, WhatsApp (WhatsApp has no proactive send yet). Telegram directly (the digest then lists the waiting drafts again with buttons; the monthly report carries `bc:` / `bs:` buttons); Zalo-only: the text waits (`pending`) and rides on the user's next text reply while Zalo's count is under 2,000; no chat at all: the row only, and the web shows it as the Copilot note `Copilot nhắn lúc …` on Hôm nay (see `today-page`). A recurring draft on Zalo is made flagged `undelivered` and comes with the next reply.
 - **User Navigation Path:**
   1. Opt in: send `/nhac toi` in a linked chat (or `PATCH /api/users/me { "notify": "daily" }`)
-  2. An admin clicks `Chạy ngay` / `Run now` on `/admin/users` (or calls `POST /api/admin/cron/daily`) → Telegram gets the digest; on Zalo send any command such as `/today` → the reply ends with the digest
+  2. An admin clicks `Chạy nhắc nhở hằng ngày` / `Run the daily reminders` on `/admin/users` (or calls `POST /api/admin/cron/daily`) → Telegram gets the digest; on Zalo send any command such as `/today` → the reply ends with the digest
 - **Shortcuts / Bot commands:** `/nhac toi|tuan|tat`, `/tongket`, `/tuan`, `/thang` (see `bot-reports`)
 - **Programmatic Selectors:**
   - Routes: `GET /api/cron/daily`, `POST /api/admin/cron/daily`, `GET /api/notices/latest`, `POST /api/notices/:id/seen`
-  - UI: button `Chạy ngay` / `Run now` (admin:users.cron.run) on `/admin/users`; the Dashboard banner `Tin nhắn từ bot` / `Message from the bot`
+  - UI: button `Chạy nhắc nhở hằng ngày` / `Run the daily reminders` (admin:users.cron.run) on `/admin/users`; the Copilot note on Hôm nay, role `status` `Copilot nhắn lúc {time} {day}` / `Copilot wrote at {time} {day}`
   - Env: `CRON_SECRET` (optional)
   - Data: collection `notices` `{ userId, kind (digest|week|month|pace), key, text, pending, createdAt }`, unique on `(userId, kind, key)`; `users.notify`
 - **Verification / Triage Notes:** needs the agent service (`AGENT_URL`, `AGENT_SECRET`) and a linked chat; the end-to-end server's agent stub answers `/v1/turn` with canned text and has no `ban_tin_toi` text, so the digest is covered by the Vitest suite (`server/test/proactive.test.js`). Crons do not fire locally or on a branch deploy; staging shares the bot tokens, so remove `CRON_SECRET` there unless it should send.

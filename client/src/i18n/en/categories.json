@@ -1,6 +1,5 @@
 {
   "title": "Categories",
-  "add": "Add category",
   "save": "Save",
   "saved": "Category saved",
   "deleted": "Category deleted",
@@ -13,7 +12,7 @@
     "income": "Income"
   },
   "actions": {
-    "edit": "Edit category {{name}}",
+    "edit": "Edit {{name}}",
     "delete": "Delete category {{name}}"
   },
   "dialog": {
@@ -52,5 +51,9 @@
     "EmojiEvents": "Trophy",
     "CardGiftcard": "Gift",
     "Savings": "Savings"
-  }
+  },
+  "intro": "Copilot uses keywords to guess the category when you text.",
+  "addShort": "Add",
+  "moreKeywords_one": "and {{count}} more keyword",
+  "moreKeywords_other": "and {{count}} more keywords"
 }

@@ -1,44 +1,65 @@
-import { List, ListItemButton, ListItemIcon, ListItemText } from '@mui/material';
-import { GRADIENT } from '@/theme/theme';
-import { useTranslation } from 'react-i18next';
-import { NavLink } from 'react-router';
-import type { NavItem } from './navItems';
+import { Box } from '@mui/material';
+import type { SxProps, Theme } from '@mui/material';
+import { NavLink, useLocation } from 'react-router';
+import { FONT_MONO, markSx } from '@/theme/theme';
+import { isCurrent, useNavLabel, type NavItem } from './navItems';
 
-// A list of page links. NavLink marks the current page with aria-current="page"; it is shown by a
-// gradient pill with white semibold text, not by colour alone (modern-web-guidance `navbar`).
-export default function NavList({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => void }) {
-  const { t } = useTranslation();
+// The yellow count of drafts waiting. Decorative: the link's accessible name says it in words.
+export function DraftBadge({ count, sx }: { count: number; sx?: SxProps<Theme> }) {
   return (
-    <List sx={{ px: 1.5, py: 0.5 }}>
-      {items.map((item) => (
-        <li key={item.to}>
-          <ListItemButton
-            component={NavLink}
-            to={item.to}
-            end={item.to === '/'}
-            onClick={onNavigate}
-            sx={{
-              mb: 0.5,
-              minHeight: 40,
-              py: 0.5,
-              px: 1.75,
-              color: 'text.secondary',
-              '& .MuiListItemIcon-root': { color: 'inherit', minWidth: 28 },
-              '& .MuiListItemText-primary': { fontSize: '0.875rem', fontWeight: 500 },
-              '&:hover': { bgcolor: 'panel2', color: 'text.primary' },
-              '&[aria-current="page"], &[aria-current="page"]:hover': {
-                backgroundImage: GRADIENT,
-                color: '#ffffff',
-                boxShadow: '0 8px 18px -10px rgba(190, 24, 93, 0.6)',
-                '& .MuiListItemText-primary': { fontWeight: 600 },
-              },
-            }}
-          >
-            <ListItemIcon>{item.icon}</ListItemIcon>
-            <ListItemText primary={t(item.labelKey)} />
-          </ListItemButton>
-        </li>
-      ))}
-    </List>
+    <Box
+      component="span"
+      aria-hidden
+      sx={[{ font: `600 12px/18px ${FONT_MONO}`, bgcolor: 'mark', color: 'onMark', borderRadius: '4px', px: '6px' }, ...(Array.isArray(sx) ? sx : [sx])]}
+    >
+      {count}
+    </Box>
+  );
+}
+
+// Page links of the rail and the account sheet. NavLink sets aria-current="page" on the current one, which is shown by
+// ink, weight and the highlighter behind its label (not by colour alone).
+export default function NavList({ items, drafts = 0, dense, onNavigate }: { items: NavItem[]; drafts?: number; dense?: boolean; onNavigate?: () => void }) {
+  const navLabel = useNavLabel();
+  const { pathname } = useLocation();
+  return (
+    <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+      {items.map((item) => {
+        const { label, name } = navLabel(item, drafts);
+        const isActive = isCurrent(item.to, pathname);
+        return (
+          <li key={item.to}>
+            <Box
+              component={NavLink}
+              to={item.to}
+              end={item.to === '/'}
+              aria-label={name}
+              onClick={onNavigate}
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px',
+                py: dense ? '7px' : '9px',
+                px: '10px',
+                borderRadius: '6px',
+                color: 'text.secondary',
+                fontWeight: 500,
+                fontSize: dense ? '0.90625rem' : '0.96875rem',
+                textDecoration: 'none',
+                '&:hover': { bgcolor: 'panel2', color: 'ink' },
+                '& svg': { flexShrink: 0 },
+                '&[aria-current="page"]': { color: 'ink', fontWeight: 650 },
+              }}
+            >
+              {item.icon}
+              <Box component="span" sx={isActive ? markSx : { minWidth: 0, overflowWrap: 'anywhere' }}>
+                {label}
+              </Box>
+              {item.drafts && drafts > 0 && <DraftBadge count={drafts} sx={{ ml: 'auto' }} />}
+            </Box>
+          </li>
+        );
+      })}
+    </Box>
   );
 }

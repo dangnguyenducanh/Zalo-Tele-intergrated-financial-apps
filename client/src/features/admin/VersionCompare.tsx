@@ -1,13 +1,13 @@
 import { Box, Stack, TextField, Typography } from '@mui/material';
-import { alpha, type Theme } from '@mui/material/styles';
 import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { FONT_MONO } from '@/theme/theme';
 import type { ConfigVersion } from './adminApi';
-import { bodyText, diffRows } from './configParts';
+import { bodyText, diffRows, type DiffRow } from './configParts';
 import { visuallyHidden } from './traceUtils';
 
-// Any two versions side by side (docs/05 §5.12.5): pick the left and the right, and the lines that differ are marked with a sign and a word as well as a colour. How the diff is drawn is
-// the builder's: line by line, removed on the left, added on the right.
+// Any two versions compared (docs/05 §5.12.5): pick the left and the right, and the text is shown once, a line that only the left has in red with "−", a line that only the right
+// has in green with "+" (a changed line is both, one after the other). Each marked line also says what happened in a hidden word, so colour is never the only signal.
 export default function VersionCompare({ versions, initial }: { versions: ConfigVersion[]; initial: [number, number] }) {
   const { t } = useTranslation('monitoring');
   const [pair, setPair] = useState<[number, number]>(initial);
@@ -25,7 +25,7 @@ export default function VersionCompare({ versions, initial }: { versions: Config
       value={pair[index]}
       onChange={(event) => setPair((old) => (index === 0 ? [Number(event.target.value), old[1]] : [old[0], Number(event.target.value)]))}
       slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
-      sx={{ minWidth: 160 }}
+      sx={{ flex: '1 1 120px' }}
     >
       {versions.map((one) => (
         <option key={one.version} value={one.version}>
@@ -37,7 +37,7 @@ export default function VersionCompare({ versions, initial }: { versions: Config
   const same = rows.every((row) => row.kind === 'same');
   return (
     <Box component="section" aria-labelledby={heading}>
-      <Typography id={heading} variant="h6" component="h3" sx={{ mb: 1 }}>
+      <Typography id={heading} variant="h6" component="h3" sx={{ mb: 1.5 }}>
         {t('config.compare.title')}
       </Typography>
       <Stack direction="row" useFlexGap spacing={1.5} sx={{ mb: 1.5, flexWrap: 'wrap' }}>
@@ -53,11 +53,9 @@ export default function VersionCompare({ versions, initial }: { versions: Config
             role="region"
             tabIndex={0}
             aria-label={t('config.compare.region', { left: label(pair[0]), right: label(pair[1]) })}
-            sx={{ position: 'relative', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', border: 1, borderColor: 'divider', borderRadius: 1, maxHeight: 420, overflow: 'auto', fontFamily: 'ui-monospace, monospace', fontSize: 13 }}
+            sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'rule', borderRadius: '6px', px: 1.25, py: 1, maxHeight: 420, overflow: 'auto', fontFamily: FONT_MONO, fontSize: '0.78125rem', lineHeight: 1.6 }}
           >
-            {rows.map((row, index) => (
-              <Side key={index} row={row} t={t} />
-            ))}
+            {rows.flatMap((row, index) => lines(row).map(([kind, text], at) => <Line key={`${index}-${at}`} kind={kind} text={text} word={kind === 'same' ? '' : t(`config.compare.kinds.${kind}`)} />))}
           </Box>
         </>
       )}
@@ -65,32 +63,33 @@ export default function VersionCompare({ versions, initial }: { versions: Config
   );
 }
 
-const MARK = { same: '', changed: '~', removed: '−', added: '+' } as const;
+type LineKind = 'same' | 'removed' | 'added';
 
-// One row: the left cell and the right cell. A marked row says so in words for a screen reader ("changed", "removed", "added") and by its sign.
-function Side({ row, t }: { row: ReturnType<typeof diffRows>[number]; t: (key: string) => string }) {
-  // A tint of the status colour at low strength over the page's own background, so the text keeps its contrast in the light and the dark theme (the sign and the hidden word say it too).
-  const colour = row.kind === 'added' ? 'success' : row.kind === 'removed' ? 'error' : row.kind === 'changed' ? 'warning' : null;
-  const cell = (text: string | null, side: 'left' | 'right') => (
-    <Box sx={{ display: 'flex', gap: 1, px: 1, py: 0.25, bgcolor: text === null ? 'action.hover' : colour ? (theme: Theme) => alpha(theme.palette[colour].main, 0.2) : undefined, minWidth: 0, borderLeft: side === 'right' ? 1 : 0, borderColor: 'divider' }}>
-      <Box component="span" aria-hidden sx={{ width: 12, flex: 'none', fontWeight: 700 }}>
-        {text !== null && row.kind !== 'same' ? (side === 'left' ? (row.kind === 'added' ? '' : MARK[row.kind === 'changed' ? 'removed' : row.kind]) : row.kind === 'removed' ? '' : MARK[row.kind === 'changed' ? 'added' : row.kind]) : ''}
+// A row of the side-by-side diff as the lines shown: a shared line once, a changed one as the removed line and then the added one.
+function lines(row: DiffRow): [LineKind, string][] {
+  if (row.kind === 'same') return [['same', row.left ?? '']];
+  const out: [LineKind, string][] = [];
+  if (row.left !== null) out.push(['removed', row.left]);
+  if (row.right !== null) out.push(['added', row.right]);
+  return out;
+}
+
+const SIGN = { same: ' ', removed: '−', added: '+' } as const;
+
+function Line({ kind, text, word }: { kind: LineKind; text: string; word: string }) {
+  return (
+    <Box sx={{ display: 'flex', gap: 1, minWidth: 0, color: kind === 'removed' ? 'error.main' : kind === 'added' ? 'income' : 'text.secondary' }}>
+      <Box component="span" aria-hidden sx={{ width: 10, flex: 'none' }}>
+        {SIGN[kind]}
       </Box>
       <Box component="span" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', minWidth: 0 }}>
         {text}
-        {row.kind !== 'same' && text !== null && (
+        {word && (
           <Box component="span" sx={visuallyHidden}>
-            {' '}
-            ({t(`config.compare.kinds.${side === 'left' ? (row.kind === 'changed' ? 'removed' : row.kind) : row.kind === 'changed' ? 'added' : row.kind}`)})
+            {` (${word})`}
           </Box>
         )}
       </Box>
     </Box>
-  );
-  return (
-    <>
-      {cell(row.left, 'left')}
-      {cell(row.right, 'right')}
-    </>
   );
 }

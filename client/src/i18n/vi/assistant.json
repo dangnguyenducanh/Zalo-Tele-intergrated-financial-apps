@@ -1,9 +1,16 @@
 {
-  "open": "Hỏi Sổ chi tiêu",
-  "title": "Hỏi Sổ chi tiêu",
-  "claude": "Câu trả lời do Claude (Anthropic) tạo ra.",
+  "open": "Hỏi Copilot",
+  "title": "Finance Copilot",
+  "subtitle": "trả lời từ số liệu của bạn",
+  "teaser": {
+    "text": "Hỏi <mark>Copilot</mark> về chi tiêu",
+    "hide": "Ẩn lời nhắc"
+  },
+  "unread": "Có 1 thông báo mới",
+  "claude": "Trả lời do Claude (Anthropic) tạo từ số liệu của bạn.",
   "close": "Đóng",
-  "clear": "Xoá",
+  "minimize": "Thu nhỏ",
+  "clear": "Xoá cuộc trò chuyện",
   "starters": {
     "label": "Câu hỏi gợi ý",
     "category": "Tháng này ăn uống hết bao nhiêu?",
@@ -15,7 +22,7 @@
   "threadError": "Không tải được các câu hỏi trước đó.",
   "input": {
     "label": "Câu hỏi của bạn",
-    "placeholder": "Hỏi về chi tiêu của bạn…",
+    "placeholder": "Hỏi hoặc ghi một khoản…",
     "hint": "Enter để gửi, Shift+Enter để xuống dòng.",
     "send": "Gửi"
   },
@@ -32,13 +39,13 @@
   "stop": "Dừng",
   "retry": "Thử lại",
   "announce": {
-    "answer": "Trợ lý trả lời: {{text}}",
+    "answer": "Copilot trả lời: {{text}}",
     "error": "Không có câu trả lời: {{text}}",
     "capture": "Đã đọc câu của bạn như một giao dịch. Nhấn Lưu để lưu."
   },
   "error": {
     "unavailable": "Trợ lý đang bận bảo trì, thử lại sau",
-    "stillWorks": "Trang Tổng quan và Giao dịch vẫn hiện số liệu của bạn.",
+    "stillWorks": "Trang Hôm nay và Giao dịch vẫn hiện số liệu của bạn.",
     "busy": "Trợ lý đang trả lời nhiều người, thử lại sau vài giây"
   },
   "badge": {
@@ -51,7 +58,7 @@
   "facts": "Số liệu",
   "sources": "Nguồn: {{list}}",
   "followups": "Hỏi tiếp",
-  "budgetTip": "Đặt ngân sách ở trang Ngân sách",
+  "budgetTip": "Đặt hạn mức ở trang Tháng",
   "askBack": "Chọn một ý",
   "capture": {
     "label": "Giao dịch từ câu này",
@@ -60,14 +67,15 @@
     "noWallet": "Chưa có ví hoặc danh mục để lưu. Hãy thêm ví và danh mục trước."
   },
   "action": {
-    "label": "Đề xuất của trợ lý",
+    "label": "Đề xuất của Copilot",
     "confirm": "Đồng ý",
-    "cancel": "Thôi",
+    "cancel": "Không",
     "confirmLabel": "Đồng ý: {{summary}}",
-    "cancelLabel": "Thôi, không thay đổi: {{summary}}",
+    "cancelLabel": "Không, giữ nguyên: {{summary}}",
     "done": "Đã xong.",
     "cancelled": "Đã huỷ, không có gì thay đổi.",
     "expired": "Thao tác này đã hết hạn hoặc không còn hiệu lực.",
     "already": "Thao tác này đã được xử lý rồi."
-  }
+  },
+  "greeting": "Chào bạn. Hỏi mình bất cứ điều gì về tiền của bạn, hoặc gõ một khoản như “phở 45k” để ghi luôn."
 }

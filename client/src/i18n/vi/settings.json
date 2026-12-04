@@ -1,5 +1,16 @@
 {
   "title": "Cài đặt",
+  "nav": {
+    "label": "Mục cài đặt",
+    "profile": "Hồ sơ",
+    "chats": "Kết nối chat",
+    "categories": "Danh mục",
+    "reminders": "Nhắc nhở",
+    "copilot": "Copilot",
+    "appearance": "Giao diện",
+    "security": "Bảo mật",
+    "logout": "Đăng xuất"
+  },
   "profile": {
     "title": "Hồ sơ",
     "email": "Đăng nhập bằng {{email}}",
@@ -11,22 +22,24 @@
     "save": "Lưu hồ sơ",
     "saved": "Đã lưu hồ sơ"
   },
-  "preferences": {
-    "title": "Tuỳ chọn",
-    "language": "Ngôn ngữ",
-    "languageHelp": "Bot Telegram và Zalo cũng trả lời bằng ngôn ngữ này",
-    "theme": "Giao diện",
-    "themes": {
-      "light": "Sáng",
-      "dark": "Tối",
-      "system": "Theo hệ thống"
-    },
-    "save": "Lưu tuỳ chọn",
-    "saved": "Đã lưu tuỳ chọn"
+  "chats": {
+    "title": "Kết nối chat",
+    "intro": "Nhắn “phở 45k” hoặc gửi ảnh hoá đơn cho Finance Copilot trong app chat bạn hay dùng. Khoản đó chờ bạn bấm OK ở Hôm nay hoặc ngay trong chat.",
+    "linkedSince": "Đã liên kết với {{name}} từ {{date}}",
+    "notLinked": "Chưa liên kết",
+    "link": "Liên kết {{app}}",
+    "sendCode": "Gửi mã này cho Finance Copilot trên {{app}}",
+    "expiresIn": "hết hạn sau",
+    "copy": "Chép mã",
+    "copied": "Đã chép /link {{code}}",
+    "copyFailed": "Không chép được. Hãy tự chép tin nhắn /link {{code}} rồi gửi cho bot.",
+    "noOpen": "Chưa có đường dẫn mở {{app}}: hãy tự gửi tin nhắn /link {{code}} cho bot {{app}}.",
+    "manual": "Hoặc tự gửi tin nhắn:",
+    "loading": "Đang tải các chat đã liên kết…"
   },
   "reminder": {
     "title": "Nhắc nhở",
-    "where": "Bản tin đến Telegram ngay trong chat. Với Zalo, bản tin được gửi kèm tin trả lời tiếp theo của bot, vì Zalo không cho bot nhắn trước. Trên web, tin hiện thành một thông báo ở trang Tổng quan trong lần bạn ghé thăm tiếp theo.",
+    "where": "Bản tin đến Telegram ngay trong chat. Với Zalo, bản tin được gửi kèm tin trả lời tiếp theo của bot, vì Zalo không cho bot nhắn trước. Trên web, tin hiện thành một thông báo ở trang Hôm nay trong lần bạn ghé thăm tiếp theo.",
     "saved": "Đã lưu cách nhắc nhở",
     "choices": {
       "off": {
@@ -44,11 +57,27 @@
     }
   },
   "assistant": {
-    "title": "Trợ lý",
-    "intro": "Bật để trợ lý dùng mô hình AI khi trả lời câu hỏi của bạn. Tắt thì trợ lý vẫn trả lời, nhưng chỉ theo mẫu có sẵn.",
-    "label": "Trợ lý",
-    "privacy": "Câu trả lời của trợ lý do Claude (Anthropic) tạo ra. Câu hỏi, các con số cần để trả lời và ảnh hoá đơn của bạn được gửi tới Anthropic; tên, email và số điện thoại thì không bao giờ. Quản trị viên có thể xem lại câu hỏi và câu trả lời để sửa lỗi.",
-    "saved": "Đã lưu cài đặt Trợ lý"
+    "title": "Copilot",
+    "intro": "Bật để Copilot dùng mô hình AI khi trả lời câu hỏi của bạn. Tắt thì Copilot vẫn trả lời, nhưng chỉ theo mẫu có sẵn.",
+    "label": "Copilot",
+    "privacy": "Câu trả lời do Claude (Anthropic) tạo. Câu hỏi, các con số cần để trả lời và ảnh hoá đơn của bạn được gửi tới Anthropic; tên, email và số điện thoại thì không bao giờ. Quản trị viên có thể xem lại câu hỏi và câu trả lời để sửa lỗi.",
+    "saved": "Đã lưu cài đặt Copilot"
+  },
+  "preferences": {
+    "title": "Giao diện",
+    "language": "Ngôn ngữ",
+    "languageHelp": "Bot Telegram và Zalo cũng trả lời bằng ngôn ngữ này",
+    "theme": "Màu nền",
+    "themes": {
+      "light": "Sáng",
+      "dark": "Tối",
+      "system": "Theo máy"
+    },
+    "saved": "Đã lưu tuỳ chọn"
+  },
+  "security": {
+    "title": "Bảo mật",
+    "intro": "Đổi mật khẩu và xem những thiết bị đang đăng nhập vào tài khoản này."
   },
   "password": {
     "title": "Đổi mật khẩu",
@@ -77,6 +106,7 @@
     "confirm": "Đăng xuất",
     "onlyThisDevice": "Chỉ có thiết bị này đang đăng nhập.",
     "loadError": "Không tải được danh sách thiết bị.",
-    "retry": "Thử lại"
+    "retry": "Thử lại",
+    "logoutThis": "Đăng xuất thiết bị này"
   }
 }

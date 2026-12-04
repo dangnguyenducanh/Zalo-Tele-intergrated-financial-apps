@@ -8,7 +8,6 @@
   "loadError": "Could not load your wallets.",
   "empty": "You have no wallets yet",
   "archived": "Archived",
-  "archivedTitle": "Archived wallets",
   "types": {
     "cash": "Cash",
     "bank": "Bank account",
@@ -43,5 +42,14 @@
     "title": "Delete wallet?",
     "message": "The wallet \"{{name}}\" will be deleted. A wallet with transactions cannot be deleted; archive it instead.",
     "confirm": "Delete"
-  }
+  },
+  "totalIn_one": "Total in {{count}} wallet",
+  "totalIn_other": "Total in {{count}} wallets",
+  "debtNote": "After {{amount}} of credit card debt.",
+  "default": "Default",
+  "debt": "owed",
+  "archivedToggle": "Archived ({{count}})",
+  "archive": "Archive",
+  "unarchive": "Unarchive",
+  "delete": "Delete"
 }

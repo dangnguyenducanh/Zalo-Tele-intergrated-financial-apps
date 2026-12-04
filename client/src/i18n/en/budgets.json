@@ -1,12 +1,12 @@
 {
   "title": "Budgets",
-  "add": "Add budget",
+  "add": "Add limit",
   "copy": "Copy from last month",
-  "copied": "Budgets copied: {{count}}",
-  "nothingToCopy": "There are no new budgets to copy from last month.",
+  "copied": "Limits copied: {{count}}",
+  "nothingToCopy": "There are no new limits to copy from last month.",
   "save": "Save",
-  "saved": "Budget saved",
-  "deleted": "Budget deleted",
+  "saved": "Limit saved",
+  "deleted": "Limit deleted",
   "retry": "Retry",
   "loadError": "Could not load your budgets.",
   "empty": "No budgets for this month yet",
@@ -26,8 +26,8 @@
     "delete": "Delete budget {{name}}"
   },
   "dialog": {
-    "addTitle": "Add budget",
-    "editTitle": "Edit budget"
+    "addTitle": "Add limit",
+    "editTitle": "Edit limit"
   },
   "fields": {
     "category": "Category",
@@ -41,8 +41,8 @@
     "category": "Every expense category already has a budget this month."
   },
   "deleteConfirm": {
-    "title": "Delete budget?",
-    "message": "The \"{{name}}\" budget of this month will be deleted. Your transactions stay as they are.",
+    "title": "Delete limit?",
+    "message": "The \"{{name}}\" limit for this month will be deleted. Your transactions stay as they are.",
     "confirm": "Delete"
   }
 }

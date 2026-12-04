@@ -1,9 +1,11 @@
-import { Accordion, AccordionDetails, AccordionSummary, Box, Chip, Stack, Tab, Tabs, Typography } from '@mui/material';
+import { Accordion, AccordionDetails, AccordionSummary, Box, Stack, Tab, Tabs, Typography } from '@mui/material';
 import { useId, useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown } from '@/components/icons';
 import type { ModelCall, Span, ToolCall } from './adminApi';
 import JsonBox from './JsonBox';
+import { Tag } from './ledger';
+import { FONT_MONO } from '@/theme/theme';
 import { Ms } from './traceParts';
 
 const TABS = ['input', 'output', 'prompt', 'retrieval', 'tools'] as const;
@@ -41,17 +43,26 @@ export default function SpanCard({ span, expanded, onToggle, cardRef, renderRetr
   const status = t(`traces.detail.spanStatus.${span.status}`);
 
   return (
-    <Accordion ref={cardRef} expanded={expanded} onChange={onToggle} disableGutters variant="outlined" slotProps={{ transition: { unmountOnExit: true } }} sx={{ '&:before': { display: 'none' } }}>
-      <AccordionSummary expandIcon={<ChevronDown size={18} aria-hidden />} aria-controls={`${id}-panel`} id={`${id}-header`}>
+    <Accordion
+      ref={cardRef}
+      expanded={expanded}
+      onChange={onToggle}
+      disableGutters
+      square
+      elevation={0}
+      slotProps={{ transition: { unmountOnExit: true } }}
+      sx={{ bgcolor: 'transparent', borderBottom: 1, borderColor: 'rule', '&:before': { display: 'none' } }}
+    >
+      <AccordionSummary expandIcon={<ChevronDown size={18} aria-hidden />} aria-controls={`${id}-panel`} id={`${id}-header`} sx={{ px: 0, minHeight: 44 }}>
         <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', width: '100%', pr: 1 }}>
-          <Typography sx={{ fontWeight: 600, fontFamily: 'ui-monospace, monospace', overflowWrap: 'anywhere' }}>{span.node}</Typography>
-          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+          <Typography sx={{ fontWeight: 600, fontFamily: FONT_MONO, fontSize: '0.875rem', overflowWrap: 'anywhere' }}>{span.node}</Typography>
+          <Typography variant="body2" sx={{ color: 'ink3', fontSize: '0.8125rem' }}>
             <Ms ms={span.ms} />
           </Typography>
-          <Chip size="small" variant={span.status === 'ok' ? 'outlined' : 'filled'} color={span.status === 'ok' ? 'success' : span.status === 'degraded' ? 'warning' : 'error'} label={status} />
+          <Tag tone={span.status === 'ok' ? 'ok' : span.status === 'degraded' ? 'warn' : 'bad'} label={status} />
         </Stack>
       </AccordionSummary>
-      <AccordionDetails id={`${id}-panel`} aria-labelledby={`${id}-header`}>
+      <AccordionDetails id={`${id}-panel`} aria-labelledby={`${id}-header`} sx={{ px: 0, pt: 0, pb: 2 }}>
         {span.error && (
           <Typography variant="body2" sx={{ color: 'error.main', mb: 1, overflowWrap: 'anywhere' }}>
             {span.error}
@@ -63,7 +74,14 @@ export default function SpanCard({ span, expanded, onToggle, cardRef, renderRetr
           </Typography>
         ) : (
           <>
-            <Tabs value={current} onChange={(_event, next: TabName) => setChosen(next)} aria-label={t('traces.tabs.label', { node: span.node })} variant="scrollable" scrollButtons={false}>
+            <Tabs
+              value={current}
+              onChange={(_event, next: TabName) => setChosen(next)}
+              aria-label={t('traces.tabs.label', { node: span.node })}
+              variant="scrollable"
+              scrollButtons={false}
+              sx={{ minHeight: 40, borderBottom: 1, borderColor: 'rule', '& .MuiTab-root': { minHeight: 40, minWidth: 0, px: 1.5 } }}
+            >
               {tabs.map((tab) => (
                 <Tab key={tab} value={tab} label={t(`traces.tabs.${tab}`)} id={`${id}-tab-${tab}`} aria-controls={`${id}-tabpanel-${tab}`} />
               ))}
@@ -116,10 +134,10 @@ function ToolsTab({ calls }: { calls: ToolCall[] }) {
       {calls.map((call, index) => (
         <Box key={index} sx={{ mb: 2 }}>
           <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', mb: 0.5 }}>
-            <Typography component="h4" variant="subtitle2" sx={{ fontFamily: 'ui-monospace, monospace', overflowWrap: 'anywhere' }}>
+            <Typography component="h4" variant="subtitle2" sx={{ fontFamily: FONT_MONO, overflowWrap: 'anywhere' }}>
               {call.tool}
             </Typography>
-            <Chip size="small" variant="outlined" color={call.ok ? 'success' : 'error'} label={call.ok ? t('traces.tools.ok') : `${t('traces.tools.failed')}: ${call.error ?? ''}`} />
+            <Tag tone={call.ok ? 'ok' : 'bad'} label={call.ok ? t('traces.tools.ok') : `${t('traces.tools.failed')}: ${call.error ?? ''}`} />
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
               <Ms ms={call.ms} />
               {call.resultSummary ? ` · ${call.resultSummary}` : ''}

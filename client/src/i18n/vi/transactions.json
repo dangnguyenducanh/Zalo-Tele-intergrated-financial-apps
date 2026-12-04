@@ -1,15 +1,16 @@
 {
   "title": "Giao dịch",
   "add": "Thêm giao dịch",
+  "addShort": "Thêm",
   "saved": "Đã lưu giao dịch",
   "deleted": "Đã xoá giao dịch",
+  "deletedNamed": "Đã xoá “{{name}}”",
   "undo": "Hoàn tác",
   "restored": "Đã khôi phục giao dịch",
   "retry": "Thử lại",
   "loadError": "Không tải được danh sách giao dịch.",
-  "empty": "Chưa có giao dịch nào",
-  "emptyHint": "Gõ vào ô Thêm nhanh, ví dụ \"phở 45k\", rồi nhấn Enter.",
-  "noMatch": "Không có giao dịch nào khớp bộ lọc",
+  "emptyMonth": "Chưa có giao dịch nào trong tháng này.",
+  "noMatch": "Không có giao dịch nào khớp bộ lọc.",
   "total_one": "Tổng: {{count}} giao dịch",
   "total_other": "Tổng: {{count}} giao dịch",
   "listLabel": "Danh sách giao dịch",
@@ -27,31 +28,19 @@
     "expense": "Chi",
     "income": "Thu"
   },
-  "statuses": {
-    "confirmed": "Đã xác nhận",
-    "draft": "Nháp"
-  },
-  "columns": {
-    "date": "Ngày",
-    "description": "Mô tả",
-    "wallet": "Ví",
-    "amount": "Số tiền",
-    "actions": "Thao tác"
-  },
-  "actions": {
-    "edit": "Sửa giao dịch {{name}}",
-    "delete": "Xoá giao dịch {{name}}"
-  },
   "filters": {
     "label": "Bộ lọc giao dịch",
     "q": "Tìm theo ghi chú",
     "from": "Từ ngày",
     "to": "Đến ngày",
-    "type": "Loại",
+    "type": "Chi và thu",
     "wallet": "Ví",
     "category": "Danh mục",
-    "status": "Trạng thái",
+    "source": "Nguồn",
+    "dates": "Khoảng ngày",
+    "drafts": "Nháp ({{count}})",
     "all": "Tất cả",
+    "byMonth": "Theo tháng",
     "clear": "Xoá bộ lọc"
   },
   "dialog": {
@@ -59,7 +48,8 @@
     "editTitle": "Sửa giao dịch",
     "draftTitle": "Sửa dòng thêm nhanh",
     "save": "Lưu",
-    "apply": "Áp dụng"
+    "apply": "Áp dụng",
+    "delete": "Xoá"
   },
   "fields": {
     "type": "Loại",
@@ -68,7 +58,8 @@
     "category": "Danh mục",
     "wallet": "Ví",
     "occurredAt": "Thời gian",
-    "note": "Ghi chú"
+    "note": "Ghi chú",
+    "source": "Nguồn"
   },
   "validation": {
     "amount": "Nhập số tiền lớn hơn 0, ví dụ 45000 hoặc 45k",
@@ -89,11 +80,29 @@
     "noWallet": "Chưa có ví",
     "incomplete": "Hãy chọn ví và danh mục: bấm vào thẻ xem trước để đổi.",
     "noAmountLines": "Dòng {{lines}} không có số tiền. Hãy sửa hoặc xoá dòng đó rồi lưu.",
-    "question": "Đây là câu hỏi · Hỏi Sổ chi tiêu ›",
+    "question": "Đây là câu hỏi · Hỏi Copilot ›",
     "questionHint": "Câu hỏi không được lưu thành giao dịch: Enter và Lưu không lưu gì.",
     "tooManyLines": "Mỗi lần chỉ lưu được 10 dòng. Hãy lưu phần còn lại sau.",
     "hintBig": "Lớn gấp {{times}} lần khoản {{category}} thường ngày ({{median}}). Gõ nhầm?",
     "hintDuplicate": "Giống một khoản {{category}} vừa nhập trong 10 phút qua. Nhập trùng?",
     "saved": "Đã lưu giao dịch: {{count}}"
+  },
+  "figures": {
+    "label": "Tổng của danh sách",
+    "expense": "Chi",
+    "income": "Thu",
+    "count": "Khoản",
+    "loadError": "Không tải được tổng chi và thu của tháng này."
+  },
+  "days": {
+    "today": "hôm nay",
+    "yesterday": "hôm qua"
+  },
+  "sources": {
+    "web": "Web",
+    "telegram": "Telegram",
+    "zalo": "Zalo",
+    "whatsapp": "WhatsApp",
+    "receipt": "Ảnh hoá đơn"
   }
 }

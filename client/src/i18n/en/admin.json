@@ -6,10 +6,16 @@
     "role": "Role",
     "status": "Status",
     "all": "All",
-    "roles": { "user": "User", "admin": "Administrator" },
-    "statuses": { "active": "Active", "locked": "Locked" },
+    "roles": {
+      "user": "User",
+      "admin": "Administrator"
+    },
+    "statuses": {
+      "active": "Active",
+      "locked": "Locked"
+    },
     "cron": {
-      "run": "Run now",
+      "run": "Run the daily reminders",
       "help": "Sends the evening digest to the users who turned it on, as the 8 pm run does. Pressing it again sends nothing twice for the same day.",
       "done_one": "Ran for {{count}} user: sent {{sent}}, waiting for Zalo {{pending}}, stored only {{stored}}, skipped {{skipped}}, failed {{failed}}.",
       "done_other": "Ran for {{count}} users: sent {{sent}}, waiting for Zalo {{pending}}, stored only {{stored}}, skipped {{skipped}}, failed {{failed}}."
@@ -19,9 +25,11 @@
       "help": "Turns the AI model on or off for everyone, with no redeploy. While it is off the assistant still answers from templates.",
       "envOff": "The server has ASSISTANT_ENABLED set to false, so the AI model stays off whatever this switch says.",
       "on": "AI model turned on for everyone.",
-      "off": "AI model turned off for everyone."
+      "off": "AI model turned off for everyone.",
+      "stateOn": "on",
+      "stateOff": "off"
     },
-    "apply": "Search",
+    "apply": "Filter",
     "caption": "Users found: {{count}}",
     "user": "User",
     "actions": "Actions",
@@ -32,10 +40,22 @@
     "makeAdmin": "Make admin",
     "removeAdmin": "Remove admin",
     "confirm": {
-      "lock": { "title": "Lock this account?", "message": "{{name}} ({{email}}) will be logged out on every device and cannot log in until the account is unlocked." },
-      "unlock": { "title": "Unlock this account?", "message": "{{name}} ({{email}}) will be able to log in again." },
-      "makeAdmin": { "title": "Make this user an administrator?", "message": "{{name}} ({{email}}) will be able to manage users and default categories. The change applies within 15 minutes." },
-      "removeAdmin": { "title": "Remove administrator rights?", "message": "{{name}} ({{email}}) becomes a normal user. The change applies within 15 minutes." }
+      "lock": {
+        "title": "Lock this account?",
+        "message": "{{name}} ({{email}}) will be logged out on every device and cannot log in until the account is unlocked."
+      },
+      "unlock": {
+        "title": "Unlock this account?",
+        "message": "{{name}} ({{email}}) will be able to log in again."
+      },
+      "makeAdmin": {
+        "title": "Make this user an administrator?",
+        "message": "{{name}} ({{email}}) will be able to manage users and default categories. The change applies within 15 minutes."
+      },
+      "removeAdmin": {
+        "title": "Remove administrator rights?",
+        "message": "{{name}} ({{email}}) becomes a normal user. The change applies within 15 minutes."
+      }
     },
     "done": {
       "lock": "{{name}} is locked and logged out everywhere.",
@@ -44,18 +64,19 @@
       "removeAdmin": "{{name}} is now a normal user."
     },
     "pagination": {
-      "page": "Page {{page}}",
-      "first": "First page",
-      "last": "Last page",
+      "label": "Pages of users",
       "next": "Next page",
       "previous": "Previous page"
-    }
+    },
+    "more": "More actions for {{name}}",
+    "range_one": "{{from}}–{{to}} of {{total}} user",
+    "range_other": "{{from}}–{{to}} of {{total}} users"
   },
   "stats": {
     "users": "Users",
     "activeUsers7d": "Active in the last 7 days",
     "chatLinks": "Linked chats",
-    "chatLinksDetail": "Telegram {{telegram}} · WhatsApp {{whatsapp}} · Zalo {{zalo}}",
+    "chatLinksDetail": "Telegram {{telegram}} · Zalo {{zalo}} · WhatsApp {{whatsapp}}",
     "transactions": "Transactions",
     "transactionsDetail": "Web {{web}} · Telegram {{telegram}} · WhatsApp {{whatsapp}} · Zalo {{zalo}} · Receipt {{receipt}}"
   },
@@ -63,7 +84,10 @@
     "title": "Default categories",
     "intro": "Every new account gets a copy of these categories. Changes here do not touch the categories of existing users.",
     "typeTabs": "Category type",
-    "types": { "expense": "Expense", "income": "Income" },
+    "types": {
+      "expense": "Expense",
+      "income": "Income"
+    },
     "add": "Add category",
     "caption": "Default categories: {{count}}",
     "nameVi": "Vietnamese name",
@@ -82,7 +106,10 @@
     "saved": "Default category saved.",
     "deleted": "{{name}} deleted. Users who already have it keep their copy.",
     "editTitle": "Edit default category",
-    "addTitle": { "expense": "New expense category", "income": "New income category" },
+    "addTitle": {
+      "expense": "New expense category",
+      "income": "New income category"
+    },
     "confirmDelete": {
       "title": "Delete this default category?",
       "message": "New users will no longer get \"{{name}}\". Users who already have it keep their copy."

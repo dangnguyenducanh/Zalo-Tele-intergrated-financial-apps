@@ -4,11 +4,11 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 export default {
   locale: 'en-US',
-  pleaseLink: (appUrl) => `Please link your account: open ${appUrl}/bot and send /link CODE`,
+  pleaseLink: (appUrl) => `Please link your account: open ${appUrl}/settings#chats and send /link CODE`,
   tapToLink: (url) => `Or tap to link: ${url} (valid 10 minutes)`,
-  invalidCode: 'This link code is wrong or has expired. Create a new one on the Bot page.',
+  invalidCode: 'This link code is wrong or has expired. Create a new one in Settings › Linked chats on the web.',
   linked: (name) => `✅ Linked to the account of ${name}. Try sending: coffee 30k`,
-  alreadyLinked: 'This chat account is already linked to a web account. Unlink it on the Bot page before using another code.',
+  alreadyLinked: 'This chat account is already linked to a web account. Unlink it in Settings › Linked chats on the web before using another code.',
   locked: 'Your web account is locked, so the bot will not record anything.',
   help: [
     'Send one item per line, for example:',

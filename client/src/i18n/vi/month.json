@@ -1,0 +1,71 @@
+{
+  "title": "Tháng",
+  "heading": "Tháng {{m}}, {{y}}",
+  "copy": "Chép hạn mức tháng {{m}}",
+  "add": "Thêm hạn mức",
+  "loadError": "Không tải được số liệu của tháng này.",
+  "retry": "Thử lại",
+  "lead": {
+    "soFar": "Đến hôm nay bạn đã chi {{amount}}",
+    "whole": "Trong tháng {{m}} bạn đã chi {{amount}}",
+    "moreSameDays": "nhiều hơn cùng kỳ tháng trước {{diff}}",
+    "lessSameDays": "ít hơn cùng kỳ tháng trước {{diff}}",
+    "sameSameDays": "bằng cùng kỳ tháng trước",
+    "moreWhole": "nhiều hơn tháng trước {{diff}}",
+    "lessWhole": "ít hơn tháng trước {{diff}}",
+    "sameWhole": "bằng tháng trước",
+    "percent": " ({{percent}}%)",
+    "sentence": "{{start}}, {{compare}}{{percent}}.",
+    "empty": "Chưa có khoản thu chi nào trong tháng {{m}}."
+  },
+  "figures": {
+    "income": "Thu",
+    "expense": "Chi",
+    "net": "Còn lại"
+  },
+  "chart": {
+    "legendMonth": "Tháng {{m}}",
+    "pace": "Theo đà này",
+    "limit": "Hạn mức",
+    "limitLabel": "Hạn mức {{amount}}",
+    "today": "hôm nay",
+    "summary": "Chi tiêu cộng dồn tháng {{m}}: {{now}} đến ngày {{day}}; cùng kỳ tháng trước {{before}}.",
+    "summaryLimit": " Hạn mức cả tháng {{amount}}.",
+    "summaryPace": " Theo đà này cả tháng chi khoảng {{amount}}."
+  },
+  "callouts": {
+    "paceTitle": "Theo đà này",
+    "date": "{{d}}/{{m}}",
+    "overSince": "Bạn đã vượt hạn mức cả tháng từ ngày <b>{{date}}</b>.",
+    "willHit_one": "Nếu cứ tiêu như {{count}} ngày qua, bạn sẽ chạm hạn mức vào khoảng <b>{{date}}</b> và cả tháng chi khoảng <hl>{{amount}}</hl>.",
+    "willHit_other": "Nếu cứ tiêu như {{count}} ngày qua, bạn sẽ chạm hạn mức vào khoảng <b>{{date}}</b> và cả tháng chi khoảng <hl>{{amount}}</hl>.",
+    "within_one": "Nếu cứ tiêu như {{count}} ngày qua, cả tháng chi khoảng <hl>{{amount}}</hl>, vẫn trong hạn mức {{limit}}.",
+    "within_other": "Nếu cứ tiêu như {{count}} ngày qua, cả tháng chi khoảng <hl>{{amount}}</hl>, vẫn trong hạn mức {{limit}}.",
+    "noLimit_one": "Nếu cứ tiêu như {{count}} ngày qua, cả tháng chi khoảng <hl>{{amount}}</hl>.",
+    "noLimit_other": "Nếu cứ tiêu như {{count}} ngày qua, cả tháng chi khoảng <hl>{{amount}}</hl>.",
+    "weekTitle": "Tuần chi nhiều nhất",
+    "week": "Tuần {{n}} ({{from}}–{{to}}/{{m}}): <b>{{amount}}</b>"
+  },
+  "budgets": {
+    "title": "Hạn mức theo danh mục",
+    "paceHint": "Vạch dọc = dự kiến đến hôm nay",
+    "head": {
+      "category": "Danh mục",
+      "spent": "Đã chi",
+      "limit": "Hạn mức",
+      "left": "Còn lại"
+    },
+    "overall": "Cả tháng",
+    "noLimit": "chưa đặt",
+    "setLimit": "Đặt hạn mức",
+    "setLimitFor": "Đặt hạn mức {{name}}",
+    "editLimit": "{{amount}}, sửa hạn mức {{name}}",
+    "limitInput": "Hạn mức {{name}} (₫)",
+    "left": "còn {{amount}}",
+    "nearlyGone": "còn {{amount}} · sắp hết",
+    "over": "Vượt {{amount}}",
+    "save": "Lưu",
+    "cancel": "Huỷ",
+    "delete": "Xoá hạn mức {{name}}"
+  }
+}

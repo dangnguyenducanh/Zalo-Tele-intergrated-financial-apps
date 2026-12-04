@@ -6,10 +6,16 @@
     "role": "Vai trò",
     "status": "Trạng thái",
     "all": "Tất cả",
-    "roles": { "user": "Người dùng", "admin": "Quản trị viên" },
-    "statuses": { "active": "Đang hoạt động", "locked": "Đã khoá" },
+    "roles": {
+      "user": "Người dùng",
+      "admin": "Quản trị viên"
+    },
+    "statuses": {
+      "active": "Đang hoạt động",
+      "locked": "Đã khoá"
+    },
     "cron": {
-      "run": "Chạy ngay",
+      "run": "Chạy nhắc nhở hằng ngày",
       "help": "Gửi bản tin buổi tối cho người dùng đã bật, như lúc 20:00. Bấm lại không gửi lại cho cùng ngày.",
       "done_one": "Đã chạy xong cho {{count}} người dùng: gửi {{sent}}, chờ Zalo {{pending}}, chỉ lưu {{stored}}, bỏ qua {{skipped}}, lỗi {{failed}}.",
       "done_other": "Đã chạy xong cho {{count}} người dùng: gửi {{sent}}, chờ Zalo {{pending}}, chỉ lưu {{stored}}, bỏ qua {{skipped}}, lỗi {{failed}}."
@@ -19,9 +25,11 @@
       "help": "Bật hoặc tắt mô hình AI cho mọi người, không cần triển khai lại. Khi tắt, trợ lý vẫn trả lời theo mẫu.",
       "envOff": "Máy chủ đang đặt ASSISTANT_ENABLED là false nên mô hình AI vẫn tắt dù công tắc này bật.",
       "on": "Đã bật mô hình AI cho mọi người.",
-      "off": "Đã tắt mô hình AI cho mọi người."
+      "off": "Đã tắt mô hình AI cho mọi người.",
+      "stateOn": "bật",
+      "stateOff": "tắt"
     },
-    "apply": "Tìm",
+    "apply": "Lọc",
     "caption": "Số người dùng tìm thấy: {{count}}",
     "user": "Người dùng",
     "actions": "Thao tác",
@@ -32,10 +40,22 @@
     "makeAdmin": "Cấp quyền quản trị",
     "removeAdmin": "Bỏ quyền quản trị",
     "confirm": {
-      "lock": { "title": "Khoá tài khoản này?", "message": "{{name}} ({{email}}) sẽ bị đăng xuất trên mọi thiết bị và không đăng nhập được cho tới khi được mở khoá." },
-      "unlock": { "title": "Mở khoá tài khoản này?", "message": "{{name}} ({{email}}) sẽ đăng nhập lại được." },
-      "makeAdmin": { "title": "Cấp quyền quản trị cho người này?", "message": "{{name}} ({{email}}) sẽ quản lý được người dùng và danh mục mặc định. Thay đổi có hiệu lực trong vòng 15 phút." },
-      "removeAdmin": { "title": "Bỏ quyền quản trị?", "message": "{{name}} ({{email}}) trở thành người dùng thường. Thay đổi có hiệu lực trong vòng 15 phút." }
+      "lock": {
+        "title": "Khoá tài khoản này?",
+        "message": "{{name}} ({{email}}) sẽ bị đăng xuất trên mọi thiết bị và không đăng nhập được cho tới khi được mở khoá."
+      },
+      "unlock": {
+        "title": "Mở khoá tài khoản này?",
+        "message": "{{name}} ({{email}}) sẽ đăng nhập lại được."
+      },
+      "makeAdmin": {
+        "title": "Cấp quyền quản trị cho người này?",
+        "message": "{{name}} ({{email}}) sẽ quản lý được người dùng và danh mục mặc định. Thay đổi có hiệu lực trong vòng 15 phút."
+      },
+      "removeAdmin": {
+        "title": "Bỏ quyền quản trị?",
+        "message": "{{name}} ({{email}}) trở thành người dùng thường. Thay đổi có hiệu lực trong vòng 15 phút."
+      }
     },
     "done": {
       "lock": "Đã khoá {{name}} và đăng xuất trên mọi thiết bị.",
@@ -44,18 +64,19 @@
       "removeAdmin": "{{name}} đã là người dùng thường."
     },
     "pagination": {
-      "page": "Trang {{page}}",
-      "first": "Trang đầu",
-      "last": "Trang cuối",
+      "label": "Trang danh sách người dùng",
       "next": "Trang sau",
       "previous": "Trang trước"
-    }
+    },
+    "more": "Thêm thao tác cho {{name}}",
+    "range_one": "{{from}}–{{to}} trong {{total}} người dùng",
+    "range_other": "{{from}}–{{to}} trong {{total}} người dùng"
   },
   "stats": {
     "users": "Người dùng",
-    "activeUsers7d": "Hoạt động trong 7 ngày",
+    "activeUsers7d": "Hoạt động 7 ngày qua",
     "chatLinks": "Chat đã liên kết",
-    "chatLinksDetail": "Telegram {{telegram}} · WhatsApp {{whatsapp}} · Zalo {{zalo}}",
+    "chatLinksDetail": "Telegram {{telegram}} · Zalo {{zalo}} · WhatsApp {{whatsapp}}",
     "transactions": "Giao dịch",
     "transactionsDetail": "Web {{web}} · Telegram {{telegram}} · WhatsApp {{whatsapp}} · Zalo {{zalo}} · Hoá đơn {{receipt}}"
   },
@@ -63,7 +84,10 @@
     "title": "Danh mục mặc định",
     "intro": "Mỗi tài khoản mới nhận một bản sao các danh mục này. Sửa ở đây không thay đổi danh mục của người dùng hiện có.",
     "typeTabs": "Loại danh mục",
-    "types": { "expense": "Chi", "income": "Thu" },
+    "types": {
+      "expense": "Chi",
+      "income": "Thu"
+    },
     "add": "Thêm danh mục",
     "caption": "Số danh mục mặc định: {{count}}",
     "nameVi": "Tên tiếng Việt",
@@ -82,7 +106,10 @@
     "saved": "Đã lưu danh mục mặc định.",
     "deleted": "Đã xoá {{name}}. Người dùng đã có danh mục này vẫn giữ bản sao của họ.",
     "editTitle": "Sửa danh mục mặc định",
-    "addTitle": { "expense": "Danh mục chi mới", "income": "Danh mục thu mới" },
+    "addTitle": {
+      "expense": "Danh mục chi mới",
+      "income": "Danh mục thu mới"
+    },
     "confirmDelete": {
       "title": "Xoá danh mục mặc định này?",
       "message": "Người dùng mới sẽ không nhận \"{{name}}\" nữa. Người dùng đã có danh mục này vẫn giữ bản sao của họ."
