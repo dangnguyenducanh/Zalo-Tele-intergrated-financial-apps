@@ -232,7 +232,7 @@ Indexes: `{ codeHash: 1 }` unique; **TTL** `{ expiresAt: 1 }`; `{ 'chat.platform
 | expense | Khác *(fallback)* | Other | — |
 | income | Lương | Salary | luong, salary |
 | income | Thưởng | Bonus | thuong, bonus |
-| income | Được tặng | Gifts | li xi, qua, gift |
+| income | Được tặng | Gifts | li xi, mung tuoi, gift |
 | income | Thu khác *(fallback)* | Other income | nhan, received |
 
 **Default wallets on register:** "Tiền mặt / Cash" (`cash`, aliases `tm`, `cash`) set as the default wallet.

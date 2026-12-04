@@ -125,9 +125,18 @@ As for the year and month above, only a bare number qualifies: a money unit, joi
 
 The amount is rounded to whole đồng and must be from 1 ₫ to 10^13 ₫. A line whose amount is 0 or above that ceiling counts as having no amount. If no line in the message has an amount, the bot replies with help text and examples. Otherwise it saves the lines it can read and names the line numbers it did not record. Lines after the 10th are ignored without a message (the web quick add says so).
 
-**Type:** **income** if the line starts with `+`, or contains an income keyword (`lương`, `thưởng`, `nhận`, `salary`, `bonus`, `received`) or a keyword of an income category. Otherwise it's an **expense**.
+**Type:** **income** if the line starts with `+`, or contains an income keyword (`lương`, `thưởng`, `nhận`, `salary`, `bonus`, `received`) or a keyword or name of an income category (`lì xì`, `được tặng`). Otherwise it's an **expense**.
 
-**Category:** the longest keyword match across the user's categories of that type (e.g. `grab` → Đi lại, `phở` → Ăn uống). Otherwise the fallback category of that type: **Khác / Other** for expenses, **Thu khác / Other income** for income.
+**Category:** the longest whole-word match across the user's categories of that type (e.g. `grab` → Đi lại, `phở` → Ăn uống). A category is matched on its keywords and on its own name, accents and punctuation ignored: the user's name for a category they made or renamed, and both the vi and en names for a default copy, also after the user renamed it (like `/ngansach` and the Zalo category reply) (`ăn uống 50k` → Ăn uống, `food & drinks 30k` → Ăn uống; with a category of the user's named "Di chuyển", `grab di chuyển 80k` → Di chuyển, the longer match). The fallback's own name is not matched. A keyword does not count inside a phrase where it means something else (BUG-053), a short list kept in the matcher (`NOT_THE_KEYWORD` in `server/src/bot/parser.js`) so keywords copied from the templates before it are covered too:
+
+| Keyword | Not inside |
+|---|---|
+| `sach` (sách, book) | `ngân sách`, `sạch sẽ`, `nước sạch` |
+| `qua` (quà, gift) | `hôm qua`, `hoa quả`, `quà sinh nhật`, `mua quà`, `tặng quà`, and "via" after a verb: `chuyển qua`, `gửi qua`, `trả qua`, `đi qua`, `thanh toán qua`, `nạp qua` |
+| `be` (the Be app) | `em bé`, `cho bé`, `con bé`, `bé con`, `bé gái`, `bé trai` |
+| `thuoc` (thuốc, medicine) | `thuộc về`, `phụ thuộc`, `quen thuộc`, `thuộc lòng`, `thuộc diện` |
+
+So `tháng này chi 400 triệu ngân sách cho ăn uống` → Ăn uống (not Giáo dục), `sữa cho bé 150k` → Khác. Stored keywords are never rewritten. Otherwise the fallback category of that type: **Khác / Other** for expenses, **Thu khác / Other income** for income.
 
 **Wallet:** matches an alias the user gave a wallet (e.g. `mm` on a MoMo wallet). After register the only wallet is **Tiền mặt / Cash**, with aliases `tm` and `cash`. Otherwise the user's default wallet if it is still active, else the oldest active wallet.
 
@@ -169,7 +178,7 @@ A local model, **Qwen3.5-2B** on vLLM on our own GPU host, reads receipts (no ph
    4. Money is a whole number of VND from 1 to 10^13. Numbers on lines with a document number, date, phone number or tax code, dates, years and numbers with a leading zero are never the total.
 
    When no payable total is printed, or the reads do not settle it, `total` is `""` (the bot then asks for the amount). In the live checks that is what a sideways photo, a receipt whose total label is not in the list and a blurred photo often get; the rule is no wrong total, then as many right ones as possible. The photo is never written to disk or logged.
-4. Mapping: total (the agent's integer of VND, final: not read again from the items) → amount; merchant → note; date → date (`dd/mm/yyyy`, else now); line items → `receipt.items` (rows that are really the total, the cash handed over or the change are left out); the category is guessed by matching keywords on the merchant and item names, else Khác/Other (*planned:* then the agent service may add a category suggestion, §2.11.4).
+4. Mapping: total (the agent's integer of VND, final: not read again from the items) → amount; merchant → note; date → date (`dd/mm/yyyy`, else now); line items → `receipt.items` (rows that are really the total, the cash handed over or the change are left out); the category is guessed by matching keywords and category names on the merchant and item names (the parser's rule, §2.5), else Khác/Other (*planned:* then the agent service may add a category suggestion, §2.11.4).
 5. A draft is created and the bot shows merchant · total · category, plus the line count and whether the items add up to the total (`reconciliation`).
 6. If the reader finds no total (`NO_TOTAL`), or cannot read the photo (`UNREADABLE`), the bot says so and asks the user to type the amount; the web answers 422 `RECEIPT_UNREADABLE`. If the agent service is unreachable, not configured, busy or takes longer than 60 s, the bot says the reader is not answering and asks for the amount; the web answers 503 `AGENT_UNAVAILABLE`, `AGENT_BUSY` or `FEATURE_NOT_CONFIGURED`. A user's reads are capped at 30 a day (§2.11.4): the next photo gets a line of its own in the bot and 429 `RATE_LIMITED` on the web. No other reader steps in, and a third-party AI is never used.
 
