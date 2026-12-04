@@ -209,9 +209,10 @@ function checked(value, guessed = false) {
 // the "sách" of "ngân sách" (budget), `qua` (gift) not the "qua" of "hôm qua" (yesterday) or "hoa quả" (fruit), `be`
 // (the Be ride app) not "bé" (baby), `thuoc` (medicine) not "thuộc" (belongs to). Checked in the matcher, so users
 // whose keywords were copied from the templates before the fix are covered too. Written like a keyword: no accents.
+// `qua` also means "via" after a verb ("chuyển qua momo", "trả qua thẻ"): those are expenses, not a gift received.
 const NOT_THE_KEYWORD = {
   sach: ['ngan sach', 'sach se', 'nuoc sach'],
-  qua: ['hom qua', 'hoa qua', 'qua sinh nhat', 'mua qua', 'tang qua'],
+  qua: ['hom qua', 'hoa qua', 'qua sinh nhat', 'mua qua', 'tang qua', 'chuyen qua', 'gui qua', 'tra qua', 'di qua', 'thanh toan qua', 'nap qua'],
   be: ['em be', 'cho be', 'con be', 'be con', 'be gai', 'be trai'],
   thuoc: ['thuoc ve', 'phu thuoc', 'quen thuoc', 'thuoc long', 'thuoc dien'],
 };
@@ -225,8 +226,9 @@ const matchWords = (category) =>
   [...(category.keywords ?? []), ...(category.isFallback ? [] : [category.name, category.names?.vi, category.names?.en])].filter(Boolean).map(asWords);
 
 // Whether `key` is a whole word (or words) of the padded `text`, outside the phrases where it means something else.
+// Own keys only: a category named "Constructor" must not read Object.prototype.constructor.
 function hasKeyword(text, key) {
-  const left = (NOT_THE_KEYWORD[key] ?? []).reduce((rest, phrase) => rest.replace(new RegExp(`(?<= )${phrase}(?= )`, 'g'), '#'), text);
+  const left = (Object.hasOwn(NOT_THE_KEYWORD, key) ? NOT_THE_KEYWORD[key] : []).reduce((rest, phrase) => rest.replace(new RegExp(`(?<= )${phrase}(?= )`, 'g'), '#'), text);
   return left.includes(` ${key} `);
 }
 

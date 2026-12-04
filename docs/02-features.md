@@ -127,12 +127,12 @@ The amount is rounded to whole đồng and must be from 1 ₫ to 10^13 ₫. A li
 
 **Type:** **income** if the line starts with `+`, or contains an income keyword (`lương`, `thưởng`, `nhận`, `salary`, `bonus`, `received`) or a keyword or name of an income category (`lì xì`, `được tặng`). Otherwise it's an **expense**.
 
-**Category:** the longest whole-word match across the user's categories of that type (e.g. `grab` → Đi lại, `phở` → Ăn uống). A category is matched on its keywords and on its own name, accents and punctuation ignored: the user's name for a category they made or renamed, both the vi and en names for a default copy (`ăn uống 50k` → Ăn uống, `food & drinks 30k` → Ăn uống; with a category of the user's named "Di chuyển", `grab di chuyển 80k` → Di chuyển, the longer match). The fallback's own name is not matched. A keyword does not count inside a phrase where it means something else (BUG-053), a short list kept in the matcher (`NOT_THE_KEYWORD` in `server/src/bot/parser.js`) so keywords copied from the templates before it are covered too:
+**Category:** the longest whole-word match across the user's categories of that type (e.g. `grab` → Đi lại, `phở` → Ăn uống). A category is matched on its keywords and on its own name, accents and punctuation ignored: the user's name for a category they made or renamed, and both the vi and en names for a default copy, also after the user renamed it (like `/ngansach` and the Zalo category reply) (`ăn uống 50k` → Ăn uống, `food & drinks 30k` → Ăn uống; with a category of the user's named "Di chuyển", `grab di chuyển 80k` → Di chuyển, the longer match). The fallback's own name is not matched. A keyword does not count inside a phrase where it means something else (BUG-053), a short list kept in the matcher (`NOT_THE_KEYWORD` in `server/src/bot/parser.js`) so keywords copied from the templates before it are covered too:
 
 | Keyword | Not inside |
 |---|---|
 | `sach` (sách, book) | `ngân sách`, `sạch sẽ`, `nước sạch` |
-| `qua` (quà, gift) | `hôm qua`, `hoa quả`, `quà sinh nhật`, `mua quà`, `tặng quà` |
+| `qua` (quà, gift) | `hôm qua`, `hoa quả`, `quà sinh nhật`, `mua quà`, `tặng quà`, and "via" after a verb: `chuyển qua`, `gửi qua`, `trả qua`, `đi qua`, `thanh toán qua`, `nạp qua` |
 | `be` (the Be app) | `em bé`, `cho bé`, `con bé`, `bé con`, `bé gái`, `bé trai` |
 | `thuoc` (thuốc, medicine) | `thuộc về`, `phụ thuộc`, `quen thuộc`, `thuộc lòng`, `thuộc diện` |
 

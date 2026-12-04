@@ -370,6 +370,10 @@ describe('TC-F8-44 category guess: names count, keywords never match inside a ph
     ['tiền thuộc về quỹ lớp 50k', 'expense Other'],
     ['được tặng 500k', 'income Gifts'],
     ['lì xì 500k', 'income Gifts'],
+    ['chuyển qua momo 500k', 'expense Other'], // "qua" = via
+    ['gửi qua ngân hàng 200k', 'expense Other'],
+    ['trả qua thẻ 300k', 'expense Other'],
+    ['đi qua cầu 10k', 'expense Other'],
   ])('TC-F8-44 "%s" → %s', (text, expected) => {
     expect(guess(text, fresh)).toBe(expected);
     expect(guess(text, older)).toBe(expected);
@@ -378,6 +382,15 @@ describe('TC-F8-44 category guess: names count, keywords never match inside a ph
   test('TC-F8-44 a custom category name beats a shorter keyword: "grab di chuyển 80k" → Di chuyển', () => {
     const mine = [...fresh, { _id: 'move', type: 'expense', name: 'Di chuyển', keywords: [] }];
     expect(guess('grab di chuyển 80k', mine)).toBe('expense move');
+  });
+
+  test.each([
+    [{ name: 'Constructor', keywords: [] }],
+    [{ name: 'Đồ chơi', keywords: ['toString', '__proto__', 'constructor', 'hasOwnProperty'] }],
+  ])('TC-F8-44 a name or keyword that is an Object property name does not break the parser (%o)', (custom) => {
+    const mine = [...fresh, { _id: 'custom', type: 'expense', ...custom }];
+    expect(guess('phở 45k', mine)).toBe('expense Food & drinks');
+    expect(guess('constructor 45k', mine)).toBe('expense custom');
   });
 
   test('TC-F8-44 the fallback\'s own name is not matched, so "khác" never takes a line from a real category', () => {
