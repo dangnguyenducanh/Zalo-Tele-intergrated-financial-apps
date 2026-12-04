@@ -734,7 +734,7 @@ def amount_line(state, answer):
     if (state['trigger'] != 'chat' or state['skill'] or state['blocked'] or state['reply'] or state['retrieval'] != 'none' or state['changeNeedsModel'] or not text or any(char.isdigit() for char in text)
             or not (len(text.split()) == 1 or any(entity['kind'] == 'category' for entity in state['entities']))):
         return {}
-    return {'answer': f'{answer}\n{texts.amount_line(text, state["lang"])}'}
+    return {'answer': f'{answer}\n{texts.amount_line(state["lang"])}'}
 
 
 def guard_output(state, deps):

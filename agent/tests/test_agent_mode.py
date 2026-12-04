@@ -183,8 +183,9 @@ def test_every_claimed_change_of_the_list_is_refused(phrase):
 
 def test_the_words_of_the_spec_are_in_the_lists():
     """TC-F14-230 The cue words docs/02 §2.11.4 and docs/07 §7.9.2 name are in the lists, so a list cannot lose one unseen"""
-    for word in ('hai', 'triệu', 'gấp đôi', 'million'):
+    for word in ('triệu', 'gấp đôi', 'million'):
         assert word in guard.NUMBER_WORDS
+    assert 'hai' in guard.COUNTED_WORDS and 'không' in guard.WEAK_WORDS  # a number only where it is used as one (BUG-060, test_guard.py)
     for word in ('vượt', 'tăng', 'giảm', 'over', 'more'):
         assert word in guard.VERDICT_WORDS
     assert 'đã đặt' in guard.CHANGE_PHRASES or 'da dat' in guard.CHANGE_PHRASES

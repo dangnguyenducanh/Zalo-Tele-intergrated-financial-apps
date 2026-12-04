@@ -131,7 +131,7 @@ WHY_FACTS = [
     ('Thay đổi · Ăn uống', f"{vi_money(510_000)} so với {vi_money(200_000)}, tăng {vi_money(310_000)} (+155%)"),
     ('Thay đổi · Giải trí', f"{vi_money(0)} so với {vi_money(250_000)}, giảm {vi_money(250_000)} (-100%)"),
     ('Khoản bất thường · 11/11 · Mua sắm · Shopee', f"{vi_money(780_000)}, gấp 3,9 lần mức thường ngày {vi_money(200_000)}"),
-    ('Gợi ý [R2]', f"Mua sắm tăng {vi_money(830_000)} (+150,9%) so với cùng kỳ và chưa có ngân sách; gợi ý đặt {vi_money(350_000)}/tháng, theo mức 3 tháng trước"),
+    ('Gợi ý', f"Mua sắm tăng {vi_money(830_000)} (+150,9%) so với cùng kỳ và chưa có ngân sách; gợi ý đặt {vi_money(350_000)}/tháng, theo mức 3 tháng trước"),
 ]
 
 
@@ -174,10 +174,10 @@ def test_the_english_report_is_the_same_numbers_in_english_words(story):
     """TC-F14-170 The same question in English ("why is my spending up this month?") gives the same figures with the English labels, money and the tip in English"""
     body = say(story, 'why is my spending up this month?', language='en')
     assert body['route'] == 'rules' and [label for label, _ in shown(body)] == ['Expense vs the period before', 'Change · Mua sắm', 'Change · Ăn uống', 'Change · Giải trí',
-                                                                                'Unusual · 11/11 · Mua sắm · Shopee', 'Tip [R2]']
+                                                                                'Unusual · 11/11 · Mua sắm · Shopee', 'Tip']
     assert dict(shown(body))['Change · Mua sắm'] == f"{en_money(1_380_000)} vs {en_money(550_000)}, up {en_money(830_000)} (+150.9%)"
     assert dict(shown(body))['Unusual · 11/11 · Mua sắm · Shopee'] == f"{en_money(780_000)}, 3.9 times the usual {en_money(200_000)}"
-    assert dict(shown(body))['Tip [R2]'] == (f"Mua sắm is up {en_money(830_000)} (+150.9%) on the same days and has no budget; suggested {en_money(350_000)}/month, from the 3 months before")
+    assert dict(shown(body))['Tip'] == (f"Mua sắm is up {en_money(830_000)} (+150.9%) on the same days and has no budget; suggested {en_money(350_000)}/month, from the 3 months before")
     assert body['card']['limit'] == 350_000
 
 
@@ -243,7 +243,7 @@ def test_a_category_named_in_the_question_limits_the_whole_report(story, agent_d
         ('Chi · Ăn uống so với cùng kỳ trước', f"{vi_money(510_000)} (01/11/2026–25/11/2026) so với {vi_money(200_000)} (01/10/2026–25/10/2026), tăng {vi_money(310_000)} (+155%)"),
         ('Thay đổi · Ăn uống', f"{vi_money(510_000)} so với {vi_money(200_000)}, tăng {vi_money(310_000)} (+155%)"),
         ('Khoản bất thường', 'không có khoản nào'),
-        ('Gợi ý [R2]', f"Ăn uống tăng {vi_money(310_000)} (+155%) so với cùng kỳ và chưa có ngân sách; gợi ý đặt {vi_money(200_000)}/tháng, theo mức 3 tháng trước")]
+        ('Gợi ý', f"Ăn uống tăng {vi_money(310_000)} (+155%) so với cùng kỳ và chưa có ngân sách; gợi ý đặt {vi_money(200_000)}/tháng, theo mức 3 tháng trước")]
     assert [call['args']['categoryIds'] for call in row['toolCalls']] == [[str(story.ids['Ăn uống'])]] * 3 and ' · Ăn uống' in body['text'] and 'Bỏ qua' not in body['text']
     assert body['card'] == {'kind': 'budget_tip', 'categoryId': str(story.ids['Ăn uống']), 'limit': 200_000}  # Ăn uống spent 200.000 in October and nothing in August or September: the median of that one month
 
@@ -348,7 +348,7 @@ def test_r2_a_category_up_100000_and_half_again_gets_a_budget_card_when_it_has_n
     user, ids = scene(world, STORY)
     result = tip(mongo, agent_db, user)
     assert result.ok and result.data['rule'] == 'R2' and result.data['card'] == {'kind': 'budget_tip', 'categoryId': str(ids['Mua sắm']), 'limit': 350_000}
-    assert result.facts == [{'id': 'R2', 'label': 'Gợi ý [R2]', 'display': WHY_FACTS[-1][1]}]
+    assert result.facts == [{'id': 'R2', 'label': 'Gợi ý', 'display': WHY_FACTS[-1][1]}]
     one_month, ids = scene(world, [row('Mua sắm', 100_000, '2026-10-10T05:00:00Z'), row('Mua sắm', 400_000, '2026-11-10T05:00:00Z')])
     assert tip(mongo, agent_db, one_month).data['card'] == {'kind': 'budget_tip', 'categoryId': str(ids['Mua sắm']), 'limit': 100_000}
     no_history, _ = scene(world, [row('Mua sắm', 100_000, '2026-11-02T05:00:00Z'), row('Mua sắm', 400_000, '2026-11-10T05:00:00Z')])
@@ -377,7 +377,7 @@ def test_r3_a_budget_on_pace_to_be_over_gets_the_tip_when_nothing_spiked(mongo, 
     user, _ = scene(world, CALM, budgets=[('Ăn uống', 550_000), (None, 5_000_000)])
     result = tip(mongo, agent_db, user)
     assert result.data['rule'] == 'R3' and result.data['card'] is None
-    assert result.facts == [{'id': 'R3', 'label': 'Gợi ý [R3]', 'display': f"Ngân sách Ăn uống: theo nhịp này cuối tháng ≈ {vi_money(600_000)}, vượt {vi_money(50_000)}; mỗi ngày còn tối đa {vi_money(8_333)}"}]
+    assert result.facts == [{'id': 'R3', 'label': 'Gợi ý', 'display': f"Ngân sách Ăn uống: theo nhịp này cuối tháng ≈ {vi_money(600_000)}, vượt {vi_money(50_000)}; mỗi ngày còn tối đa {vi_money(8_333)}"}]
     exact, _ = scene(world, CALM, budgets=[('Ăn uống', 600_000)])  # the projection equals the limit: not over
     assert tip(mongo, agent_db, exact).data['rule'] == 'R5'
     early = tool(mongo, agent_db, scene(world, CALM, budgets=[('Ăn uống', 550_000)])[0], 'pick_tip', MONTH, today=date(2026, 11, 4))  # before day 5 there is no pace
@@ -389,7 +389,7 @@ def test_r5_the_top_category_without_a_budget_gets_a_card_with_its_suggested_lim
     user, ids = scene(world, CALM, budgets=[('Ăn uống', 700_000)])
     result = tip(mongo, agent_db, user)
     assert result.data['rule'] == 'R5' and result.data['card'] == {'kind': 'budget_tip', 'categoryId': str(ids['Mua sắm']), 'limit': 200_000}
-    assert result.facts == [{'id': 'R5', 'label': 'Gợi ý [R5]', 'display': f"Mua sắm chi nhiều nhất ({vi_money(200_000)}) mà chưa có ngân sách; gợi ý đặt {vi_money(200_000)}/tháng, theo mức 3 tháng trước"}]
+    assert result.facts == [{'id': 'R5', 'label': 'Gợi ý', 'display': f"Mua sắm chi nhiều nhất ({vi_money(200_000)}) mà chưa có ngân sách; gợi ý đặt {vi_money(200_000)}/tháng, theo mức 3 tháng trước"}]
     every, _ = scene(world, CALM, budgets=[('Ăn uống', 700_000), ('Mua sắm', 700_000)])
     assert tip(mongo, agent_db, every).data == {'rule': None, 'card': None} and tip(mongo, agent_db, every).facts == []
     quiet = make_user(world)

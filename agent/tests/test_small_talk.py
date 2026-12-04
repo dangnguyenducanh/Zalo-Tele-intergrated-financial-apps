@@ -132,9 +132,9 @@ def test_a_bare_food_word_that_folds_to_a_greeting_is_a_thing_to_record_not_hell
     found = routing.ranking(text, [], ranked(), {}, None)
     assert found.retrieval == 'none' and found.candidates == [], (text, found.candidates)
     vi = say(desk, text, allowLlm=False, requestId='vi')
-    assert vi['text'].startswith('Mình trả lời được') and vi['text'].endswith(f'\nĐể ghi chi tiêu, thêm số tiền, ví dụ: {text} 45k') and 'Finance Copilot' not in vi['text'], (text, vi['text'])
+    assert vi['text'].startswith('Mình trả lời được') and vi['text'].endswith('\nĐể ghi chi tiêu, thêm số tiền, ví dụ: phở 45k') and 'Finance Copilot' not in vi['text'], (text, vi['text'])
     en = say(desk, text, allowLlm=False, language='en', requestId='en')
-    assert en['text'].startswith('I can answer') and en['text'].endswith(f'\nTo record it, add an amount, e.g. {text} 45k')
+    assert en['text'].startswith('I can answer') and en['text'].endswith('\nTo record it, add an amount, e.g. phở 45k')
     row = turn_row(desk.db, desk.user, 'vi')
     assert (row['skill'], row['retrieval']) != ('tro_chuyen', 'direct') and row['retrieval'] == 'none'
 
@@ -190,7 +190,7 @@ def test_a_text_with_no_amount_ends_with_the_line_about_the_amount(desk):
     english = say(desk, 'phở', allowLlm=False, language='en', requestId='p2')
     assert english['text'].endswith('\nTo record it, add an amount, e.g. phở 45k') and english['text'].startswith('I can answer')
     linked = say(desk, 'ăn uống với bạn bè', allowLlm=False, requestId='p3')
-    assert linked['text'].endswith('Để ghi chi tiêu, thêm số tiền, ví dụ: ăn uống với bạn bè 45k')  # it links the category Ăn uống
+    assert linked['text'].endswith('\nĐể ghi chi tiêu, thêm số tiền, ví dụ: phở 45k') and 'bạn bè 45k' not in linked['text']  # it links the category Ăn uống; the example is fixed, never the typed text (BUG-065)
     for text in ('hello', 'cảm ơn', 'hôm nay trời đẹp quá', 'tháng này thu bao nhiêu'):  # a direct small-talk hit, a text of several words with no category, a skill's own answer
         assert 'Để ghi chi tiêu' not in say(desk, text, allowLlm=False, requestId=f'no-{text}')['text'], text
     desk.claude.agent_choice = 'tro_chuyen'  # the gate open: the model's own line ends with it too
@@ -254,7 +254,7 @@ def test_the_guard_lets_verdict_words_through_for_small_talk_only(cue, verdict):
     assert guard.check(text, facts) == ('verdict' if verdict else None) and guard.check(text, facts, allow_verdicts=False) == ('verdict' if verdict else None)
 
 
-@pytest.mark.parametrize('text,reason', [('hãy giảm [[f1]] 5', 'digit'), ('hãy giảm [[f1]] năm', 'number_word'), ('reduce [[f1]] two', 'number_word'), ('xem 0123456789abcdef01234567 [[f1]]', 'id'),
+@pytest.mark.parametrize('text,reason', [('hãy giảm [[f1]] 5', 'digit'), ('hãy giảm [[f1]] năm lần', 'number_word'), ('reduce [[f1]] two', 'number_word'), ('xem 0123456789abcdef01234567 [[f1]]', 'id'),
                                          ('{"a": 1} [[f1]]', 'json'), ('xem https://x.example [[f1]]', 'url'), ('hỏi @bot [[f1]]', 'handle'), ('gửi a@b.co [[f1]]', 'handle'), ('hãy giảm [[f9]]', 'placeholder'),
                                          ('mình đã đặt ngân sách [[f1]]', 'change'), ('I saved [[f1]]', 'change'), ('', 'empty')])
 def test_everything_else_is_still_refused_for_small_talk(text, reason):
