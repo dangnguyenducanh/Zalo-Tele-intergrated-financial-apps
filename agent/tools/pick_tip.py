@@ -93,5 +93,6 @@ def handle(ctx, args):
         total, _, cid = top[0]
         line, card = proposal(cid, 'r5', text['r5'].format(name=name(cid), total=money(total, language)), 'r5_card')
         rule = 'R5'
-    facts = [{'id': rule, 'label': f"{text['tip']} [{rule}]", 'display': line}] if rule else []
+    # the label is the user's word only: the rule's code stays in the fact id and in `rule` (BUG-064)
+    facts = [{'id': rule, 'label': text['tip'], 'display': line}] if rule else []
     return {'rule': rule, 'card': card}, facts

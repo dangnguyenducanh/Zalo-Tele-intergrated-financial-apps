@@ -166,12 +166,9 @@ def tie_label(entities, language):
 
 # ---- small talk (T90, docs/02 §2.14.3) ----
 
-AMOUNT_LINE = {'vi': 'Để ghi chi tiêu, thêm số tiền, ví dụ: {text} 45k', 'en': 'To record it, add an amount, e.g. {text} 45k'}
-LINE_TEXT = 40  # characters of what the user typed that the "add an amount" line repeats
+AMOUNT_LINE = {'vi': 'Để ghi chi tiêu, thêm số tiền, ví dụ: phở 45k', 'en': 'To record it, add an amount, e.g. phở 45k'}
 
 
-def amount_line(text, language):
-    """The line under an answer to a text with no amount ("phở"): how to record it. The example is what the user typed, cut at a word."""
-    typed = ' '.join(str(text or '').split())
-    typed = typed if len(typed) <= LINE_TEXT else typed[:LINE_TEXT].rsplit(' ', 1)[0]
-    return AMOUNT_LINE[language].format(text=typed)
+def amount_line(language):
+    """The line under an answer to a text with no amount ("phở"): how to record it. The example is fixed: what the user typed is never repeated (BUG-065)."""
+    return AMOUNT_LINE[language]
