@@ -7,7 +7,8 @@
 #                           └─ blocked / declined / expired ─→ generate_answer
 #      decide → act → generate_answer → guard_output → suggest_followups → save_turn      (agent mode: decide ⇄ act up to maxSteps rounds)
 #
-# `detect_language` (T88, docs/02 §2.14.1) names the language the turn answers in (`lang`): one small model call when the gate is open, else the app's `language`; a confirm turn uses the
+# `detect_language` (T88, docs/02 §2.14.1) names the language the turn answers in (`lang`): one small model call when the gate is open, else (or when it fails) the rules' reading of the
+# words (routing.language_of), else the app's `language`; a confirm turn uses the
 # `lang` of the card it confirms, a schedule or event turn `language`. Every template, chip, ask-back option and the model's wording of the turn is in `lang`.
 # The model (T63, T66; Claude Haiku 5.5 since T91) is used in four places, and only when the gate is open (model_nodes.model_open): `rewrite_question` turns a follow-up into a
 # question that stands alone, `decide` picks among the top 3 skills of a `choose`, and, when no skill fits (`none`), AGENT MODE runs the skill `hoi_tu_do`: `decide` and
@@ -20,6 +21,7 @@
 # C3 (T68): a question with a change verb (routing.asks_for_change) goes, with the gate open, to the skill de_xuat_thao_tac: the same decide ⇄ act rounds, the model reading
 # transactions and then picking propose_action, which only inserts a pendingActions row; the reply is our own text and the response carries `action`. A confirm turn (Express ran the
 # write after the user's tap) reads the new budgets back with no model and answers from a template, and a declined or expired card goes straight to its template.
+# With the gate closed, or Haiku failing in the proposal skill, a change verb gets one line instead: changes need the AI model, do it on the Budgets or Transactions page (BUG-056).
 # Events (T74): `trigger: event` carries an `event` ({kind: category_tap, word, categoryId}, schemas.CategoryTap): it names no question, so it goes load_context → decide, where the one skill that
 # handles it, `ghi_nho`, plans its tool (`remember`) from the event instead of from a question; the reply has no text, it is never capped and never counts against the question cap.
 import logging
@@ -123,6 +125,7 @@ class TurnState(TypedDict, total=False):
     completionTokens: int
     rewritten: bool  # the question the rules read is the model's rewrite of a follow-up, not the user's own words
     agent: bool  # agent mode (T66): retrieval said none, the gate was open and the skill hoi_tu_do is on
+    changeNeedsModel: bool  # BUG-056: the words ask for a change and the model cannot make the proposal (the gate is closed, or Haiku failed): the reply says so and names the page
     round: int  # the decide-act rounds of agent mode done so far
     maxRounds: int  # the skill's max_steps
     done: bool  # the model said the facts are enough (a repeat of a tool already run counts): only then is it asked to word them
@@ -158,7 +161,7 @@ def new_state(request, turn_id, deps, started=None, trace=None):
         deadline=started + BUDGET_SECONDS.get(request.channel, 25), command=False, blocked=None, user=None, categories=[], wallets=[],
         history=[], pendingAction=None, standalone=None, period=None, periodNamed=False, count=None, entities=[], ties=[], reply=None, queryVector=None,
         memories=[], candidates=[], retrieval='none', skillCode=None, askBack=None, filters=[], skipped=[], plan=[], toolCalls=[], facts=[], results={}, answer='', sources=[], action=None, card=None, followups=[], route='rules',
-        model=None, promptTokens=0, completionTokens=0, rewritten=False, agent=False, round=0, maxRounds=0, done=False, wording=None, guard='pass', steps=[], timingsMs=[], trace=trace)
+        model=None, promptTokens=0, completionTokens=0, rewritten=False, agent=False, changeNeedsModel=False, round=0, maxRounds=0, done=False, wording=None, guard='pass', steps=[], timingsMs=[], trace=trace)
 
 
 # ---- helpers ----
@@ -259,11 +262,15 @@ def read_words(text, state, deps):
 
 def detect_language(state, deps):
     """The language this turn answers in (docs/02 §2.14.1). A chat turn that is a question gets one small model call when the gate is open (model_nodes.detect): `vi` or `en`, with
-    the app's language handed back for a message too short to tell. The app's language (`language`) is also what a closed gate, a failed or odd answer and a command (it names its skill: nothing
-    to read) use. A schedule, an event and a confirm turn never come here. The language only changes what the assistant writes: Express's own replies keep the user's setting."""
-    if state['skill'] or state['text'] is None or askback.DIGIT.fullmatch(state['text']) or not model_nodes.model_open(state, deps):  # a bare 1-3 (an ask-back's answer) is too short to tell: no call
+    the app's language handed back for a message too short to tell. A closed gate and a failed or odd answer use the rules' reading of the words (routing.language_of, BUG-054), and the app's
+    language (`language`) when the words are too few to tell; a command (it names its skill: nothing to read) uses `language`. A schedule, an event and a confirm turn never come here. The
+    language only changes what the assistant writes: Express's own replies keep the user's setting."""
+    if state['skill'] or state['text'] is None or askback.DIGIT.fullmatch(state['text']):  # a bare 1-3 (an ask-back's answer) is too short to tell: no call
         return {'lang': state['language']}
-    return {'lang': model_nodes.detect(state, deps) or state['language']}  # the call is in the trace; the row's `model` and tokens are those of the nodes that shape the answer
+    read = routing.language_of(state['text']) or state['language']
+    if not model_nodes.model_open(state, deps):
+        return {'lang': read}
+    return {'lang': model_nodes.detect(state, deps) or read}  # the call is in the trace; the row's `model` and tokens are those of the nodes that shape the answer
 
 
 def rewrite_question(state, deps):
@@ -330,8 +337,9 @@ def bare_category(state):
 def find_skills(state, deps):
     """The hybrid search of routing.py over the enabled pipeline skills: the top 3 with scores, and `direct`, `choose` or `none`. A `none` goes to agent mode (the skill
     hoi_tu_do) when the model gate is open (model_open: a closed gate never touches the model), else to the help text. The row keeps `none`.
-    A question whose own words hold a change verb ("đặt ngân sách đi lại 600k") goes to the proposal skill instead, whatever the search found, and only when the gate is open: with it
-    shut the rules answer as they always did. The row keeps what the search said. The verb only routes: whether a card is shown is Express's check (decision D27).
+    A question whose own words hold a change verb ("đặt ngân sách đi lại 600k") goes to the proposal skill instead, whatever the search found, when the gate is open; with it shut no
+    skill runs and, for a change request (routing.asks_to_change: no read marker such as "bao nhiêu" or "how much"), the reply is the line that changes need the AI model
+    (`changeNeedsModel`, BUG-056); a question that only mentions the verb is answered by the rules. The row keeps what the search said. The verb only routes: whether a card is shown is Express's check (decision D27).
     The trace keeps the scores of every skill that scored and the decision with its reason, what followed, and the time of the embedding and of the ranking (docs/02 §2.13.2);
     none of it takes part in the decision."""
     skills = ranked_skills(deps)
@@ -344,7 +352,12 @@ def find_skills(state, deps):
         retrieval, reason = ('choose', reason) if candidates else ('none', 'no match')
     if retrieval == 'none' and BARE_SKILL in skills and bare_category(state):  # no skill matched, and the words are only a category and a period: its total, with no model
         retrieval, candidates, reason, rows = 'direct', [{'code': BARE_SKILL, 'score': 1.0}], 'bare category + period', chosen_row(rows, BARE_SKILL, skills, state['lang'])
-    proposing = agent_skill(deps, PROPOSE_SKILL) is not None and routing.asks_for_change(state['text']) and model_nodes.model_open(state, deps)
+    changing = routing.asks_for_change(state['text'])
+    if routing.asks_to_change(state['text']) and not model_nodes.model_open(state, deps):  # BUG-056: a change request with the model off: one line says what to do instead (a question that only mentions "đặt" or "set" is read by the rules)
+        attach(state, retrieval={'kind': 'skills', 'skills': rows, 'decision': {'retrieval': retrieval, 'reason': 'change verb, model off', 'followed': 'change needs the model',
+                                                                               'embedMs': state.get('embedMs'), 'rankMs': rank_ms}})
+        return {'candidates': candidates, 'retrieval': retrieval, 'skillCode': None, 'agent': False, 'maxRounds': 0, 'changeNeedsModel': True}
+    proposing = agent_skill(deps, PROPOSE_SKILL) is not None and changing and model_nodes.model_open(state, deps)
     direct = candidates[0]['code'] if retrieval == 'direct' else None
     offered = [code for code in (AGENT_SKILL, SMALL_TALK) if agent_skill(deps, code)] if retrieval == 'none' else []  # a `none` is answered by hoi_tu_do or tro_chuyen, whichever are on
     small = direct is not None and skills[direct].mode == 'agent'  # a skill of agent mode found by its own words (tro_chuyen): the model words it, or its templates do
@@ -540,8 +553,8 @@ def decide_agent(state, deps):
                              'options': [{'id': name, 'label': name, 'cosine': cosine_of(state['queryVector'], deps.tool_vectors.get(name))} for name in tools],
                              'picked': picked['pick'].tool if picked else None,
                              'arguments': {key: value for key, value in picked['pick'].model_dump().items() if key != 'tool'} if picked else {}})
-    if picked is None:
-        return {'plan': [], 'done': False}
+    if picked is None:  # the model failed: a proposal cannot be made without it (BUG-056)
+        return {'plan': [], 'done': False, 'changeNeedsModel': skill.code == PROPOSE_SKILL and routing.asks_to_change(state['text'])}
     pick, tokens = picked['pick'], picked['tokens']
     ran = {**model_nodes.who(state), 'promptTokens': state['promptTokens'] + tokens[0], 'completionTokens': state['completionTokens'] + tokens[1], 'plan': [], 'done': True}
     if pick.tool == model_nodes.ANSWER:
@@ -606,12 +619,13 @@ def help_answer(deps, language):
 
 def proposal_answer(state):
     """The reply of the proposal skill: the card's summary in our own words and that nothing changes until the user confirms, and the pending row's `action` for Express to show;
-    with no action (the model proposed nothing, or a check refused it) one line saying so, or that a read failed. The model words nothing here, so the guard has nothing to refuse."""
+    with no action (the model proposed nothing, or a check refused it) one line saying so, that a read failed, or, when Haiku failed, that a change needs the AI model (BUG-056). The model words nothing here, so the guard has nothing to refuse."""
     language, action = state['lang'], state['action']
     if action:
         return {'answer': texts.proposal(action['summary'], language), 'facts': [], 'sources': [], 'wording': None}
     failed = any(not call['ok'] for call in state['toolCalls'] if call['tool'] != 'propose_action')
-    return {'answer': texts.failed(language) if failed else texts.no_proposal(language), 'facts': [], 'sources': [], 'wording': None}
+    line = texts.failed(language) if failed else texts.change_needs_model(language) if state['changeNeedsModel'] else texts.no_proposal(language)
+    return {'answer': line, 'facts': [], 'sources': [], 'wording': None}
 
 
 def confirm_answer(state):
@@ -684,6 +698,8 @@ def generate_answer(state, deps):
         return {'answer': line, 'facts': [], 'sources': []}
     if state['trigger'] == 'confirm':
         return confirm_answer(state)
+    if state['changeNeedsModel']:  # a change asked for with the gate closed (BUG-056)
+        return {'answer': texts.change_needs_model(language), 'facts': [], 'sources': []}
     if state['card']:
         return {'answer': texts.ask_back(state['askBack']['question'], state['askBack']['options'], language), 'facts': [], 'sources': []}
     if state['skillCode'] == SMALL_TALK:  # found by its own words and the model is off: the template, in the language of the answer
@@ -714,7 +730,7 @@ def amount_line(state, answer):
     a model's line or a template, ends with how to add one. {'answer': answer + the line} or {} when it does not apply: a skill's own answer, a command, a `direct` greeting ("hello", "cảm ơn": it is no
     expense), a text of several words that links no category, an ask-back's digit, a capped or empty turn."""
     text = state['text'] or ''
-    if (state['trigger'] != 'chat' or state['skill'] or state['blocked'] or state['reply'] or state['retrieval'] != 'none' or not text or any(char.isdigit() for char in text)
+    if (state['trigger'] != 'chat' or state['skill'] or state['blocked'] or state['reply'] or state['retrieval'] != 'none' or state['changeNeedsModel'] or not text or any(char.isdigit() for char in text)
             or not (len(text.split()) == 1 or any(entity['kind'] == 'category' for entity in state['entities']))):
         return {}
     return {'answer': f'{answer}\n{texts.amount_line(text, state["lang"])}'}
@@ -780,6 +796,8 @@ def route_after_recall(state):
 
 
 def route_after_search(state):
+    if state.get('changeNeedsModel'):
+        return 'generate_answer'
     return 'generate_answer' if state['retrieval'] == 'none' and not state.get('agent') else 'decide'  # `none` goes to agent mode (hoi_tu_do) when find_skills found the model on
 
 

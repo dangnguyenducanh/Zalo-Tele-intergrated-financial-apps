@@ -180,7 +180,7 @@ def test_every_pipeline_skill_answers_in_the_reply_language_row_by_row(desk, cod
     assert body['lang'] == 'en' and body['facts'], (code, body['text'])
     assert f'{texts.SOURCE["en"]}:' in body['text'] and 'Nguồn' not in body['text'], code
     assert body['followups'] == [chip['en'] for chip in SKILLS[code].followups], code
-    english = say(desk, SKILLS[code].examples[0], requestId=code + '-app-en', language='en', allowLlm=False)
+    english = say(desk, SKILLS[code].examples[0], requestId=code + '-app-en', language='en')  # the model names en again: without it the rules would read the Vietnamese words as vi (BUG-054)
     assert [fact['display'] for fact in body['facts']] == [fact['display'] for fact in english['facts']], code  # money is written the same way in the same language
     assert [fact['label'] for fact in body['facts']] == [fact['label'] for fact in english['facts']], code  # and so are the category and wallet names
 
