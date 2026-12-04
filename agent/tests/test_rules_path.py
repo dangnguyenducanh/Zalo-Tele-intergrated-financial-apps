@@ -41,6 +41,7 @@ def say(desk, way, text, **fields):
     ('thang nay tieu bao nhieu', 'vi'), ('xin chao', 'vi'), ('chi tieu hom qua', 'vi'), ('ngan sach con lai', 'vi'),
     ('hello, how are you?', 'en'), ('How much did I spend this month?', 'en'), ('what is my budget', 'en'), ('hi there', 'en'), ('delete the grab of today', 'en'),
     ('how much did I spend on Ăn uống this month', 'en'), ('how much did I earn? bao nhiêu', 'en'),
+    ('compare with october', 'en'), ('good morning', 'en'), ('any tips to save money', 'en'), ('salary november', 'en'), ('help me', 'en'), ('so du vi', 'vi'),
     ('phở', None), ('Hi', None), ('ok', None), ('55k', None), ('?', None), ('grab 50k', None), ('the phở', None), ('', None), (None, None)])
 def test_tc_f17_100_the_rules_read_the_language_of_a_message(text, lang):
     """TC-F17-100 language_of: the language of most words, a word with a Vietnamese letter or tone mark or a Vietnamese word without accents counting vi and a plain English word en;
@@ -77,17 +78,26 @@ def test_tc_f17_101_without_the_model_the_reply_is_in_the_language_of_the_questi
     ('từ 20/12 đến 5/1/2026', date(2025, 12, 20), date(2026, 1, 5)),
     ('từ 20/12/2025 đến 5/1', date(2025, 12, 20), date(2026, 1, 5)),
     ('từ 20/11 đến 30/11', date(2026, 11, 20), date(2026, 11, 30)),  # a range that runs past today stays this year
-    ('từ 15/11 đến 1/11', date(2026, 11, 1), date(2026, 11, 15))])  # typed the wrong way round: the same days
+    ('từ 15/11 đến 1/11', date(2026, 11, 1), date(2026, 11, 15)),  # typed the wrong way round: the same days
+    ('từ 15/11 đến 1/10', date(2026, 10, 1), date(2026, 11, 15)),  # the wrong way round over two months: the same year, not into 2027
+    ('từ 1/11 đến 31/11 tôi tiêu bao nhiêu', date(2026, 11, 1), date(2026, 11, 30)),  # a day past the month's end is its last day
+    ('từ 29/2 đến 3/3', date(2026, 2, 28), date(2026, 3, 3)),  # 2026 is no leap year
+    ('từ 29/2/2024 đến 3/3/2024', date(2024, 2, 29), date(2024, 3, 3)),
+    ('từ 31/2 đến 15/3', date(2026, 2, 28), date(2026, 3, 15)),
+    ('từ 1/11 đến nay', date(2026, 11, 1), TODAY), ('từ 1/11 đến hôm nay', date(2026, 11, 1), TODAY), ('from 1/11 to today', date(2026, 11, 1), TODAY)])
 def test_tc_f17_102_a_range_of_two_dates_is_one_period_with_both_days(text, start, end):
-    """TC-F17-102 BUG-055: "từ D/M đến D/M", "from D/M to D/M", "D/M - D/M", with or without years, are one period of days, both ends included"""
+    """TC-F17-102 BUG-055: "từ D/M đến D/M", "from D/M to D/M", "D/M - D/M", "đến nay", with or without years, are one period of days, both ends included; a day past its month's
+    end is the month's last day; a range typed the wrong way round is the same days"""
     period = period_in(text, TODAY)
     assert (period.start, period.end, period.unit, period.name) == (start, end, 'days', 'range')
 
 
 def test_tc_f17_102_a_lone_date_and_a_date_that_does_not_exist_are_as_before():
-    """TC-F17-102 a lone date is still that day; a range whose end does not exist is not a range (the first date stands); "so với" still skips what it names"""
+    """TC-F17-102 a lone date is still that day (31/02 alone is still no date); a range over a new year is still read across it on any day; "so với" still skips what it names"""
     assert (period_in('1/11 tôi tiêu bao nhiêu', TODAY).start, period_in('1/11 tôi tiêu bao nhiêu', TODAY).name) == (date(2026, 11, 1), 'date')
-    assert period_in('từ 1/11 đến 31/02', TODAY).end == date(2026, 11, 1)
+    assert period_in('31/02 tôi tiêu bao nhiêu', TODAY) is None
+    later = period_in('từ 20/12 đến 5/1', date(2027, 1, 3))
+    assert (later.start, later.end) == (date(2026, 12, 20), date(2027, 1, 5))
     assert period_in('tháng này so với 1/11 - 15/11', TODAY).name == 'this_month'
 
 
@@ -103,6 +113,23 @@ def test_tc_f17_103_a_question_over_a_range_is_answered_for_the_whole_range(desk
 
 
 # ---- BUG-056: a change request without the model ----
+
+@pytest.mark.parametrize('text', ['tháng này đặt đồ ăn hết bao nhiêu', 'đặt phòng khách sạn tốn bao nhiêu', 'ngân sách tôi đã đặt cho ăn uống là bao nhiêu',
+                                  'how much did I set for my food budget', 'what budget did I set this month', 'đặt grab tuần này hết bao nhiêu tiền'])
+def test_tc_f17_105_a_question_that_only_mentions_dat_or_set_is_still_answered_by_the_rules(desk, text):
+    """TC-F17-105 BUG-056 review: a read question holding "đặt" or "set" (ordering food, a budget I set) is answered by the rules with figures when the gate is closed, as before, not with the change line"""
+    body = say(desk, 'gate', text)
+    assert body['text'] != texts.change_needs_model(body['lang']) and body['facts'], body['text']
+    assert not routing.asks_to_change(text) and routing.asks_for_change(text)
+
+
+@pytest.mark.parametrize('text,change', [('đặt ngân sách ăn uống 3 triệu', True), ('set my transport budget to 600k', True), ('chép ngân sách tháng trước sang tháng này', True),
+                                         ('xoá khoản grab hôm nay', True), ('Đặt ngân sách đi lại 600k!', True), ('đặt ngân sách mấy tiền thì hợp lý', False),
+                                         ('xoá khoản grab hôm nay?', False), ('which budget can I set', False), ('tháng này chi bao nhieu', False)])
+def test_tc_f17_105_a_change_request_is_a_change_verb_without_a_read_marker(text, change):
+    """TC-F17-105 asks_to_change: a change verb and no read marker (bao nhiêu, mấy, là gì, how much, how many, what, which, did I, a trailing "?")"""
+    assert routing.asks_to_change(text) is change
+
 
 @pytest.mark.parametrize('way', WAYS)
 @pytest.mark.parametrize('text,language,lang', [

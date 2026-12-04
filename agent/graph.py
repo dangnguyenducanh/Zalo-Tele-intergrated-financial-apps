@@ -338,7 +338,8 @@ def find_skills(state, deps):
     """The hybrid search of routing.py over the enabled pipeline skills: the top 3 with scores, and `direct`, `choose` or `none`. A `none` goes to agent mode (the skill
     hoi_tu_do) when the model gate is open (model_open: a closed gate never touches the model), else to the help text. The row keeps `none`.
     A question whose own words hold a change verb ("đặt ngân sách đi lại 600k") goes to the proposal skill instead, whatever the search found, when the gate is open; with it shut no
-    skill runs and the reply is the line that changes need the AI model (`changeNeedsModel`, BUG-056). The row keeps what the search said. The verb only routes: whether a card is shown is Express's check (decision D27).
+    skill runs and, for a change request (routing.asks_to_change: no read marker such as "bao nhiêu" or "how much"), the reply is the line that changes need the AI model
+    (`changeNeedsModel`, BUG-056); a question that only mentions the verb is answered by the rules. The row keeps what the search said. The verb only routes: whether a card is shown is Express's check (decision D27).
     The trace keeps the scores of every skill that scored and the decision with its reason, what followed, and the time of the embedding and of the ranking (docs/02 §2.13.2);
     none of it takes part in the decision."""
     skills = ranked_skills(deps)
@@ -352,7 +353,7 @@ def find_skills(state, deps):
     if retrieval == 'none' and BARE_SKILL in skills and bare_category(state):  # no skill matched, and the words are only a category and a period: its total, with no model
         retrieval, candidates, reason, rows = 'direct', [{'code': BARE_SKILL, 'score': 1.0}], 'bare category + period', chosen_row(rows, BARE_SKILL, skills, state['lang'])
     changing = routing.asks_for_change(state['text'])
-    if changing and not model_nodes.model_open(state, deps):  # BUG-056: a change with the model off is no question for another skill or the help text: one line says what to do instead
+    if routing.asks_to_change(state['text']) and not model_nodes.model_open(state, deps):  # BUG-056: a change request with the model off: one line says what to do instead (a question that only mentions "đặt" or "set" is read by the rules)
         attach(state, retrieval={'kind': 'skills', 'skills': rows, 'decision': {'retrieval': retrieval, 'reason': 'change verb, model off', 'followed': 'change needs the model',
                                                                                'embedMs': state.get('embedMs'), 'rankMs': rank_ms}})
         return {'candidates': candidates, 'retrieval': retrieval, 'skillCode': None, 'agent': False, 'maxRounds': 0, 'changeNeedsModel': True}
@@ -553,7 +554,7 @@ def decide_agent(state, deps):
                              'picked': picked['pick'].tool if picked else None,
                              'arguments': {key: value for key, value in picked['pick'].model_dump().items() if key != 'tool'} if picked else {}})
     if picked is None:  # the model failed: a proposal cannot be made without it (BUG-056)
-        return {'plan': [], 'done': False, 'changeNeedsModel': skill.code == PROPOSE_SKILL}
+        return {'plan': [], 'done': False, 'changeNeedsModel': skill.code == PROPOSE_SKILL and routing.asks_to_change(state['text'])}
     pick, tokens = picked['pick'], picked['tokens']
     ran = {**model_nodes.who(state), 'promptTokens': state['promptTokens'] + tokens[0], 'completionTokens': state['completionTokens'] + tokens[1], 'plan': [], 'done': True}
     if pick.tool == model_nodes.ANSWER:
