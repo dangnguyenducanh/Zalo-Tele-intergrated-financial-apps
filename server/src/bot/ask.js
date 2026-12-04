@@ -10,16 +10,49 @@ const LAST_WORDS = ['chua', 'khong', 'ko']; // rule 4: "45k là nhiều chưa", 
 const STRONG = [' bao gio ', ' khi nao ', ' the nao ', ' tai sao ', ' vi sao ', ' tong ket ', ' so voi ', ' how much ', ' why '];
 const TRAILING_PUNCTUATION = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
 
+// Rule 5a (BUG-052, T97): words that make a text with an amount a request or a question, not money spent. Folded keys, whole words,
+// except where a look-alike without accents is a common purchase: those are matched as typed ("nhớ" not "nho" grapes, "nên" not "nến" candle).
+// The change verbs follow the agent's (agent/routing.py CHANGE_VERBS, a Python list, so not importable here) plus "đổi", "change", "remove".
+const DELETE_VERBS = ['xoá', 'xóa', 'delete', 'remove']; // as typed, first word; only with a record word or a time word: "xóa xăm 2tr" is a purchase
+const CHANGE_VERBS = ['dat', 'doi', 'sua', 'xoa', 'chep']; // folded, first word; only with a record word right after or "thành" (as typed)
+const ENGLISH_CHANGE_VERBS = ['set', 'change', 'copy']; // as typed, first word; only with a record word right after or "to" (as typed: "tô" is a bowl)
+const RECORD_WORDS = [' khoan ', ' giao dich ', ' transaction ', ' expense ', ' entry ']; // "sửa khoản …", not "sửa xe 150k", "đặt giao hàng 30k"
+const EXTRA_TIME = [' sang nay ', ' trua nay ', ' chieu nay ', ' toi nay ', ' toi qua ', ' dem qua ', ' today ', ' last night ']; // beside findPeriod's "hôm qua", "tuần trước", dates
+const COMPARISONS = ['trên', 'dưới', 'hơn']; // as typed ("đuôi" is a tail), right before the amount; "lớn hơn" ends in "hơn"
+const ENGLISH_COMPARISONS = ['over', 'above', 'under', 'below'];
+const ADVICE = [' lam gi ', ' lam sao '];
+
 // A word as typed, in NFC and lower case: "tìm" typed with a combining accent still equals "tìm".
 const typed = (word) => word.normalize('NFC').toLowerCase().replace(TRAILING_PUNCTUATION, '');
 
 // The chat command "/hoi" as the first word, like readCommand in core.js reads it ("/Hỏi", "/hoi@bot", NFC or NFD; "/hoiphở" is another word).
 const isHoiCommand = (text) => normalize(/^\/([\p{L}\p{M}\p{N}_]+)(?:@\w+)?(?:\s|$)/u.exec(text)?.[1]) === 'hoi';
 
+// Rule 5a: a budget noun, a delete or change verb first, a memory verb, a comparison right before the amount, or an advice marker.
+function isRequest(words, keys, amounts, phrases) {
+  const said = words.map(typed);
+  const spoken = ` ${keys.join(' ')} `;
+  const afterVerb = ` ${keys.slice(1).join(' ')} `;
+  const recordNext = RECORD_WORDS.some((word) => afterVerb.startsWith(word));
+  const timed = phrases.some(({ kind }) => kind !== 'top' && kind !== 'items') || EXTRA_TIME.some((phrase) => spoken.includes(phrase));
+  const bareNumber = (key) => /^[\d.,]+$/.test(key ?? ''); // "100 ngàn sách" is 100.000 ₫ of books, not a budget
+  const budget = keys.some((key, i) => (key === 'ngan' && keys[i + 1] === 'sach' && !bareNumber(keys[i - 1])) || (key === 'han' && keys[i + 1] === 'muc') || key === 'budget');
+  const deleting = DELETE_VERBS.includes(said[0]) && (RECORD_WORDS.some((word) => afterVerb.includes(word)) || timed);
+  const changing =
+    (CHANGE_VERBS.includes(keys[0]) && (recordNext || said.includes('thành'))) || (ENGLISH_CHANGE_VERBS.includes(said[0]) && (recordNext || said.includes('to')));
+  const remembering = said.includes('nhớ') || keys.includes('remember');
+  const priced = amounts.some((amount) => amount.explicit) ? amounts.filter((amount) => amount.explicit) : amounts; // "hơn 2 ly trà sữa 60k": the 2 is a count
+  const comparing = priced.some(
+    ({ indexes: [i] }) => COMPARISONS.includes(said[i - 1]) || ENGLISH_COMPARISONS.includes(keys[i - 1]) || (keys[i - 1] === 'than' && ['more', 'less'].includes(keys[i - 2])),
+  );
+  const advising = said.includes('nên') || keys.includes('should') || ADVICE.some((phrase) => spoken.includes(phrase));
+  return budget || deleting || changing || remembering || comparing || advising;
+}
+
 const question = (rule) => ({ answer: 'question', rule });
 const capture = (rule) => ({ answer: 'capture', rule });
 
-// → { answer: 'question' | 'capture', rule: '1' … '8' | '1b' | '5b' | '7b' }, the rule that decided it. `followUp`: an assistant answer
+// → { answer: 'question' | 'capture', rule: '1' … '8' | '1b' | '5a' | '5b' | '7b' }, the rule that decided it. `followUp`: an assistant answer
 // went to this chat in the last 10 minutes (always true in the web drawer); chat and the web quick add pass false until the
 // follow-up exists (T50).
 export function classifyWithRule(text, { followUp = false } = {}) {
@@ -36,8 +69,10 @@ export function classifyWithRule(text, { followUp = false } = {}) {
 
   // Time words and counts are taken out first, so a year after "năm"/"tháng" or a day count is never an amount.
   const { phrases, indexes, rest } = findPeriod(words);
-  if (amountCandidates(keys, new Set(), indexes).some((amount) => amount.explicit)) return capture('5');
+  const amounts = amountCandidates(keys, new Set(), indexes);
   const numberLeft = /\d/.test(rest); // a bare number counts too
+  if (numberLeft && isRequest(words, keys, amounts, phrases)) return question('5a'); // "đặt ngân sách ăn uống 3tr", "chi trên 500k": with no number the later rules decide
+  if (amounts.some((amount) => amount.explicit)) return capture('5');
   if (!numberLeft && phrases.some((phrase) => phrase.kind === 'top' || phrase.kind === 'items')) return question('5b');
 
   if (STRONG.some((marker) => spoken.includes(marker)) || keys[0] === 'sao' || keys.filter(Boolean).at(-1) === 'sao') return question('6');
