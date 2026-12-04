@@ -88,7 +88,7 @@ export async function addTransaction(request: APIRequestContext, account: Accoun
   expect(res.status()).toBe(201);
 }
 
-// The account button of the shell: "Lan, tài khoản" in the desktop rail, "L, tài khoản" (the initials) in the phone top bar.
+// The account button of the shell: "Lan lan@example.com, tài khoản" (name and e-mail, as shown) in the desktop rail, "L, tài khoản" (the initials) in the phone top bar.
 export const accountButton = (page: Page) => page.getByRole('button', { name: /, (tài khoản|account)$/ });
 
 // Logs in through the login page (Vietnamese UI) and waits for the app shell.

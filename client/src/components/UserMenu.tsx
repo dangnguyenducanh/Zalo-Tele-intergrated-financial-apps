@@ -60,10 +60,10 @@ export default function UserMenu({ variant }: { variant: 'rail' | 'avatar' }) {
   return (
     <>
       {variant === 'rail' ? (
-        // The name starts with the visible text: "Lan Nguyễn, tài khoản" (the initials are decoration here).
+        // The name is the visible text, name then e-mail, plus ", tài khoản" (WCAG 2.5.3; the initials are decoration here).
         <ButtonBase
           {...trigger}
-          aria-label={t('account.open', { who: user.name })}
+          aria-label={t('account.open', { who: `${user.name} ${user.email}` })}
           sx={{ width: '100%', justifyContent: 'flex-start', gap: '10px', p: '8px 10px', borderRadius: '6px', textAlign: 'left', '&:hover': { bgcolor: 'panel2' } }}
         >
           <Avatar aria-hidden sx={{ width: 34, height: 34, fontSize: 13 }}>

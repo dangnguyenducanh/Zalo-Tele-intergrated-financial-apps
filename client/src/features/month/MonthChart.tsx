@@ -183,7 +183,8 @@ export default function MonthChart({ month, today, days, previousDays, limit }: 
   );
 }
 
-const visuallyHidden = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' } as const;
+// Plain px strings: MUI's sx reads the numbers 1 as 100%, which made the caption stick out and /month scroll sideways.
+const visuallyHidden = { position: 'absolute', width: '1px', height: '1px', margin: '-1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' } as const;
 
 // A note beside the chart: the yellow marker for what needs the user (the projection), grey for the rest.
 function Callout({ title, mark, children }: { title: string; mark?: boolean; children: ReactNode }) {

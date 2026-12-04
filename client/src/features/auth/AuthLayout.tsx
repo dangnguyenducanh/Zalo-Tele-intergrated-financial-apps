@@ -94,7 +94,7 @@ function ThemeButton() {
 
 // The ink panel: a Copilot chat on Telegram. Decorative (aria-hidden): it shows what the app does, the form says
 // everything a screen reader needs. Fixed colours: the panel is ink and the chat light in both themes.
-const CHAT_MUTED = '#5b6b62';
+const CHAT_MUTED = '#3a463f'; // 4.5:1+ on the white bot bubble, the #eef0ec chat and the yellow user bubble (11px timestamps)
 const MONEY = <Box component="span" sx={{ ...moneySx, fontSize: 14, whiteSpace: 'nowrap' }} />;
 // A photo of a Vietnamese till slip: the same in both languages, like a real photo.
 const RECEIPT: [string, string][] = [
