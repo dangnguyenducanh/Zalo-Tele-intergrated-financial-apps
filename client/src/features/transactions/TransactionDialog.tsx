@@ -1,16 +1,17 @@
 import {
   Alert,
+  Box,
   Button,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   FormControl,
-  FormControlLabel,
   FormLabel,
-  Radio,
-  RadioGroup,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
+  Typography,
   useMediaQuery,
   useTheme,
 } from '@mui/material';
@@ -23,21 +24,24 @@ import { apiErrorMessage } from '@/features/categories/helpers';
 import { useGetWalletsQuery } from '@/features/wallets/walletsApi';
 import { formatMoney } from '@/i18n/format';
 import { formatNumber, fromDateTimeInput, isOverMax, MAX_MONEY, parseAmount, toDateTimeInput } from './helpers';
-import type { ParsedDraft, TransactionInput, TransactionType } from './transactionsApi';
+import { moneySx } from '@/theme/theme';
+import type { ParsedDraft, Transaction, TransactionInput, TransactionType } from './transactionsApi';
 
 const TYPES: TransactionType[] = ['expense', 'income'];
 
 type Props = {
   title: string;
   submitLabel: string;
-  initial?: Partial<ParsedDraft>; // a transaction to edit, a quick-add line, or nothing for a new one
+  initial?: Partial<ParsedDraft> & { source?: Transaction['source'] }; // a transaction to edit, a quick-add line, or nothing for a new one
   onSubmit: (fields: TransactionInput) => Promise<unknown> | void; // a rejection is shown in the dialog
+  onDelete?: () => void; // shown as "Xoá" when given (editing a saved transaction)
   onClose: () => void;
 };
 
 // The full add/edit form (docs/05 §5.7): type, amount with the bot's k/tr shortcuts, category, wallet,
-// date-time in Vietnam time, and note. The caller decides what "submit" does (create, update, or change a preview line).
-export default function TransactionDialog({ title, submitLabel, initial, onSubmit, onClose }: Props) {
+// date-time in Vietnam time, and note; where it came from is shown, not editable. The caller decides what "submit" does
+// (create, update, or change a preview line).
+export default function TransactionDialog({ title, submitLabel, initial, onSubmit, onDelete, onClose }: Props) {
   const { t } = useTranslation('transactions');
   const { user } = useAuth();
   const language = useAppSelector((s) => s.ui.language);
@@ -105,22 +109,27 @@ export default function TransactionDialog({ title, submitLabel, initial, onSubmi
         <DialogTitle>{title}</DialogTitle>
         <DialogContent>
           {serverError && <Alert severity="error">{serverError}</Alert>}
-          <FormControl margin="normal">
-            <FormLabel id="transaction-type-label">{t('fields.type')}</FormLabel>
-            <RadioGroup
-              row
-              name="type"
+          <FormControl margin="normal" sx={{ display: 'flex' }}>
+            <FormLabel id="transaction-type-label" sx={{ mb: 0.75 }}>
+              {t('fields.type')}
+            </FormLabel>
+            {/* Segmented Chi | Thu; a category belongs to one type, so a switch clears it. */}
+            <ToggleButtonGroup
+              exclusive
               aria-labelledby="transaction-type-label"
               value={type}
-              onChange={(event) => {
-                setType(event.target.value as TransactionType);
-                setCategoryId(''); // a category belongs to one type
+              onChange={(_event, value: TransactionType | null) => {
+                if (!value) return;
+                setType(value);
+                setCategoryId('');
               }}
             >
               {TYPES.map((value) => (
-                <FormControlLabel key={value} value={value} control={<Radio />} label={t(`types.${value}`)} />
+                <ToggleButton key={value} value={value} sx={{ px: 3 }}>
+                  {t(`types.${value}`)}
+                </ToggleButton>
               ))}
-            </RadioGroup>
+            </ToggleButtonGroup>
           </FormControl>
           <TextField
             name="amount"
@@ -134,7 +143,8 @@ export default function TransactionDialog({ title, submitLabel, initial, onSubmi
             autoFocus
             fullWidth
             margin="normal"
-            slotProps={{ htmlInput: { autoComplete: 'off', enterKeyHint: 'next' } }}
+            slotProps={{ htmlInput: { autoComplete: 'off', enterKeyHint: 'next', inputMode: 'text' } }}
+            sx={{ '& .MuiInputBase-input': { ...moneySx, fontSize: 28, py: 1.25 } }}
           />
           <TextField
             name="categoryId"
@@ -198,8 +208,20 @@ export default function TransactionDialog({ title, submitLabel, initial, onSubmi
             margin="normal"
             slotProps={{ htmlInput: { maxLength: 200 } }}
           />
+          {initial?.source && (
+            <Typography sx={{ mt: 1, fontSize: 14, color: 'text.secondary' }}>
+              {t('fields.source')}: {t(`sources.${initial.source}`)}
+            </Typography>
+          )}
         </DialogContent>
         <DialogActions>
+          {onDelete && (
+            <Box sx={{ mr: 'auto' }}>
+              <Button type="button" color="error" onClick={onDelete} sx={{ color: 'error.main' }}>
+                {t('dialog.delete')}
+              </Button>
+            </Box>
+          )}
           <Button type="button" onClick={onClose}>
             {t('common:cancel')}
           </Button>

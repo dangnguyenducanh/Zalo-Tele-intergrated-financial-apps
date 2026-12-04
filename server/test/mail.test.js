@@ -65,17 +65,17 @@ async function render(args) {
 
 describe('code email', () => {
   const cases = [
-    { purpose: 'signup', language: 'vi', subject: 'Mã xác nhận Sổ chi tiêu: 123456', about: 'đăng ký', ten: '10 phút', ignore: 'Nếu bạn không yêu cầu, hãy bỏ qua email này' },
-    { purpose: 'signup', language: 'en', subject: 'Your Sổ chi tiêu code: 123456', about: 'sign-up', ten: '10 minutes', ignore: "If you didn't ask for this, ignore this email" },
-    { purpose: 'reset', language: 'vi', subject: 'Mã xác nhận Sổ chi tiêu: 123456', about: 'đặt lại mật khẩu', ten: '10 phút', ignore: 'Nếu bạn không yêu cầu, hãy bỏ qua email này' },
-    { purpose: 'reset', language: 'en', subject: 'Your Sổ chi tiêu code: 123456', about: 'password reset', ten: '10 minutes', ignore: "If you didn't ask for this, ignore this email" },
+    { purpose: 'signup', language: 'vi', subject: 'Mã xác nhận Finance Copilot: 123456', about: 'đăng ký', ten: '10 phút', ignore: 'Nếu bạn không yêu cầu, hãy bỏ qua email này' },
+    { purpose: 'signup', language: 'en', subject: 'Your Finance Copilot code: 123456', about: 'sign-up', ten: '10 minutes', ignore: "If you didn't ask for this, ignore this email" },
+    { purpose: 'reset', language: 'vi', subject: 'Mã xác nhận Finance Copilot: 123456', about: 'đặt lại mật khẩu', ten: '10 phút', ignore: 'Nếu bạn không yêu cầu, hãy bỏ qua email này' },
+    { purpose: 'reset', language: 'en', subject: 'Your Finance Copilot code: 123456', about: 'password reset', ten: '10 minutes', ignore: "If you didn't ask for this, ignore this email" },
   ];
 
   test.each(cases)('TC-F1-27 the $purpose mail in $language: sender, subject, text and HTML parts, purpose, 10 minutes, ignore line, no link or image', async ({ purpose, language, subject, about, ten, ignore }) => {
     mailOn();
     const mail = await render(ask({ purpose, language }));
 
-    expect(mail.from).toEqual({ name: 'Sổ chi tiêu', address: 'sender@gmail.com' });
+    expect(mail.from).toEqual({ name: 'Finance Copilot', address: 'sender@gmail.com' });
     expect(mail.to).toEqual([{ name: '', address: ADDRESS }]);
     expect(mail.subject).toBe(subject);
     for (const part of [mail.text, mail.html]) {
@@ -104,7 +104,7 @@ describe('code email', () => {
     expect(signup.text + signup.html).not.toContain('an.nguyen');
     // Any language but "en" is Vietnamese, the app's default: also one that is a key of Object.prototype.
     for (const language of ['fr', undefined, '', 'constructor', '__proto__', 'toString', 'hasOwnProperty']) {
-      expect((await render(ask({ language }))).subject, String(language)).toBe('Mã xác nhận Sổ chi tiêu: 123456');
+      expect((await render(ask({ language }))).subject, String(language)).toBe('Mã xác nhận Finance Copilot: 123456');
     }
   });
 
@@ -236,7 +236,7 @@ describe('no mail configured', () => {
         expect(smtp.transports[0][timeout], `${nodeEnv} ${timeout}`).toBeGreaterThanOrEqual(10_000);
         expect(smtp.transports[0][timeout], `${nodeEnv} ${timeout}`).toBeLessThanOrEqual(20_000);
       }
-      expect(message).toMatchObject({ to: ADDRESS, subject: 'Mã xác nhận Sổ chi tiêu: 123456' });
+      expect(message).toMatchObject({ to: ADDRESS, subject: 'Mã xác nhận Finance Copilot: 123456' });
       expect(logged(), nodeEnv).not.toMatch(/123456|an\.nguyen/); // a send that works logs neither the code nor the address
     }
   });
@@ -328,7 +328,7 @@ describe('the test seam', () => {
 
     expect(sender).toHaveBeenCalledTimes(1);
     expect(sender.mock.calls[0][0]).toEqual({ to: ADDRESS, purpose: 'reset', code: CODE, language: 'en' });
-    expect(sender.mock.calls[0][1]).toMatchObject({ to: ADDRESS, subject: 'Your Sổ chi tiêu code: 123456' });
+    expect(sender.mock.calls[0][1]).toMatchObject({ to: ADDRESS, subject: 'Your Finance Copilot code: 123456' });
     expect(smtp.transports).toHaveLength(0);
     expect(logged()).not.toContain('[mail]');
   });

@@ -1,4 +1,5 @@
-import { formatMoney } from '@/i18n/format';
+import { formatDate, formatMoney } from '@/i18n/format';
+import { vnToday } from '@/utils/vnToday';
 import type { Language } from '@/types/api';
 
 // One amount, opening balance or budget limit is at most 10^13 ₫, the same ceiling as the API (docs/03).
@@ -44,6 +45,33 @@ export function toDateTimeInput(date: Date | string): string {
 export const fromDateTimeInput = (value: string) => `${value}:00+07:00`; // what the API takes (ISO with offset)
 
 // The list filters, kept in the URL query string (docs/05 §5.7).
-export const FILTER_KEYS = ['q', 'from', 'to', 'type', 'walletId', 'categoryId', 'status'] as const;
+// `from`/`to` are a custom range; without them the list shows the month of the month picker (uiSlice.month).
+export const FILTER_KEYS = ['q', 'from', 'to', 'type', 'walletId', 'categoryId', 'status', 'source'] as const;
 export type FilterKey = (typeof FILTER_KEYS)[number];
 export type Filters = Partial<Record<FilterKey, string>>;
+
+// "2026-11" → the first and last calendar day of that month, as the list's from/to.
+export function monthRange(month: string): { from: string; to: string } {
+  const [year = 0, mon = 1] = month.split('-').map(Number);
+  const last = new Date(Date.UTC(year, mon, 0)).getUTCDate();
+  return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, '0')}` };
+}
+
+// The Vietnamese calendar day "YYYY-MM-DD" of an instant: the day group a transaction belongs to.
+export const vnDay = (date: Date | string) => toDateTimeInput(date).slice(0, 10);
+
+// A day key as the headings write it: "20/11" (vi) or "Nov 20" (en).
+export const shortDay = (day: string, lang: Language) =>
+  lang === 'vi' ? `${day.slice(8, 10)}/${day.slice(5, 7)}` : formatDate(`${day}T12:00:00+07:00`, lang, { month: 'short', day: 'numeric' });
+
+// "today" / "yesterday" for a day key, else null: the day headings add it after the date.
+export function relativeDay(day: string): 'today' | 'yesterday' | null {
+  const today = vnToday();
+  if (day === today) return 'today';
+  return day === vnDay(new Date(Date.parse(`${today}T12:00:00+07:00`) - 86_400_000)) ? 'yesterday' : null;
+}
+
+// A font size that fits `text` on one line in its container (the parent sets containerType: 'inline-size'): `max` px,
+// smaller for a long amount, so a 14-digit figure shrinks at 360 px instead of clipping or wrapping (BUG-018, BUG-021).
+// `em` is the width of one character in em: 0.6 for JetBrains Mono, a little more for the display font's digits.
+export const fitFontSize = (text: string, max: number, em = 0.6) => `min(${max}px, calc(100cqi / ${(text.length * em).toFixed(2)}))`;

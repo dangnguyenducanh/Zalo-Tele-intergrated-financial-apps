@@ -1,9 +1,10 @@
-import { Alert, Button, Link, TextField, Typography } from '@mui/material';
+import { Button, Link, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Link as RouterLink, useLocation, useNavigate } from 'react-router';
 import { useAppSelector } from '@/app/hooks';
 import { useAuth } from '@/auth/useAuth';
 import { errorMessage } from '@/i18n/errors';
+import AuthField, { AuthAlert } from './AuthField';
 import AuthLayout from './AuthLayout';
 import PasswordField from './PasswordField';
 import { savePendingSignup } from './pendingSignup';
@@ -35,9 +36,9 @@ export default function RegisterPage() {
   return (
     <AuthLayout title={t('register.title')}>
       <form noValidate onSubmit={onSubmit}>
-        {serverError && <Alert severity="error">{errorMessage(serverError)}</Alert>}
-        <TextField label={t('fields.name')} autoComplete="name" autoFocus {...field('name')} />
-        <TextField label={t('fields.email')} type="email" autoComplete="email" {...field('email')} />
+        {serverError && <AuthAlert>{errorMessage(serverError)}</AuthAlert>}
+        <AuthField label={t('fields.name')} autoComplete="name" autoFocus {...field('name')} />
+        <AuthField label={t('fields.email')} type="email" autoComplete="email" {...field('email')} />
         <PasswordField
           label={t('fields.password')}
           autoComplete="new-password"
@@ -45,11 +46,11 @@ export default function RegisterPage() {
           helperText={field('password').helperText ?? t('fields.passwordHint')}
         />
         <PasswordField label={t('fields.confirm')} autoComplete="new-password" {...field('confirm')} />
-        <Button type="submit" variant="contained" size="large" fullWidth loading={busy} sx={{ mt: 2 }}>
+        <Button type="submit" variant="contained" size="large" fullWidth loading={busy} sx={{ mt: '26px' }}>
           {t('register.submit')}
         </Button>
       </form>
-      <Typography sx={{ mt: 2, textAlign: 'center' }}>
+      <Typography sx={{ mt: '22px', fontSize: '0.9375rem', color: 'text.secondary' }}>
         {t('register.hasAccount')}{' '}
         <Link component={RouterLink} to="/login">
           {t('register.toLogin')}

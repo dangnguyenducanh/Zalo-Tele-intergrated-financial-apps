@@ -1,4 +1,4 @@
-import { Alert, Button, Link, TextField, Typography } from '@mui/material';
+import { Button, Link, Stack, Typography } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Link as RouterLink, useNavigate } from 'react-router';
@@ -7,6 +7,7 @@ import { useAuth } from '@/auth/useAuth';
 import { errorMessage } from '@/i18n/errors';
 import type { ResendAnswer, ResetPasswordInput } from '@/types/api';
 import { numberIn } from './apiDetails';
+import AuthField, { AuthAlert } from './AuthField';
 import AuthLayout from './AuthLayout';
 import CodeInput from './CodeInput';
 import PasswordField from './PasswordField';
@@ -46,7 +47,11 @@ export default function ForgotPasswordPage() {
 
   if (status === 'authenticated') return <Navigate to="/" replace />;
   return (
-    <AuthLayout title={onStep2 ? t('forgot.codeTitle') : t('forgot.title')} headingRef={heading}>
+    <AuthLayout
+      title={onStep2 ? t('forgot.codeTitle') : t('forgot.title')}
+      lede={onStep2 ? t('forgot.sentTo', { email: pending.email }) : t('forgot.intro')}
+      headingRef={heading}
+    >
       {onStep2 ? (
         <ResetStep email={pending.email} timer={timer} remember={remember} changeEmail={changeEmail} />
       ) : (
@@ -78,15 +83,14 @@ function EmailStep({ initialEmail, timer, remember }: { initialEmail: string; ti
 
   return (
     <>
-      <Typography>{t('forgot.intro')}</Typography>
       <form noValidate onSubmit={onSubmit}>
-        {serverError && <Alert severity="error" sx={{ mt: 2 }}>{problemText(serverError, t)}</Alert>}
-        <TextField label={t('fields.email')} type="email" autoComplete="email" autoFocus {...field('email')} />
-        <Button type="submit" variant="contained" size="large" fullWidth loading={busy} disabled={timer.counting} sx={{ mt: 2 }}>
+        {serverError && <AuthAlert>{problemText(serverError, t)}</AuthAlert>}
+        <AuthField label={t('fields.email')} type="email" autoComplete="email" autoFocus {...field('email')} />
+        <Button type="submit" variant="contained" size="large" fullWidth loading={busy} disabled={timer.counting} sx={{ mt: '26px' }}>
           {timer.counting ? t('forgot.sendIn', { seconds: timer.seconds }) : t('forgot.send')}
         </Button>
       </form>
-      <Typography sx={{ mt: 2, textAlign: 'center' }}>
+      <Typography sx={{ mt: '22px', fontSize: '0.9375rem' }}>
         <Link component={RouterLink} to="/login">
           {t('forgot.toLogin')}
         </Link>
@@ -170,12 +174,11 @@ function ResetStep({ email, timer, remember, changeEmail }: ResetStepProps) {
 
   return (
     <>
-      <Typography sx={{ overflowWrap: 'anywhere' }}>{t('forgot.sentTo', { email })}</Typography>
-      <Typography variant="body2" sx={{ mt: 1, color: 'text.secondary' }}>
+      <Typography variant="body2" sx={{ mt: 1.5, color: 'text.secondary' }}>
         {t('forgot.signOutNote')}
       </Typography>
       <form noValidate onSubmit={onSubmit}>
-        {problem && <Alert severity="error" sx={{ mt: 2 }}>{problemText(problem, t)}</Alert>}
+        {problem && <AuthAlert>{problemText(problem, t)}</AuthAlert>}
         <CodeInput
           name="code"
           label={t('verify.codeLabel')}
@@ -192,20 +195,22 @@ function ResetStep({ email, timer, remember, changeEmail }: ResetStepProps) {
         <PasswordField label={t('forgot.newPassword')} autoComplete="new-password" {...field('newPassword')} helperText={field('newPassword').helperText ?? t('fields.passwordHint')} />
         <PasswordField label={t('forgot.confirm')} autoComplete="new-password" {...field('confirm')} />
         {statusLine && (
-          <Typography role="status" variant="body2" sx={{ color: 'text.secondary' }}>
+          <Typography role="status" variant="body2" sx={{ mt: 1, color: 'text.secondary' }}>
             {statusLine}
           </Typography>
         )}
-        <Button type="submit" variant="contained" size="large" fullWidth loading={busy} sx={{ mt: 2 }}>
+        <Button type="submit" variant="contained" size="large" fullWidth loading={busy} sx={{ mt: '26px' }}>
           {t('forgot.save')}
         </Button>
       </form>
-      <Button variant="text" onClick={() => void resend()} disabled={timer.counting} loading={resending} sx={{ mt: 2 }}>
-        {timer.counting ? t('verify.resendIn', { seconds: timer.seconds }) : t('verify.resend')}
-      </Button>
-      <Button variant="text" onClick={changeEmail} sx={{ mt: 2, ml: 1 }}>
-        {t('verify.changeEmail')}
-      </Button>
+      <Stack direction="row" sx={{ mt: 2, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+        <Button variant="text" onClick={() => void resend()} disabled={timer.counting} loading={resending}>
+          {timer.counting ? t('verify.resendIn', { seconds: timer.seconds }) : t('verify.resend')}
+        </Button>
+        <Button variant="text" onClick={changeEmail}>
+          {t('verify.changeEmail')}
+        </Button>
+      </Stack>
     </>
   );
 }

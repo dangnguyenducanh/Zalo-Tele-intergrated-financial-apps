@@ -109,7 +109,7 @@ test('TC-F16-20 the list: the question or "Ảnh hoá đơn", the status chip (o
   expect(await screen.findByRole('heading', { level: 1, name: 'Trace' })).toBeInTheDocument();
   const table = await screen.findByRole('region', { name: 'Số trace tìm thấy: 4' });
 
-  expect(screen.getByText(/^Trace đang dùng 63,2 \/ 150 MB, cũ nhất/)).toBeInTheDocument();
+  expect(screen.getByText(/^Đang dùng 63,2 \/ 150 MB · cũ nhất 14\/10\/26$/)).toBeInTheDocument(); // beside the title
   const rows = within(table).getAllByRole('row').slice(1); // the header row first
   expect(rows).toHaveLength(4);
   expect(within(rows[0]!).getByRole('button', { name: 'momo còn bao nhiêu' })).toBeInTheDocument();
@@ -141,6 +141,7 @@ test('TC-F16-20 the filters are sent as the API names them when the form is subm
   await user.type(within(search).getByLabelText('Chữ trong câu hỏi'), 'momo');
   await user.selectOptions(within(search).getByLabelText('Kênh'), 'Telegram');
   await user.type(within(search).getByLabelText('Từ ngày'), '2026-11-20');
+  await user.click(within(search).getByText('Bộ lọc khác')); // the less used filters are folded away
   await user.type(within(search).getByLabelText('Trạng thái'), 'AGENT_UNAVAILABLE');
   await user.type(within(search).getByLabelText('Bước bị lỗi'), 'decide');
   await user.click(within(search).getByRole('button', { name: 'Lọc' }));
@@ -163,6 +164,7 @@ test('TC-F16-20 a filter in the URL is applied and shown in its field, so a link
   const search = screen.getByRole('search', { name: 'Bộ lọc trace' });
   expect(within(search).getByLabelText('Trạng thái')).toHaveValue('AGENT_UNAVAILABLE');
   expect(within(search).getByLabelText('Lý do lỗi')).toHaveValue('TypeError');
+  expect(within(search).getByText('Bộ lọc khác').closest('details')).toHaveAttribute('open'); // a folded filter that is set is shown
 });
 
 test('TC-F16-20 a click opens the detail with the header, the timeline of spans and one card per span; only the tabs a span has; pretty JSON with Copy', async () => {
@@ -281,10 +283,10 @@ test('TC-F16-20 an empty answer says no trace matches, and the storage line says
   server.use(http.get('*/api/admin/traces', () => HttpResponse.json({ items: [], total: 0, page: 1, storage: { usedMb: 0, maxMb: 150, oldestAt: null } })));
   renderApp('/admin/traces');
   expect(await screen.findByText('Không có trace nào khớp với bộ lọc.')).toBeInTheDocument();
-  expect(screen.getByText('Trace đang dùng 0 / 150 MB, chưa có trace nào')).toBeInTheDocument();
+  expect(screen.getByText('Đang dùng 0 / 150 MB · chưa có trace nào')).toBeInTheDocument();
 });
 
-test('TC-F16-20 a long question of one word wraps, and the page has no sideways scroll', async () => {
+test('TC-F16-20 a long question of one word breaks anywhere and is cut to one line in the list, so the page has no sideways scroll', async () => {
   list = [row('long', { question: 'x'.repeat(400) })];
   renderApp('/admin/traces');
   const button = await screen.findByRole('button', { name: 'x'.repeat(400) });
@@ -294,9 +296,9 @@ test('TC-F16-20 a long question of one word wraps, and the page has no sideways 
 test('TC-F16-21 the Trace page is in the menu for an admin; in English the page and the menu say Traces', async () => {
   const user = userEvent.setup();
   const first = renderApp('/admin/traces');
-  const nav = await screen.findByRole('navigation', { name: 'Điều hướng chính' });
-  await user.click(within(nav).getByRole('button', { name: 'Thêm' }));
-  expect(await screen.findByRole('link', { name: 'Trace' })).toHaveAttribute('href', '/admin/traces');
+  await user.click(await screen.findByRole('button', { name: 'L, tài khoản' })); // phone: the admin pages are in the account sheet
+  const nav = within(await screen.findByRole('dialog', { name: 'Tài khoản' })).getByRole('navigation', { name: 'Quản trị' });
+  expect(within(nav).getByRole('link', { name: 'Trace' })).toHaveAttribute('href', '/admin/traces');
   first.unmount();
 
   await i18n.changeLanguage('en');
@@ -306,11 +308,11 @@ test('TC-F16-21 the Trace page is in the menu for an admin; in English the page 
   const search = screen.getByRole('search', { name: 'Trace filters' });
   expect(within(search).getByRole('button', { name: 'Filter' })).toBeInTheDocument();
   expect(await screen.findByRole('region', { name: 'Traces found: 4' })).toBeInTheDocument();
-  expect(screen.getByText(/^Traces use 63.2 \/ 150 MB, oldest/)).toBeInTheDocument();
+  expect(screen.getByText(/^Using 63.2 \/ 150 MB · oldest/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Receipt photo' })).toBeInTheDocument();
-  const nav2 = screen.getByRole('navigation', { name: 'Main navigation' });
-  await userEvent.click(within(nav2).getByRole('button', { name: 'More' }));
-  expect(await screen.findByRole('link', { name: 'Traces' })).toBeInTheDocument();
+  await user.click(await screen.findByRole('button', { name: 'L, account' }));
+  const nav2 = within(await screen.findByRole('dialog', { name: 'Account' })).getByRole('navigation', { name: 'Admin' });
+  expect(within(nav2).getByRole('link', { name: 'Traces' })).toHaveAttribute('href', '/admin/traces');
 });
 
 test('TC-F16-21 a normal user gets the 403 screen on /admin/traces and the API is never asked', async () => {

@@ -1,4 +1,4 @@
-import { Alert, Button, Link, Stack, Typography } from '@mui/material';
+import { Button, Link, Stack, Typography } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Link as RouterLink } from 'react-router';
@@ -7,6 +7,7 @@ import { useAuth } from '@/auth/useAuth';
 import { errorMessage } from '@/i18n/errors';
 import type { ResendAnswer } from '@/types/api';
 import { numberIn } from './apiDetails';
+import { AuthAlert } from './AuthField';
 import AuthLayout from './AuthLayout';
 import CodeInput, { CODE_LENGTH } from './CodeInput';
 import { clearPendingSignup, readPendingSignup, savePendingSignup, type PendingSignup } from './pendingSignup';
@@ -21,7 +22,7 @@ export default function VerifyEmailPage() {
   if (status === 'authenticated') return <Navigate to="/" replace />;
   if (!pending) return <Navigate to="/register" replace />; // opened bare or in another tab: nothing to confirm here
   return (
-    <AuthLayout title={t('verify.title')}>
+    <AuthLayout title={t('verify.title')} lede={t('verify.intro', { email: pending.maskedEmail })}>
       <VerifyForm pending={pending} />
     </AuthLayout>
   );
@@ -126,7 +127,6 @@ function VerifyForm({ pending }: { pending: PendingSignup }) {
 
   return (
     <>
-      <Typography sx={{ overflowWrap: 'anywhere' }}>{t('verify.intro', { email: pending.maskedEmail })}</Typography>
       <form
         noValidate
         onSubmit={(event) => {
@@ -134,7 +134,7 @@ function VerifyForm({ pending }: { pending: PendingSignup }) {
           void submit(code);
         }}
       >
-        {problem && <Alert severity="error" sx={{ mt: 2 }}>{errorMessage(problem)}</Alert>}
+        {problem && <AuthAlert>{errorMessage(problem)}</AuthAlert>}
         <CodeInput
           label={t('verify.codeLabel')}
           value={code}
@@ -149,11 +149,11 @@ function VerifyForm({ pending }: { pending: PendingSignup }) {
           autoFocus
         />
         {statusLine && (
-          <Typography role="status" variant="body2" sx={{ color: 'text.secondary' }}>
+          <Typography role="status" variant="body2" sx={{ mt: 1, color: 'text.secondary' }}>
             {statusLine}
           </Typography>
         )}
-        <Button type="submit" variant="contained" size="large" fullWidth loading={checking} sx={{ mt: 2 }}>
+        <Button type="submit" variant="contained" size="large" fullWidth loading={checking} sx={{ mt: '26px' }}>
           {t('verify.confirm')}
         </Button>
       </form>
