@@ -1,7 +1,7 @@
-import { Alert, Box, Button, CircularProgress, Paper, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
 import { skipToken } from '@reduxjs/toolkit/query';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Trans, useTranslation } from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { useAppDispatch } from '@/app/hooks';
 import { showSnackbar } from '@/app/uiSlice';
@@ -13,11 +13,12 @@ import LanguageSwitch from '@/components/LanguageSwitch';
 import ThemeToggle from '@/components/ThemeToggle';
 import { nameOf } from '@/features/bot/botApi';
 import { apiErrorMessage } from '@/features/categories/helpers';
+import { displaySx } from '@/theme/theme';
 import { isApiError } from '@/types/api';
 import { useClaimChatMutation, usePreviewClaimQuery } from './linkApi';
 
-// /link (docs/02 §2.10.3, docs/05 §5.9.2), opened from a chat's "tap to link" message: who would be linked to which
-// account, a warning, then Confirm or Cancel.
+// /link (docs/02 §2.10.3, docs/05 §5.9.2), opened from a chat's "tap to link" message: which chat would be linked to which
+// account, a warning, then Confirm or Cancel. In the sign-in look: the brand, a big question, one sentence, two buttons.
 export default function LinkPage() {
   const [params] = useSearchParams();
   const { status } = useAuth();
@@ -35,6 +36,9 @@ export default function LinkPage() {
     </Frame>
   );
 }
+
+const CHATS = '/settings#chats';
+const BIG_BUTTON = { height: 50, fontSize: '1rem' } as const;
 
 // The two answers after which a token can do nothing more, each with its own screen.
 const DEAD_ENDS: Record<string, 'expired' | 'alreadyLinked'> = { LINK_TOKEN_INVALID: 'expired', CHAT_ALREADY_LINKED: 'alreadyLinked' };
@@ -59,9 +63,10 @@ function Claim() {
     if (deadEnd) forgetClaimToken();
   }, [deadEnd]);
 
-  function toInbox() {
+  // Linked chats are listed in Cài đặt › Kết nối chat.
+  function toChats() {
     forgetClaimToken();
-    void navigate('/bot', { replace: true });
+    void navigate(CHATS, { replace: true });
   }
 
   async function confirm() {
@@ -69,7 +74,7 @@ function Claim() {
     try {
       const link = await claimChat(token).unwrap();
       dispatch(showSnackbar({ message: tBot('link.linked', { name: nameOf(tBot, link) }), severity: 'success' }));
-      toInbox();
+      toChats();
     } catch {
       // shown from claim.error, translated at render
     }
@@ -77,10 +82,10 @@ function Claim() {
 
   if (deadEnd) {
     return (
-      <Stack key={deadEnd} spacing={2} sx={{ alignItems: 'flex-start' }}>
+      <Stack key={deadEnd} spacing={3}>
         <StateHeading>{t(deadEnd)}</StateHeading>
-        <Button component={Link} to="/bot" variant="contained">
-          {t('toInbox')}
+        <Button component={Link} to={CHATS} variant="contained" sx={BIG_BUTTON}>
+          {t('toChats')}
         </Button>
       </Stack>
     );
@@ -94,36 +99,33 @@ function Claim() {
   }
   if (error || !chat) {
     return (
-      <Stack key="failed" spacing={2} sx={{ alignItems: 'flex-start' }}>
+      <Stack key="failed" spacing={3}>
         <StateHeading>{apiErrorMessage(error)}</StateHeading>
         {/* refetch(): the same token again would not restart a failed query (BUG-015) */}
-        <Button variant="contained" onClick={() => void refetch()}>
+        <Button variant="contained" onClick={() => void refetch()} sx={BIG_BUTTON}>
           {t('retry')}
         </Button>
       </Stack>
     );
   }
   return (
-    <Stack key="confirm" spacing={2}>
-      <StateHeading>
-        {/* The names are elements, not text put into the string, so a chat name can never be read as markup. */}
-        <Trans
-          t={t}
-          i18nKey="question"
-          components={{ chat: <strong>{nameOf(tBot, chat)}</strong>, account: <strong>{`${user?.name} (${user?.email})`}</strong> }}
-        />
-      </StateHeading>
+    <Stack key="confirm" spacing={2.5}>
+      {/* Plain strings rendered as text, so a chat name can never be read as markup. */}
+      <StateHeading big>{t('ask', { chat: nameOf(tBot, chat) })}</StateHeading>
+      <Typography sx={{ color: 'text.secondary', fontSize: '1.03125rem', overflowWrap: 'anywhere' }}>
+        {t('account', { account: `${user?.name} (${user?.email})` })}
+      </Typography>
       {/* Page content, not a live alert: it is read after the question, and again on Confirm. */}
       <Alert id={warningId} role="none" severity="warning">
         {t('warning')}
       </Alert>
       {claim.error && <Alert severity="error">{apiErrorMessage(claim.error)}</Alert>}
-      <Stack direction="row" useFlexGap spacing={1.5} sx={{ flexWrap: 'wrap' }}>
-        <Button variant="contained" loading={claim.isLoading} aria-describedby={warningId} onClick={() => void confirm()}>
+      <Stack spacing={1.5} sx={{ pt: 1 }}>
+        <Button variant="contained" loading={claim.isLoading} aria-describedby={warningId} onClick={() => void confirm()} sx={BIG_BUTTON}>
           {t('confirm')}
         </Button>
         {/* Not while the claim is on its way: it could no longer be called off. The token is left to expire. */}
-        <Button variant="outlined" disabled={claim.isLoading} onClick={toInbox}>
+        <Button variant="outlined" disabled={claim.isLoading} onClick={toChats} sx={BIG_BUTTON}>
           {t('common:cancel')}
         </Button>
       </Stack>
@@ -132,14 +134,20 @@ function Claim() {
 }
 
 // Each state's heading takes focus when it appears (docs/05 §5.9.7), so a screen reader reads the question or the error.
-function StateHeading({ children }: { children: ReactNode }) {
+// The question is the page's big title (Bricolage 46px); a sentence-long error or dead end is set smaller.
+function StateHeading({ children, big = false }: { children: ReactNode; big?: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus();
   }, []);
   // Chat and account names are user text with no spaces to break at: wrap anywhere (BUG-030).
   return (
-    <Typography ref={heading} tabIndex={-1} variant="h6" component="h1" sx={{ overflowWrap: 'anywhere' }}>
+    <Typography
+      ref={heading}
+      tabIndex={-1}
+      component="h1"
+      sx={{ ...displaySx, overflowWrap: 'anywhere', ...(big ? { fontSize: { xs: '2.25rem', sm: '2.875rem' }, lineHeight: 1.04, letterSpacing: '-0.04em' } : { fontSize: '1.5rem', lineHeight: 1.25 }) }}
+    >
       {children}
     </Typography>
   );
@@ -151,17 +159,15 @@ function Frame({ children }: { children: ReactNode }) {
   return (
     <Box sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column' }}>
       <title>{`${t('title')} · ${t('common:appName')}`}</title>
-      <Stack component="header" direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1, px: { xs: 2, sm: 4 }, py: 2 }}>
+      <Stack component="header" direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1, px: { xs: 2.5, sm: 8 }, pt: { xs: 3, sm: 4 }, pb: 2 }}>
         <Brand />
         <Stack direction="row" sx={{ alignItems: 'center' }}>
           <LanguageSwitch />
           <ThemeToggle />
         </Stack>
       </Stack>
-      <Box component="main" id="main" sx={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'flex-start', px: 2, pt: { xs: 2, sm: 8 }, pb: 8 }}>
-        <Paper variant="outlined" sx={{ width: '100%', maxWidth: 480, p: { xs: 2, sm: 3 } }}>
-          {children}
-        </Paper>
+      <Box component="main" id="main" sx={{ flex: 1, px: { xs: 2.5, sm: 8 }, pt: { xs: 5, sm: 10 }, pb: 8 }}>
+        <Box sx={{ width: '100%', maxWidth: 420 }}>{children}</Box>
       </Box>
       <AppSnackbar />
     </Box>

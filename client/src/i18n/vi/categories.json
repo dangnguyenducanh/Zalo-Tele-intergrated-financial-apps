@@ -1,6 +1,5 @@
 {
   "title": "Danh mục",
-  "add": "Thêm danh mục",
   "save": "Lưu",
   "saved": "Đã lưu danh mục",
   "deleted": "Đã xoá danh mục",
@@ -13,7 +12,7 @@
     "income": "Thu"
   },
   "actions": {
-    "edit": "Sửa danh mục {{name}}",
+    "edit": "Sửa {{name}}",
     "delete": "Xoá danh mục {{name}}"
   },
   "dialog": {
@@ -52,5 +51,9 @@
     "EmojiEvents": "Cúp thưởng",
     "CardGiftcard": "Quà tặng",
     "Savings": "Tiết kiệm"
-  }
+  },
+  "intro": "Copilot dùng từ khoá để đoán danh mục khi bạn nhắn.",
+  "addShort": "Thêm",
+  "moreKeywords_one": "và {{count}} từ khoá khác",
+  "moreKeywords_other": "và {{count}} từ khoá khác"
 }
