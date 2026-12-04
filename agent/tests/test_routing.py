@@ -24,7 +24,8 @@ def wallet(name, aliases=()):
 
 
 FOOD, MOVE = category('Ăn uống', ['pho', 'cafe', 'ca phe', 'an sang']), category('Đi lại', ['grab', 'be'])
-GIFT = category('Được tặng', ['li xi', 'qua'], kind='income')
+GIFT = category('Được tặng', ['li xi', 'mung tuoi', 'gift'], kind='income')  # server/src/seed/templates.js
+OLD_GIFT = category('Được tặng', ['li xi', 'qua', 'gift'], kind='income')  # a copy made before T98 (BUG-053), which still has `qua`: the app never rewrites stored keywords
 CASH, MOMO = wallet('Tiền mặt', ['tm', 'cash']), wallet('MoMo', ['mm'])
 CATEGORIES, WALLETS = [FOOD, MOVE, GIFT], [CASH, MOMO]
 
@@ -99,10 +100,12 @@ def test_the_name_is_the_one_the_user_sees_and_a_renamed_copy_links_by_its_new_n
 
 
 def test_the_words_of_a_period_phrase_are_not_linked():
-    """TC-F14-60 "7 ngày qua" and "hôm qua" do not link the category whose keyword is "qua" (a gift), while "quà" alone does"""
-    assert linked('chi 7 ngày qua')[0] == []
-    assert linked('hôm qua tiêu bao nhiêu')[0] == []
-    assert linked('quà tháng này')[0] == [('category', 'Được tặng')]
+    """TC-F14-60 "7 ngày qua" and "hôm qua" do not link the category whose keyword is "qua" (a gift, on copies made before T98), while "quà" alone does"""
+    older = [FOOD, MOVE, OLD_GIFT]
+    assert linked('chi 7 ngày qua', older)[0] == []
+    assert linked('hôm qua tiêu bao nhiêu', older)[0] == []
+    assert linked('quà tháng này', older)[0] == [('category', 'Được tặng')]
+    assert linked('quà tháng này')[0] == [] and linked('mừng tuổi tháng này')[0] == [('category', 'Được tặng')]  # today's template: `mung tuoi`, no `qua`
 
 
 # ---- skill ranking ----
