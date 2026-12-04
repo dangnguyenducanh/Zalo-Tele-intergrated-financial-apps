@@ -48,7 +48,7 @@ async function fillNewPassword(user: User, password = NEW_PASSWORD, confirm = pa
   await user.type(confirmBox(), confirm);
 }
 
-test('TC-F1-61 Login has "Quên mật khẩu?" under the password field, linking to /forgot-password', async () => {
+test('TC-F1-61 Login has "Quên mật khẩu?" on the password label row, after the field in tab order, linking to /forgot-password', async () => {
   const user = userEvent.setup();
   const { router } = renderApp('/login');
 
