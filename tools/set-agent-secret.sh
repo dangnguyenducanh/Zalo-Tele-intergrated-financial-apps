@@ -5,8 +5,8 @@
 #        tools/set-agent-secret.sh [--restart] --remove KEY [KEY...]
 #   e.g. tools/set-agent-secret.sh --restart ANTHROPIC_API_KEY
 # ANTHROPIC_API_KEY is checked with Anthropic first: one real POST /v1/messages to <HAIKU_MODEL> with max_tokens 1 (cost ~0;
-# the key sent through curl's stdin), the call the agent makes. It is not saved when Anthropic refuses it (any 4xx but 408
-# and 429: a 400 for a key not scoped to a workspace too, which the old check let through as "could not tell", BUG-058). --restart recreates the agent container afterwards, with the compose project and
+# the key sent through curl's stdin), the call the agent makes. It is not saved when Anthropic refuses it (any 4xx but 408,
+# 409 and 429, the same rule as agent/llm.py's TRANSIENT, with Anthropic's JSON error body: a 400 for a key not scoped to a workspace too, which the old check let through as "could not tell", BUG-058). --restart recreates the agent container afterwards, with the compose project and
 # files that agent/.env names (AGENT_COMPOSE_PROJECT, AGENT_COMPOSE_FILES: the same as tools/heal-agent-tunnel.sh).
 set -euo pipefail
 usage() {
@@ -76,11 +76,12 @@ remove_keys() { # key...
   cat "$tmp" > "$env_file"
   rm -f "$tmp"; tmp=""
 }
-# 0 = Anthropic answered with the key, 1 = refused it (any 4xx but 408 and 429; `refused` says "400 invalid_request_error"),
-# 2 = could not tell (network, 408, 429, 5xx). Only the status and Anthropic's error type are shown, never the body's message.
+# 0 = Anthropic answered with the key, 1 = refused it (any 4xx but 408, 409 and 429 with a JSON body; `refused` says
+# "400 invalid_request_error"), 2 = could not tell (network, 408, 409, 429, 5xx, or a 4xx page that is not JSON, e.g. a proxy's).
+# Only the status and Anthropic's error type are shown, never the body's message.
 refused=""
 check_anthropic() { # value
-  local model out status kind
+  local model out status body kind
   model="$(get HAIKU_MODEL)"; model="${model:-claude-haiku-5-5}"
   out="$(printf 'header = "x-api-key: %s"\n' "$1" |
     curl -sS -w '\n%{http_code}' --max-time 20 -K - \
@@ -88,11 +89,16 @@ check_anthropic() { # value
       -d "{\"model\":\"$model\",\"max_tokens\":1,\"messages\":[{\"role\":\"user\",\"content\":\"Hi\"}]}" \
       https://api.anthropic.com/v1/messages 2>/dev/null || true)"
   status="${out##*$'\n'}"
+  body="${out%$'\n'*}"
   case "$status" in
     200) return 0 ;;
-    408 | 429) ;; # a timeout or a rate limit says nothing about the key
+    408 | 409 | 429) ;; # a timeout, a conflict or a rate limit says nothing about the key (agent/llm.py TRANSIENT)
     4??)
-      kind="$(printf '%s' "$out" | grep -o '"type" *: *"[a-z_]*"' | grep -v '"error"$' | head -1 | sed 's/.*"\([a-z_]*\)"$/\1/' || true)"
+      if [[ "$body" != \{* ]]; then # not Anthropic's JSON error (a proxy or firewall page): it says nothing about the key
+        echo "  could not check the key with Anthropic (HTTP $status, not an answer from Anthropic)" >&2
+        return 2
+      fi
+      kind="$(printf '%s' "$body" | grep -o '"type" *: *"[a-z_]*"' | grep -v '"error"$' | head -1 | sed 's/.*"\([a-z_]*\)"$/\1/' || true)"
       refused="$status ${kind:-error}"
       return 1 ;;
   esac

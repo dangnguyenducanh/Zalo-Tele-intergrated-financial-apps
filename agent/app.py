@@ -293,7 +293,7 @@ def create_app(settings=None, embedder=None, *, now=None, skills=None, queue=Non
 
     @app.get('/health')
     def health():
-        # `haiku` (docs/02 §2.15.2): `not_configured` without a key, `failing` while Anthropic refuses it (the last call ended 400, 401, 403 or 404; `haikuError` says "400 invalid_request_error"),
+        # `haiku` (docs/02 §2.15.2): `not_configured` without a key, `failing` while Anthropic refuses it (the last call ended with a 4xx that is not llm.TRANSIENT: 400, 401, 403, 404…; `haikuError` says "400 invalid_request_error"),
         # else `ok`. It makes no call to Anthropic: `failing` is what the last call said. `embedder` is `ok` once the service has started (it loads bge-m3, on the GPU when there is one, before it
         # serves). No user data and no secret here, ever.
         haiku = {'haiku': 'not_configured'} if deps.haiku is None else {'haiku': 'failing', 'haikuError': deps.haiku.failing} if deps.haiku.failing else {'haiku': 'ok'}

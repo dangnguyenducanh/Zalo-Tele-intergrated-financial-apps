@@ -152,7 +152,7 @@ export async function probeAgent() {
       agent: 'ok',
       embedder: body.embedder === 'ok' || body.embedder === 'down' ? body.embedder : 'unknown',
       haiku,
-      ...(haiku === 'failing' && { haikuError: HAIKU_ERROR.test(body.haikuError) ? body.haikuError : null }),
+      ...(haiku === 'failing' && { haikuError: typeof body.haikuError === 'string' && HAIKU_ERROR.test(body.haikuError) ? body.haikuError : null }),
     };
   } catch {
     return down;

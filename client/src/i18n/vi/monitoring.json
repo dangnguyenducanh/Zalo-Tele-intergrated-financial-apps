@@ -313,7 +313,7 @@
       },
       "spend": "Tháng {{month}}: {{usd}} · {{input}} vào / {{output}} ra",
       "noKeyHelp": "Trợ lý chưa có khoá Anthropic nên trả lời theo mẫu. Hãy đặt hạn mức chi tiêu trong Anthropic Console: ứng dụng này không có hạn mức riêng.",
-      "failingHelp": "Anthropic từ chối mọi lần gọi với khoá này nên trợ lý trả lời theo mẫu. Dán khoá dùng được bằng tools/set-agent-secret.sh --restart ANTHROPIC_API_KEY."
+      "failingHelp": "Anthropic từ chối mọi lần gọi với khoá này nên trợ lý trả lời theo mẫu. Hãy đặt khoá dùng được trên máy chạy trợ lý bằng tools/set-agent-secret.sh --restart (docs/06 §6.13)."
     }
   },
   "prompts": {

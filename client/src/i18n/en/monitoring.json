@@ -313,7 +313,7 @@
       },
       "spend": "{{month}}: {{usd}} · {{input}} in / {{output}} out",
       "noKeyHelp": "The agent has no Anthropic key, so the assistant answers from templates. Set a spend limit in the Anthropic Console too: this app has none.",
-      "failingHelp": "Anthropic refuses every call with this key, so the assistant answers from templates. Paste a working key with tools/set-agent-secret.sh --restart ANTHROPIC_API_KEY."
+      "failingHelp": "Anthropic refuses every call with this key, so the assistant answers from templates. Set a working key on the agent host with tools/set-agent-secret.sh --restart (docs/06 §6.13)."
     }
   },
   "prompts": {

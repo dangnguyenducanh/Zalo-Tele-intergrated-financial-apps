@@ -17,7 +17,7 @@ DOWN_SECONDS = 10  # after a call that timed out or could not connect, the next 
 MIN_LEFT = 2  # with less of the turn's time left than this, the model is not asked
 logging.getLogger('anthropic').setLevel(logging.WARNING)  # the SDK's own DEBUG log writes the whole request, prompt included: off, even when someone turns DEBUG on for the rest
 ANTHROPIC_URL = 'https://api.anthropic.com'  # fixed here, never read from ANTHROPIC_BASE_URL: no setting can send a prompt anywhere else
-TRANSIENT = {408, 409, 429}  # 4xx statuses that say "not now" (a timeout, a conflict, a rate limit), not "this key cannot answer"
+TRANSIENT = {408, 409, 429}  # 4xx statuses that say "not now" (a timeout, a conflict, a rate limit), not "this key cannot answer"; tools/set-agent-secret.sh keeps the same list
 ERROR_TYPE = re.compile(r'[a-z_]{1,40}')  # the shape of Anthropic's `error.type` (invalid_request_error, authentication_error…): anything else in that place is not kept
 
 

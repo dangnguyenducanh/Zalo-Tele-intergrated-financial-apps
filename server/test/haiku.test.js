@@ -272,6 +272,8 @@ test('TC-F18-54 (BUG-057) an agent whose key Anthropic refuses (haiku failing) c
   expect((await admin.get('/admin/health')).body.haiku).toEqual({ state: 'failing', error: '400 invalid_request_error', month: '2026-11', usd: 0, inputTokens: 0, outputTokens: 0 });
   stub.health = () => healthAnswer({ haiku: 'failing', haikuError: 'This API key is not scoped <b>' }); // anything but "<code> <type>" is not passed on
   expect((await admin.get('/admin/health')).body.haiku).toMatchObject({ state: 'failing', error: null });
+  stub.health = () => healthAnswer({ haiku: 'failing', haikuError: ['400 invalid_request_error'] }); // not a string: not passed on, even when its text has the shape
+  expect((await admin.get('/admin/health')).body.haiku).toMatchObject({ state: 'failing', error: null });
   agentSays('ok');
   later(61);
   expect((await who.get('/assistant/thread')).body.ai.on).toBe(true); // a call answered: on again

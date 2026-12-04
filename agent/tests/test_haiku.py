@@ -268,9 +268,9 @@ def test_health_says_haiku_in_two_words_with_three_fields_and_makes_no_call_to_a
     never(lab)
 
 
-@pytest.mark.parametrize('status,failing', [('400', True), ('401', True), ('403', True), ('404', True), ('408', False), ('409', False), ('429', False), ('500', False), ('529', False)])
+@pytest.mark.parametrize('status,failing', [('400', True), ('401', True), ('403', True), ('404', True), ('413', True), ('408', False), ('409', False), ('429', False), ('500', False), ('529', False)])
 def test_a_4xx_that_is_not_transient_marks_the_key_failing_until_a_call_answers(status, failing):
-    """TC-F18-52 (BUG-057) an error status is ModelFailed `status` with its detail "<code> <Anthropic error type>"; 400, 401, 403 and 404 mark the key failing with that detail, 408, 409, 429 and 5xx leave it as it was; the next call that answers clears it; Anthropic's message is in neither"""
+    """TC-F18-52 (BUG-057) an error status is ModelFailed `status` with its detail "<code> <Anthropic error type>"; any 4xx but 408, 409 and 429 (400, 401, 403, 404, 413) marks the key failing with that detail, 408, 409, 429 and 5xx leave it as it was; the next call that answers clears it; Anthropic's message is in neither"""
     fx = FakeAnthropic()
     model = haiku_model(fx)
     fx.script['choose'], fx.fail = PICK, status

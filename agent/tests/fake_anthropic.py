@@ -14,7 +14,7 @@ KEY = 'dummy-anthropic-key-for-tests'  # never a real key shape (the secret scan
 TASKS = {'Language': 'language', 'Rewrite': 'rewrite', 'Wording': 'word', 'Choice': 'choose', 'Step': 'step', 'CategoryChoice': 'category', 'Reading': 'receipt', 'Lines': 'lines',
          'Transcript': 'transcript', 'Numbers': 'numbers', 'Pick': 'pick'}
 FAILS = {'status': '500'}  # a word the tests use for "an error status"
-ERROR_TYPES = {'400': 'invalid_request_error', '401': 'authentication_error', '403': 'permission_error', '404': 'not_found_error', '429': 'rate_limit_error', '529': 'overloaded_error'}  # Anthropic's `error.type` per status; any other is api_error
+ERROR_TYPES = {'400': 'invalid_request_error', '401': 'authentication_error', '403': 'permission_error', '404': 'not_found_error', '409': 'conflict_error', '413': 'request_too_large', '429': 'rate_limit_error', '529': 'overloaded_error'}  # Anthropic's `error.type` per status; any other is api_error
 
 
 def window_over(app):

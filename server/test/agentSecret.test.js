@@ -18,7 +18,7 @@ printf '%s\\t%s\\n' "$*" "$in" >> "$FAKE_LOG_CURL"
 [ "\${FAKE_CURL_STATUS:-200}" = 000 ] && { printf 000; exit 7; }
 printf '%s\\n%s' "\${FAKE_CURL_BODY:-{}}" "\${FAKE_CURL_STATUS:-200}"
 `;
-const ERROR_TYPES = { 400: 'invalid_request_error', 401: 'authentication_error', 403: 'permission_error', 404: 'not_found_error', 429: 'rate_limit_error', 500: 'api_error', 529: 'overloaded_error' };
+const ERROR_TYPES = { 400: 'invalid_request_error', 401: 'authentication_error', 403: 'permission_error', 404: 'not_found_error', 408: 'timeout_error', 409: 'conflict_error', 429: 'rate_limit_error', 500: 'api_error', 529: 'overloaded_error' };
 const errorBody = (status) => JSON.stringify({ type: 'error', error: { type: ERROR_TYPES[status], message: 'SENTINEL message from Anthropic' } });
 const FAKE_DOCKER = `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$FAKE_LOG_DOCKER"
@@ -43,8 +43,8 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
-function run(args, { input = `${KEY}\n`, status = '200', tty = false } = {}) {
-  const body = ERROR_TYPES[status] ? errorBody(status) : JSON.stringify({ type: 'message', content: [{ type: 'text', text: 'Hi' }], stop_reason: 'max_tokens' });
+function run(args, { input = `${KEY}\n`, status = '200', tty = false, page } = {}) {
+  const body = page ?? (ERROR_TYPES[status] ? errorBody(status) : JSON.stringify({ type: 'message', content: [{ type: 'text', text: 'Hi' }], stop_reason: 'max_tokens' }));
   const env = { PATH: `${at('bin')}:${process.env.PATH}`, HOME: repo, FAKE_LOG_CURL: at('curl.log'), FAKE_LOG_DOCKER: at('docker.log'), FAKE_LOG_NEVER: at('never.log'), FAKE_CURL_STATUS: status, FAKE_CURL_BODY: body };
   const command = ['bash', at('tools', 'set-agent-secret.sh'), ...args];
   const result = tty // a pty, so the script sees a terminal and can tell a multi-line paste from one line
@@ -55,7 +55,7 @@ function run(args, { input = `${KEY}\n`, status = '200', tty = false } = {}) {
 }
 
 describe('TC-F17-63 the key is checked with Anthropic, then saved in agent/.env only', () => {
-  test('TC-F17-63 TC-F18-56 (BUG-058) a key Anthropic refuses (any 4xx but 408 and 429: 400 for a key not scoped to a workspace, 401, 403, 404) prints "rejected by Anthropic" with the code and error type, never the message, and saves nothing', () => {
+  test('TC-F17-63 TC-F18-56 (BUG-058) a key Anthropic refuses (any 4xx but 408, 409 and 429, with Anthropic\'s JSON error body: 400 for a key not scoped to a workspace, 401, 403, 404) prints "rejected by Anthropic" with the code and error type, never the message, and saves nothing', () => {
     for (const status of ['400', '401', '403', '404']) {
       const r = run(['ANTHROPIC_API_KEY'], { input: `${KEY}\n-\n`, status });
       expect(r.out, status).toContain(`rejected by Anthropic (HTTP ${status} ${ERROR_TYPES[status]})`);
@@ -65,8 +65,8 @@ describe('TC-F17-63 the key is checked with Anthropic, then saved in agent/.env 
     }
   });
 
-  test('TC-F18-56 a timeout (408), a rate limit (429) or an error on Anthropic\'s side (500, 529) says nothing about the key: it is saved unchecked and the script says so', () => {
-    for (const status of ['408', '429', '500', '529']) {
+  test('TC-F18-56 a timeout (408), a conflict (409), a rate limit (429) or an error on Anthropic\'s side (500, 529) says nothing about the key: it is saved unchecked and the script says so', () => {
+    for (const status of ['408', '409', '429', '500', '529']) {
       const r = run(['ANTHROPIC_API_KEY'], { status });
       expect(r.status, r.out).toBe(0);
       expect(r.env, status).toBe(`ANTHROPIC_API_KEY=${KEY}\n`);
@@ -74,6 +74,16 @@ describe('TC-F17-63 the key is checked with Anthropic, then saved in agent/.env 
       expect(r.out, status).toMatch(/saving it unchecked/);
       expect(r.out).not.toContain('SENTINEL');
     }
+  });
+
+  test('TC-F18-56 a 4xx whose body is not JSON (a proxy or firewall page) says nothing about the key: it is saved unchecked with the status alone, no type read from the page', () => {
+    const page = '<html><body>Blocked {"type": "proxy_block"}</body></html>';
+    const r = run(['ANTHROPIC_API_KEY'], { status: '403', page });
+    expect(r.status, r.out).toBe(0);
+    expect(r.env).toBe(`ANTHROPIC_API_KEY=${KEY}\n`);
+    expect(r.out).toContain('could not check the key with Anthropic (HTTP 403, not an answer from Anthropic)');
+    expect(r.out).toMatch(/saving it unchecked/);
+    expect(r.out).not.toMatch(/proxy_block|rejected/);
   });
 
   test('TC-F17-63 TC-F18-56 a good key is saved in agent/.env (created with mode 600), not in server/.env, with no call to vercel or npx; the check is a real POST /v1/messages to <HAIKU_MODEL> with max_tokens 1 and the key sent through curl\'s stdin', () => {
