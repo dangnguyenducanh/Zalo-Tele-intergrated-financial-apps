@@ -49,7 +49,7 @@ export const DEFAULT_CATEGORIES = [
   { type: 'expense', names: { vi: 'Khác', en: 'Other' }, icon: 'Category', color: '#757575', keywords: [], isFallback: true },
   { type: 'income', names: { vi: 'Lương', en: 'Salary' }, icon: 'Payments', color: '#2e7d32', keywords: ['luong', 'salary'] },
   { type: 'income', names: { vi: 'Thưởng', en: 'Bonus' }, icon: 'EmojiEvents', color: '#f9a825', keywords: ['thuong', 'bonus'] },
-  { type: 'income', names: { vi: 'Được tặng', en: 'Gifts' }, icon: 'CardGiftcard', color: '#ad1457', keywords: ['li xi', 'qua', 'gift'] },
+  { type: 'income', names: { vi: 'Được tặng', en: 'Gifts' }, icon: 'CardGiftcard', color: '#ad1457', keywords: ['li xi', 'mung tuoi', 'gift'] },
   { type: 'income', names: { vi: 'Thu khác', en: 'Other income' }, icon: 'Savings', color: '#616161', keywords: ['nhan', 'received'], isFallback: true },
 ];
 

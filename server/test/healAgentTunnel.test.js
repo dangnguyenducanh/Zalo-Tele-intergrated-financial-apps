@@ -44,7 +44,12 @@ case "$url" in
       http500) exit 22 ;;
     esac ;;
   http://127.0.0.1:*/health) [ "\${FAKE_LOCAL:-ok}" = ok ] || exit 7; say '{"embedder":"ok","haiku":"ok"}' ;;
-  https://*.trycloudflare.com/health) [ "\${FAKE_NEW_HEALTH:-ok}" = ok ] || exit 22; [ -z "\${FAKE_ONLY_URL:-}" ] || [ "$url" = "\${FAKE_ONLY_URL}/health" ] || exit 22; say '{"embedder":"ok"}' ;;
+  https://*.trycloudflare.com/health) # the heal asks for the status only (-w '%{http_code}'): 200, 530 (Cloudflare's "no such tunnel"), or 000 and exit 6 (no such name)
+    n=$(( $(cat "$(dirname "$FAKE_LOG")/newhealth" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$(dirname "$FAKE_LOG")/newhealth"
+    [ "\${FAKE_NEW_HEALTH:-ok}" = nodns ] && { printf 000; exit 6; }
+    [ "\${FAKE_NEW_HEALTH:-ok}" = ok ] || [ "$n" -ge "\${FAKE_NEW_HEALTH_FROM:-999999}" ] || { printf 530; exit 0; }
+    [ -z "\${FAKE_ONLY_URL:-}" ] || [ "$url" = "\${FAKE_ONLY_URL}/health" ] || { printf 530; exit 0; }
+    printf 200 ;;
   *) echo "fake curl: unexpected URL" >&2; exit 99 ;;
 esac
 exit 0
@@ -65,7 +70,9 @@ exit 0
 `,
   push: `#!/usr/bin/env bash
 printf 'push\\t%s\\t\\n' "$*" >> "$FAKE_LOG"
-[ -z "\${FAKE_PUSH_FAIL:-}" ] || exit 1
+n=$(( $(cat "$(dirname "$FAKE_LOG")/pushes" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$(dirname "$FAKE_LOG")/pushes"
+[ "\${FAKE_PUSH_FAIL:-}" != once ] || [ "$n" -gt 1 ] || exit 1
+[ -z "\${FAKE_PUSH_FAIL:-}" ] || [ "\${FAKE_PUSH_FAIL:-}" = once ] || exit 1
 exit 0
 `,
 };
@@ -225,6 +232,28 @@ describe('TC-F16-46 the heal, step by step', () => {
     expect(readFileSync(join(realTools, 'heal-agent-tunnel.sh'), 'utf8')).not.toMatch(/\/home\/|\/srv\/|\/mnt\//);
   });
 
+  test('TC-F16-46 the new URL gets 90 s to answer (45 tries 2 s apart), past the 60 s a lookup made too early is kept as "no such name" (BUG-059)', () => {
+    writeFileSync(join(repo, 'bin', 'sleep'), '#!/usr/bin/env bash\nprintf \'%s\\n\' "$1" >> "$(dirname "$FAKE_LOG")/sleeps"\n', { mode: 0o755 }); // the clock does not really wait
+    const sleeps = () => readFileSync(join(repo, 'sleeps'), 'utf8').split('\n').filter(Boolean).map(Number);
+    run(TUNNEL_DOWN);
+    later(60);
+    const late = run({ ...TUNNEL_DOWN, HEAL_SLEEP: '2', FAKE_NEW_HEALTH: 'late', FAKE_NEW_HEALTH_FROM: '30' }); // answers on the 30th try, about 60 s in: the old 10 tries gave up at 20 s
+    expect(late.calls.filter((call) => call.tool === 'curl' && call.args.includes('trycloudflare.com'))).toHaveLength(30);
+    expect(late.out).toMatch(/healed: /);
+    expect(sleeps()).toEqual(Array(29).fill(2));
+    writeFileSync(join(repo, 'sleeps'), '');
+    writeFileSync(join(repo, 'newhealth'), '0');
+    later(11 * 60);
+    run(TUNNEL_DOWN);
+    later(60);
+    const never = run({ ...TUNNEL_DOWN, HEAL_SLEEP: '2', FAKE_NEW_HEALTH: 'fail' });
+    expect(never.calls.filter((call) => call.tool === 'curl' && call.args.includes('trycloudflare.com'))).toHaveLength(45);
+    expect(sleeps().reduce((sum, one) => sum + one, 0)).toBe(90);
+    expect(never.out).toContain('heal failed at step: check the new tunnel URL (45 tries over 90 s, the last one: HTTP 530, curl exit 0)');
+    const shorter = run({ ...TUNNEL_DOWN, HEAL_WAIT: 'soon' }, ['--dry-run']);
+    expect([shorter.status, shorter.calls.length]).toEqual([2, 0]); // a drill setting that is not whole seconds is refused before any check
+  });
+
   test('TC-F16-46 a heal that did not run (one failure, or a skipped one) appends nothing to healed', () => {
     run(TUNNEL_DOWN);
     expect(existsSync(join(state, 'healed'))).toBe(false);
@@ -288,21 +317,32 @@ describe('TC-F16-46 the URL is the one of the tunnel that was just started', () 
 
 describe('TC-F16-47 a step that fails stops there', () => {
   const dies = [
-    ['restart tunnel', { FAKE_RESTART_FAIL: '1' }, ['docker'], 'restart tunnel'],
-    ['no URL line in the tunnel log', { FAKE_NO_URL: '1' }, ['docker', 'docker'], 'read the new tunnel URL'],
-    ['the new URL\'s /health', { FAKE_NEW_HEALTH: 'fail' }, ['docker', 'docker', 'curl'], 'check the new tunnel URL'],
-    ['the push to production', { FAKE_PUSH_FAIL: '1' }, ['docker', 'docker', 'curl', 'push'], 'push AGENT_URL'],
-    ['the redeploy', { FAKE_REDEPLOY_FAIL: '1' }, ['docker', 'docker', 'curl', 'push', 'npx'], 'redeploy production'],
+    ['restart tunnel', { FAKE_RESTART_FAIL: '1' }, ['docker'], 'restart tunnel', '(docker exit 1)'],
+    ['no URL line in the tunnel log', { FAKE_NO_URL: '1' }, ['docker', 'docker'], 'read the new tunnel URL', '(no new URL in the tunnel log after 15 tries)'],
+    ['the new URL\'s /health', { FAKE_NEW_HEALTH: 'fail' }, ['docker', 'docker', 'curl'], 'check the new tunnel URL', '(45 tries over 90 s, the last one: HTTP 530, curl exit 0)'],
+    ['the new URL\'s name', { FAKE_NEW_HEALTH: 'nodns' }, ['docker', 'docker', 'curl'], 'check the new tunnel URL', '(45 tries over 90 s, the last one: HTTP 000, curl exit 6)'],
+    ['the push to production, twice', { FAKE_PUSH_FAIL: '1' }, ['docker', 'docker', 'curl', 'push'], 'push AGENT_URL to production', '(exit 1, tried twice)'],
+    ['the redeploy', { FAKE_REDEPLOY_FAIL: '1' }, ['docker', 'docker', 'curl', 'push', 'npx'], 'redeploy production', '(exit 1)'],
   ];
-  test.each(dies)('TC-F16-47 %s fails: no later step runs, nothing is recorded as healed, and the attempt counts toward the limits', (_name, fake, ran, step) => {
+  test.each(dies)('TC-F16-47 %s fails: no later step runs, heal.log says why, nothing is recorded as healed, and the attempt counts toward the limits', (_name, fake, ran, step, why) => {
     run({ ...TUNNEL_DOWN, ...fake });
     later(60);
     const result = run({ ...TUNNEL_DOWN, ...fake });
     expect(stepsOf(result).map((call) => call.tool)).toEqual(ran);
-    expect(result.out).toContain(`heal failed at step: ${step}`);
+    expect(result.out).toContain(`heal failed at step: ${step} ${why}: the health page stays red`); // the HTTP status or exit code, so heal.log says why (BUG-059)
     expect(existsSync(join(state, 'healed'))).toBe(false);
     expect(stateFile('attempts')?.trim().split('\n')).toEqual([String(now)]);
     if (ran.length < 3) expect(serverEnv()).toContain('old-one'); // server/.env is only written once the new URL answers
+  });
+
+  test('TC-F16-47 a push that fails once is tried once more, and the heal goes on (BUG-059)', () => {
+    run({ ...TUNNEL_DOWN, FAKE_PUSH_FAIL: 'once' });
+    later(60);
+    const result = run({ ...TUNNEL_DOWN, FAKE_PUSH_FAIL: 'once' });
+    expect(result.calls.filter((call) => call.tool === 'push')).toHaveLength(2);
+    expect(result.out).toContain('push AGENT_URL to production failed (exit 1): trying once more');
+    expect(result.out).toMatch(/healed: /);
+    expect(stateFile('healed')).toBe('2027-01-15T08:01:00Z\n');
   });
 
   test('TC-F16-47 after a failed attempt the next one waits for the limit, even with the streak back at 2', () => {
@@ -401,7 +441,8 @@ describe('the command line', () => {
     const result = run(TUNNEL_DOWN, ['--dry-run']);
     expect(result.status).toBe(0);
     expect(tools(result)).toEqual(['curl', 'curl']);
-    expect(result.out).toMatch(/dry run: public check failed and the agent is fine on this host/);
+    expect(result.out).toMatch(/dry run: public check failed and the agent is fine on this host: .*wait up to 90 s for it to answer/);
+    expect(run({ ...TUNNEL_DOWN, HEAL_WAIT: '30' }, ['--dry-run']).out).toMatch(/wait up to 30 s/); // a drill can shorten the wait
     expect(existsSync(state)).toBe(false);
     expect(serverEnv()).toBe(SERVER_ENV);
     expect(run({ FAKE_PUBLIC: 'refused', FAKE_LOCAL: 'down' }, ['--dry-run']).out).toMatch(/no heal/);
