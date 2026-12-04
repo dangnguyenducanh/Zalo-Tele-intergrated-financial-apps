@@ -166,7 +166,6 @@ def tie_label(entities, language):
 
 # ---- small talk (T90, docs/02 §2.14.3) ----
 
-BOT = {'vi': 'Chi Tiêu Bot', 'en': 'Financial Bot'}  # what the assistant calls itself, by the language of the answer (`lang`), not of the app: screen titles do not change
 AMOUNT_LINE = {'vi': 'Để ghi chi tiêu, thêm số tiền, ví dụ: {text} 45k', 'en': 'To record it, add an amount, e.g. {text} 45k'}
 LINE_TEXT = 40  # characters of what the user typed that the "add an amount" line repeats
 
