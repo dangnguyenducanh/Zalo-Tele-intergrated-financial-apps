@@ -54,7 +54,7 @@ def test_tc_f17_101_without_the_model_the_reply_is_in_the_language_of_the_questi
     """TC-F17-101 BUG-054: with the gate closed or Haiku failing, an English question of a Vietnamese-app user is answered in English and a Vietnamese one of an English-app user in Vietnamese;
     a message too short to tell keeps the app's language"""
     hello = say(desk, way, 'hello, how are you?', requestId='hello')
-    assert hello['lang'] == 'en' and 'Financial Bot' in hello['text'], hello['text']
+    assert hello['lang'] == 'en' and "I'm Finance Copilot" in hello['text'], hello['text']
     spend = say(desk, way, 'How much did I spend this month?', requestId='spend')
     assert spend['lang'] == 'en' and 'Source:' in spend['text'] and 'Nguồn' not in spend['text'], spend['text']
     model = say(desk, way, 'model nào đang trả lời câu hỏi này?', requestId='model', language='en')

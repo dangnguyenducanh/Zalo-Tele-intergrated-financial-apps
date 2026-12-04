@@ -673,7 +673,7 @@ def agent_answer(state, deps):
 
 def small_talk_template(state, deps):
     """What tro_chuyen answers with no figure and no model (docs/02 §2.14.3): the greeting with what the assistant can do and three example questions, or, when the words ask for advice, one line saying advice
-    needs the AI model, with /visao and /dubao. In the language of the answer: the assistant is Chi Tiêu Bot in Vietnamese and Financial Bot in English."""
+    needs the AI model, with /visao and /dubao. In the language of the answer; the assistant is Finance Copilot in both languages."""
     key = 'advice' if routing.asks_for_advice(state['standalone'] or '') else 'greeting'
     return deps.skills[SMALL_TALK].templates[state['lang']][key]
 
