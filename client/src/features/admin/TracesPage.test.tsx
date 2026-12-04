@@ -296,9 +296,9 @@ test('TC-F16-20 a long question of one word breaks anywhere and is cut to one li
 test('TC-F16-21 the Trace page is in the menu for an admin; in English the page and the menu say Traces', async () => {
   const user = userEvent.setup();
   const first = renderApp('/admin/traces');
-  const nav = await screen.findByRole('navigation', { name: 'Điều hướng chính' });
-  await user.click(within(nav).getByRole('button', { name: 'Thêm' }));
-  expect(await screen.findByRole('link', { name: 'Trace' })).toHaveAttribute('href', '/admin/traces');
+  await user.click(await screen.findByRole('button', { name: 'L, tài khoản' })); // phone: the admin pages are in the account sheet
+  const nav = within(await screen.findByRole('dialog', { name: 'Tài khoản' })).getByRole('navigation', { name: 'Quản trị' });
+  expect(within(nav).getByRole('link', { name: 'Trace' })).toHaveAttribute('href', '/admin/traces');
   first.unmount();
 
   await i18n.changeLanguage('en');
@@ -310,9 +310,9 @@ test('TC-F16-21 the Trace page is in the menu for an admin; in English the page 
   expect(await screen.findByRole('region', { name: 'Traces found: 4' })).toBeInTheDocument();
   expect(screen.getByText(/^Using 63.2 \/ 150 MB · oldest/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Receipt photo' })).toBeInTheDocument();
-  const nav2 = screen.getByRole('navigation', { name: 'Main navigation' });
-  await userEvent.click(within(nav2).getByRole('button', { name: 'More' }));
-  expect(await screen.findByRole('link', { name: 'Traces' })).toBeInTheDocument();
+  await user.click(await screen.findByRole('button', { name: 'L, account' }));
+  const nav2 = within(await screen.findByRole('dialog', { name: 'Account' })).getByRole('navigation', { name: 'Admin' });
+  expect(within(nav2).getByRole('link', { name: 'Traces' })).toHaveAttribute('href', '/admin/traces');
 });
 
 test('TC-F16-21 a normal user gets the 403 screen on /admin/traces and the API is never asked', async () => {

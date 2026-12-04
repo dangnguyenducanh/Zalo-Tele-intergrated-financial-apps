@@ -276,7 +276,8 @@ test('TC-F14-154 users page: "Chạy nhắc nhở hằng ngày" failing shows th
   expect(await screen.findByText('Máy chủ gặp sự cố. Vui lòng thử lại sau.')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Chạy nhắc nhở hằng ngày' }));
   const warning = await screen.findByText('Đã chạy xong cho 1 người dùng: gửi 0, chờ Zalo 0, chỉ lưu 0, bỏ qua 0, lỗi 1.');
-  expect(warning.closest('[role="alert"]')).toHaveClass('MuiAlert-colorWarning');
+  // The snackbar is one ink strip for every message; a warning or an error carries the alert icon before its text.
+  expect(warning.closest('[role="alert"]')!.querySelector('svg')).toBeInTheDocument();
 });
 
 // T64 (docs/05 §5.10.5): the runtime switch for the local model, GET and PATCH /api/admin/assistant (the fake API of test/fakeApi.ts keeps its state).

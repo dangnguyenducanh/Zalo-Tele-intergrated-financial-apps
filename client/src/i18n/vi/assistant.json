@@ -45,7 +45,7 @@
   },
   "error": {
     "unavailable": "Trợ lý đang bận bảo trì, thử lại sau",
-    "stillWorks": "Trang Tổng quan và Giao dịch vẫn hiện số liệu của bạn.",
+    "stillWorks": "Trang Hôm nay và Giao dịch vẫn hiện số liệu của bạn.",
     "busy": "Trợ lý đang trả lời nhiều người, thử lại sau vài giây"
   },
   "badge": {
@@ -58,7 +58,7 @@
   "facts": "Số liệu",
   "sources": "Nguồn: {{list}}",
   "followups": "Hỏi tiếp",
-  "budgetTip": "Đặt ngân sách ở trang Ngân sách",
+  "budgetTip": "Đặt hạn mức ở trang Tháng",
   "askBack": "Chọn một ý",
   "capture": {
     "label": "Giao dịch từ câu này",

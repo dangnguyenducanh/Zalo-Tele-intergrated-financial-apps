@@ -179,9 +179,9 @@ test('TC-F7-20 an explicit logout forgets a pending claim token, so the next per
   sessionStorage.setItem('claimToken', TOKEN);
   const user = userEvent.setup();
   renderApp('/settings');
-  await user.click(await screen.findByRole('button', { name: 'Tài khoản' }));
-  await user.click(await screen.findByRole('menuitem', { name: 'Đăng xuất' }));
-  expect(await heading('Đăng nhập')).toBeInTheDocument();
+  await user.click(await screen.findByRole('button', { name: 'L, tài khoản' })); // the account sheet (phone width)
+  await user.click(within(await screen.findByRole('dialog', { name: 'Tài khoản' })).getByRole('button', { name: 'Đăng xuất' }));
+  expect(await heading('Bạn đã đăng xuất.')).toBeInTheDocument();
   expect(readClaimToken()).toBeNull();
 });
 

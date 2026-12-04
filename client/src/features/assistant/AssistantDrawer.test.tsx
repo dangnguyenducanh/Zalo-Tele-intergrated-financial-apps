@@ -127,9 +127,10 @@ beforeEach(() => {
   );
 });
 
+const MONTH_HEADING = /^Tháng \d{1,2}, \d{4}$/; // the Tháng page's h1, e.g. "Tháng 11, 2026"
 const failure = (status: number, code: string) => HttpResponse.json({ error: { code, message: code } }, { status });
 const question = () => screen.getByRole('textbox', { name: 'Câu hỏi của bạn' });
-// The mascot in the corner. The old Dashboard also has a "Hỏi Copilot" button; the mascot comes after the page, so it is the last one.
+// The mascot in the corner: it comes after the page, so it is the last "Hỏi Copilot" button.
 const mascot = async (name = 'Hỏi Copilot') => (await screen.findAllByRole('button', { name })).at(-1)!;
 
 async function openDrawer() {
@@ -142,7 +143,7 @@ async function openDrawer() {
   return { user, opener, dialog };
 }
 
-test('TC-F14-111 the drawer opens from the Dashboard button: titled, the input is focused, 4 starter chips, a starter sends its text with the month and a requestId', async () => {
+test('TC-F14-111 Copilot opens from the mascot: titled, the input is focused, 4 starter chips, a starter sends its text with the month and a requestId', async () => {
   const { user, dialog } = await openDrawer();
 
   expect(within(dialog).getByRole('heading', { name: 'Finance Copilot' })).toBeInTheDocument();
@@ -366,7 +367,7 @@ test('TC-F14-112 the agent is down (503 AGENT_UNAVAILABLE): an error bubble anno
 
   const bubble = await within(dialog).findByText('Trợ lý đang bận bảo trì, thử lại sau');
   expect(bubble).toBeInTheDocument();
-  expect(within(dialog).getByText('Trang Tổng quan và Giao dịch vẫn hiện số liệu của bạn.')).toBeInTheDocument();
+  expect(within(dialog).getByText('Trang Hôm nay và Giao dịch vẫn hiện số liệu của bạn.')).toBeInTheDocument();
   expect(question()).toHaveValue('số dư các ví');
   expect(within(dialog).getByRole('status')).toHaveTextContent('Trợ lý đang bận bảo trì, thử lại sau');
   expect(within(dialog).getByText('Còn 30 câu hỏi hôm nay')).toBeInTheDocument(); // a failed turn changes no number
@@ -386,7 +387,7 @@ test('TC-F14-112 the agent is busy (503 AGENT_BUSY) shows its own text with Th�
   await user.click(within(dialog).getByRole('button', { name: 'Số dư các ví' }));
   expect(await within(dialog).findByText('Trợ lý đang trả lời nhiều người, thử lại sau vài giây')).toBeInTheDocument();
   expect(within(dialog).getByRole('button', { name: 'Thử lại' })).toBeInTheDocument();
-  expect(within(dialog).queryByText('Trang Tổng quan và Giao dịch vẫn hiện số liệu của bạn.')).not.toBeInTheDocument();
+  expect(within(dialog).queryByText('Trang Hôm nay và Giao dịch vẫn hiện số liệu của bạn.')).not.toBeInTheDocument();
   expect(question()).toHaveValue('Số dư các ví'); // a chip's question also waits in the input
 });
 
@@ -594,16 +595,16 @@ test('TC-F14-113 the ask-back buttons have English labels too and send their num
 const tipTurn = (id: string, extra: Partial<ThreadTurn> = {}) =>
   turn(id, 'sao tháng này tiêu nhiều vậy?', { text: 'Gợi ý: Đi lại chưa có ngân sách; gợi ý đặt 750.000 ₫/tháng', card: { kind: 'budget_tip', categoryId: 'c1', limit: 750000 }, ...extra });
 
-test('TC-F14-208 a budget tip answer has a link to the Budgets page and no button that writes; the link closes the drawer and opens /budgets', async () => {
+test('TC-F14-208 a budget tip answer has a link to the Tháng page and no button that writes; the link closes Copilot and opens /month', async () => {
   reply = () => answer({ text: 'Gợi ý: Đi lại chưa có ngân sách; gợi ý đặt 750.000 ₫/tháng', facts: [], sources: [], followups: [], card: { kind: 'budget_tip', categoryId: 'c1', limit: 750000 } });
   const { user, dialog } = await openDrawer();
   await user.type(question(), 'sao tháng này tiêu nhiều vậy?{Enter}');
-  const link = await within(dialog).findByRole('link', { name: 'Đặt ngân sách ở trang Ngân sách' });
-  expect(link).toHaveAttribute('href', '/budgets');
+  const link = await within(dialog).findByRole('link', { name: 'Đặt hạn mức ở trang Tháng' });
+  expect(link).toHaveAttribute('href', '/month');
   expect(within(dialog).queryByRole('button', { name: /Đặt \d|Đồng ý/ })).not.toBeInTheDocument(); // one tap on a tip never writes (D24)
   await user.click(link);
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Finance Copilot' })).not.toBeInTheDocument());
-  expect(await screen.findByRole('heading', { name: 'Ngân sách' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: MONTH_HEADING })).toBeInTheDocument();
 });
 
 test('TC-F14-208 the tip link is on a reloaded thread too (every tip, not only the newest), and in English; an answer with another card has none', async () => {
@@ -613,7 +614,7 @@ test('TC-F14-208 the tip link is on a reloaded thread too (every tip, not only t
   renderApp('/');
   await user.click(await mascot('Ask Copilot'));
   const dialog = await screen.findByRole('dialog', { name: 'Finance Copilot' });
-  expect(await within(dialog).findAllByRole('link', { name: 'Set a budget on the Budgets page' })).toHaveLength(2);
+  expect(await within(dialog).findAllByRole('link', { name: 'Set a limit on the Month page' })).toHaveLength(2);
 });
 
 // ---- starters ----
@@ -646,7 +647,7 @@ test('TC-F14-229 the user\'s own "Trợ lý" off: a quiet line under the title s
   expect(line).toHaveTextContent('Trợ lý AI đang tắt, chỉ trả lời theo mẫu');
   expect(within(dialog).queryByText(/đang tạm tắt/)).not.toBeInTheDocument();
   const link = within(line).getByRole('link', { name: 'Bật lại trong Cài đặt' });
-  expect(link).toHaveAttribute('href', '/settings');
+  expect(link).toHaveAttribute('href', '/settings#copilot');
 
   await user.type(question(), 'tháng này tiêu bao nhiêu?{Enter}');
   expect(await within(dialog).findByText('Tháng 11 bạn chi 2.150.000 ₫ cho ăn uống.')).toBeInTheDocument(); // still answered, by a template
@@ -687,7 +688,7 @@ test('TC-F14-229 the model-off lines in English', async () => {
   await user.click(await mascot('Ask Copilot'));
   let dialog = await screen.findByRole('dialog', { name: 'Finance Copilot' });
   expect(await within(dialog).findByText(/The AI assistant is off: answers follow templates only/)).toBeInTheDocument();
-  expect(within(dialog).getByRole('link', { name: 'Turn it on in Settings' })).toHaveAttribute('href', '/settings');
+  expect(within(dialog).getByRole('link', { name: 'Turn it on in Settings' })).toHaveAttribute('href', '/settings#copilot');
   first.unmount();
 
   resetFake({ ...LAN, language: 'en' }, true);
@@ -952,8 +953,8 @@ afterEach(() => {
 
 test('Copilot dock: the mascot and its teaser are on a page other than the Dashboard; nothing is loaded until it is opened; hiding the teaser is remembered', async () => {
   const user = userEvent.setup();
-  const first = renderApp('/budgets');
-  expect(await screen.findByRole('heading', { name: 'Ngân sách' })).toBeInTheDocument();
+  const first = renderApp('/month');
+  expect(await screen.findByRole('heading', { level: 1, name: MONTH_HEADING })).toBeInTheDocument();
   const button = await mascot();
   expect(button).toHaveAccessibleName('Hỏi Copilot');
   expect(screen.getByText('Copilot', { selector: 'span' }).closest('span')?.parentElement).toHaveTextContent('Hỏi Copilot về chi tiêu');
@@ -963,7 +964,7 @@ test('Copilot dock: the mascot and its teaser are on a page other than the Dashb
   await user.click(screen.getByRole('button', { name: 'Ẩn lời nhắc' }));
   expect(screen.queryByText(/về chi tiêu/)).not.toBeInTheDocument();
   first.unmount();
-  renderApp('/budgets');
+  renderApp('/month');
   await mascot();
   expect(screen.queryByText(/về chi tiêu/)).not.toBeInTheDocument(); // a new visit: still hidden
 });
@@ -971,7 +972,7 @@ test('Copilot dock: the mascot and its teaser are on a page other than the Dashb
 test('Copilot dock: opening it once hides the teaser for good, in English too', async () => {
   resetFake({ ...LAN, language: 'en' }, true);
   const user = userEvent.setup();
-  const first = renderApp('/budgets');
+  const first = renderApp('/month');
   await screen.findByText(/about your spending/);
   await user.click(await mascot('Ask Copilot'));
   await screen.findByRole('dialog', { name: 'Finance Copilot' });
@@ -979,7 +980,7 @@ test('Copilot dock: opening it once hides the teaser for good, in English too', 
   await user.click(screen.getByRole('button', { name: 'Minimize' }));
   expect(screen.queryByText(/about your spending/)).not.toBeInTheDocument();
   first.unmount();
-  renderApp('/budgets');
+  renderApp('/month');
   await mascot('Ask Copilot');
   expect(screen.queryByText(/about your spending/)).not.toBeInTheDocument();
 });
@@ -996,8 +997,8 @@ test('Copilot dock (desktop): the panel is not modal and stays open with the sam
   await within(dialog).findByText('Tháng 11 bạn chi 2.150.000 ₫ cho ăn uống.');
   await user.type(question(), 'nháp chưa gửi');
 
-  await act(() => router.navigate('/budgets'));
-  expect(await screen.findByRole('heading', { name: 'Ngân sách' })).toBeInTheDocument(); // the page changed beside the panel
+  await act(() => router.navigate('/month'));
+  expect(await screen.findByRole('heading', { level: 1, name: MONTH_HEADING })).toBeInTheDocument(); // the page changed beside the panel
   const still = screen.getByRole('dialog', { name: 'Finance Copilot' });
   expect(still).toBe(dialog); // the same panel, not a new one
   expect(within(still).getByText('tháng này ăn uống hết bao nhiêu?')).toBeInTheDocument();
@@ -1053,7 +1054,7 @@ test('Copilot dock: "/" opens Copilot with the focus in its input, but not while
 test('Copilot dock: an unseen notice puts a "1" badge on the mascot, described for a screen reader; opening Copilot clears it', async () => {
   fake.notice = { id: 'n1', kind: 'digest', text: 'Tối nay: đã chi 150.000 ₫', createdAt: NOW };
   const user = userEvent.setup();
-  renderApp('/budgets');
+  renderApp('/month');
   const button = await mascot();
   await waitFor(() => expect(button).toHaveAccessibleDescription('Có 1 thông báo mới'));
   expect(within(button).getByText('1')).toBeInTheDocument();

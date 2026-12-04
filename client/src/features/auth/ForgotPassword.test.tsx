@@ -81,7 +81,7 @@ test('TC-F1-62 step 1 is the same for an unknown and a known address, never says
   expect(document.body.textContent?.replace(LAN.email, 'X')).toBe(unknownScreen); // the same screen, word for word
 });
 
-test('TC-F1-62 step 1 checks the address first, and a logged-in visitor goes to the Dashboard', async () => {
+test('TC-F1-62 step 1 checks the address first, and a logged-in visitor goes to Hôm nay', async () => {
   const user = userEvent.setup();
   const first = renderApp('/forgot-password');
 
@@ -95,7 +95,7 @@ test('TC-F1-62 step 1 checks the address first, and a logged-in visitor goes to 
   fake.account = { ...LAN };
   fake.loggedIn = true;
   const { router } = renderApp('/forgot-password');
-  expect(await screen.findByRole('heading', { level: 1, name: 'Xin chào, Lan' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Hôm nay' })).toBeInTheDocument();
   expect(router.state.location.pathname).toBe('/');
 });
 
@@ -186,7 +186,7 @@ test('TC-F1-64 step 2: a 204 goes to /login with the announced message, no auto-
   expect(router.state.location.pathname).toBe('/login');
   expect(screen.getByRole('status')).toHaveTextContent('Mật khẩu đã được đổi, hãy đăng nhập lại');
   expect(fake.loggedIn).toBe(false);
-  expect(screen.queryByRole('heading', { name: /^Xin chào/ })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Hôm nay' })).toBeNull();
   expect(readPendingReset()).toBeNull();
   expect(storedText()).not.toContain(CODE);
   expect(storedText()).not.toContain(NEW_PASSWORD);
@@ -200,7 +200,7 @@ test('TC-F1-64 step 2: a 204 goes to /login with the announced message, no auto-
   await user.clear(screen.getByLabelText(/^Mật khẩu/));
   await user.type(screen.getByLabelText(/^Mật khẩu/), NEW_PASSWORD);
   await user.click(screen.getByRole('button', { name: 'Đăng nhập' }));
-  expect(await screen.findByRole('heading', { level: 1, name: 'Xin chào, Lan' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Hôm nay' })).toBeInTheDocument();
 });
 
 test('TC-F1-64 a reload on step 2 stays on step 2 with the address back, and the code and passwords were never stored', async () => {

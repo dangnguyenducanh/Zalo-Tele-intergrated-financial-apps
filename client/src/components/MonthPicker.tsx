@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from '@/components/icons';
 import { useTranslation } from 'react-i18next';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { monthChanged } from '@/app/uiSlice';
+import { visuallyHidden } from '@/features/dashboard/today';
 import { formatDate } from '@/i18n/format';
 
 // Two 36px square outlined buttons around the month's name.
@@ -16,7 +17,9 @@ function shiftMonth(month: string, delta: number): string {
 }
 
 // ‹ Tháng 11, 2026 › — the month shared by the Today, Month and Ledger pages (uiSlice.month).
-export default function MonthPicker() {
+// label="hidden": only the arrows show (a page whose heading already names the month); the label stays for screen readers,
+// which still hear the new month after a press.
+export default function MonthPicker({ label: labelMode = 'shown' }: { label?: 'shown' | 'hidden' }) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const month = useAppSelector((s) => s.ui.month);
@@ -28,7 +31,11 @@ export default function MonthPicker() {
       <IconButton aria-label={t('month.previous')} onClick={() => dispatch(monthChanged(shiftMonth(month, -1)))} sx={arrowSx}>
         <ChevronLeft size={18} strokeWidth={1.75} aria-hidden />
       </IconButton>
-      <Typography component="output" aria-live="polite" sx={{ minWidth: 128, textAlign: 'center', fontWeight: 600, fontSize: '0.9375rem', whiteSpace: 'nowrap' }}>
+      <Typography
+        component="output"
+        aria-live="polite"
+        sx={labelMode === 'hidden' ? visuallyHidden : { minWidth: 128, textAlign: 'center', fontWeight: 600, fontSize: '0.9375rem', whiteSpace: 'nowrap' }}
+      >
         {label}
       </Typography>
       <IconButton aria-label={t('month.next')} onClick={() => dispatch(monthChanged(shiftMonth(month, 1)))} sx={arrowSx}>

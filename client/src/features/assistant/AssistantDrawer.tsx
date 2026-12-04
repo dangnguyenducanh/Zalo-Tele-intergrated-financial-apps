@@ -70,6 +70,7 @@ export default function AssistantDrawer() {
   const mascot = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const wasOpen = useRef(false);
+  const opener = useRef<HTMLElement | null>(null); // what had the focus when Copilot opened (the mascot, a question chip…)
 
   // The chat is mounted on first open and stays mounted while minimized (its draft, a pending answer and the scroll survive); Đóng unmounts it.
   const [alive, setAlive] = useState(false);
@@ -85,10 +86,14 @@ export default function AssistantDrawer() {
     if (noticeSeen) saveKey(NOTICE_KEY, noticeSeen);
   }, [noticeSeen]);
 
-  // Focus goes into the chat on open and back to the mascot when it is minimized or closed.
+  // Focus goes into the chat on open and, when it is minimized or closed, back to what opened it (the mascot when that is gone
+  // or Copilot was opened with "/").
   useEffect(() => {
-    if (open) input.current?.focus();
-    else if (wasOpen.current) mascot.current?.focus();
+    if (open) {
+      const active = document.activeElement;
+      opener.current = active instanceof HTMLElement && active !== document.body ? active : null;
+      input.current?.focus();
+    } else if (wasOpen.current) (opener.current?.isConnected ? opener.current : mascot.current)?.focus();
     wasOpen.current = open;
   }, [open]);
 
@@ -496,7 +501,7 @@ function Panel({ titleId, inputRef, wide, onMinimize, onClose }: PanelProps) {
           {user?.assistantOn === false ? (
             <>
               {t('modelOff.user')}{' '}
-              <MuiLink component={Link} to="/settings" onClick={leave}>
+              <MuiLink component={Link} to="/settings#copilot" onClick={leave}>
                 {t('modelOff.settings')}
               </MuiLink>
             </>
@@ -824,10 +829,10 @@ function Answer({ turn, active, onAsk, onLeave }: Omit<TurnProps, 'onDeleted'>) 
         </Typography>
       )}
       {turn.card?.kind === 'budget_tip' && (
-        // The tip never writes from the web (decision D24): the link opens the Budgets page, where the user sets the limit.
+        // The tip never writes from the web (decision D24): the link opens the Tháng page, where the user sets the limit.
         <MuiLink
           component={Link}
-          to="/budgets"
+          to="/month"
           onClick={onLeave}
           sx={{
             display: 'inline-flex',

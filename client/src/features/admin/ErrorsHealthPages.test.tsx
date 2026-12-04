@@ -228,19 +228,20 @@ test('TC-F16-43 a failed health load shows the Retry banner and Retry asks again
 test('TC-F16-21 the Errors and Health pages are in the menu for an admin; in English they say Errors and Health', async () => {
   const user = userEvent.setup();
   const first = renderApp('/admin/errors');
-  const nav = await screen.findByRole('navigation', { name: 'Điều hướng chính' });
-  await user.click(within(nav).getByRole('button', { name: 'Thêm' }));
-  expect(await screen.findByRole('link', { name: 'Lỗi' })).toHaveAttribute('href', '/admin/errors');
-  expect(screen.getByRole('link', { name: 'Tình trạng' })).toHaveAttribute('href', '/admin/health');
+  await user.click(await screen.findByRole('button', { name: 'L, tài khoản' })); // phone: the admin pages are in the account sheet
+  const nav = within(await screen.findByRole('dialog', { name: 'Tài khoản' })).getByRole('navigation', { name: 'Quản trị' });
+  expect(within(nav).getByRole('link', { name: 'Lỗi' })).toHaveAttribute('href', '/admin/errors');
+  expect(within(nav).getByRole('link', { name: 'Tình trạng' })).toHaveAttribute('href', '/admin/health');
   first.unmount();
 
   await i18n.changeLanguage('en');
   resetFake({ ...ADMIN, language: 'en' }, true);
   renderApp('/admin/errors');
   expect(await screen.findByRole('heading', { level: 1, name: 'Errors' })).toBeInTheDocument();
-  const nav2 = screen.getByRole('navigation', { name: 'Main navigation' });
-  await userEvent.click(within(nav2).getByRole('button', { name: 'More' }));
-  expect(await screen.findByRole('link', { name: 'Health' })).toBeInTheDocument();
+  await user.click(await screen.findByRole('button', { name: 'L, account' }));
+  const nav2 = within(await screen.findByRole('dialog', { name: 'Account' })).getByRole('navigation', { name: 'Admin' });
+  expect(within(nav2).getByRole('link', { name: 'Errors' })).toHaveAttribute('href', '/admin/errors');
+  expect(within(nav2).getByRole('link', { name: 'Health' })).toHaveAttribute('href', '/admin/health');
 });
 
 test.each(['/admin/errors', '/admin/health'])('TC-F16-21 a normal user gets the 403 screen on %s and the API is never asked', async (path) => {

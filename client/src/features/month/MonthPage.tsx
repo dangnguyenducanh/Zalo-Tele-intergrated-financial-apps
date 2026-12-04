@@ -115,7 +115,8 @@ export default function MonthPage() {
         <Typography variant="h1" sx={{ ...displaySx, fontSize: { xs: 32, md: 40 }, lineHeight: 1.1 }}>
           {t('heading', parts)}
         </Typography>
-        <MonthPicker />
+        {/* the h1 already names the month: only the arrows show */}
+        <MonthPicker label="hidden" />
         <Stack direction="row" useFlexGap sx={{ gap: 1.25, ml: { sm: 'auto' }, flexWrap: 'wrap' }}>
           <Button variant="outlined" loading={copying.isLoading} onClick={() => void copyLastMonth()}>
             {t('copy', monthParts(before, language))}

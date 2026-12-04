@@ -41,7 +41,7 @@ const categories = [
 
 let transactions: (Transaction & { deleted?: boolean })[] = [];
 let sent: { method: string; url: string; body?: unknown }[] = [];
-let listQueries: URLSearchParams[] = []; // the list's requests (not the one-row draft count)
+let listQueries: URLSearchParams[] = []; // the list's requests (not the one-row draft count, not the nav's draft badge)
 let statsMonths: string[] = [];
 let parseCalls: string[] = [];
 
@@ -85,7 +85,7 @@ beforeEach(() => {
     http.get('*/api/categories', () => HttpResponse.json(categories)),
     http.get('*/api/transactions', ({ request }) => {
       const query = new URL(request.url).searchParams;
-      if (query.get('limit') !== '1') listQueries.push(query);
+      if (query.get('limit') !== '1' && query.has('from')) listQueries.push(query); // the nav badge asks status=draft with no month
       const shown = transactions.filter(
         (t) =>
           !t.deleted &&
@@ -138,7 +138,9 @@ beforeEach(() => {
 });
 
 const posted = () => sent.filter((s) => s.method === 'POST' && s.url === '/transactions').map((s) => s.body);
-const quickAdd = () => screen.getByRole('textbox', { name: 'Thêm nhanh' });
+const quickAdd = () => screen.getByRole('textbox', { name: 'Ghi một khoản' });
+// The phone-only Save button of the composer: hidden by CSS from 600 px (jsdom's window is wider), where Enter is the way to save.
+const saveButton = () => screen.getByText('Lưu').closest('button')!; // by text: a hidden button has no accessible name
 const list = () => screen.findByRole('region', { name: 'Danh sách giao dịch' });
 // A row of the list is one button that opens the edit dialog; its name is its text, note first.
 const findRow = async (name: RegExp) => within(await list()).findByRole('button', { name });
@@ -182,7 +184,7 @@ test('TC-F4-10 lists transactions by day with category, wallet, signed amount an
   // One day heading with the day's net from /stats/daily (confirmed only: the draft is not in it).
   const day = screen.getByRole('heading', { level: 2, name: /^Thứ Sáu 20\/11/i });
   expect(day.parentElement).toHaveTextContent(/\+14\.955\.000\s₫/);
-  expect(screen.queryByRole('textbox', { name: 'Thêm nhanh' })).not.toBeInTheDocument(); // the composer is on Hôm nay
+  expect(screen.queryByRole('textbox', { name: 'Ghi một khoản' })).not.toBeInTheDocument(); // the composer is on Hôm nay
 });
 
 test('TC-F4-10 the month picker sets the date range; the figures row shows the month totals, and only the count once filtered', async () => {
@@ -405,9 +407,9 @@ test('TC-F13-04 quick add previews after a typing pause and Enter saves; the row
 
   await user.type(quickAdd(), 'phở 45k');
   const preview = await screen.findByRole('list', { name: 'Xem trước' });
-  expect(within(preview).getByRole('button', { name: /Đổi −45\.000\s₫/ })).toBeInTheDocument();
-  expect(within(preview).getByRole('button', { name: 'Đổi Ăn uống' })).toBeInTheDocument();
-  expect(within(preview).getByRole('button', { name: 'Đổi Tiền mặt' })).toBeInTheDocument();
+  expect(within(preview).getByRole('button', { name: /^Chi 45\.000\s₫$/ })).toBeInTheDocument();
+  expect(within(preview).getByRole('button', { name: 'Ăn uống' })).toBeInTheDocument();
+  expect(within(preview).getByRole('button', { name: 'Tiền mặt' })).toBeInTheDocument();
   expect(parseCalls).toEqual(['phở 45k']); // once, after the pause; not once per key
   expect(posted()).toEqual([]); // the preview saves nothing
 
@@ -419,13 +421,15 @@ test('TC-F13-04 quick add previews after a typing pause and Enter saves; the row
 });
 
 test('TC-F13-04 quick add: a second Enter while the first is still parsing saves the line only once', async () => {
-  server.use(http.post('*/api/transactions/parse', () => delay(150))); // a slow parse, then the normal handler
+  server.use(http.post('*/api/transactions/parse', () => delay(500))); // a slow parse, then the normal handler
   const user = userEvent.setup();
   renderApp('/transactions', QUICK_ADD_ROUTES);
   await findRow(/^grab/);
 
-  await user.type(quickAdd(), 'phở 45k{Enter}{Enter}');
-  await user.click(screen.getByRole('button', { name: 'Lưu' }));
+  await user.type(quickAdd(), 'phở 45k');
+  const save = saveButton(); // it leaves with the text once the line is saved
+  await user.keyboard('{Enter}{Enter}');
+  await user.click(save);
   await waitFor(() => expect(quickAdd()).toHaveValue(''));
   expect(posted()).toHaveLength(1);
 });
@@ -434,7 +438,7 @@ test('TC-F13-04 quick add: a wallet or category change re-parses the same text (
   const user = userEvent.setup();
   const { store } = renderApp('/transactions', QUICK_ADD_ROUTES);
 
-  await user.type(await screen.findByRole('textbox', { name: 'Thêm nhanh' }), 'cafe 30k mm');
+  await user.type(await screen.findByRole('textbox', { name: 'Ghi một khoản' }), 'cafe 30k mm');
   await screen.findByRole('list', { name: 'Xem trước' });
   const calls = () => parseCalls.filter((text) => text === 'cafe 30k mm');
   expect(calls()).toHaveLength(1);
@@ -446,7 +450,7 @@ test('TC-F13-04 quick add: no amount → inline error in the user language, noth
   const user = userEvent.setup();
   renderApp('/transactions', QUICK_ADD_ROUTES);
 
-  await user.type(await screen.findByRole('textbox', { name: 'Thêm nhanh' }), '...{Enter}'); // T90: "abc" has a letter and no number, so the server reads it as a question now (TC-F17-88); no letter, no number is still no amount
+  await user.type(await screen.findByRole('textbox', { name: 'Ghi một khoản' }), '...{Enter}'); // T90: "abc" has a letter and no number, so the server reads it as a question now (TC-F17-88); no letter, no number is still no amount
   await waitFor(() => expect(quickAdd()).toHaveAccessibleDescription('Không tìm thấy số tiền. Ví dụ: "phở 45k".'));
   expect(quickAdd()).toHaveAttribute('aria-invalid', 'true');
   expect(quickAdd()).toHaveValue('...');
@@ -457,7 +461,7 @@ test('TC-F13-04 quick add: several pasted lines save several transactions, in or
   const user = userEvent.setup();
   renderApp('/transactions', QUICK_ADD_ROUTES);
 
-  await user.click(await screen.findByRole('textbox', { name: 'Thêm nhanh' }));
+  await user.click(await screen.findByRole('textbox', { name: 'Ghi một khoản' }));
   await user.paste('phở 45k\ncafe 30k mm\nxăng 50k');
   expect(within(await screen.findByRole('list', { name: 'Xem trước' })).getAllByRole('listitem')).toHaveLength(3);
   await user.keyboard('{Enter}');
@@ -475,7 +479,7 @@ test('TC-F13-06 quick add names a line with no amount, or past the 10th, and sav
   const user = userEvent.setup();
   renderApp('/transactions', QUICK_ADD_ROUTES);
 
-  await user.click(await screen.findByRole('textbox', { name: 'Thêm nhanh' }));
+  await user.click(await screen.findByRole('textbox', { name: 'Ghi một khoản' }));
   await user.paste('phở 45k\ncafe không tiền\ngrab 30k');
   expect(within(await screen.findByRole('list', { name: 'Xem trước' })).getAllByRole('listitem')).toHaveLength(2);
   await waitFor(() => expect(quickAdd()).toHaveAccessibleDescription('Dòng 2 không có số tiền. Hãy sửa hoặc xoá dòng đó rồi lưu.'));
@@ -492,7 +496,7 @@ test('TC-F13-06 quick add names a line with no amount, or past the 10th, and sav
   expect(posted()).toEqual([]);
 });
 
-const QUESTION_CHIP = 'Đây là câu hỏi · Hỏi Sổ chi tiêu ›'; // docs/05 §5.10.2: pressing it opens the drawer and sends the text
+const QUESTION_CHIP = 'Đây là câu hỏi · Hỏi Copilot ›'; // docs/05 §5.10.2: pressing it opens the Copilot dock and sends the text
 
 // The server answers a question like this (docs/04 §4.4); the stand-in recognises "bao nhiêu", "?" and rule 7b (a single line with a letter and no number) and lets every other text fall
 // through to the parse handler of beforeEach.
@@ -521,7 +525,7 @@ test('TC-F13-09 quick add: a question shows a notice instead of the preview; Ent
   expect(quickAdd()).not.toHaveAttribute('aria-invalid', 'true');
 
   await user.keyboard('{Enter}');
-  await user.click(screen.getByRole('button', { name: 'Lưu' }));
+  await user.click(saveButton());
   await user.click(quickAdd());
   await user.keyboard('{Shift>}{Enter}{/Shift}');
   await user.click(screen.getByRole('button', { name: 'Mở form đầy đủ' }));
@@ -561,10 +565,10 @@ test('TC-F13-09 quick add: the question chip and its hint are in English too', a
   answerQuestions();
   const user = userEvent.setup();
   renderApp('/transactions', QUICK_ADD_ROUTES);
-  const box = await screen.findByRole('textbox', { name: 'Quick add' });
+  const box = await screen.findByRole('textbox', { name: 'Record an entry' });
 
   await user.type(box, 'how much did I spend in October');
-  expect(await screen.findByRole('button', { name: 'This is a question · Ask Sổ chi tiêu ›' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'This is a question · Ask Copilot ›' })).toBeInTheDocument();
   expect(box).toHaveAccessibleDescription('A question is not saved as a transaction: Enter and Save store nothing.');
   await user.keyboard('{Enter}');
   await user.click(screen.getByRole('button', { name: 'Open full form' }));
@@ -617,7 +621,7 @@ test('TC-F14-56 quick add: the check lines are in English too, with the category
   answerWithHints();
   const user = userEvent.setup();
   renderApp('/transactions', QUICK_ADD_ROUTES);
-  const box = await screen.findByRole('textbox', { name: 'Quick add' });
+  const box = await screen.findByRole('textbox', { name: 'Record an entry' });
 
   await user.type(box, 'pho 450');
   const preview = await screen.findByRole('list', { name: 'Preview' });
@@ -629,13 +633,13 @@ test('TC-F13-04 quick add: a chip changes the draft before saving; Shift+Enter o
   const user = userEvent.setup();
   renderApp('/transactions', QUICK_ADD_ROUTES);
 
-  await user.type(await screen.findByRole('textbox', { name: 'Thêm nhanh' }), 'phở 45k');
-  await user.click(await screen.findByRole('button', { name: 'Đổi Tiền mặt' }));
+  await user.type(await screen.findByRole('textbox', { name: 'Ghi một khoản' }), 'phở 45k');
+  await user.click(await within(await screen.findByRole('list', { name: 'Xem trước' })).findByRole('button', { name: 'Tiền mặt' }));
   const draft = await screen.findByRole('dialog', { name: 'Sửa dòng thêm nhanh' });
   expect(within(draft).getByRole('textbox', { name: 'Số tiền (₫)' })).toHaveValue('45.000');
   await user.selectOptions(within(draft).getByRole('combobox', { name: 'Ví' }), 'Momo');
   await user.click(within(draft).getByRole('button', { name: 'Áp dụng' }));
-  expect(await screen.findByRole('button', { name: 'Đổi Momo' })).toBeInTheDocument();
+  expect(await within(screen.getByRole('list', { name: 'Xem trước' })).findByRole('button', { name: 'Momo' })).toBeInTheDocument();
   expect(posted()).toEqual([]); // "Apply" only changes the preview
 
   await user.click(quickAdd());
@@ -672,7 +676,7 @@ test('TC-F4-13 an amount over 10^13 ₫ is marked at the field with the maximum,
   expect(posted()).toEqual([]);
 });
 
-// The drawer's own requests (docs/04 §4.4 Assistant): an empty thread, and one canned answer to every question.
+// Copilot's own requests (docs/04 §4.4 Assistant): an empty thread, and one canned answer to every question.
 function serveAssistant(chats: { message: string; month?: string; requestId: string }[]) {
   server.use(
     http.get('*/api/assistant/thread', () => HttpResponse.json({ turns: [], ai: { remainingToday: 30 } })),
@@ -683,20 +687,19 @@ function serveAssistant(chats: { message: string; month?: string; requestId: str
   );
 }
 
-test('TC-F14-110 the question chip on Transactions opens the drawer and sends the text as its first message; nothing is saved and the box keeps its text', async () => {
+test('TC-F14-110 the quick-add question chip opens Copilot and sends the text as its first message; nothing is saved and the box keeps its text', async () => {
   answerQuestions();
   const chats: { message: string; month?: string; requestId: string }[] = [];
   serveAssistant(chats);
   const user = userEvent.setup();
-  renderApp('/transactions', QUICK_ADD_ROUTES); // the button is on the Dashboard only: the chip has to work here too
+  renderApp('/transactions', QUICK_ADD_ROUTES);
   await findRow(/^grab/);
-  expect(screen.queryByRole('button', { name: 'Hỏi Sổ chi tiêu' })).not.toBeInTheDocument();
 
   await user.type(quickAdd(), 'tháng 10 thu bao nhiêu');
   const chip = await screen.findByRole('button', { name: QUESTION_CHIP });
   await user.click(chip);
 
-  const dialog = await screen.findByRole('dialog', { name: 'Hỏi Sổ chi tiêu' });
+  const dialog = await screen.findByRole('dialog', { name: 'Finance Copilot' });
   expect(await within(dialog).findByText('Tháng 10 bạn thu 15.000.000 ₫.')).toBeInTheDocument();
   expect(chats).toHaveLength(1);
   expect(chats[0]).toMatchObject({ message: 'tháng 10 thu bao nhiêu', requestId: expect.any(String) });
@@ -710,7 +713,7 @@ test('TC-F14-110 the question chip on Transactions opens the drawer and sends th
   expect(posted()).toEqual([]);
 });
 
-test('TC-F14-110 the chip sends the question once: opening the drawer a second time from the chip sends it again as a new request, and the chip is gone for a capture', async () => {
+test('TC-F14-110 the chip sends the question once: opening Copilot a second time from the chip sends it again as a new request, and the chip is gone for a capture', async () => {
   answerQuestions();
   const chats: { message: string; month?: string; requestId: string }[] = [];
   serveAssistant(chats);
@@ -735,7 +738,7 @@ test('TC-F14-110 the chip sends the question once: opening the drawer a second t
   expect(screen.queryByRole('button', { name: QUESTION_CHIP })).not.toBeInTheDocument();
 });
 
-test('TC-F14-110 the question chip is a button with its own name, and the drawer is not in the page until it opens', async () => {
+test('TC-F14-110 the question chip is a button with its own name, and the Copilot panel is not in the page until it opens', async () => {
   answerQuestions();
   serveAssistant([]);
   const user = userEvent.setup();
@@ -746,7 +749,7 @@ test('TC-F14-110 the question chip is a button with its own name, and the drawer
   const chip = await screen.findByRole('button', { name: QUESTION_CHIP });
   chip.focus();
   await user.keyboard('{Enter}'); // reachable and usable from the keyboard
-  expect(await screen.findByRole('dialog', { name: 'Hỏi Sổ chi tiêu' })).toBeInTheDocument();
+  expect(await screen.findByRole('dialog', { name: 'Finance Copilot' })).toBeInTheDocument();
 });
 
 test('TC-F17-88 quick add: "xin chào", "phở" and "abc" after the pause show the question chip and its hint; Enter, Save, Shift+Enter and "Mở form đầy đủ" save nothing; a number turns it into the preview (several lines are unchanged: TC-F13-04)', async () => {
@@ -761,7 +764,7 @@ test('TC-F17-88 quick add: "xin chào", "phở" and "abc" after the pause show t
     expect(quickAdd()).toHaveAccessibleDescription('Câu hỏi không được lưu thành giao dịch: Enter và Lưu không lưu gì.');
     expect(quickAdd()).not.toHaveAttribute('aria-invalid', 'true');
     await user.keyboard('{Enter}');
-    await user.click(screen.getByRole('button', { name: 'Lưu' }));
+    await user.click(saveButton());
     await user.click(quickAdd());
     await user.keyboard('{Shift>}{Enter}{/Shift}');
     await user.click(screen.getByRole('button', { name: 'Mở form đầy đủ' }));

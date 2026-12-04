@@ -397,22 +397,23 @@ test('TC-F16-66 an unknown key in the URL says it was not found', async () => {
   expect(await screen.findByText('Không tìm thấy mục này.')).toBeInTheDocument();
 });
 
-test('TC-F16-21 the Prompts and Skills & tools pages are in the menu for an admin; in English they say Prompts and Skills & tools', async () => {
+test('TC-F16-21 the Prompt and Kỹ năng pages are in the menu for an admin; in English the menu says Prompts and Skills', async () => {
   const user = userEvent.setup();
   const first = renderApp('/admin/prompts');
-  const nav = await screen.findByRole('navigation', { name: 'Điều hướng chính' });
-  await user.click(within(nav).getByRole('button', { name: 'Thêm' }));
-  expect(await screen.findByRole('link', { name: 'Prompt' })).toHaveAttribute('href', '/admin/prompts');
-  expect(screen.getByRole('link', { name: 'Kỹ năng & công cụ' })).toHaveAttribute('href', '/admin/skills');
+  await user.click(await screen.findByRole('button', { name: 'L, tài khoản' })); // phone: the admin pages are in the account sheet
+  const nav = within(await screen.findByRole('dialog', { name: 'Tài khoản' })).getByRole('navigation', { name: 'Quản trị' });
+  expect(within(nav).getByRole('link', { name: 'Prompt' })).toHaveAttribute('href', '/admin/prompts');
+  expect(within(nav).getByRole('link', { name: 'Kỹ năng' })).toHaveAttribute('href', '/admin/skills');
   first.unmount();
 
   await i18n.changeLanguage('en');
   resetFake({ ...ADMIN, language: 'en' }, true);
   renderApp('/admin/skills');
   expect(await screen.findByRole('heading', { level: 1, name: 'Skills & tools' })).toBeInTheDocument();
-  const nav2 = screen.getByRole('navigation', { name: 'Main navigation' });
-  await userEvent.click(within(nav2).getByRole('button', { name: 'More' }));
-  expect(await screen.findByRole('link', { name: 'Prompts' })).toBeInTheDocument();
+  await user.click(await screen.findByRole('button', { name: 'L, account' }));
+  const nav2 = within(await screen.findByRole('dialog', { name: 'Account' })).getByRole('navigation', { name: 'Admin' });
+  expect(within(nav2).getByRole('link', { name: 'Prompts' })).toHaveAttribute('href', '/admin/prompts');
+  expect(within(nav2).getByRole('link', { name: 'Skills' })).toHaveAttribute('href', '/admin/skills');
 });
 
 test.each(['/admin/prompts', '/admin/skills'])('TC-F16-21 a normal user gets the 403 screen on %s and the API is never asked', async (path) => {

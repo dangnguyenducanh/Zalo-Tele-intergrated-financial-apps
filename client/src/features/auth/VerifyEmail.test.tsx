@@ -44,7 +44,7 @@ test('TC-F1-35 register: a 201 logs in as today and keeps nothing', async () => 
   renderApp('/register');
   await fillRegister(user);
 
-  expect(await screen.findByRole('heading', { level: 1, name: 'Xin chào, Minh' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Hôm nay' })).toBeInTheDocument();
   expect(readPendingSignup()).toBeNull();
   expect(storedText()).not.toContain('password1');
 });
@@ -78,14 +78,14 @@ test('TC-F1-36 register shows EMAIL_SEND_FAILED (503) and a 429 on the form, tra
   expect(router.state.location.pathname).toBe('/register');
 });
 
-test('TC-F1-37 verify: six digits send email, code and signupToken once, then the session starts, the entry is removed and the Dashboard opens', async () => {
+test('TC-F1-37 verify: six digits send email, code and signupToken once, then the session starts, the entry is removed and Hôm nay opens', async () => {
   const user = userEvent.setup();
   seedPending();
   const { router } = renderApp('/verify-email');
 
   await user.type(await screen.findByRole('textbox', { name: 'Mã xác nhận' }), CODE); // no Confirm click: the 6th digit submits
 
-  expect(await screen.findByRole('heading', { level: 1, name: 'Xin chào, Minh' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Hôm nay' })).toBeInTheDocument();
   expect(fake.verifyBodies).toEqual([{ email: 'minh@example.com', code: CODE, signupToken: 'token-1' }]);
   expect(readPendingSignup()).toBeNull();
   expect(router.state.location.pathname).toBe('/'); // not /register: removing the entry must not redirect
@@ -185,7 +185,7 @@ test('TC-F1-39 a network error keeps the code and Confirm retries it', async () 
   expect(await screen.findByRole('alert')).toHaveTextContent('Không kết nối được máy chủ.');
   expect(box).toHaveValue(CODE);
   await user.click(screen.getByRole('button', { name: 'Xác nhận' }));
-  expect(await screen.findByRole('heading', { level: 1, name: 'Xin chào, Minh' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Hôm nay' })).toBeInTheDocument();
 });
 
 test('TC-F1-40 Resend is off during the countdown, and Confirm with fewer than 6 digits sends nothing', async () => {
@@ -282,7 +282,7 @@ test('TC-F1-41 /verify-email for a logged-in user goes to /', async () => {
   fake.loggedIn = true; // a valid refresh cookie, so the app restores the session
   const { router } = renderApp('/verify-email');
 
-  expect(await screen.findByRole('heading', { level: 1, name: 'Xin chào, Lan' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Hôm nay' })).toBeInTheDocument();
   expect(router.state.location.pathname).toBe('/');
 });
 
@@ -354,7 +354,7 @@ test('TC-F1-41 logging in drops a pending sign-up left in this tab (logout leave
   await user.type(screen.getByLabelText(/^Mật khẩu/), PASSWORD);
   await user.click(screen.getByRole('button', { name: 'Đăng nhập' }));
 
-  await screen.findByRole('heading', { level: 1, name: /^Xin chào/ });
+  await screen.findByRole('heading', { level: 1, name: 'Hôm nay' });
   expect(readPendingSignup()).toBeNull();
 });
 

@@ -45,7 +45,7 @@
   },
   "error": {
     "unavailable": "The assistant is under maintenance, please try again later",
-    "stillWorks": "The Dashboard and Transactions still show your numbers.",
+    "stillWorks": "The Today and Transactions pages still show your numbers.",
     "busy": "The assistant is answering a lot of people, please try again in a few seconds"
   },
   "badge": {
@@ -58,7 +58,7 @@
   "facts": "Figures",
   "sources": "Source: {{list}}",
   "followups": "Ask next",
-  "budgetTip": "Set a budget on the Budgets page",
+  "budgetTip": "Set a limit on the Month page",
   "askBack": "Pick one",
   "capture": {
     "label": "Transactions from this message",

@@ -455,7 +455,11 @@ test('TC-F10-06 the receipt error and the page switch to English, with English c
   await user.upload(screen.getByLabelText('Chọn ảnh hoá đơn'), new File([new Uint8Array(8)], 'a.jpg', { type: 'image/jpeg' }));
   expect(await screen.findByText('Dịch vụ đọc hoá đơn đang tạm ngưng. Vui lòng thử lại sau.')).toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: /Đổi ngôn ngữ sang English/ }));
+  // Mid-flow, from the account sheet (phone width); closing it gives the page back.
+  await user.click(screen.getByRole('button', { name: 'L, tài khoản' }));
+  await user.click(within(await screen.findByRole('dialog', { name: 'Tài khoản' })).getByRole('button', { name: 'English' }));
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(await screen.findByRole('heading', { level: 1, name: 'Today' })).toBeInTheDocument();
   expect(screen.getByText('The receipt reader is unavailable. Please try again later.')).toBeInTheDocument();
   expect(await screen.findByRole('region', { name: 'Left to spend' })).toHaveTextContent(/10 days left in November/);
@@ -513,7 +517,7 @@ test('TC-F13-09 the composer: a question offers Copilot instead of a preview, an
   await screen.findByRole('region', { name: 'Còn được tiêu' });
 
   await user.type(composer(), 'tháng 10 thu bao nhiêu');
-  expect(await within(screen.getByRole('status', { name: 'Câu hỏi cho Copilot' })).findByRole('button', { name: 'Đây là câu hỏi · Hỏi Sổ chi tiêu ›' })).toBeInTheDocument();
+  expect(await within(screen.getByRole('status', { name: 'Câu hỏi cho Copilot' })).findByRole('button', { name: 'Đây là câu hỏi · Hỏi Copilot ›' })).toBeInTheDocument();
   expect(composer()).toHaveAccessibleDescription('Câu hỏi không được lưu thành giao dịch: Enter và Lưu không lưu gì.');
   await user.keyboard('{Enter}');
   expect(composer()).toHaveValue('tháng 10 thu bao nhiêu');
@@ -599,7 +603,7 @@ test('TC-F14-110 the composer: the question chip opens Copilot with the text as 
   await screen.findByRole('region', { name: 'Còn được tiêu' });
 
   await user.type(composer(), 'tháng 10 thu bao nhiêu');
-  await user.click(await screen.findByRole('button', { name: 'Đây là câu hỏi · Hỏi Sổ chi tiêu ›' }));
+  await user.click(await screen.findByRole('button', { name: 'Đây là câu hỏi · Hỏi Copilot ›' }));
   await waitFor(() => expect(chats).toEqual([expect.objectContaining({ message: 'tháng 10 thu bao nhiêu' })]));
   expect(await screen.findByText('Tháng 10 bạn thu 15.000.000 ₫.')).toBeInTheDocument();
   await user.keyboard('{Escape}');

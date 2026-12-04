@@ -86,7 +86,7 @@ test('TC-F1-16 register shows EMAIL_TAKEN translated, then succeeds with a new e
   await user.type(email, 'minh@example.com');
   await user.click(screen.getByRole('button', { name: 'Đăng ký' }));
 
-  expect(await screen.findByRole('heading', { level: 1, name: 'Xin chào, Minh' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Hôm nay' })).toBeInTheDocument();
   await waitFor(() => expect(fake.account).toMatchObject({ email: 'minh@example.com', language: 'vi' }));
 });
 
@@ -179,7 +179,7 @@ test('TC-F1-67 /logged-out names the account that was cleared, and "Đăng nhậ
   expect(password).toHaveFocus();
   await user.type(password, PASSWORD);
   await user.click(screen.getByRole('button', { name: 'Đăng nhập' }));
-  expect(await screen.findByRole('heading', { level: 1, name: 'Xin chào, Lan' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Hôm nay' })).toBeInTheDocument();
 });
 
 test('TC-F1-67 /logged-out without an address says the device keeps nothing, and "Dùng tài khoản khác" opens an empty login', async () => {
@@ -196,10 +196,10 @@ test('TC-F1-67 /logged-out without an address says the device keeps nothing, and
   expect(email).toHaveFocus();
 });
 
-test('TC-F1-67 a user who is still logged in and opens /logged-out goes to the dashboard', async () => {
+test('TC-F1-67 a user who is still logged in and opens /logged-out goes to Hôm nay', async () => {
   resetFake(LAN, true);
   const { router } = renderApp('/logged-out');
 
-  expect(await screen.findByRole('heading', { level: 1, name: 'Xin chào, Lan' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Hôm nay' })).toBeInTheDocument();
   expect(router.state.location.pathname).toBe('/');
 });

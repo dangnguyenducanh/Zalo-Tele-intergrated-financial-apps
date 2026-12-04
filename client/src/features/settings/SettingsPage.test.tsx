@@ -159,9 +159,9 @@ test('TC-F1-18 profile: the name is checked, then name and default wallet are sa
   expect(await screen.findByText('Đã lưu hồ sơ')).toBeInTheDocument();
   expect(fake.patches).toEqual([{ name: 'Lan Anh', defaultWalletId: 'w2' }]);
 
-  // AuthContext got the saved user, so the app bar shows the new name without logging in again.
-  await user.click(screen.getByRole('button', { name: 'Tài khoản' }));
-  expect(within(await screen.findByRole('menu')).getByText('Lan Anh')).toBeInTheDocument();
+  // AuthContext got the saved user, so the account menu shows the new name (and initials) without logging in again.
+  await user.click(screen.getByRole('button', { name: 'LA, tài khoản' }));
+  expect(within(await screen.findByRole('dialog', { name: 'Tài khoản' })).getByText('Lan Anh')).toBeInTheDocument();
 });
 
 test('TC-F1-18 password: fields are checked, a wrong current password is shown on its field, success clears the form and the device list', async () => {
@@ -299,7 +299,7 @@ test('TC-F14-150 reminder: each choice sends only { notify }, shows the saved va
 test('TC-F14-151 reminder: the text says what each choice sends and where it arrives, and where it arrives (Telegram, Zalo, the web banner), in vi and en, without WhatsApp', async () => {
   const vi = renderApp('/settings');
   const group = await reminder();
-  expect(group).toHaveAccessibleDescription(/Telegram.*Zalo.*tin trả lời tiếp theo.*Trên web.*Tổng quan.*lần bạn ghé thăm tiếp theo/);
+  expect(group).toHaveAccessibleDescription(/Telegram.*Zalo.*tin trả lời tiếp theo.*Trên web.*Hôm nay.*lần bạn ghé thăm tiếp theo/);
   expect(within(group).getByRole('radio', { name: 'Mỗi tối' })).toHaveAccessibleDescription(/bản tin buổi tối.*báo cáo tuần và tháng/);
   expect(within(group).getByRole('radio', { name: 'Hằng tuần' })).toHaveAccessibleDescription(/báo cáo tuần và tháng.*Không có bản tin buổi tối.*cảnh báo vượt ngân sách sớm/);
   expect(within(group).getByRole('radio', { name: 'Tắt' })).toHaveAccessibleDescription('Không gửi nhắc nhở nào.');
@@ -312,7 +312,7 @@ test('TC-F14-151 reminder: the text says what each choice sends and where it arr
   expect(within(en).getByRole('radio', { name: 'Every evening' })).toHaveAccessibleDescription(/evening digest.*weekly and monthly reports/);
   expect(within(en).getByRole('radio', { name: 'Weekly' })).toBeChecked();
   expect(within(en).getByRole('radio', { name: 'Weekly' })).toHaveAccessibleDescription(/No evening digest.*early over-budget warning/);
-  expect(en).toHaveAccessibleDescription(/Telegram.*Zalo.*next reply.*On the web.*banner.*Dashboard.*next time you visit/);
+  expect(en).toHaveAccessibleDescription(/Telegram.*Zalo.*next reply.*On the web.*banner.*Today page.*next time you visit/);
   expect(en.closest('section')).not.toHaveTextContent(/WhatsApp/i);
 });
 

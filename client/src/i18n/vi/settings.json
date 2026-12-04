@@ -39,7 +39,7 @@
   },
   "reminder": {
     "title": "Nhắc nhở",
-    "where": "Bản tin đến Telegram ngay trong chat. Với Zalo, bản tin được gửi kèm tin trả lời tiếp theo của bot, vì Zalo không cho bot nhắn trước. Trên web, tin hiện thành một thông báo ở trang Tổng quan trong lần bạn ghé thăm tiếp theo.",
+    "where": "Bản tin đến Telegram ngay trong chat. Với Zalo, bản tin được gửi kèm tin trả lời tiếp theo của bot, vì Zalo không cho bot nhắn trước. Trên web, tin hiện thành một thông báo ở trang Hôm nay trong lần bạn ghé thăm tiếp theo.",
     "saved": "Đã lưu cách nhắc nhở",
     "choices": {
       "off": {

@@ -208,14 +208,16 @@ test('TC-F12-02 a language change survives the token refresh it triggers', async
 // WCAG 2.5.3 Label in Name: a speech-input user says what they see ("EN"), so the name must start with it.
 test('TC-NF-03 the language button is named starting with its visible text, in both languages', async () => {
   const user = userEvent.setup();
-  renderApp('/login'); // the sign-in pages keep the EN/VI button; the app has it in the account menu
+  renderApp('/login'); // the sign-in pages keep a VI | EN switch (phone width here); the app has it in the account menu
 
-  const toEnglish = await screen.findByRole('button', { name: 'EN – Đổi ngôn ngữ sang English' });
+  const toEnglish = within(await screen.findByRole('group', { name: 'Ngôn ngữ' })).getByRole('button', { name: 'EN' });
   expect(toEnglish).toHaveTextContent(/^EN$/);
+  expect(toEnglish).toHaveAttribute('aria-pressed', 'false');
   await user.click(toEnglish);
 
-  const toVietnamese = await screen.findByRole('button', { name: 'VI – Change language to Tiếng Việt' });
+  const toVietnamese = within(await screen.findByRole('group', { name: 'Language' })).getByRole('button', { name: 'VI' });
   expect(toVietnamese).toHaveTextContent(/^VI$/);
+  expect(screen.getByRole('button', { name: 'EN' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 // BUG-014: the profile wins at start-up (docs/05 §5.6), so the warning must not promise the choice outlives a reload.
