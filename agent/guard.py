@@ -23,18 +23,21 @@ NUMBER_WORDS = ('mốt', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 
                 'nửa', 'phần tư', 'gấp đôi', 'nhân đôi', 'bon', 'muoi', 'chuc', 'tram', 'nghin', 'trieu', 'ruoi',
                 'zero', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen',
                 'eighteen', 'nineteen', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety', 'hundred', 'thousand', 'million', 'billion', 'trillion',
-                'half', 'double', 'twice', 'thrice', 'triple', 'quadruple', 'quadrupled', 'dozen', 'one third', 'one quarter', 'one fifth', 'a third', 'a quarter', 'a fifth')
+                'half', 'double', 'twice', 'thrice', 'triple', 'quadruple', 'quadrupled', 'dozen', 'one quarter', 'a quarter',
+                'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth')  # an ordinal is a rank or a count; "first" and "second" are too common to list
 # Everyday phrases that hold a number word or a money unit and say no figure: a year as a period ("năm nay"), a weekday ("thứ hai"), parents, a backpack, "both", "the day after
 # tomorrow", "đồng" as a word part ("không đồng ý", "một đồng hồ"), "tư vấn" (so "phần tư vấn" is no quarter). Taken out of the text before the lists are read.
 EVERYDAY = ('năm nay', 'năm ngoái', 'năm sau', 'năm tới', 'năm mới', 'năm trước', 'cuối năm', 'đầu năm', 'hằng năm', 'hàng năm', 'mỗi năm', 'cả năm',
-            'thứ hai', 'thứ ba', 'thứ tư', 'thứ năm', 'thứ sáu', 'thứ bảy', 'ba mẹ', 'ba lô', 'cả hai', 'hai bên', 'ngày mốt', 'chín chắn', 'tư vấn', 'tư duy',
+            'thứ hai', 'thứ ba', 'thứ tư', 'thứ năm', 'thứ sáu', 'thứ bảy', 'ba mẹ', 'ba lô', 'cả hai', 'hai bên', 'hai bạn', 'ngày mốt', 'chín chắn', 'tư vấn', 'tư duy',
             'đồng ý', 'đồng nghĩa', 'đồng đều', 'đồng tình', 'đồng bộ', 'đồng nghiệp', 'đồng hồ', 'dong y', 'dong nghia', 'dong deu', 'dong tinh', 'dong bo', 'dong nghiep', 'dong ho',
             'double check', 'zero based')
 # "không" (not), "một" (a) and "one" ("one tip") are a number only after an operator (gấp, x, nhân, chia) or before a unit of money, a percent or a dozen: "không đồng",
 # "một tr", "một phần trăm", "one dollar". As written, accents and all, so "đô" (dollar) is not "đó".
+# "thứ hai" is a weekday, but after a word that counts or ranks it is an ordinal, a figure: "tháng thứ ba liên tiếp", "lần thứ năm", "đứng thứ hai", "giao dịch thứ tư".
+ORDINAL = re.compile(r'(?<!\S)(?:lần|tháng|tuần|ngày|năm|khoản|mục|dịch|trí|đứng|xếp|hạng|top|hàng) thứ (?:hai|ba|tư|năm|sáu|bảy|tám|chín|mười)(?!\S)')
 WEAK_WORDS = ('không', 'một', 'khong', 'mot', 'one')
 OPERATORS = ('gấp', 'x', 'nhân', 'chia')
-MONEY_UNITS = ('đồng', 'dong', 'đ', 'vnd', 'vnđ', 'k', 'tr', 'củ', 'tỏi', 'đô', 'xị', 'tá', 'phần trăm', 'phan tram', 'phẩy', 'phay', '%', '₫', '$',
+MONEY_UNITS = ('đồng', 'dong', 'đ', 'vnd', 'vnđ', 'k', 'tr', 'củ', 'tỏi', 'đô', 'xị', 'lít', 'tá', 'phần trăm', 'phan tram', 'phẩy', 'phay', '%', '₫', '$',
                'percent', 'per cent', 'dollar', 'dollars', 'usd', 'cent', 'cents', 'buck', 'bucks', 'grand', 'euro', 'euros')
 VERDICT_WORDS = ('vượt', 'quá', 'tăng', 'giảm', 'hơn', 'kém', 'tốt', 'xấu', 'lãng phí', 'tiết kiệm', 'thâm hụt', 'vuot', 'giam',
                  'over', 'more', 'less', 'fewer', 'higher', 'lower', 'above', 'below', 'increase', 'increased', 'decrease', 'decreased', 'rose', 'fell', 'exceed', 'exceeded',
@@ -57,6 +60,8 @@ def has(words, phrase):
 def used_as_number(words):
     """True when the words hold a number (BUG-060): a word of NUMBER_WORDS outside an EVERYDAY phrase, or "không" / "một" / "one" after an operator or before a money unit."""
     line = ' '.join(words)
+    if ORDINAL.search(line):
+        return True
     for phrase in EVERYDAY:
         line = re.sub(rf'(?<!\S){phrase}(?!\S)', '_', line)
     words = tuple(line.split())

@@ -68,6 +68,11 @@ PASS = [
     'Mình không tư vấn được phần tư vấn đầu tư: [[f1]]',
     'Try zero-based budgeting: give every dong a job. Your spending: [[f1]].',
     'Not everyone tracks every purchase; yours this month: [[f1]].',
+    'Hai bạn có thể chia đôi tiền nhà: [[f1]].',
+    'Vào thứ bảy bạn hay ăn ngoài: [[f1]]',
+    'Mỗi thứ sáu bạn đi xem phim: [[f1]]',
+    'Food ranks second, after housing: [[f1]]',
+    'First, look at your shopping: [[f1]]',
 ]
 
 FAIL = [
@@ -120,6 +125,12 @@ FAIL = [
     'Ngày hai tư bạn chi [[f1]]', 'Mùng ba bạn chi [[f1]]', 'Bạn có ba thứ cần mua: [[f1]]', 'Bạn chi một tr: [[f1]]',
     'You spent sixty dollars: [[f1]]', 'Eighty percent is food: [[f1]]', 'You spent fifteen times: [[f1]]', 'Ninety orders: [[f1]]', 'Seventeen purchases: [[f1]]',
     'A trillion: [[f1]]', 'Thrice this month: [[f1]]', 'It quadrupled: [[f1]]', 'A third of it is food: [[f1]]', 'A quarter is food: [[f1]]',
+    # round 2 on PR #206: ordinals (a streak, a count, a rank), sixth…tenth, "lít" as money slang
+    'Đây là tháng thứ ba liên tiếp bạn chi nhiều: [[f1]]', 'Lần thứ năm trong tuần bạn đi grab: [[f1]]', 'Ăn uống đứng thứ hai: [[f1]]', 'Giao dịch thứ tư hôm nay: [[f1]]',
+    'Ăn uống xếp thứ ba: [[f1]]', 'Tuần thứ hai bạn chi đều: [[f1]]', 'Danh mục thứ bảy: [[f1]]', 'Vị trí thứ sáu: [[f1]]', 'Ngày thứ tám không chi gì: [[f1]]',
+    'This is the third month in a row: [[f1]]', 'Your fifth grab ride this week: [[f1]]', 'Tenth purchase: [[f1]]', 'Fourth week in a row: [[f1]]', 'Twelfth order: [[f1]]',
+    'One sixth is food: [[f1]]', 'A tenth of your budget: [[f1]]', 'A seventh goes to bills: [[f1]]',
+    'Bạn tiêu một lít: [[f1]]', 'Một lít xăng mỗi ngày: [[f1]]',
 ]
 
 
