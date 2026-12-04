@@ -50,7 +50,9 @@
   "today": {
     "title": "Today",
     "empty": "Nothing recorded today yet.",
-    "total": "Spent today"
+    "total": "Spent today",
+    "seeAll_one": "See all {{count}} entry today",
+    "seeAll_other": "See all {{count}} entries today"
   },
   "side": {
     "seeMonth": "See the month",

@@ -206,7 +206,21 @@ test('TC-F6-10 today: only today\'s confirmed entries, two lines each on a phone
   expect(within(today).getByRole('heading', { level: 2 })).toHaveTextContent(/^Hôm nay$/);
   expect(today).toHaveTextContent(/Đã chi hôm nay -77\.000\s₫/);
   const asked = txQueries.find((q) => q.get('status') === 'confirmed');
-  expect([asked?.get('from'), asked?.get('to')]).toEqual(['2026-11-20', '2026-11-20']);
+  expect([asked?.get('from'), asked?.get('to'), asked?.get('limit')]).toEqual(['2026-11-20', '2026-11-20', '100']);
+  expect(within(today).queryByRole('link', { name: /^Xem cả/ })).not.toBeInTheDocument(); // all of today is shown
+});
+
+test('TC-F6-10 a busy day: more entries than one page links to Giao dịch with the full count', async () => {
+  server.use(
+    http.get('*/api/transactions', ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      const items = entries.filter((e) => e.status === (query.get('status') ?? 'confirmed'));
+      return HttpResponse.json({ items, page: 1, limit: Number(query.get('limit') ?? 20), total: query.get('status') === 'confirmed' ? 120 : items.length });
+    }),
+  );
+  renderApp('/');
+  const today = await screen.findByRole('region', { name: /^Hôm nay/ });
+  expect(await within(today).findByRole('link', { name: 'Xem cả 120 khoản hôm nay' })).toHaveAttribute('href', '/transactions');
 });
 
 test('TC-F6-10 today with nothing recorded says so', async () => {

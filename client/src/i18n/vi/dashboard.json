@@ -50,7 +50,9 @@
   "today": {
     "title": "Hôm nay",
     "empty": "Hôm nay chưa có khoản nào.",
-    "total": "Đã chi hôm nay"
+    "total": "Đã chi hôm nay",
+    "seeAll_one": "Xem cả {{count}} khoản hôm nay",
+    "seeAll_other": "Xem cả {{count}} khoản hôm nay"
   },
   "side": {
     "seeMonth": "Xem cả tháng",

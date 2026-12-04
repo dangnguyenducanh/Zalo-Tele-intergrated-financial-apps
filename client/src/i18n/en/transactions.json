@@ -91,7 +91,8 @@
     "label": "Totals of the list",
     "expense": "Spent",
     "income": "Received",
-    "count": "Entries"
+    "count": "Entries",
+    "loadError": "Could not load this month's totals."
   },
   "days": {
     "today": "today",

@@ -4,7 +4,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 export default {
   locale: 'en-US',
-  pleaseLink: (appUrl) => `Please link your account: open ${appUrl}/bot and send /link CODE`,
+  pleaseLink: (appUrl) => `Please link your account: open ${appUrl}/settings#chats and send /link CODE`,
   tapToLink: (url) => `Or tap to link: ${url} (valid 10 minutes)`,
   invalidCode: 'This link code is wrong or has expired. Create a new one on the Bot page.',
   linked: (name) => `✅ Linked to the account of ${name}. Try sending: coffee 30k`,

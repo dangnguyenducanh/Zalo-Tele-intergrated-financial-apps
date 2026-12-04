@@ -147,7 +147,7 @@ export default function TransactionsPage() {
   }
 
   const pages = data ? Math.ceil(data.total / data.limit) : 0;
-  const dayNets = daily.data && new Map(daily.data.filter((d) => d.income || d.expense).map((d) => [d.date, d.income - d.expense]));
+  const dayNets = daily.currentData && new Map(daily.currentData.filter((d) => d.income || d.expense).map((d) => [d.date, d.income - d.expense]));
   const addButton = (
     <Button variant="contained" size="small" startIcon={<Plus size={18} strokeWidth={1.75} aria-hidden />} onClick={() => setEditing('new')} aria-label={t('add')}>
       {t('addShort')}
@@ -165,7 +165,9 @@ export default function TransactionsPage() {
       </Box>
     </Box>
   );
-  const totals = !filtered && summary.data;
+  // currentData, not data: data keeps the last month's answer while another month loads or after it fails (BUG-022).
+  const totals = !filtered && summary.currentData;
+  const totalsFailed = !filtered && (summary.isError || daily.isError);
 
   return (
     <Box sx={{ maxWidth: 960 }}>
@@ -195,6 +197,24 @@ export default function TransactionsPage() {
       <TransactionFilters filters={filters} drafts={drafts.data?.total} onChange={setFilters} onClear={() => setParams({}, { replace: true })} />
 
       {isLoading && <CircularProgress aria-label={t('common:loading')} sx={{ display: 'block', mx: 'auto', my: 4 }} />}
+      {totalsFailed && !isError && (
+        <Alert
+          severity="error"
+          sx={{ mt: 2 }}
+          action={
+            <Button
+              onClick={() => {
+                void summary.refetch();
+                void daily.refetch();
+              }}
+            >
+              {t('retry')}
+            </Button>
+          }
+        >
+          {t('figures.loadError')}
+        </Alert>
+      )}
       {isError && (
         <Alert severity="error" sx={{ mt: 3 }} action={<Button onClick={() => void refetch()}>{t('retry')}</Button>}>
           {t('loadError')}

@@ -214,6 +214,32 @@ test('TC-F4-10 the month picker sets the date range; the figures row shows the m
   expect(screen.queryByText('Chi', { selector: 'dt' })).not.toBeInTheDocument();
 });
 
+test('TC-F4-10 another month whose totals fail shows the error with Thử lại, never the previous month\'s Chi and Thu (BUG-022)', async () => {
+  const user = userEvent.setup();
+  const { store } = renderApp('/transactions');
+  await findRow(/^phở/);
+  const figures = () => screen.getByText('Khoản').closest('dl')!;
+  await waitFor(() => expect(figures()).toHaveTextContent(/Chi−45\.000\s₫/));
+  const month = store.getState().ui.month;
+
+  let fail = true;
+  server.use(
+    http.get('*/api/stats/summary', ({ request }) =>
+      fail && new URL(request.url).searchParams.get('month') !== month
+        ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'boom' } }, { status: 500 })
+        : HttpResponse.json({ month, income: 15000000, expense: 45000, net: 14955000 }),
+    ),
+  );
+  await user.click(screen.getByRole('button', { name: 'Tháng trước' }));
+  const alert = await screen.findByText('Không tải được tổng chi và thu của tháng này.');
+  expect(figures()).not.toHaveTextContent('45.000'); // the previous month's totals are not shown under this month
+  expect(screen.queryByText('Chi', { selector: 'dt' })).not.toBeInTheDocument();
+
+  fail = false;
+  await user.click(within(alert.closest('[role="alert"]') as HTMLElement).getByRole('button', { name: 'Thử lại' }));
+  await waitFor(() => expect(screen.queryByText('Không tải được tổng chi và thu của tháng này.')).not.toBeInTheDocument());
+});
+
 test('TC-F4-10 a custom date range from the date chip replaces the month, and picking another month drops it', async () => {
   const user = userEvent.setup();
   const { router } = renderApp('/transactions?from=2026-11-01&to=2026-11-15');

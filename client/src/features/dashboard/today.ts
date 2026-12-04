@@ -21,7 +21,11 @@ export function daysIn(month: string): number {
   return new Date(year!, m!, 0).getDate();
 }
 
-const toThousand = (value: number, how: 'down' | 'nearest') => (how === 'down' ? Math.floor(value / 1000) : Math.round(value / 1000)) * 1000;
+// A small positive figure (under 1.000 ₫) keeps its exact value instead of reading as 0 ₫.
+const toThousand = (value: number, how: 'down' | 'nearest') => {
+  const rounded = (how === 'down' ? Math.floor(value / 1000) : Math.round(value / 1000)) * 1000;
+  return rounded === 0 && value > 0 ? Math.floor(value) : rounded;
+};
 
 export function plan(today: string, limit: number | null, spent: number): Plan {
   const day = Number(today.slice(8, 10));

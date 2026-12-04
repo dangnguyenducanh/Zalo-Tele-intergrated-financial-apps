@@ -91,7 +91,8 @@
     "label": "Tổng của danh sách",
     "expense": "Chi",
     "income": "Thu",
-    "count": "Khoản"
+    "count": "Khoản",
+    "loadError": "Không tải được tổng chi và thu của tháng này."
   },
   "days": {
     "today": "hôm nay",

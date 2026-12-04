@@ -40,7 +40,7 @@ export default function DashboardPage() {
   const daily = useGetDailyQuery(month, FRESH);
   const budgets = useGetBudgetsQuery(month, FRESH);
   const wallets = useGetWalletsQuery({ includeArchived: true }, FRESH); // the same cached request as QuickAdd and the drafts
-  const todays = useGetTransactionsQuery({ status: 'confirmed', from: today, to: today }, FRESH); // newest first
+  const todays = useGetTransactionsQuery({ status: 'confirmed', from: today, to: today, limit: 100 }, FRESH); // newest first; the API's largest page
   const drafts = useGetDraftsQuery(undefined, FRESH);
   // Every query whose numbers the page shows: one failure shows the error and Retry reloads them all, so a failed
   // request never reads as a real 0 ₫ or an empty list.
@@ -71,7 +71,7 @@ export default function DashboardPage() {
           )}
           <QuickAdd />
           <DraftList onEmpty={() => todayHeading.current?.focus()} />
-          <TodayList headingRef={todayHeading} transactions={todays.currentData?.items} total={daily.currentData?.find((row) => row.date === today)?.expense} wide={wide} />
+          <TodayList headingRef={todayHeading} transactions={todays.currentData?.items} count={todays.currentData?.total} total={daily.currentData?.find((row) => row.date === today)?.expense} wide={wide} />
           <NoticeBanner />
         </Box>
         {wide && (
@@ -193,7 +193,7 @@ function Hero({ plan, today, days, phone }: { plan: Plan; today: string; days?: 
 
 // Today's confirmed entries: time | note | category · wallet | source | amount on a desktop, two lines on a phone.
 // `transactions` is undefined until it loads (or when the request failed: the page shows the error and Retry).
-function TodayList({ headingRef, transactions, total, wide }: { headingRef: RefObject<HTMLHeadingElement | null>; transactions?: Transaction[]; total?: number; wide: boolean }) {
+function TodayList({ headingRef, transactions, count, total, wide }: { headingRef: RefObject<HTMLHeadingElement | null>; transactions?: Transaction[]; count?: number; total?: number; wide: boolean }) {
   const { t } = useTranslation('dashboard');
   const language = useAppSelector((s) => s.ui.language);
   const { data: categories = [] } = useGetCategoriesQuery();
@@ -273,6 +273,11 @@ function TodayList({ headingRef, transactions, total, wide }: { headingRef: RefO
             );
           })}
         </Box>
+      )}
+      {transactions && count !== undefined && count > transactions.length && (
+        <Link component={RouterLink} to="/transactions" sx={{ display: 'inline-block', mt: 1.5 }}>
+          {t('today.seeAll', { count })}
+        </Link>
       )}
     </Box>
   );

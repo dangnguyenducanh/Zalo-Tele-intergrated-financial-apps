@@ -5,7 +5,7 @@ const dd = (n) => String(n).padStart(2, '0');
 
 export default {
   locale: 'vi-VN',
-  pleaseLink: (appUrl) => `Vui lòng liên kết tài khoản: mở ${appUrl}/bot rồi gửi /link MÃ`,
+  pleaseLink: (appUrl) => `Vui lòng liên kết tài khoản: mở ${appUrl}/settings#chats rồi gửi /link MÃ`,
   tapToLink: (url) => `Hoặc bấm để liên kết: ${url} (hiệu lực 10 phút)`,
   invalidCode: 'Mã liên kết không đúng hoặc đã hết hạn. Hãy tạo mã mới trên trang Bot.',
   linked: (name) => `✅ Đã liên kết với tài khoản ${name}. Thử gửi: phở 45k`,
