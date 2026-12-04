@@ -1,17 +1,19 @@
-import AddIcon from '@mui/icons-material/Add';
-import { Alert, Button, CircularProgress, Pagination, Snackbar, Stack, Typography } from '@mui/material';
-import { useEffect, useRef, useState } from 'react';
+import { Alert, Box, Button, CircularProgress, Pagination, Snackbar, Stack, Typography } from '@mui/material';
+import Plus from 'lucide-react/icons/plus';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
-import { useAppDispatch } from '@/app/hooks';
+import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { showSnackbar } from '@/app/uiSlice';
-import EmptyState from '@/components/EmptyState';
-import QuickAdd from '@/components/QuickAdd';
+import MonthPicker from '@/components/MonthPicker';
 import { apiErrorMessage } from '@/features/categories/helpers';
-import { FILTER_KEYS, type FilterKey, type Filters } from './helpers';
+import { useGetDailyQuery, useGetSummaryQuery } from '@/features/dashboard/statsApi';
+import { formatMoney } from '@/i18n/format';
+import { displaySx } from '@/theme/theme';
+import { FILTER_KEYS, fitFontSize, monthRange, type Filters } from './helpers';
 import TransactionDialog from './TransactionDialog';
 import TransactionFilters from './TransactionFilters';
-import TransactionList from './TransactionList';
+import TransactionList, { SignedMoney } from './TransactionList';
 import {
   useCreateTransactionMutation,
   useDeleteTransactionMutation,
@@ -23,16 +25,31 @@ import {
 } from './transactionsApi';
 import { useDebounced } from './useDebounced';
 
-// /transactions (docs/05 §5.7): quick add, filter bar synced to the URL query string, a paginated table
-// (cards on phones), add/edit dialog, and delete with an Undo snackbar (POST /transactions/:id/restore).
+// Bots and other devices change transactions too (drafts, quick adds), so this screen asks again when it opens (BUG-004).
+const FRESH = { refetchOnMountOrArgChange: true, refetchOnFocus: true } as const;
+
+// /transactions, "Giao dịch" (docs/05 §5.7, Highlighter ledger): the month picker sets the list's date range, a ruled row of
+// figures, search and filter chips synced to the URL query string, the list grouped by day, an add/edit dialog, and
+// delete (from the dialog) with an Undo snackbar (POST /transactions/:id/restore).
 export default function TransactionsPage() {
   const { t } = useTranslation('transactions');
   const dispatch = useAppDispatch();
+  const language = useAppSelector((s) => s.ui.language);
+  const month = useAppSelector((s) => s.ui.month);
   const [params, setParams] = useSearchParams();
   const filters: Filters = Object.fromEntries(FILTER_KEYS.flatMap((key) => (params.get(key) ? [[key, params.get(key)]] : [])));
   const page = Number(params.get('page')) || 1;
   const q = useDebounced(filters.q, 300); // search after a typing pause, not on every key
-  const { data, currentData, isLoading, isError, refetch } = useGetTransactionsQuery({ ...filters, q, page });
+  // A custom range (the date chip) wins; otherwise the list is the picked month.
+  const range = filters.from || filters.to ? { from: filters.from, to: filters.to } : monthRange(month);
+  const filtered = Object.keys(filters).length > 0;
+  const list = useGetTransactionsQuery({ ...filters, ...range, q, page }, FRESH);
+  const { currentData, isLoading, isError, refetch } = list;
+  const data = isError ? undefined : list.data; // after a failed load, an error with Retry, not the last answer (BUG-022)
+  const drafts = useGetTransactionsQuery({ ...range, status: 'draft', limit: 1 }, FRESH);
+  // The month's totals exist only for the whole month: with any filter they would not be the list's, so they are not asked for.
+  const summary = useGetSummaryQuery(month, { ...FRESH, skip: filtered });
+  const daily = useGetDailyQuery(month, { ...FRESH, skip: filtered });
   const [createTransaction] = useCreateTransactionMutation();
   const [updateTransaction] = useUpdateTransactionMutation();
   const [deleteTransaction] = useDeleteTransactionMutation();
@@ -49,7 +66,22 @@ export default function TransactionsPage() {
     if (page > lastPage) setParams((old) => new URLSearchParams({ ...Object.fromEntries(old), page: String(lastPage) }), { replace: true });
   }, [page, lastPage, setParams]);
 
-  // The delete button leaves with its row, so focus goes to Undo (the only way back) instead of <body>.
+  // Picking another month leaves a custom range and the page number behind.
+  const shownMonth = useRef(month);
+  useEffect(() => {
+    if (shownMonth.current === month) return;
+    shownMonth.current = month;
+    setParams(
+      (old) => {
+        const next = new URLSearchParams(old);
+        for (const key of ['from', 'to', 'page']) next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [month, setParams]);
+
+  // The delete button leaves with its dialog, so focus goes to Undo (the only way back) instead of <body>.
   // While focused, the snackbar does not hide itself (MUI), so keyboard users have all the time they need.
   useEffect(() => {
     if (undoable) undoButton.current?.focus();
@@ -62,12 +94,14 @@ export default function TransactionsPage() {
   }
 
   // A filter change replaces the history entry (typing in search must not add one per key) and goes back to page 1.
-  function setFilter(key: FilterKey, value: string) {
+  function setFilters(changes: Filters) {
     setParams(
       (old) => {
         const next = new URLSearchParams(old);
-        if (value) next.set(key, value);
-        else next.delete(key);
+        for (const [key, value] of Object.entries(changes)) {
+          if (value) next.set(key, value);
+          else next.delete(key);
+        }
         next.delete('page');
         return next;
       },
@@ -112,47 +146,76 @@ export default function TransactionsPage() {
     }
   }
 
-  const filtered = Object.keys(filters).length > 0;
   const pages = data ? Math.ceil(data.total / data.limit) : 0;
+  const dayNets = daily.data && new Map(daily.data.filter((d) => d.income || d.expense).map((d) => [d.date, d.income - d.expense]));
+  const addButton = (
+    <Button variant="contained" size="small" startIcon={<Plus size={18} strokeWidth={1.75} aria-hidden />} onClick={() => setEditing('new')} aria-label={t('add')}>
+      {t('addShort')}
+    </Button>
+  );
+
+  // One cell of the figures row; the figure shrinks to fit a 14-digit amount at 360 px.
+  const figure = (label: string, value: ReactNode, text: string) => (
+    <Box sx={{ py: 1.25, pl: 1.5, borderLeft: 1, borderColor: 'rule', containerType: 'inline-size', minWidth: 0, '&:first-of-type': { pl: 0, borderLeft: 0 } }}>
+      <Typography component="dt" sx={{ fontSize: 12.5, color: 'ink3' }}>
+        {label}
+      </Typography>
+      <Box component="dd" sx={{ m: 0, fontSize: fitFontSize(text, 17), lineHeight: 1.3, whiteSpace: 'nowrap' }}>
+        {value}
+      </Box>
+    </Box>
+  );
+  const totals = !filtered && summary.data;
 
   return (
-    <>
+    <Box sx={{ maxWidth: 960 }}>
       <title>{`${t('title')} · ${t('common:appName')}`}</title>
-      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2, mb: 3 }}>
-        <Typography ref={heading} tabIndex={-1} variant="h4" component="h1" sx={{ typography: { xs: 'h5', sm: 'h4' }, outline: 'none' }}>
+      <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5 }}>
+        <Typography ref={heading} tabIndex={-1} component="h1" sx={{ ...displaySx, fontSize: { xs: 36, md: 40 }, lineHeight: 1.05, letterSpacing: '-0.035em', outline: 'none' }}>
           {t('title')}
         </Typography>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
-          {t('add')}
-        </Button>
+        <Box sx={{ mt: 0.5 }}>{addButton}</Box>
       </Stack>
+      <Box sx={{ mt: 1.5, display: 'flex' }}>
+        <MonthPicker />
+      </Box>
 
-      <QuickAdd />
-      <TransactionFilters filters={filters} onChange={setFilter} onClear={() => setParams({}, { replace: true })} />
+      {data && (
+        <Box
+          component="dl"
+          aria-label={t('figures.label')}
+          sx={{ m: 0, mt: 2, display: 'grid', gridTemplateColumns: totals ? '1fr 1.25fr 0.6fr' : '1fr', borderTop: '1.5px solid', borderColor: 'ink', borderBottom: 1, borderBottomColor: 'rule' }}
+        >
+          {totals && figure(t('figures.expense'), <SignedMoney type="expense" amount={totals.expense} />, `−${formatMoney(totals.expense, language)}`)}
+          {totals && figure(t('figures.income'), <SignedMoney type="income" amount={totals.income} />, `+${formatMoney(totals.income, language)}`)}
+          {figure(t('figures.count'), <Box component="span" sx={{ fontFamily: 'inherit', fontVariantNumeric: 'tabular-nums' }}>{data.total}</Box>, String(data.total))}
+        </Box>
+      )}
+
+      <TransactionFilters filters={filters} drafts={drafts.data?.total} onChange={setFilters} onClear={() => setParams({}, { replace: true })} />
 
       {isLoading && <CircularProgress aria-label={t('common:loading')} sx={{ display: 'block', mx: 'auto', my: 4 }} />}
       {isError && (
-        <Alert severity="error" action={<Button onClick={() => void refetch()}>{t('retry')}</Button>}>
+        <Alert severity="error" sx={{ mt: 3 }} action={<Button onClick={() => void refetch()}>{t('retry')}</Button>}>
           {t('loadError')}
         </Alert>
       )}
       {data && data.total === 0 && (
-        <EmptyState headingLevel="h2" heading={t(filtered ? 'noMatch' : 'empty')} description={filtered ? undefined : t('emptyHint')} />
+        <Stack spacing={1.5} sx={{ alignItems: 'flex-start', py: 4 }}>
+          <Typography sx={{ color: 'text.secondary' }}>{t(filtered ? 'noMatch' : 'emptyMonth')}</Typography>
+          {addButton}
+        </Stack>
       )}
-      {data && data.items.length > 0 && (
-        <>
-          <Typography sx={{ color: 'text.secondary', mb: 1 }}>{t('total', { count: data.total })}</Typography>
-          <TransactionList items={data.items} onEdit={setEditing} onDelete={(transaction) => void remove(transaction)} />
-        </>
-      )}
+      {data && data.items.length > 0 && <TransactionList items={data.items} dayNets={filtered ? undefined : dayNets} onEdit={setEditing} />}
       {pages > 1 && (
         <Pagination
           count={pages}
           page={page}
+          shape="rounded"
           onChange={(_event, value) => setPage(value)}
           aria-label={t('pagination')}
           getItemAriaLabel={(type, number) => t(`pages.${type}`, { page: number })}
-          sx={{ mt: 2, display: 'flex', justifyContent: 'center' }}
+          sx={{ mt: 3, display: 'flex', justifyContent: 'center' }}
         />
       )}
 
@@ -162,6 +225,14 @@ export default function TransactionsPage() {
           submitLabel={t('dialog.save')}
           initial={editing === 'new' ? undefined : editing}
           onSubmit={save}
+          onDelete={
+            editing === 'new'
+              ? undefined
+              : () => {
+                  setEditing(null);
+                  void remove(editing);
+                }
+          }
           onClose={() => setEditing(null)}
         />
       )}
@@ -170,7 +241,7 @@ export default function TransactionsPage() {
         open={undoable !== null}
         autoHideDuration={8000}
         onClose={(_event, reason) => reason !== 'clickaway' && closeUndo()}
-        message={t('deleted')}
+        message={undoable?.note ? t('deletedNamed', { name: undoable.note }) : t('deleted')}
         action={
           <Button ref={undoButton} color="inherit" size="small" onClick={() => void undo()}>
             {t('undo')}
@@ -178,6 +249,6 @@ export default function TransactionsPage() {
         }
         sx={{ bottom: { xs: 80, md: 24 } }}
       />
-    </>
+    </Box>
   );
 }
