@@ -1,38 +1,75 @@
 {
-  "title": "Dashboard",
+  "title": "Today",
   "retry": "Retry",
-  "loadError": "Could not load this month's numbers.",
-  "cards": {
+  "loadError": "Could not load the numbers. They are not right until they load again.",
+  "eyebrow_one": "{{date}} · {{count}} day left in {{month}}",
+  "eyebrow_other": "{{date}} · {{count}} days left in {{month}}",
+  "eyebrowLast": "{{date}} · last day of {{month}}",
+  "hero": {
+    "left": "Left to spend",
+    "over": "Over the limit by",
+    "spent": "Spent this month",
+    "setLimit": "Set a monthly limit",
+    "perDay": "a day, until {{end}}",
+    "forToday": "for today, the month's last day"
+  },
+  "status": {
+    "spent": "Spent",
+    "overPlan": "Over plan by",
+    "underPlan": "Under plan by"
+  },
+  "strip": {
+    "today": "today",
+    "inPlan": "within plan {{plan}}/day",
+    "over": "over plan",
+    "ahead": "allowance from tomorrow",
+    "summary_one": "Daily spending: {{count}} day over the plan of {{plan}}/day; today you spent {{today}}.",
+    "summary_other": "Daily spending: {{count}} days over the plan of {{plan}}/day; today you spent {{today}}.",
+    "summaryNoPlan": "Daily spending this month; today you spent {{today}}."
+  },
+  "composer": {
+    "label": "Record an entry",
+    "hint": "type it like a message to Copilot on Zalo",
+    "placeholder": "Record an entry… phở 45k",
+    "willSave": "Will save:",
+    "expense": "Spend",
     "income": "Income",
-    "expense": "Expenses",
-    "net": "Net (income − expenses)",
-    "budgetLeft": "Budget left",
-    "budgetOf": "Limit {{limit}}",
-    "budgetOver": "Over budget",
-    "noBudget": "No overall budget set",
-    "setBudget": "Set a limit"
+    "enterToSave": "to save",
+    "photo": "Receipt photo",
+    "photoStatus": "Receipt photo reading",
+    "questionStatus": "Question for Copilot"
   },
-  "drafts_one": "{{count}} draft transaction is waiting for confirmation.",
-  "drafts_other": "{{count}} draft transactions are waiting for confirmation.",
-  "openInbox": "Review drafts",
+  "day": {
+    "today": "today",
+    "yesterday": "yesterday"
+  },
+  "source": {
+    "photo": "Photo",
+    "web": "Web"
+  },
+  "today": {
+    "title": "Today",
+    "empty": "Nothing recorded today yet.",
+    "total": "Spent today"
+  },
+  "side": {
+    "seeMonth": "See the month",
+    "over": "Over by",
+    "left": "left:",
+    "noBudgets": "No category limits yet.",
+    "wallets": "In your wallets",
+    "walletsLink": "Wallets",
+    "debt": "balance owed"
+  },
   "notice": {
-    "title": "Message from the bot",
-    "openInbox": "Open Bot inbox",
-    "dismiss": "Seen, dismiss the message"
-  },
-  "budgetAlert": {
-    "title": "Budgets to watch",
-    "open": "See budgets"
+    "title": "Copilot wrote at {{time}} {{day}}",
+    "dismiss": "Seen",
+    "dismissName": "Seen, dismiss the message"
   },
   "byCategory": {
     "title": "Spending by category",
     "empty": "No spending this month yet.",
     "item": "{{name}}: {{amount}} ({{percent}}%)"
-  },
-  "latest": {
-    "title": "Recent transactions",
-    "empty": "No transactions yet.",
-    "all": "See all"
   },
   "compare": {
     "expense": "Spending this month",
@@ -51,12 +88,5 @@
     "earned": "earned",
     "peak": "Highest week: week {{n}}, {{amount}}.",
     "empty": "No transactions in these two months yet."
-  },
-  "wallet": {
-    "title": "Total balance",
-    "count": "Wallets: {{count}}",
-    "month": "This month",
-    "in": "in",
-    "out": "out"
   }
 }

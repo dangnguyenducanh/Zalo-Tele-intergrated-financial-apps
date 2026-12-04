@@ -49,25 +49,23 @@
     "unlinked": "Đã huỷ liên kết {{name}}"
   },
   "upload": {
-    "title": "Tải ảnh hoá đơn",
-    "description": "Chụp hoặc chọn ảnh hoá đơn. Ảnh được thu nhỏ trước khi gửi; đọc hoá đơn mất khoảng 20–40 giây.",
     "button": "Chọn ảnh hoá đơn",
     "reading": "Đang đọc hoá đơn… (khoảng 20–40 giây)",
-    "done": "Đã tạo bản nháp từ hoá đơn. Kiểm tra rồi bấm Xác nhận bên dưới."
+    "done": "Đã tạo bản nháp từ hoá đơn. Kiểm tra rồi bấm OK ở mục Chờ bạn xác nhận."
   },
   "drafts": {
-    "title": "Bản nháp chờ duyệt",
-    "empty": "Không có bản nháp nào. Gửi \"phở 45k\" cho bot hoặc tải ảnh hoá đơn lên, bản nháp sẽ hiện ở đây.",
-    "loadError": "Không tải được bản nháp.",
-    "confirm": "Xác nhận",
+    "title": "Chờ bạn xác nhận",
+    "confirm": "OK",
     "discard": "Bỏ",
     "discardTitle": "Bỏ bản nháp?",
     "discardMessage": "Bản nháp \"{{name}}\" sẽ bị xoá và không được ghi vào sổ.",
     "confirmed": "Đã lưu giao dịch",
     "discarded": "Đã bỏ bản nháp",
     "budgetWarning": "Đã lưu. Bạn đã dùng {{percent}}% ngân sách tháng này.",
-    "items": "{{count}} dòng hàng",
-    "reconciled": "khớp tổng tiền",
-    "notReconciled": "không khớp tổng tiền"
+    "edit": "Sửa",
+    "itemsShort_one": "{{count}} món",
+    "itemsShort_other": "{{count}} món",
+    "reconciledLine": "Các món cộng lại khớp tổng tiền trên hoá đơn",
+    "notReconciledLine": "Các món cộng lại không khớp tổng tiền, hãy kiểm tra số tiền"
   }
 }
