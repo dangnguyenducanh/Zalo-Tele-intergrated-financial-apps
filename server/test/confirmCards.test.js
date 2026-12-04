@@ -258,7 +258,7 @@ describe('TC-F14-260 which proposals become a card', () => {
     expect(await Budget.countDocuments()).toBe(0); // a card writes nothing
   });
 
-  test('TC-F14-260 more rows: the overall budget, a copy, a delete the turn read, the limit as the user wrote it, English, and a request that is a capture saves no card', async () => {
+  test('TC-F14-260 more rows: the overall budget, a copy, a delete the turn read, the limit as the user wrote it, English, and the same request without "?" reaches the agent and gets its card (T97, BUG-052)', async () => {
     const user = await webUser();
     const transport = await categoryOf(user.id, 'Đi lại');
     const rowId = newId();

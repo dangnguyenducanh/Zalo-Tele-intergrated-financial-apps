@@ -252,10 +252,14 @@ describe('TC-F14-316 classify rule 5a: a budget, change, memory, amount-filter o
     row('dat ngan sach an uong 3tr', 'question', '5a'), // without accents
     row('hạn mức ăn uống 2 triệu', 'question', '5a'),
     row('đặt ngân sách ăn uống 3000', 'question', '5a'), // a bare number too (rule 8 would draft 3.000.000 ₫)
-    // a change verb as the first word: a delete verb alone, any other with a record word after it or "thành" / "to"
+    // a change verb as the first word: a delete verb with a record word or a time word, any other with a record word right after it or "thành" / "to"
     row('xoá khoản phở 45k hôm qua', 'question', '5a'),
-    row('xóa phở 45k', 'question', '5a'),
-    row('delete the 45k coffee', 'question', '5a'),
+    row('xoá khoản phở 45k', 'question', '5a'),
+    row('xoá phở 45k hôm qua', 'question', '5a'),
+    row('xóa grab tối qua 80k', 'question', '5a'),
+    row('delete the 45k pho from yesterday', 'question', '5a'),
+    row('delete the 45k coffee expense', 'question', '5a'),
+    row('set my food budget to 3tr', 'question', '5a'),
     row('remove grab 80k yesterday', 'question', '5a'),
     row('sửa khoản phở 45k thành 50k', 'question', '5a'),
     row('sửa phở hôm qua thành 50k', 'question', '5a'),
@@ -303,6 +307,31 @@ describe('TC-F14-316 classify rule 5a: a budget, change, memory, amount-filter o
     ['mua 2 cuốn sách 100 ngàn', '5'],
     ['sách 100 ngàn', '5'],
     ['tiền nhà tháng 11 5tr', '5'],
+    // review of PR #192: a delete verb with no record word and no time word is a purchase
+    ['xóa phở 45k', '5'],
+    ['xóa xăm 2tr', '5'],
+    ['xóa hình xăm 2tr', '5'],
+    ['xoá nếp nhăn 3tr', '5'],
+    ['xóa thâm 400k', '5'],
+    ['xoá mụn 500k', '5'],
+    ['remove tattoo 3tr', '5'],
+    ['remove lông 200k', '5'],
+    ['xóa nợ 2tr', '5'],
+    // "tô" (a bowl) and "to" (big) are no English "to"; "to" counts only after set / change / copy
+    ['đặt 2 tô phở 90k', '5'],
+    ['đặt tô bún bò 50k', '5'],
+    ['đặt tô hủ tiếu 45k', '5'],
+    ['đổi tô mới 100k', '5'],
+    ['đặt bánh kem to 500k', '5'],
+    // a comparison before a count, not before the amount
+    ['hơn 2 ly trà sữa 60k', '5'],
+    ['ăn lẩu hơn 5 người 1tr', '5'],
+    ['trên 2 vé 300k', '5'],
+    ['mua trên 10 món 500k', '5'],
+    ['đặt ship hơn 2 lần 60k', '5'],
+    // "đuôi" (a tail) is no "dưới"
+    ['cắt tóc đuôi 100k', '5'],
+    ['nối tóc đuôi 500k', '5'],
   ])('TC-F14-316 "%s" is still a capture by rule %s', (text, rule) => {
     expect(classifyWithRule(text, { followUp: false })).toEqual({ answer: 'capture', rule });
   });
