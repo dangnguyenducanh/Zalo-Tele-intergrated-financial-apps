@@ -1,8 +1,8 @@
-# Sổ chi tiêu: Zalo-Tele Integrated Financial App
+# Finance Copilot: Zalo-Tele Integrated Financial App
 
 Text the bot what you spent. It becomes a transaction. No app to open, no form to fill.
 
-A personal finance web app (topic #16, *Quản lý chi tiêu cá nhân*) with **Telegram, Zalo and WhatsApp bots**, in Vietnamese and English, with light, dark and system themes. Final-term web class project (BTL), done by one student.
+A personal finance web app (topic #16, *Quản lý chi tiêu cá nhân*; called *Sổ chi tiêu* before its redesign) with **Telegram, Zalo and WhatsApp bots**, in Vietnamese and English, with light, dark and system themes. Final-term web class project (BTL), done by one student.
 
 > Status: **live** since 2026-11-21, last release 2026-11-30. 83 task cards filed (T01–T83): 78 built and merged on main (the first build, the UI redesigns, the real-chat bot e2e, the bug-fix rounds, one-tap linking and WhatsApp, email sign-up codes and password reset, the assistant with its agent service, Qwen reading receipts, and the e2e and test-speed fixes), 3 still open or held (T30 paused, T70 and T75 held) and 2 dropped by the owner (T73, T76). About 3,100 automated tests, counted on the release head: 1,163 server and 329 client (Vitest), 58 end-to-end (Playwright), 1,184 for the agent service and 365 for the receipt service (pytest), plus the tools' own small self-tests. The release review ran every suite green, with 3 skips: the real-receipt tests TC-F10-01 (Vitest) and TC-F10-03 (Playwright), which need the live receipt service, and one agent test that depends on the pinned model. CI runs the Vitest suites and both pytest suites. 472 test cases and 25 test runs are logged (the last run, RUN-025, is from 2026-11-26). 40 bugs are logged: 36 closed and 4 fixed and waiting for a retest.
 
@@ -19,21 +19,23 @@ A personal finance web app (topic #16, *Quản lý chi tiêu cá nhân*) with **
 
 You buy a bowl of phở, a Grab ride, a coffee. Each one is small, so you tell yourself you'll write it down later. You don't, and at the end of the month the money is gone and you can't say where.
 
-Most budgeting apps lose at that exact moment: unlock the phone, open the app, pick a category, pick a wallet, type the amount, save. Sổ chi tiêu meets you where you already are, in the chat app. Type `phở 45k` to the bot, or send a photo of the receipt, confirm, and it's in your books. The website is where you review, budget and see the month.
+Most budgeting apps lose at that exact moment: unlock the phone, open the app, pick a category, pick a wallet, type the amount, save. Finance Copilot meets you where you already are, in the chat app. Type `phở 45k` to the bot, or send a photo of the receipt, confirm, and it's in your books. The website is where you review, budget and see the month.
 
 ## How it works
 
 1. **On the web app**, register. You get a Cash wallet and a set of default categories (Ăn uống, Đi lại, Lương, …) with bot keywords already filled in. Add your other wallets: bank, MoMo, credit card.
-2. **Link a chat app** from the link card on the Bot inbox page: one button each for Telegram, WhatsApp and Zalo, plus a QR code for your phone. You can also start in the chat: an unlinked chat gets a one-tap link that opens the website and asks you to confirm.
+2. **Link a chat app** in Cài đặt › Kết nối chat (Settings › Linked chats): one button each for Telegram, WhatsApp and Zalo, plus a QR code for your phone. You can also start in the chat: an unlinked chat gets a one-tap link that opens the website and asks you to confirm.
 3. **Message the bot.** One line per transaction, up to 10 per message:
    - `phở 45k` → expense · 45,000 · Ăn uống · default wallet · now
    - `grab 32k hôm qua mm` → expense · 32,000 · Đi lại · the wallet you gave the alias `mm` · yesterday
    - `+lương 15tr` → income · 15,000,000 · Lương
    - or a **receipt photo**: it's read for the merchant, total, date and line items
-4. **Confirm the draft.** Telegram and WhatsApp show **✅ Lưu / ❌ Huỷ** buttons; on Zalo reply `ok` or `huy` (Zalo bots have no buttons). Nothing is saved until you confirm. Drafts also wait in the web Bot inbox, where you can edit them first.
-5. **Watch the month** on the dashboard: total balance, income, spending, net, budget left, this month against last month week by week, and spending by category. When a confirmed expense leaves a budget at or above 80 % or 100 %, the bot tells you.
+4. **Confirm the draft.** Telegram and WhatsApp show **✅ Lưu / ❌ Huỷ** buttons; on Zalo reply `ok` or `huy` (Zalo bots have no buttons). Nothing is saved until you confirm. Drafts also wait on the web's **Hôm nay** (Today) page under *Chờ bạn xác nhận*, with OK, Sửa (edit) and Bỏ (discard).
+5. **Watch the month.** **Hôm nay** shows what is left to spend this month and per day, and today's entries; **Tháng** (Month) shows the running total against last month with a projection, the biggest week, and spending and limits by category. When a confirmed expense leaves a budget at or above 80 % or 100 %, the bot tells you.
 
-**The web app works without the bots.** The quick-add box on the Dashboard and Transactions pages takes the same `phở 45k` syntax, shows a live preview and saves on Enter. The full form is one click away.
+**The web app works without the bots.** The composer on Hôm nay takes the same `phở 45k` syntax, shows a live preview and saves on Enter; its camera button reads a receipt photo. The full form is one click away. **Copilot**, the assistant, sits in the bottom-right corner of every page (or press `/`).
+
+**Getting around:** a left rail on a desktop and four bottom tabs on a phone: **Hôm nay** (`/`), **Giao dịch** (`/transactions`), **Tháng** (`/month`) and **Ví** (`/wallets`). **Cài đặt** (`/settings`: profile, linked chats, categories, reminders, Copilot, appearance, security), language, theme and **Đăng xuất** are in the account menu; admins also get a **Quản trị** group. The old `/bot`, `/budgets` and `/categories` addresses redirect to their new places.
 
 ## Data & privacy
 
@@ -42,7 +44,7 @@ Your data leaves your device. Here's what's actually stored and where:
 - **Your account** (name, email, password hashed with bcrypt) and everything you record (wallets, categories, transactions, budgets) live in a MongoDB Atlas database. Every query is filtered by your user ID, so guessing another user's IDs returns 404. Whoever operates the database can read everything in it.
 - **Admins can't read your transactions in the app.** They can list users, lock or unlock them, change their role, manage the default categories and see system-wide counts (users, linked chats, transactions by source). A locked account's chats stop recording anything.
 - **Sign-in sessions:** the refresh token sits in an `HttpOnly` cookie and the server keeps only its SHA-256 hash, plus the IP address and browser (user agent) of each session. The Settings page lists your sessions and can log out the others.
-- **Chat linking** stores your chat ID so the bot knows where to reply, and your display name in that app (on WhatsApp, your profile name). On WhatsApp that's Meta's business-scoped user ID, never your phone number. Unlink any time from the Bot inbox. Telegram, Zalo and Meta themselves see your messages, as with any chat.
+- **Chat linking** stores your chat ID so the bot knows where to reply, and your display name in that app (on WhatsApp, your profile name). On WhatsApp that's Meta's business-scoped user ID, never your phone number. Unlink any time from Cài đặt › Kết nối chat. Telegram, Zalo and Meta themselves see your messages, as with any chat.
 - **Typed messages are read by fixed rules on our server.** No third-party AI or LLM is used, and the text isn't sent anywhere else.
 - **Receipt photos** go to the receipt service (PaddleOCR + KIE), which runs in Docker on our own machine behind a Cloudflare Tunnel and needs an API key. **The image isn't stored.** The transaction keeps the chat's file reference and what was read: merchant, address, printed date, total, line items, whether the items add up, and how long the read took.
 - **Deleting is soft.** A deleted transaction is flagged, not erased, so you can undo it. It still sits in the database.
@@ -53,15 +55,15 @@ Your data leaves your device. Here's what's actually stored and where:
 - **Bot capture on Telegram, Zalo and WhatsApp:** text → draft → confirm; receipt photo → draft → confirm; `/today` and `/month` (month total plus every budget, fullest first); `/lang vi|en`
 - **One-tap linking** from the website (a button per app and a QR code) or from the chat (a tap-to-link screen with Confirm / Cancel)
 - **Rule-based text parser:** `45k`, `45 nghìn`, `1tr2`, `1.5tr`, `150.000đ`; `+` or words like `lương`, `thưởng`, `salary` make it income; `hôm qua`, `dd/mm` set the date; wallet aliases pick the wallet; diacritics are ignored for matching (`phở` = `pho`); `năm 2026` or `tháng 10` is never read as the amount
-- **Receipt reading** from the chat or a web upload (JPEG/PNG, resized in the browser): merchant, total, date, line items, and whether the items add up to the total
-- **Bot inbox (web):** every pending draft from any source; edit, confirm or discard; expand a receipt's line items
-- **Wallets:** cash, bank, e-wallet and credit card (which may start below zero), with a computed current balance; archive
-- **Categories** for expenses and income, with icon, colour and the keywords the bot matches on
-- **Transactions** with filters (date range, type, wallet, category, status, text), pagination and delete with undo
-- **Monthly budgets** overall or per category, progress bars, warnings on the web and in the chat; copy last month
-- **Dashboard:** total balance, month figures, weekly columns comparing this month with the same days last month (spending or income), a ranked category list, budgets to watch, the latest transactions
+- **Receipt reading** from the chat or the composer's camera button on the web (JPEG/PNG, resized in the browser): merchant, total, date, line items, and whether the items add up to the total
+- **Drafts on Hôm nay (web):** every pending draft from any source; edit, confirm (OK) or discard; expand a receipt's line items
+- **Ví (wallets):** cash, bank, e-wallet and credit card (which may start below zero), with a computed current balance; archive
+- **Categories** (in Cài đặt) for expenses and income, with icon, colour and the keywords the bot matches on
+- **Giao dịch (transactions):** a month switcher, search and filter chips (type, wallet, category, source, date range, drafts), a list grouped by day, pagination, and delete from the edit dialog with undo
+- **Monthly limits** overall or per category, set and edited inline on Tháng, with bars and a pace tick; warnings on the web and in the chat; copy last month
+- **Hôm nay and Tháng:** money left this month and per day, a day strip, today's entries; the month's running total against the same days last month with the "at this pace" projection, the biggest week, and spending and limits by category. Money out is red and money in green
 - **Admin:** users (lock, unlock, role), default categories for new users, system stats
-- **Preferences:** Vietnamese or English; light, dark or system theme; saved per user and in the browser
+- **Preferences:** Vietnamese or English; light, dark or system theme (the account menu or Cài đặt › Giao diện); saved per user and in the browser
 - **Zalo quota guard:** every message Zalo accepts is counted per month, and the bot cuts back before the monthly quota runs out
 - Responsive down to phone width, with axe accessibility checks in the end-to-end tests
 
@@ -74,7 +76,7 @@ Your data leaves your device. Here's what's actually stored and where:
 - The assistant core in `agent/`; Claude Haiku 5.5 (the only chat model; bge-m3 runs on the GPU) answers questions and reads receipt photos
 
 **Planned** ([docs/02 §2.11](docs/02-features.md), [docs/09](docs/09-agent-features.md))
-- An assistant that answers questions about your own money in chat and in a Dashboard drawer, rules first, then Claude Haiku 5.5. It may propose a change; you confirm it
+- An assistant that answers questions about your own money in chat and in the web's Copilot dock, rules first, then Claude Haiku 5.5. It may propose a change; you confirm it
 - Opt-in notices: an evening digest, early budget warnings, weekly and monthly reports, recurring bills prepared as drafts
 - Receipts are read by Claude Haiku 5.5 through the agent service (KIE is kept in the code, unused)
 

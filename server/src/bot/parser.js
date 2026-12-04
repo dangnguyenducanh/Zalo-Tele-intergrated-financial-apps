@@ -205,14 +205,41 @@ function checked(value, guessed = false) {
   return rounded > 0 && rounded <= MAX_MONEY ? { value: rounded, guessed } : null;
 }
 
-// The category whose keyword is the longest whole-word match in the text, or null.
+// Phrases inside which a keyword means something else, so it does not count there (BUG-053): `sach` (book) is not
+// the "sách" of "ngân sách" (budget), `qua` (gift) not the "qua" of "hôm qua" (yesterday) or "hoa quả" (fruit), `be`
+// (the Be ride app) not "bé" (baby), `thuoc` (medicine) not "thuộc" (belongs to). Checked in the matcher, so users
+// whose keywords were copied from the templates before the fix are covered too. Written like a keyword: no accents.
+// `qua` also means "via" after a verb ("chuyển qua momo", "trả qua thẻ"): those are expenses, not a gift received.
+const NOT_THE_KEYWORD = {
+  sach: ['ngan sach', 'sach se', 'nuoc sach'],
+  qua: ['hom qua', 'hoa qua', 'qua sinh nhat', 'mua qua', 'tang qua', 'chuyen qua', 'gui qua', 'tra qua', 'di qua', 'thanh toan qua', 'nap qua'],
+  be: ['em be', 'cho be', 'con be', 'be con', 'be gai', 'be trai'],
+  thuoc: ['thuoc ve', 'phu thuoc', 'quen thuoc', 'thuoc long', 'thuoc dien'],
+  nuoc: ['nuoc mia', 'nuoc cam', 'nuoc ep', 'nuoc ngot', 'nuoc dua', 'nuoc chanh', 'nuoc suoi', 'nuoc uong', 'nuoc mam'], // drinks and fish sauce, not the water bill
+};
+
+// "Food & drinks" → "food drinks": a name or keyword written the way the padded match text is.
+const asWords = (text) => normalize(text).replace(/[^a-z0-9]+/g, ' ').trim();
+
+// What a category is matched on: its keywords and its own names (the user's name, the vi and en names of a default
+// copy). Not the fallback's names: "khác" would only take a line away from a real category.
+const matchWords = (category) =>
+  [...(category.keywords ?? []), ...(category.isFallback ? [] : [category.name, category.names?.vi, category.names?.en])].filter(Boolean).map(asWords);
+
+// Whether `key` is a whole word (or words) of the padded `text`, outside the phrases where it means something else.
+// Own keys only: a category named "Constructor" must not read Object.prototype.constructor.
+function hasKeyword(text, key) {
+  const left = (Object.hasOwn(NOT_THE_KEYWORD, key) ? NOT_THE_KEYWORD[key] : []).reduce((rest, phrase) => rest.replace(new RegExp(`(?<= )${phrase}(?= )`, 'g'), '#'), text);
+  return left.includes(` ${key} `);
+}
+
+// The category whose keyword or name is the longest whole-word match in the text, or null.
 export function bestCategory(categories, text) {
   let best = null;
   let bestLength = 0;
   for (const category of categories) {
-    for (const keyword of category.keywords ?? []) {
-      const key = normalize(keyword);
-      if (key.length > bestLength && text.includes(` ${key} `)) {
+    for (const key of matchWords(category)) {
+      if (key.length > bestLength && hasKeyword(text, key)) {
         best = category;
         bestLength = key.length;
       }

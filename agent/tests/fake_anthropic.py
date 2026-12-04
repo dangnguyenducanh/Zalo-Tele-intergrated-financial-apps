@@ -14,6 +14,7 @@ KEY = 'dummy-anthropic-key-for-tests'  # never a real key shape (the secret scan
 TASKS = {'Language': 'language', 'Rewrite': 'rewrite', 'Wording': 'word', 'Choice': 'choose', 'Step': 'step', 'CategoryChoice': 'category', 'Reading': 'receipt', 'Lines': 'lines',
          'Transcript': 'transcript', 'Numbers': 'numbers', 'Pick': 'pick'}
 FAILS = {'status': '500'}  # a word the tests use for "an error status"
+ERROR_TYPES = {'400': 'invalid_request_error', '401': 'authentication_error', '403': 'permission_error', '404': 'not_found_error', '409': 'conflict_error', '413': 'request_too_large', '429': 'rate_limit_error', '529': 'overloaded_error'}  # Anthropic's `error.type` per status; any other is api_error
 
 
 def window_over(app):
@@ -42,7 +43,7 @@ class FakeAnthropic:
         self.headers = []  # the headers of each of them
         self.timeouts = []  # the timeouts (connect, read, write, pool) each was sent with
         self.script = {}  # task → a dict (the JSON Haiku answers), a callable(body) → dict, or a list of them (used in order). `language` answers the app's language unless scripted
-        self.fail = None  # 'timeout' | 'status' | '400' | '401' | '429' | '500' | 'refusal' | 'not_json' | 'wrong_shape' | 'cut': what every message does instead of answering
+        self.fail = None  # 'timeout' | 'status' | an HTTP status as text ('400', '401', '429', '500'…) | 'refusal' | 'not_json' | 'wrong_shape' | 'cut': what every message does instead of answering
         self.fail_on = None  # a set of tasks: only those fail; None: every one does
         self.usage = {'input_tokens': 120, 'output_tokens': 18}
         self.agent_choice = 'hoi_tu_do'  # what Haiku answers to the choice between hoi_tu_do and tro_chuyen unless a test says otherwise (T90)
@@ -66,8 +67,8 @@ class FakeAnthropic:
         fail = FAILS.get(fail, fail)
         if fail == 'timeout':
             raise httpx2.ReadTimeout('too slow', request=request)
-        if fail in ('400', '401', '429', '500'):
-            return httpx2.Response(int(fail), json={'type': 'error', 'error': {'type': 'api_error', 'message': 'SENTINEL-error-text'}})
+        if fail and fail.isdigit():  # the body Anthropic sends with an error status; its message must never reach a trace, a log or /health
+            return httpx2.Response(int(fail), json={'type': 'error', 'error': {'type': ERROR_TYPES.get(fail, 'api_error'), 'message': 'SENTINEL-error-text'}})
         reply = {'skill': self.agent_choice, 'categoryIds': [], 'walletIds': [], 'period': 'unspecified'} if pair else self.script[task] if task in self.script or task != 'language' else (lambda sent: {'lang': json.loads(sent['messages'][-1]['content'])['fallbackLanguage']})
         if isinstance(reply, list):
             reply = reply.pop(0)

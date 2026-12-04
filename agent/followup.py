@@ -26,9 +26,10 @@ def kept(typed, rewritten, before):
     return ids(typed) <= ids(rewritten) and (wanted is None or (rewritten['period'].start, rewritten['period'].end) == (wanted.start, wanted.end))
 
 
-def period_of(calls):
+def period_of(calls, today=None):
     """The period the previous turn's tools were given (the first that has one), or None when it had none (a balance) or what it holds is no period
-    this service would run. A whole month is a month: that is how a reply names it."""
+    this service would run. A whole month is a month: that is how a reply names it. Days that end `today` are "N ngày qua"; days that end before it are a range,
+    named by their dates ("từ 01/11/2026 đến 15/11/2026", T102), never "N ngày qua"."""
     for call in calls:
         args = call.get('args') or {}
         if 'start' in args and 'end' in args:
@@ -38,7 +39,8 @@ def period_of(calls):
                 return False
             first, last = period.start, period.end
             whole = first.day == 1 and (last + timedelta(days=1)).day == 1 and (first.year, first.month) == (last.year, last.month)
-            return month_period(first.year, first.month, 'month') if whole else Period(first, last, 'day' if first == last else 'days', 'days')
+            return (month_period(first.year, first.month, 'month') if whole else Period(first, last, 'day', 'days') if first == last
+                    else Period(first, last, 'days', 'days' if last == today else 'range'))
         if 'month' in args:
             try:
                 return month_period(int(args['month'][:4]), int(args['month'][5:7]), 'month')
@@ -58,7 +60,7 @@ def carried(state, deps, followable):
     calls = row.get('toolCalls') or []
     mine = {'categoryIds': {str(c['_id']): c for c in state['categories']}, 'walletIds': {str(w['_id']): w for w in state['wallets']}}
     ids = {key: [i for call in calls for i in (call.get('args') or {}).get(key, [])] for key in mine}
-    period = period_of(calls)
+    period = period_of(calls, state['today'])
     if skill is None or period is False or not calls or any(i not in mine[key] for key, found in ids.items() for i in found):
         return None
     return {'skill': skill, 'question': row.get('standalone') or row.get('question') or '', 'period': period,

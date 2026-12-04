@@ -1,5 +1,5 @@
 {
-  "appName": "Sổ chi tiêu",
+  "appName": "Finance Copilot",
   "loading": "Đang tải…",
   "skipToContent": "Bỏ qua tới nội dung chính",
   "close": "Đóng",
@@ -9,22 +9,24 @@
   "preferenceNotSaved": "Không lưu được lựa chọn vào tài khoản. Lựa chọn chỉ có hiệu lực đến khi tải lại trang – vui lòng thử lại.",
   "nav": {
     "label": "Điều hướng chính",
-    "dashboard": "Tổng quan",
+    "today": "Hôm nay",
+    "todayDrafts_one": "{{label}}, {{count}} bản nháp chờ",
+    "todayDrafts_other": "{{label}}, {{count}} bản nháp chờ",
     "transactions": "Giao dịch",
+    "month": "Tháng",
     "wallets": "Ví",
+    "settings": "Cài đặt",
+    "admin": "Quản trị",
+    "adminUsers": "Người dùng",
+    "adminSkills": "Kỹ năng",
     "categories": "Danh mục",
     "budgets": "Ngân sách",
     "bot": "Hộp thư bot",
-    "settings": "Cài đặt",
-    "adminUsers": "Quản trị người dùng",
     "adminCategories": "Danh mục mặc định",
     "adminTraces": "Trace",
     "adminErrors": "Lỗi",
     "adminHealth": "Tình trạng",
-    "adminPrompts": "Prompt",
-    "adminSkills": "Kỹ năng & công cụ",
-    "more": "Thêm",
-    "moreTitle": "Các mục khác"
+    "adminPrompts": "Prompt"
   },
   "theme": {
     "toDark": "Chuyển sang giao diện tối",
@@ -35,8 +37,15 @@
   },
   "account": {
     "menu": "Tài khoản",
+    "open": "{{who}}, tài khoản",
     "settings": "Cài đặt",
-    "logout": "Đăng xuất"
+    "appearance": "Giao diện",
+    "themeLight": "Sáng",
+    "themeDark": "Tối",
+    "themeSystem": "Theo máy",
+    "language": "Ngôn ngữ",
+    "logout": "Đăng xuất",
+    "logoutNote": "Đăng xuất xoá mọi thứ app lưu trên máy này. Đăng xuất các máy khác ở Cài đặt › Bảo mật."
   },
   "home": {
     "title": "Xin chào, {{name}}",

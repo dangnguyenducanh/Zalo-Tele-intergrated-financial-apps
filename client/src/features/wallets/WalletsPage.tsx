@@ -1,60 +1,74 @@
-import AccountBalanceIcon from '@mui/icons-material/AccountBalance';
-import AddIcon from '@mui/icons-material/Add';
-import ArchiveIcon from '@mui/icons-material/Archive';
-import CreditCardIcon from '@mui/icons-material/CreditCard';
-import DeleteIcon from '@mui/icons-material/Delete';
-import EditIcon from '@mui/icons-material/Edit';
-import PaymentsIcon from '@mui/icons-material/Payments';
-import PhoneIphoneIcon from '@mui/icons-material/PhoneIphone';
-import UnarchiveIcon from '@mui/icons-material/Unarchive';
-import {
-  Alert,
-  Box,
-  Button,
-  Card,
-  CardActions,
-  CardContent,
-  Chip,
-  CircularProgress,
-  Grid,
-  IconButton,
-  Stack,
-  Typography,
-} from '@mui/material';
+import { Alert, Box, Button, ButtonBase, CircularProgress, Stack, Typography } from '@mui/material';
+import Plus from 'lucide-react/icons/plus';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useAppDispatch } from '@/app/hooks';
+import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { showSnackbar } from '@/app/uiSlice';
 import { getAccessToken, setSession } from '@/auth/session';
 import { useAuth } from '@/auth/useAuth';
 import ConfirmDialog from '@/components/ConfirmDialog';
-import EmptyState from '@/components/EmptyState';
+import { ChevronDown } from '@/components/icons';
 import MoneyText from '@/components/MoneyText';
 import { apiErrorMessage } from '@/features/categories/helpers';
+import { fitFontSize } from '@/features/transactions/helpers';
+import { formatMoney } from '@/i18n/format';
+import { displaySx } from '@/theme/theme';
+import type { Language } from '@/types/api';
 import WalletDialog from './WalletDialog';
-import { useDeleteWalletMutation, useGetWalletsQuery, useUpdateWalletMutation, type Wallet, type WalletType } from './walletsApi';
+import { useDeleteWalletMutation, useGetWalletsQuery, useUpdateWalletMutation, type Wallet } from './walletsApi';
 
-const TYPE_ICONS: Record<WalletType, typeof PaymentsIcon> = {
-  cash: PaymentsIcon,
-  bank: AccountBalanceIcon,
-  ewallet: PhoneIphoneIcon,
-  credit: CreditCardIcon,
-};
+// "17.820.000 ₫" with the ₫ as a small raised sign, where the language puts it (after in vi, before in en).
+function BigMoney({ amount, language }: { amount: number; language: Language }) {
+  const text = formatMoney(amount, language);
+  const parts = new Intl.NumberFormat(language === 'vi' ? 'vi-VN' : 'en-US', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 }).formatToParts(amount);
+  return (
+    <Box sx={{ containerType: 'inline-size', mt: 0.75 }}>
+      <Typography
+        component="p"
+        sx={{
+          ...displaySx,
+          fontWeight: 500,
+          lineHeight: 1,
+          letterSpacing: '-0.045em',
+          whiteSpace: 'nowrap',
+          fontVariantNumeric: 'tabular-nums',
+          fontSize: { xs: fitFontSize(text, 56, 0.62), md: fitFontSize(text, 64, 0.62) },
+          color: amount < 0 ? 'spend' : 'ink',
+        }}
+      >
+        {parts.map((part, i) =>
+          part.type === 'currency' ? (
+            <Box key={i} component="span" sx={{ fontSize: '0.5em', letterSpacing: 0, verticalAlign: '0.62em', mx: '0.12em', color: amount < 0 ? 'spend' : 'text.secondary' }}>
+              {part.value}
+            </Box>
+          ) : part.type === 'literal' ? null : (
+            part.value
+          ),
+        )}
+      </Typography>
+    </Box>
+  );
+}
 
-// /wallets: a card per wallet with the balance the server computed, add/edit dialog, archive toggle,
-// and delete (the server refuses it with WALLET_IN_USE while transactions use the wallet) (docs/05 §5.7).
+// /wallets, "Ví" (docs/05 §5.7, Highlighter ledger): the total of the active wallets, one ruled row per wallet with the balance
+// the server computed (a row opens the edit dialog, which also archives and deletes), and archived wallets folded away.
+// Delete is refused by the server with WALLET_IN_USE while transactions use the wallet.
 export default function WalletsPage() {
   const { t } = useTranslation('wallets');
   const dispatch = useAppDispatch();
+  const language = useAppSelector((s) => s.ui.language);
   const { data: wallets = [], isLoading, isError, refetch } = useGetWalletsQuery({ includeArchived: true });
   const [updateWallet] = useUpdateWalletMutation();
   const [deleteWallet] = useDeleteWalletMutation();
   const [editing, setEditing] = useState<Wallet | 'new' | null>(null); // which dialog is open
   const [deleting, setDeleting] = useState<Wallet | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
   const { user } = useAuth();
 
   const active = wallets.filter((wallet) => !wallet.archived);
   const archived = wallets.filter((wallet) => wallet.archived);
+  const total = active.reduce((sum, wallet) => sum + wallet.balance, 0);
+  const debt = active.filter((wallet) => wallet.type === 'credit' && wallet.balance < 0).reduce((sum, wallet) => sum - wallet.balance, 0);
 
   // Runs a mutation; a failure (e.g. WALLET_IN_USE) is explained in the snackbar in the user's language.
   async function run(action: () => Promise<unknown>, success?: string) {
@@ -83,52 +97,106 @@ export default function WalletsPage() {
     forgetIfDefault(wallet.id);
   }
 
-  const cardFor = (wallet: Wallet) => (
-    <WalletCard
-      key={wallet.id}
-      wallet={wallet}
-      onEdit={() => setEditing(wallet)}
-      onToggleArchive={() => void run(() => toggleArchive(wallet))}
-      onDelete={() => setDeleting(wallet)}
-    />
+  const row = (wallet: Wallet) => (
+    <li key={wallet.id}>
+      <ButtonBase
+        onClick={() => setEditing(wallet)}
+        sx={{ width: '100%', display: 'block', textAlign: 'left', font: 'inherit', color: 'text.primary', py: 2, borderBottom: 1, borderColor: 'rule', '&:hover': { bgcolor: 'panel2' } }}
+      >
+        <Box component="span" sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 1.5, flexWrap: 'wrap' }}>
+          <Box component="span" sx={{ fontWeight: 600, fontSize: 16.5, overflowWrap: 'anywhere', minWidth: 0 }}>
+            {wallet.name}
+            {user?.defaultWalletId === wallet.id && (
+              <Box component="span" sx={{ font: '600 11.5px/18px inherit', border: 1, borderColor: 'rule2', borderRadius: '3px', px: 0.625, ml: 0.75, color: 'text.secondary', verticalAlign: 2 }}>
+                {t('default')}
+              </Box>
+            )}
+          </Box>
+          <Box component="span" sx={{ fontSize: 18, ml: 'auto' }}>
+            <MoneyText amount={wallet.balance} flow={wallet.balance < 0 ? 'out' : undefined} />
+          </Box>
+        </Box>
+        <Box component="span" sx={{ display: 'block', fontSize: 13.5, color: 'text.secondary', mt: 0.375 }}>
+          {[t(`types.${wallet.type}`), wallet.type === 'credit' && wallet.balance < 0 && t('debt')].filter(Boolean).join(' · ')}
+        </Box>
+      </ButtonBase>
+    </li>
   );
 
   return (
-    <>
+    <Box sx={{ maxWidth: 760 }}>
       <title>{`${t('title')} · ${t('common:appName')}`}</title>
-      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2, mb: 3 }}>
-        <Typography variant="h4" component="h1" sx={{ typography: { xs: 'h5', sm: 'h4' } }}>
+      <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5 }}>
+        <Typography component="h1" sx={{ ...displaySx, fontSize: { xs: 36, md: 40 }, lineHeight: 1.05, letterSpacing: '-0.035em' }}>
           {t('title')}
         </Typography>
-        <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing('new')}>
+        <Button variant="outlined" size="small" startIcon={<Plus size={18} strokeWidth={1.75} aria-hidden />} onClick={() => setEditing('new')} sx={{ mt: 0.5 }}>
           {t('add')}
         </Button>
       </Stack>
 
       {isLoading && <CircularProgress aria-label={t('common:loading')} sx={{ display: 'block', mx: 'auto', my: 4 }} />}
       {isError && (
-        <Alert severity="error" action={<Button onClick={() => void refetch()}>{t('retry')}</Button>}>
+        <Alert severity="error" sx={{ mt: 3 }} action={<Button onClick={() => void refetch()}>{t('retry')}</Button>}>
           {t('loadError')}
         </Alert>
       )}
-      {!isLoading && !isError && wallets.length === 0 && <EmptyState headingLevel="h2" heading={t('empty')} />}
-
-      <Grid container spacing={2}>
-        {active.map(cardFor)}
-      </Grid>
-
-      {archived.length > 0 && (
-        <Box component="section" aria-labelledby="archived-wallets" sx={{ mt: 4 }}>
-          <Typography variant="h6" component="h2" id="archived-wallets" sx={{ mb: 2 }}>
-            {t('archivedTitle')}
-          </Typography>
-          <Grid container spacing={2}>
-            {archived.map(cardFor)}
-          </Grid>
-        </Box>
+      {!isLoading && !isError && wallets.length === 0 && (
+        <Typography sx={{ mt: 3, color: 'text.secondary' }}>{t('empty')}</Typography>
       )}
 
-      {editing && <WalletDialog wallet={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
+      {active.length > 0 && (
+        <>
+          <Typography sx={{ mt: 2.25, fontSize: 15, fontWeight: 500, color: 'text.secondary' }}>{t('totalIn', { count: active.length })}</Typography>
+          <BigMoney amount={total} language={language} />
+          {debt > 0 && <Typography sx={{ mt: 1, fontSize: 14.5, color: 'text.secondary' }}>{t('debtNote', { amount: formatMoney(debt, language) })}</Typography>}
+          <Box component="ul" aria-label={t('title')} sx={{ listStyle: 'none', p: 0, m: 0, mt: 3.25, borderTop: '1.5px solid', borderColor: 'ink' }}>
+            {active.map(row)}
+          </Box>
+        </>
+      )}
+
+      {archived.length > 0 && (
+        <>
+          <Button
+            aria-expanded={showArchived}
+            aria-controls="archived-wallets"
+            startIcon={<ChevronDown size={16} strokeWidth={1.75} aria-hidden style={{ transform: showArchived ? 'rotate(180deg)' : undefined }} />}
+            onClick={() => setShowArchived((open) => !open)}
+            sx={{ mt: 1.75, pl: 0 }}
+          >
+            {t('archivedToggle', { count: archived.length })}
+          </Button>
+          {showArchived && (
+            <Box component="ul" id="archived-wallets" aria-label={t('archived')} sx={{ listStyle: 'none', p: 0, m: 0, opacity: 0.8 }}>
+              {archived.map(row)}
+            </Box>
+          )}
+        </>
+      )}
+
+      {editing && (
+        <WalletDialog
+          wallet={editing === 'new' ? undefined : editing}
+          onClose={() => setEditing(null)}
+          onToggleArchive={
+            editing === 'new'
+              ? undefined
+              : () => {
+                  setEditing(null);
+                  void run(() => toggleArchive(editing));
+                }
+          }
+          onDelete={
+            editing === 'new'
+              ? undefined
+              : () => {
+                  setEditing(null);
+                  setDeleting(editing);
+                }
+          }
+        />
+      )}
       <ConfirmDialog
         open={deleting !== null}
         title={t('deleteConfirm.title')}
@@ -142,52 +210,6 @@ export default function WalletsPage() {
         }}
         onCancel={() => setDeleting(null)}
       />
-    </>
-  );
-}
-
-type CardProps = { wallet: Wallet; onEdit: () => void; onToggleArchive: () => void; onDelete: () => void };
-
-function WalletCard({ wallet, onEdit, onToggleArchive, onDelete }: CardProps) {
-  const { t } = useTranslation('wallets');
-  const Icon = TYPE_ICONS[wallet.type];
-  const nameId = `wallet-${wallet.id}`;
-  const { name } = wallet;
-  return (
-    <Grid size={{ xs: 12, sm: 6, md: 4 }}>
-      <Card component="article" aria-labelledby={nameId} variant="outlined" sx={{ height: '100%', opacity: wallet.archived ? 0.75 : 1 }}>
-        <CardContent>
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <Icon color="primary" />
-            <Typography variant="h6" component="h3" id={nameId} noWrap sx={{ flexGrow: 1, minWidth: 0 }}>
-              {name}
-            </Typography>
-            {wallet.archived && <Chip size="small" label={t('archived')} />}
-          </Stack>
-          <Typography sx={{ color: 'text.secondary' }}>{t(`types.${wallet.type}`)}</Typography>
-          <Typography variant="h5" component="p" sx={{ mt: 1, color: wallet.balance < 0 ? 'error.main' : 'text.primary' }}>
-            <MoneyText amount={wallet.balance} />
-          </Typography>
-          {wallet.aliases.length > 0 && (
-            <Stack direction="row" useFlexGap spacing={0.5} sx={{ flexWrap: 'wrap', mt: 1 }}>
-              {wallet.aliases.map((alias) => (
-                <Chip key={alias} size="small" variant="outlined" label={alias} />
-              ))}
-            </Stack>
-          )}
-        </CardContent>
-        <CardActions>
-          <IconButton aria-label={t('actions.edit', { name })} onClick={onEdit}>
-            <EditIcon />
-          </IconButton>
-          <IconButton aria-label={t(wallet.archived ? 'actions.unarchive' : 'actions.archive', { name })} onClick={onToggleArchive}>
-            {wallet.archived ? <UnarchiveIcon /> : <ArchiveIcon />}
-          </IconButton>
-          <IconButton aria-label={t('actions.delete', { name })} onClick={onDelete}>
-            <DeleteIcon />
-          </IconButton>
-        </CardActions>
-      </Card>
-    </Grid>
+    </Box>
   );
 }

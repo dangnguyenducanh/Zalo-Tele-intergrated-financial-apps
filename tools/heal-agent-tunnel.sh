@@ -5,14 +5,16 @@
 #   public  <PROD_URL>/api/health/agent  answers {"agent":"ok",...}   (the way users reach the agent: through the tunnel and the URL Vercel holds)
 #   local   http://127.0.0.1:<AGENT_LOCAL_PORT>/health  answers 200     (the agent on this host)
 # and keeps the number of runs in a row with "public failed, local passed" in the state file `fails`. Only that case is healed, and only on the 2nd run in a row (a restart fixes
-# it: the agent is fine, its tunnel or the URL is not): restart `tunnel`, read the new https://*.trycloudflare.com line (logged after the restart: the log of the start before is still there), check <new URL>/health, write it as AGENT_PUBLIC_URL in
-# server/.env, tools/vercel-env-push.sh production AGENT_URL, then redeploy the CURRENT production build (`vercel redeploy <PROD_URL>`: the same code with the new variable,
+# it: the agent is fine, its tunnel or the URL is not): restart `tunnel`, read the new https://*.trycloudflare.com line (logged after the restart: the log of the start before is still there), check <new URL>/health
+# (for up to HEAL_WAIT seconds, default 90), write it as AGENT_PUBLIC_URL in server/.env, tools/vercel-env-push.sh production AGENT_URL (tried twice), then redeploy the CURRENT production build (`vercel redeploy <PROD_URL>`: the same code with the new variable,
 # never a deploy of this checkout). On success the heal time is appended to the state file `healed`; `monitor` reads it (read-only mount) into its next health row.
 # With the local check failing it does nothing: the container's `restart: unless-stopped` owns that. At most one heal per 10 minutes and 6 per day, and an attempt that fails
-# counts. Production only: staging has no AGENT_URL (decision D19), so no step names it. Output (and so heal.log) is times and outcomes, never a URL or a token.
+# counts. Production only: the staging agent (docs/06 §6.13 Staging) is not healed, so no step names staging. Output (and so heal.log) is times, outcomes and, for a failed step,
+# its HTTP status or exit code (BUG-059), never a URL or a token.
 # Settings (compose project, files, the agent's port, PROD_URL) come from agent/.env: AGENT_COMPOSE_PROJECT (default sochitieu-agent), AGENT_COMPOSE_FILES (colon-separated,
 # relative to agent/, default docker-compose.yml: put the host's own override file here), AGENT_LOCAL_PORT (default 8310), PROD_URL. No host path is in the repo.
-# For tests and drills: HEAL_STATE_DIR (default ~/.local/state/sochitieu-agent), HEAL_NOW (epoch seconds, the clock), HEAL_SLEEP (seconds between polls, default 2) and --dry-run.
+# For tests and drills: HEAL_STATE_DIR (default ~/.local/state/sochitieu-agent), HEAL_NOW (epoch seconds, the clock), HEAL_SLEEP (seconds between polls, default 2),
+# HEAL_WAIT (seconds to wait for the new URL to answer, default 90) and --dry-run.
 set -uo pipefail
 
 usage() {
@@ -28,6 +30,7 @@ local one passed on 2 runs in a row restarts the tunnel, pushes the new URL to p
 
 Reads agent/.env (PROD_URL, AGENT_COMPOSE_PROJECT, AGENT_COMPOSE_FILES, AGENT_LOCAL_PORT) and server/.env (VERCEL_ORG_ID, VERCEL_PROJECT_ID_PROD, AGENT_PUBLIC_URL).
 State and log: ${HEAL_STATE_DIR:-~/.local/state/sochitieu-agent} (fails, healed, attempts, last, heal.log via cron). Never prints a URL or a token.
+Drills: HEAL_NOW (the clock, epoch seconds), HEAL_STATE_DIR, HEAL_SLEEP (seconds between polls, 2), HEAL_WAIT (seconds the new URL gets to answer, 90); numbers without a leading zero.
 USAGE
 }
 
@@ -44,6 +47,11 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 state="${HEAL_STATE_DIR:-$HOME/.local/state/sochitieu-agent}"
 now="${HEAL_NOW:-$(date +%s)}"
 pause="${HEAL_SLEEP:-2}"
+wait_s="${HEAL_WAIT:-90}"
+# Whole numbers without leading zeros: bash arithmetic reads 08 or 090 as octal and would die in the middle of a heal, after the restart.
+for value in "$now" "$pause" "$wait_s"; do
+  [[ "$value" =~ ^(0|[1-9][0-9]*)$ ]] || { echo "HEAL_NOW, HEAL_SLEEP and HEAL_WAIT are whole numbers without leading zeros" >&2; exit 2; }
+done
 stamp() { date -u -d "@$now" +%Y-%m-%dT%H:%M:%SZ; }
 say() { printf '%s %s\n' "$(stamp)" "$*"; }
 
@@ -85,7 +93,7 @@ curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:$port/health" 2>/dev/null 
 if [ "$dry" = 1 ]; then # what the checks say, and what a real run would do with them; nothing is written or run
   [ "$public_ok" = 1 ] && say "dry run: public check passed: nothing to do" && exit 0
   [ "$local_ok" = 0 ] && say "dry run: public check failed and the agent is down on this host: no heal (the container restarts itself)" && exit 0
-  say "dry run: public check failed and the agent is fine on this host: on the 2nd run in a row it would restart tunnel, read its new URL, write AGENT_PUBLIC_URL in server/.env, push AGENT_URL to production and redeploy the current production build"
+  say "dry run: public check failed and the agent is fine on this host: on the 2nd run in a row it would restart tunnel, read its new URL, wait up to ${wait_s} s for it to answer, write AGENT_PUBLIC_URL in server/.env, push AGENT_URL to production and redeploy the current production build"
   exit 0
 fi
 fails="$(read_state fails)"; fails="${fails:-0}"; [[ "$fails" =~ ^[0-9]+$ ]] || fails=0
@@ -139,38 +147,48 @@ write_state attempts "$(printf '%s\n%s' "$attempts" "$now" | grep -E '^[0-9]+$' 
 write_state fails 0
 write_state last healing
 say "heal started: public check failed twice while the agent is fine on this host"
-fail() { say "heal failed at step: $1 (the health page stays red)"; exit 0; }
+fail() { say "heal failed at step: $1${2:+ ($2)}: the health page stays red"; exit 0; } # $2: why (an HTTP status, an exit code), never a URL
 
 cd "$root/agent" || fail "checkout"
 # Docker keeps a container's log across a restart and cloudflared prints its new banner a few seconds after it starts, so the log still holds the URL of the start before (a dead address).
 # Only what was logged after the restart began is read: that is the new tunnel, or nothing yet (then the bounded wait below goes on).
 since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-"${compose[@]}" restart tunnel >/dev/null 2>&1 || fail "restart tunnel"
+"${compose[@]}" restart tunnel >/dev/null 2>&1 || fail "restart tunnel" "docker exit $?"
 url=""
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
   url="$("${compose[@]}" logs --no-color --since "$since" tunnel 2>&1 | grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1)"
   [ -n "$url" ] && break
   sleep "$pause"
 done
-[ -n "$url" ] || fail "read the new tunnel URL"
-checked=0
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-  curl -fsS --max-time 5 -o /dev/null "$url/health" 2>/dev/null && { checked=1; break; }
+[ -n "$url" ] || fail "read the new tunnel URL" "no new URL in the tunnel log after 15 tries"
+# A new quick tunnel answers 10-20 s after its banner, and a lookup made before its name exists is kept by the host's resolver as "no such name" for up to
+# 60 s (the negative TTL of trycloudflare.com): 10 tries 2 s apart gave up while the tunnel was fine (BUG-059). So keep trying for wait_s seconds.
+tries=$((wait_s / (pause > 0 ? pause : 2))); [ "$tries" -ge 1 ] || tries=1
+checked=0; code=""; rc=0; started=$SECONDS
+for ((try = 1; try <= tries; try++)); do
+  code="$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "$url/health" 2>/dev/null)"; rc=$?
+  [ "$rc" = 0 ] && [ "$code" = 200 ] && { checked=1; break; }
   sleep "$pause"
 done
-[ "$checked" = 1 ] || fail "check the new tunnel URL"
+if [ "$tries" = 1 ]; then made="1 try"; else made="$tries tries $pause s apart"; fi # what really happened: HEAL_SLEEP=0 or HEAL_WAIT=0 waits no 90 s
+[ "$checked" = 1 ] || fail "check the new tunnel URL" "$made in $((SECONDS - started)) s, the last one: HTTP ${code:-000}, curl exit $rc"
 
 [ -f "$server_env" ] || fail "server/.env missing"
 tmp="$(mktemp "$server_env.XXXXXX")" || fail "write server/.env"
 { grep -v '^AGENT_PUBLIC_URL=' "$server_env" || true; printf 'AGENT_PUBLIC_URL=%s\n' "$url"; } > "$tmp" && chmod --reference="$server_env" "$tmp" && mv "$tmp" "$server_env" || { rm -f "$tmp"; fail "write server/.env"; }
 
-"$root/tools/vercel-env-push.sh" production AGENT_URL >/dev/null 2>&1 || fail "push AGENT_URL to production"
+# A push that fails once (Vercel or npx having a bad moment) is tried once more before the attempt is spent.
+"$root/tools/vercel-env-push.sh" production AGENT_URL >/dev/null 2>&1 || {
+  say "push AGENT_URL to production failed (exit $?): trying once more"
+  sleep $((pause * 5))
+  "$root/tools/vercel-env-push.sh" production AGENT_URL >/dev/null 2>&1 || fail "push AGENT_URL to production" "exit $?, tried twice"
+}
 
 # The current production build, not this checkout: the same code with the new variable.
 cli="$(sed -n 's/^VERCEL_CLI="\(.*\)"$/\1/p' "$root/tools/deploy.sh")"
 [ -n "$cli" ] || fail "find the Vercel CLI version"
 VERCEL_ORG_ID="$(get VERCEL_ORG_ID "$server_env")" VERCEL_PROJECT_ID="$(get VERCEL_PROJECT_ID_PROD "$server_env")" \
-  timeout 900 npx -y "$cli" redeploy "$prod_url" </dev/null >/dev/null 2>&1 || fail "redeploy production"
+  timeout 900 npx -y "$cli" redeploy "$prod_url" </dev/null >/dev/null 2>&1 || fail "redeploy production" "exit $?"
 
 printf '%s\n' "$(stamp)" >> "$state/healed" && chmod 644 "$state/healed"
 write_state last healed

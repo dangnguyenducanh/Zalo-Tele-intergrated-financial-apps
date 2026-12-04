@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { parseLine, parseText, readLine } from '../src/bot/parser.js';
+import { DEFAULT_CATEGORIES } from '../src/seed/templates.js';
 
 // A user's categories as copied from the default templates (docs/03 §3.5), plus one custom category.
 const categories = [
@@ -340,5 +341,66 @@ describe('TC-F14-50 split the bill: "chia N" (docs/02 §2.11.2 A5)', () => {
     expect(read('phở 45k')).toMatchObject({ amount: 45_000, guessed: false });
     expect(read('cơm 120 chia 4')).toMatchObject({ amount: 30_000, guessed: true }); // the total was a guess
     expect(parse('phở 45')).not.toHaveProperty('guessed'); // parseLine keeps its shape
+  });
+});
+
+// BUG-053: "ngân sách" (budget) matched Education's `sach`, and a category's own name was never matched.
+describe('TC-F8-44 category guess: names count, keywords never match inside a phrase that means something else', () => {
+  // The user's copies of the default templates, as register makes them today…
+  const fresh = DEFAULT_CATEGORIES.map((c) => ({ ...c, _id: c.names.en }));
+  // …and as they were copied before the fix (`qua` on Gifts), which the fix never rewrites.
+  const older = fresh.map((c) => (c._id === 'Gifts' ? { ...c, keywords: ['li xi', 'qua', 'gift'] } : c));
+  const guess = (text, categories) => {
+    const draft = parseLine(text, { categories, wallets, defaultWalletId: 'cash', now });
+    return `${draft.type} ${draft.categoryId}`;
+  };
+
+  test.each([
+    ['tháng này chi 400 triệu ngân sách cho ăn uống', 'expense Food & drinks'],
+    ['mua sách 120k', 'expense Education'],
+    ['ăn uống 50k', 'expense Food & drinks'],
+    ['food & drinks 30k', 'expense Food & drinks'],
+    ['quà sinh nhật 200k', 'expense Other'],
+    ['hôm qua phở 45k', 'expense Food & drinks'],
+    ['hoa quả 60k', 'expense Other'],
+    ['sữa cho bé 150k', 'expense Other'],
+    ['grab 80k', 'expense Transport'],
+    ['be 30k', 'expense Transport'],
+    ['thuốc cảm 50k', 'expense Health'],
+    ['tiền thuộc về quỹ lớp 50k', 'expense Other'],
+    ['được tặng 500k', 'income Gifts'],
+    ['lì xì 500k', 'income Gifts'],
+    ['chuyển qua momo 500k', 'expense Other'], // "qua" = via
+    ['gửi qua ngân hàng 200k', 'expense Other'],
+    ['trả qua thẻ 300k', 'expense Other'],
+    ['đi qua cầu 10k', 'expense Other'],
+    ['nước mía 15k', 'expense Other'], // a drink, not the water bill
+    ['nước cam 30k', 'expense Other'],
+    ['nước ép 40k', 'expense Other'],
+    ['nước ngọt 10k', 'expense Other'],
+    ['trà sữa nước dừa 35k', 'expense Food & drinks'],
+    ['tiền nước 200k', 'expense Bills'],
+    ['tiền nước sạch 150k', 'expense Bills'],
+  ])('TC-F8-44 "%s" → %s', (text, expected) => {
+    expect(guess(text, fresh)).toBe(expected);
+    expect(guess(text, older)).toBe(expected);
+  });
+
+  test('TC-F8-44 a custom category name beats a shorter keyword: "grab di chuyển 80k" → Di chuyển', () => {
+    const mine = [...fresh, { _id: 'move', type: 'expense', name: 'Di chuyển', keywords: [] }];
+    expect(guess('grab di chuyển 80k', mine)).toBe('expense move');
+  });
+
+  test.each([
+    [{ name: 'Constructor', keywords: [] }],
+    [{ name: 'Đồ chơi', keywords: ['toString', '__proto__', 'constructor', 'hasOwnProperty'] }],
+  ])('TC-F8-44 a name or keyword that is an Object property name does not break the parser (%o)', (custom) => {
+    const mine = [...fresh, { _id: 'custom', type: 'expense', ...custom }];
+    expect(guess('phở 45k', mine)).toBe('expense Food & drinks');
+    expect(guess('constructor 45k', mine)).toBe('expense custom');
+  });
+
+  test('TC-F8-44 the fallback\'s own name is not matched, so "khác" never takes a line from a real category', () => {
+    expect(guess('phở quán khác 45k', fresh)).toBe('expense Food & drinks');
   });
 });

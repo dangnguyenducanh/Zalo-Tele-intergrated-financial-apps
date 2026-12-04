@@ -22,7 +22,8 @@
       "q": "Text in the question",
       "all": "All",
       "apply": "Filter",
-      "clear": "Clear filters"
+      "clear": "Clear filters",
+      "more": "More filters"
     },
     "kinds": {
       "turn": "Question",
@@ -39,20 +40,15 @@
       "zalo": "Zalo",
       "whatsapp": "WhatsApp"
     },
-    "storage": "Traces use {{used}} / {{max}} MB, oldest {{oldest}}",
-    "storageEmpty": "Traces use {{used}} / {{max}} MB, no traces yet",
+    "storage": "Using {{used}} / {{max}} MB · oldest {{oldest}}",
+    "storageEmpty": "Using {{used}} / {{max}} MB · no traces yet",
     "caption": "Traces found: {{count}}",
     "empty": "No trace matches the filters.",
     "receiptPhoto": "Receipt photo",
     "noQuestion": "(no text)",
     "columns": {
-      "time": "Time",
       "question": "Question",
-      "user": "User",
-      "channel": "Channel",
-      "skill": "Skill",
       "status": "Status",
-      "ms": "Time taken",
       "tokens": "Tokens"
     },
     "status": {
@@ -76,7 +72,6 @@
     },
     "detail": {
       "title": "Trace detail",
-      "header": "Overview",
       "time": "Time",
       "user": "User",
       "channel": "Channel",
@@ -141,16 +136,11 @@
       "table": "Score of every skill",
       "skill": "Skill",
       "cosine": "Cosine",
-      "cosineRank": "Cosine rank",
       "words": "Matched words",
       "decisive": "Decisive",
-      "wordRank": "Word rank",
       "score": "Score",
-      "rank": "Rank",
       "selected": "Chosen / why not",
       "chosen": "Chosen",
-      "yes": "yes",
-      "no": "no",
       "decision": "Decision",
       "retrieval": "Search result",
       "reason": "Reason",
@@ -225,7 +215,8 @@
         "confirm": "(the answer to a confirm card)"
       },
       "node": "this turn"
-    }
+    },
+    "pick": "Pick a trace in the list to see its detail."
   },
   "errors": {
     "title": "Errors",
@@ -286,7 +277,6 @@
       "agentLocal": "Assistant on the agent host",
       "embedder": "Embedder (bge-m3)"
     },
-    "lastGood": "Last good check: {{time}}",
     "neverGood": "Never seen working",
     "onGpuHost": "On the agent host: {{state}}",
     "checkedAt": "checked {{time}}",
@@ -296,7 +286,7 @@
       "down": "Down",
       "none": "No data"
     },
-    "uptime": "24 h {{h24}} · 7 days {{d7}}",
+    "uptime": "{{h24}} / {{d7}}",
     "summary": "{{part}}, last 24 hours: {{ok}} ok, {{partial}} partial, {{down}} down, {{none}} no data",
     "banner": {
       "no_data": "No data from the agent host since {{time}}",
@@ -308,11 +298,21 @@
       "title": "Haiku 5.5",
       "states": {
         "ok": "On",
-        "not_configured": "Not set up"
+        "not_configured": "Not set up",
+        "failing": "Failing ({{error}})"
       },
       "spend": "{{month}}: {{usd}} · {{input}} in / {{output}} out",
-      "noKeyHelp": "The agent has no Anthropic key, so the assistant answers from templates. Set a spend limit in the Anthropic Console too: this app has none."
-    }
+      "noKeyHelp": "The agent has no Anthropic key, so the assistant answers from templates. Set a spend limit in the Anthropic Console too: this app has none.",
+      "failingHelp": "Anthropic refuses every call with this key, so the assistant answers from templates. Set a working key on the agent host with tools/set-agent-secret.sh --restart (docs/06 §6.13)."
+    },
+    "lastGoodLabel": "Last good check",
+    "subs": {
+      "express": "The web API and the bot webhooks",
+      "mongo": "The database",
+      "agentLocal": "its own check"
+    },
+    "historyAside": "a box is 5 minutes · 24 hours / 7 days",
+    "axisNow": "now"
   },
   "prompts": {
     "title": "Prompts",
@@ -346,7 +346,7 @@
     },
     "prompt": {
       "text": "Text",
-      "count": "{{count}} / {{max}} characters"
+      "count": "{{count}} / {{max}}"
     },
     "skill": {
       "enabled": "Enabled",
@@ -437,6 +437,9 @@
         "removed": "removed",
         "added": "added"
       }
-    }
+    },
+    "discard": "Discard changes",
+    "edited_one": "{{count}} line edited",
+    "edited_other": "{{count}} lines edited"
   }
 }

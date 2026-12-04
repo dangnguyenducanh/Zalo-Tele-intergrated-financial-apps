@@ -1,4 +1,4 @@
-import { Alert, Button, Paper, Typography } from '@mui/material';
+import { Alert, Box, Button, Typography } from '@mui/material';
 import { useId, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppDispatch } from '@/app/hooks';
@@ -8,6 +8,7 @@ import PasswordField from '@/features/auth/PasswordField';
 import { passwordTooLong } from '@/features/auth/validation';
 import { apiErrorMessage } from '@/features/categories/helpers';
 import { isApiError } from '@/types/api';
+import { rowSx } from './rowSx';
 import { useChangePasswordMutation } from './settingsApi';
 
 type Field = 'currentPassword' | 'newPassword' | 'confirm';
@@ -23,7 +24,7 @@ function validate(values: Record<Field, string>): Partial<Record<Field, string>>
   return errors;
 }
 
-// PATCH /users/me/password. The server checks the current password and logs out every other device.
+// Bảo mật › Đổi mật khẩu: PATCH /users/me/password. The server checks the current password and logs out every other device.
 export default function PasswordForm() {
   const { t } = useTranslation('settings');
   const titleId = useId();
@@ -77,11 +78,11 @@ export default function PasswordForm() {
   });
 
   return (
-    <Paper variant="outlined" sx={{ p: 2 }}>
-      <Typography id={titleId} variant="h6" component="h2">
+    <Box sx={{ ...rowSx, pt: 2.5, pb: 3 }}>
+      <Typography id={titleId} variant="h6" component="h3">
         {t('password.title')}
       </Typography>
-      <form noValidate aria-labelledby={titleId} onSubmit={(event) => void submit(event)}>
+      <Box component="form" noValidate aria-labelledby={titleId} onSubmit={(event: FormEvent<HTMLFormElement>) => void submit(event)} sx={{ maxWidth: 460 }}>
         {/* Lets password managers know which account the new password belongs to. */}
         <input type="text" name="username" autoComplete="username" value={user?.email ?? ''} readOnly hidden />
         {serverError && (
@@ -95,7 +96,7 @@ export default function PasswordForm() {
         <Button type="submit" variant="contained" loading={isLoading} sx={{ mt: 1 }}>
           {t('password.submit')}
         </Button>
-      </form>
-    </Paper>
+      </Box>
+    </Box>
   );
 }

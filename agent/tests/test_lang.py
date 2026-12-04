@@ -68,7 +68,7 @@ def test_the_prompts_that_write_text_name_no_language_and_detect_language_names_
     for node in ('generate_answer', 'rewrite_question'):
         text = prompts.load(node)
         assert 'replyLanguage' in text and not re.search(r'\bin (English|Vietnamese)\b|bằng tiếng', text), node
-    assert '[[f1]]' in prompts.load('generate_answer') and 'Chi Tiêu Bot' in prompts.load('generate_answer') and 'Financial Bot' in prompts.load('generate_answer')
+    assert '[[f1]]' in prompts.load('generate_answer') and 'Finance Copilot' in prompts.load('generate_answer') and 'Chi Tiêu Bot' not in prompts.load('generate_answer') and 'Financial Bot' not in prompts.load('generate_answer')
     detect = prompts.load('detect_language')
     assert 'without accents' in detect and 'most of its words' in detect and 'fallbackLanguage' in detect and '"vi" or "en"' in detect
     assert prompts.load('generate_answer').startswith('You') and all(prompts.load(node).startswith('You') for node in ('decide', 'decide_agent', 'decide_propose', 'rewrite_question', 'detect_language'))
@@ -180,7 +180,7 @@ def test_every_pipeline_skill_answers_in_the_reply_language_row_by_row(desk, cod
     assert body['lang'] == 'en' and body['facts'], (code, body['text'])
     assert f'{texts.SOURCE["en"]}:' in body['text'] and 'Nguồn' not in body['text'], code
     assert body['followups'] == [chip['en'] for chip in SKILLS[code].followups], code
-    english = say(desk, SKILLS[code].examples[0], requestId=code + '-app-en', language='en', allowLlm=False)
+    english = say(desk, SKILLS[code].examples[0], requestId=code + '-app-en', language='en')  # the model names en again: without it the rules would read the Vietnamese words as vi (BUG-054)
     assert [fact['display'] for fact in body['facts']] == [fact['display'] for fact in english['facts']], code  # money is written the same way in the same language
     assert [fact['label'] for fact in body['facts']] == [fact['label'] for fact in english['facts']], code  # and so are the category and wallet names
 

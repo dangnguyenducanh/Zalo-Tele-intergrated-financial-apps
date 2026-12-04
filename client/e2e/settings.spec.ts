@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { addTransaction, createAccount, logIn, PASSWORD } from './helpers';
+import { addTransaction, createAccount, logIn, openAccountMenu, PASSWORD } from './helpers';
 
 // Settings in a real browser against the real API: devices, password, theme and language.
 // A second browser context is a second device (its own cookies and memory).
@@ -15,8 +15,7 @@ test('TC-F1-10 "Log out other devices" in Settings sends the other browser to /l
   await logIn(phonePage, email);
   await logIn(page, email);
 
-  await page.getByRole('button', { name: 'Tài khoản' }).click();
-  await page.getByRole('menuitem', { name: 'Cài đặt' }).click();
+  await (await openAccountMenu(page)).getByRole('link', { name: 'Cài đặt' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Cài đặt' })).toBeVisible();
   const devices = page.getByRole('region', { name: 'Thiết bị đang đăng nhập' });
   await expect(devices.getByRole('listitem')).toHaveCount(3);
@@ -72,16 +71,18 @@ test('TC-F12-01 Dark picked in Settings stays after a reload and follows the use
   await logIn(page, email);
   await page.goto('/settings');
 
-  const form = page.getByRole('form', { name: 'Tuỳ chọn' });
-  await form.getByRole('radio', { name: 'Tối' }).check();
-  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light'); // nothing changes before Save
-  await form.getByRole('button', { name: 'Lưu tuỳ chọn' }).click();
+  // Settings › Giao diện: the segmented control applies and saves at once, no Save button.
+  const theme = page.getByRole('region', { name: 'Giao diện' }).getByRole('group', { name: 'Màu nền' });
+  await expect(theme.getByRole('button', { name: 'Theo máy' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  await theme.getByRole('button', { name: 'Tối' }).click();
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+  await expect(page.getByText('Đã lưu tuỳ chọn')).toBeVisible();
   await expect.poll(async () => (await profileOf(request, email)).user?.theme).toBe('dark');
 
   await page.reload();
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
-  await expect(page.getByRole('form', { name: 'Tuỳ chọn' }).getByRole('radio', { name: 'Tối' })).toBeChecked();
+  await expect(theme.getByRole('button', { name: 'Tối' })).toHaveAttribute('aria-pressed', 'true');
 
   const fresh = await browser.newContext({ colorScheme: 'light', locale: 'vi-VN' }); // empty localStorage, light OS
   const otherPage = await fresh.newPage();
@@ -96,9 +97,7 @@ test('TC-F12-02 English picked in Settings: English UI, money as ₫45,000, save
   await logIn(page, account.email);
   await page.goto('/settings');
 
-  const form = page.getByRole('form', { name: 'Tuỳ chọn' });
-  await form.getByRole('radio', { name: 'English' }).check();
-  await form.getByRole('button', { name: 'Lưu tuỳ chọn' }).click();
+  await page.getByRole('region', { name: 'Giao diện' }).getByRole('group', { name: 'Ngôn ngữ' }).getByRole('button', { name: 'English' }).click(); // saved at once
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
   await expect(page.getByText('Preferences saved')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
@@ -106,9 +105,9 @@ test('TC-F12-02 English picked in Settings: English UI, money as ₫45,000, save
   await expect.poll(async () => (await profileOf(request, account.email)).user?.language).toBe('en');
   await page.screenshot({ path: testInfo.outputPath('settings-english.png'), fullPage: true, animations: 'disabled' });
 
-  await page.getByRole('link', { name: 'Transactions' }).first().click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Transactions' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Transactions' })).toBeVisible();
-  await expect(page.getByRole('row').filter({ hasText: 'phở' })).toContainText('₫45,000');
+  await expect(page.getByRole('region', { name: 'Transaction list' }).getByRole('button', { name: /^phở/ })).toContainText('₫45,000');
 
   const fresh = await browser.newContext({ locale: 'vi-VN' });
   const otherPage = await fresh.newPage();
@@ -116,6 +115,7 @@ test('TC-F12-02 English picked in Settings: English UI, money as ₫45,000, save
   await otherPage.getByRole('textbox', { name: 'Email' }).fill(account.email);
   await otherPage.getByLabel(/^Mật khẩu/).fill(PASSWORD);
   await otherPage.getByRole('button', { name: 'Đăng nhập' }).click();
-  await expect(otherPage.getByRole('heading', { level: 1, name: 'Hello, Lan' })).toBeVisible();
+  await expect(otherPage.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+  await expect(otherPage.getByRole('button', { name: /^Lan\s?\S+@\S+\s?, account$/ })).toBeVisible();
   await fresh.close();
 });

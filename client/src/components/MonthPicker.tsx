@@ -3,11 +3,11 @@ import { ChevronLeft, ChevronRight } from '@/components/icons';
 import { useTranslation } from 'react-i18next';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { monthChanged } from '@/app/uiSlice';
+import { visuallyHidden } from '@/features/dashboard/today';
 import { formatDate } from '@/i18n/format';
-import { strongLine } from '@/theme/theme';
 
-// The arrows are square segments of one bordered control (draft 2), not floating round buttons.
-const segmentSx = { width: 32, borderRadius: 0, color: 'text.secondary', '&.Mui-focusVisible': { outlineOffset: -2 } } as const;
+// Two 36px square outlined buttons around the month's name.
+const arrowSx = { width: 36, height: 36, border: 1, borderColor: 'rule2', bgcolor: 'background.paper', color: 'ink' } as const;
 
 // "YYYY-MM" plus or minus some months.
 function shiftMonth(month: string, delta: number): string {
@@ -16,8 +16,10 @@ function shiftMonth(month: string, delta: number): string {
   return date.toISOString().slice(0, 7);
 }
 
-// ‹ Tháng 11, 2026 › — the month shared by the dashboard and budgets (uiSlice.month).
-export default function MonthPicker() {
+// ‹ Tháng 11, 2026 › — the month shared by the Today, Month and Ledger pages (uiSlice.month).
+// label="hidden": only the arrows show (a page whose heading already names the month); the label stays for screen readers,
+// which still hear the new month after a press.
+export default function MonthPicker({ label: labelMode = 'shown' }: { label?: 'shown' | 'hidden' }) {
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
   const month = useAppSelector((s) => s.ui.month);
@@ -25,22 +27,19 @@ export default function MonthPicker() {
   const label = formatDate(`${month}-15T00:00:00+07:00`, language, { month: 'long', year: 'numeric' });
 
   return (
-    <Stack
-      direction="row"
-      sx={(theme) => ({ alignItems: 'stretch', height: 34, border: 1, borderColor: strongLine(theme), borderRadius: '4px', bgcolor: 'background.paper', overflow: 'hidden' })}
-    >
-      <IconButton aria-label={t('month.previous')} onClick={() => dispatch(monthChanged(shiftMonth(month, -1)))} sx={segmentSx}>
-        <ChevronLeft size={16} strokeWidth={1.75} aria-hidden />
+    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+      <IconButton aria-label={t('month.previous')} onClick={() => dispatch(monthChanged(shiftMonth(month, -1)))} sx={arrowSx}>
+        <ChevronLeft size={18} strokeWidth={1.75} aria-hidden />
       </IconButton>
       <Typography
         component="output"
         aria-live="polite"
-        sx={(theme) => ({ minWidth: 140, px: 1.5, display: 'grid', placeItems: 'center', fontWeight: 500, fontSize: '0.8125rem', borderInline: 1, borderColor: strongLine(theme) })}
+        sx={labelMode === 'hidden' ? visuallyHidden : { minWidth: 128, textAlign: 'center', fontWeight: 600, fontSize: '0.9375rem', whiteSpace: 'nowrap' }}
       >
         {label}
       </Typography>
-      <IconButton aria-label={t('month.next')} onClick={() => dispatch(monthChanged(shiftMonth(month, 1)))} sx={segmentSx}>
-        <ChevronRight size={16} strokeWidth={1.75} aria-hidden />
+      <IconButton aria-label={t('month.next')} onClick={() => dispatch(monthChanged(shiftMonth(month, 1)))} sx={arrowSx}>
+        <ChevronRight size={18} strokeWidth={1.75} aria-hidden />
       </IconButton>
     </Stack>
   );

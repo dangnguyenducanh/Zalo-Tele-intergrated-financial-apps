@@ -1,49 +1,56 @@
-import { AppBar, Box, Container, Link, Stack, Toolbar, useMediaQuery, useTheme } from '@mui/material';
+import { Box, Link, useMediaQuery, useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { Outlet } from 'react-router';
 import AssistantDrawer from '@/features/assistant/AssistantDrawer';
 import AppSnackbar from './AppSnackbar';
 import BottomNav from './BottomNav';
 import Brand from './BrandMark';
-import LanguageSwitch from './LanguageSwitch';
-import NavDrawer, { DRAWER_WIDTH } from './NavDrawer';
-import ThemeToggle from './ThemeToggle';
+import NavDrawer from './NavDrawer';
 import UserMenu from './UserMenu';
 
 // The frame around every logged-in page (docs/05 §5.4):
-// desktop (≥ md) = permanent side drawer + top app bar; phone (< md) = top app bar + bottom navigation.
+// desktop (≥ md) = the left rail and the page, no top bar; phone (< md) = a slim top bar (brand + account) and four tabs
+// at the bottom. Copilot floats above both (AssistantDrawer).
 export default function AppLayout() {
   const { t } = useTranslation();
   const theme = useTheme();
   const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100dvh' }}>
+    <Box sx={{ display: 'flex', minHeight: '100dvh', bgcolor: 'background.default' }}>
       <Link href="#main" sx={skipLinkSx}>
         {t('skipToContent')}
       </Link>
-      <AppBar
-        component="header"
-        position="fixed"
-        color="inherit"
-        elevation={0}
-        sx={{ borderBottom: 1, borderColor: 'divider', width: { md: `calc(100% - ${DRAWER_WIDTH}px)` }, ml: { md: `${DRAWER_WIDTH}px` } }}
-      >
-        <Toolbar sx={{ px: { xs: 2, md: 3 } }}>
-          {!isDesktop && <Brand size={22} />}
-          <Stack direction="row" spacing={1} sx={{ ml: 'auto', alignItems: 'center' }}>
-            <LanguageSwitch />
-            <ThemeToggle />
-            <UserMenu />
-          </Stack>
-        </Toolbar>
-      </AppBar>
       {isDesktop && <NavDrawer />}
-      <Box component="main" id="main" tabIndex={-1} sx={{ flexGrow: 1, minWidth: 0, pb: { xs: 13, md: 4 }, outline: 'none' }}>
-        <Toolbar />
-        <Container maxWidth="xl" disableGutters sx={{ py: { xs: 2.5, md: 3 }, px: { xs: 2, sm: 3 } }}>
-          <Outlet />
-        </Container>
+      <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+        {!isDesktop && (
+          <Box
+            component="header"
+            sx={{
+              position: 'sticky',
+              top: 0,
+              zIndex: 'appBar',
+              height: 58,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 1,
+              p: '0 12px 0 20px',
+              bgcolor: 'background.default',
+              borderBottom: 1,
+              borderColor: 'rule',
+            }}
+          >
+            <Brand size={26} />
+            <Box sx={{ ml: 'auto' }}>
+              <UserMenu variant="avatar" />
+            </Box>
+          </Box>
+        )}
+        <Box component="main" id="main" tabIndex={-1} sx={{ outline: 'none', p: { xs: '24px 20px 120px', md: '40px 64px 128px' } }}>
+          <Box sx={{ maxWidth: 1200 }}>
+            <Outlet />
+          </Box>
+        </Box>
       </Box>
       {!isDesktop && <BottomNav />}
       <AssistantDrawer />

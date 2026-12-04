@@ -22,7 +22,8 @@
       "q": "Chữ trong câu hỏi",
       "all": "Tất cả",
       "apply": "Lọc",
-      "clear": "Xoá bộ lọc"
+      "clear": "Xoá bộ lọc",
+      "more": "Bộ lọc khác"
     },
     "kinds": {
       "turn": "Câu hỏi",
@@ -39,20 +40,15 @@
       "zalo": "Zalo",
       "whatsapp": "WhatsApp"
     },
-    "storage": "Trace đang dùng {{used}} / {{max}} MB, cũ nhất {{oldest}}",
-    "storageEmpty": "Trace đang dùng {{used}} / {{max}} MB, chưa có trace nào",
+    "storage": "Đang dùng {{used}} / {{max}} MB · cũ nhất {{oldest}}",
+    "storageEmpty": "Đang dùng {{used}} / {{max}} MB · chưa có trace nào",
     "caption": "Số trace tìm thấy: {{count}}",
     "empty": "Không có trace nào khớp với bộ lọc.",
     "receiptPhoto": "Ảnh hoá đơn",
     "noQuestion": "(không có chữ)",
     "columns": {
-      "time": "Thời gian",
       "question": "Câu hỏi",
-      "user": "Người dùng",
-      "channel": "Kênh",
-      "skill": "Kỹ năng",
       "status": "Trạng thái",
-      "ms": "Thời gian xử lý",
       "tokens": "Token"
     },
     "status": {
@@ -76,7 +72,6 @@
     },
     "detail": {
       "title": "Chi tiết trace",
-      "header": "Thông tin chung",
       "time": "Thời gian",
       "user": "Người dùng",
       "channel": "Kênh",
@@ -141,16 +136,11 @@
       "table": "Điểm của từng kỹ năng",
       "skill": "Kỹ năng",
       "cosine": "Cosine",
-      "cosineRank": "Hạng cosine",
       "words": "Từ khớp",
       "decisive": "Quyết định",
-      "wordRank": "Hạng từ",
       "score": "Điểm",
-      "rank": "Hạng",
       "selected": "Chọn / lý do",
       "chosen": "Đã chọn",
-      "yes": "có",
-      "no": "không",
       "decision": "Quyết định",
       "retrieval": "Kết quả tìm",
       "reason": "Lý do",
@@ -225,7 +215,8 @@
         "confirm": "(trả lời một thẻ xác nhận)"
       },
       "node": "lượt này"
-    }
+    },
+    "pick": "Chọn một trace trong danh sách để xem chi tiết."
   },
   "errors": {
     "title": "Lỗi",
@@ -286,7 +277,6 @@
       "agentLocal": "Trợ lý trên máy chủ riêng",
       "embedder": "Embedder (bge-m3)"
     },
-    "lastGood": "Lần ổn gần nhất: {{time}}",
     "neverGood": "Chưa có lần nào ổn",
     "onGpuHost": "Trên máy chủ riêng: {{state}}",
     "checkedAt": "kiểm tra lúc {{time}}",
@@ -296,7 +286,7 @@
       "down": "Lỗi",
       "none": "Không có dữ liệu"
     },
-    "uptime": "24 giờ {{h24}} · 7 ngày {{d7}}",
+    "uptime": "{{h24}} / {{d7}}",
     "summary": "{{part}}, 24 giờ qua: {{ok}} ổn, {{partial}} một phần, {{down}} lỗi, {{none}} không có dữ liệu",
     "banner": {
       "no_data": "Không có dữ liệu từ máy chủ trợ lý từ {{time}}",
@@ -308,11 +298,21 @@
       "title": "Haiku 5.5",
       "states": {
         "ok": "Bật",
-        "not_configured": "Chưa cấu hình"
+        "not_configured": "Chưa cấu hình",
+        "failing": "Đang lỗi ({{error}})"
       },
       "spend": "Tháng {{month}}: {{usd}} · {{input}} vào / {{output}} ra",
-      "noKeyHelp": "Trợ lý chưa có khoá Anthropic nên trả lời theo mẫu. Hãy đặt hạn mức chi tiêu trong Anthropic Console: ứng dụng này không có hạn mức riêng."
-    }
+      "noKeyHelp": "Trợ lý chưa có khoá Anthropic nên trả lời theo mẫu. Hãy đặt hạn mức chi tiêu trong Anthropic Console: ứng dụng này không có hạn mức riêng.",
+      "failingHelp": "Anthropic từ chối mọi lần gọi với khoá này nên trợ lý trả lời theo mẫu. Hãy đặt khoá dùng được trên máy chạy trợ lý bằng tools/set-agent-secret.sh --restart (docs/06 §6.13)."
+    },
+    "lastGoodLabel": "Lần ổn gần nhất",
+    "subs": {
+      "express": "API của web và webhook bot",
+      "mongo": "Cơ sở dữ liệu",
+      "agentLocal": "tự kiểm tra"
+    },
+    "historyAside": "mỗi ô 5 phút · 24 giờ / 7 ngày",
+    "axisNow": "bây giờ"
   },
   "prompts": {
     "title": "Prompt",
@@ -346,7 +346,7 @@
     },
     "prompt": {
       "text": "Nội dung",
-      "count": "{{count}} / {{max}} ký tự"
+      "count": "{{count}} / {{max}}"
     },
     "skill": {
       "enabled": "Đang bật",
@@ -437,6 +437,9 @@
         "removed": "đã xoá",
         "added": "đã thêm"
       }
-    }
+    },
+    "discard": "Bỏ thay đổi",
+    "edited_one": "đã sửa {{count}} dòng",
+    "edited_other": "đã sửa {{count}} dòng"
   }
 }

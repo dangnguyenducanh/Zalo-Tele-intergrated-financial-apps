@@ -17,14 +17,23 @@ DOWN_SECONDS = 10  # after a call that timed out or could not connect, the next 
 MIN_LEFT = 2  # with less of the turn's time left than this, the model is not asked
 logging.getLogger('anthropic').setLevel(logging.WARNING)  # the SDK's own DEBUG log writes the whole request, prompt included: off, even when someone turns DEBUG on for the rest
 ANTHROPIC_URL = 'https://api.anthropic.com'  # fixed here, never read from ANTHROPIC_BASE_URL: no setting can send a prompt anywhere else
+TRANSIENT = {408, 409, 429}  # 4xx statuses that say "not now" (a timeout, a conflict, a rate limit), not "this key cannot answer"; tools/set-agent-secret.sh keeps the same list
+ERROR_TYPE = re.compile(r'[a-z_]{1,40}')  # the shape of Anthropic's `error.type` (invalid_request_error, authentication_error…): anything else in that place is not kept
+
+
+def status_detail(failed):
+    """"400 invalid_request_error": the status code and Anthropic's error type of an APIStatusError, never its message (which could hold some of what was sent)."""
+    error = failed.body.get('error') if isinstance(failed.body, dict) else None
+    kind = error.get('type') if isinstance(error, dict) else None
+    return f"{failed.status_code} {kind if isinstance(kind, str) and ERROR_TYPE.fullmatch(kind) else 'error'}"
 
 
 class ModelFailed(Exception):
-    """The model gave nothing usable. `reason` is one short word: down, timeout, status, refusal, not_json or deadline."""
+    """The model gave nothing usable. `reason` is one short word: down, timeout, status, refusal, not_json or deadline. `detail` says which status: "400 invalid_request_error" (no message text)."""
 
-    def __init__(self, reason, raw=None):
+    def __init__(self, reason, raw=None, detail=None):
         super().__init__(reason)
-        self.reason = reason
+        self.reason, self.detail = reason, detail
         self.raw = raw  # what the model said, when it said something that was not the asked JSON (the trace keeps it; no log does)
 
 
@@ -59,13 +68,14 @@ class HaikuModel:
     def __init__(self, api_key, model, usage=None, *, http_client=None, down_seconds=DOWN_SECONDS, clock=time.monotonic):
         self.model, self.usage = model, usage
         self.down_seconds, self.clock, self.down_until = down_seconds, clock, 0.0  # the short memory of "Anthropic is not answering": without it every question waits for its own timeout
+        self.failing = None  # "401 authentication_error" while Anthropic refuses this key (BUG-057): set by a 4xx that is not TRANSIENT, cleared by the next call that answers; /health shows it
         self.client = anthropic.Anthropic(api_key=api_key, base_url=ANTHROPIC_URL, max_retries=0, timeout=CALL_SECONDS,
                                           http_client=http_client or anthropic.DefaultHttpxClient(trust_env=False))  # trust_env False: HTTPS_PROXY and the like are never read, so no setting sends the key and the prompts through another host
 
     def ask(self, task, schema, system, user, deadline, *, max_tokens=MAX_TOKENS, call_seconds=CALL_SECONDS):
         """One structured completion. `task` names the schema for the trace, `schema` is the pydantic class the answer must fit, `deadline` is a time.monotonic() value (the turn's). `user` is a text, or the
         content parts of a message (a receipt read sends the photo and its instructions as parts, with no system message). An empty `system` leaves the system message out. Haiku 5.5 refuses a
-        `temperature` or `top_p`, so none is sent. Raises ModelFailed: down, timeout, status (any 4xx or 5xx, a bad key included), refusal, not_json (the text is not the schema; the raw text is kept for the trace) or deadline.
+        `temperature` or `top_p`, so none is sent. Raises ModelFailed: down, timeout, status (any 4xx or 5xx, a bad key included, with the code and error type as `detail`), refusal, not_json (the text is not the schema; the raw text is kept for the trace) or deadline.
         A call that timed out or could not connect makes the next ones within DOWN_SECONDS raise `down` at once, with no request, so a turn does not wait for a second timeout and the next turns do not wait for one."""
         if self.clock() < self.down_until:
             raise ModelFailed('down')
@@ -82,8 +92,14 @@ class HaikuModel:
         except anthropic.APIConnectionError:
             self.down_until = self.clock() + self.down_seconds
             raise ModelFailed('down') from None
-        except anthropic.AnthropicError:  # an error status (the SDK raises APIStatusError, a subclass), a bad key included
+        except anthropic.APIStatusError as failed:  # an error status, a bad key included
+            detail = status_detail(failed)
+            if 400 <= failed.status_code < 500 and failed.status_code not in TRANSIENT:
+                self.failing = detail  # every call will fail the same way until the key is fixed
+            raise ModelFailed('status', detail=detail) from None
+        except anthropic.AnthropicError:  # anything else the SDK raises
             raise ModelFailed('status') from None
+        self.failing = None  # Anthropic answered: the key works
         used = reply.usage  # a reply that came is billed whatever it holds, so it is counted before it is read: a refusal, a cut text and a wrong shape count too (a call that raised above has no reply and adds nothing)
         in_tokens, out_tokens = getattr(used, 'input_tokens', 0) or 0, getattr(used, 'output_tokens', 0) or 0
         if self.usage is not None:

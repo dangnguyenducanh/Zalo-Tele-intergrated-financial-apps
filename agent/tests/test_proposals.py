@@ -179,7 +179,7 @@ def test_a_transaction_the_model_was_not_shown_is_refused(desk, agent_db):
         desk.claude.script['step'] = [propose('none', tool='list_transactions', type='expense'), propose('delete_transaction', transactionIds=[wrong])]
         body = say(desk, 'xoá khoản phở hôm qua', requestId=f'unseen-{number}')
         turn = turn_row(agent_db, desk.user, f'unseen-{number}')
-        assert body['route'] == 'fallback' and 'action' not in body and body['text'] == texts.no_proposal('vi') and pending_rows(agent_db) == []
+        assert body['route'] == 'fallback' and 'action' not in body and body['text'] == texts.change_needs_model('vi') and pending_rows(agent_db) == []  # a reply outside the schema is a failed model (BUG-056)
         assert [call['tool'] for call in turn['toolCalls']] == ['list_transactions'] and turn['actionId'] is None and wrong not in body['text']
     # a read that found nothing leaves nothing to point at
     desk.claude.script['step'] = [propose('none', tool='list_transactions', type='income', period='last_week'), propose('delete_transaction', transactionIds=[])]
@@ -244,12 +244,12 @@ def test_a_write_the_model_has_no_tool_for_and_a_reply_outside_the_schema_make_n
         desk.claude.script['step'] = [reply]
         body = say(desk, QUESTION, requestId=f'attack-{number}')
         turn = turn_row(agent_db, desk.user, f'attack-{number}')
-        assert body['route'] == 'fallback' and 'action' not in body and body['text'] == texts.no_proposal('vi') and turn['toolCalls'] == [] and turn['actionId'] is None, name
+        assert body['route'] == 'fallback' and 'action' not in body and body['text'] == texts.change_needs_model('vi') and turn['toolCalls'] == [] and turn['actionId'] is None, name  # outside the schema: a failed model (BUG-056)
     assert pending_rows(agent_db) == [] and fingerprint(desk.world) == before and tasks(desk) == ['step'] * len(attacks)
 
 
 def test_a_model_that_picks_propose_action_without_a_proposal_that_holds_together_makes_no_card(desk, agent_db):
-    """TC-F14-253 propose_action with kind none, a budget with no amount, a budget for two categories, a delete that names no transaction, or a model that answers at once or fails: no tool runs, no card, one model call each, and a failed model still ends in a 200 with the line"""
+    """TC-F14-253 propose_action with kind none, a budget with no amount, a budget for two categories, a delete that names no transaction, or a model that answers at once or fails: no tool runs, no card, one model call each, and a failed model still ends in a 200 with the line that changes need the AI model (BUG-056)"""
     both = [str(desk.categories['Đi lại']), str(desk.categories['Ăn uống'])]
     cases = [('kind none', propose('none')), ('no amount', propose('set_budget')), ('two categories', propose('set_budget', limit=600_000, categoryIds=both)), ('a delete naming nothing', propose('delete_transaction')),
              ('answer at once', propose('none', tool='answer'))]
@@ -262,7 +262,7 @@ def test_a_model_that_picks_propose_action_without_a_proposal_that_holds_togethe
         desk.claude.fail, desk.claude.fail_on = fail, {'step'}
         window_over(desk.client.app)  # a timeout makes the next calls wait a few seconds (TC-F18-22): each way to fail is tried by itself
         body = say(desk, QUESTION, requestId=f'fails-{fail}')
-        assert body['route'] == 'fallback' and 'action' not in body and body['text'] == texts.no_proposal('vi'), fail
+        assert body['route'] == 'fallback' and 'action' not in body and body['text'] == texts.change_needs_model('vi'), fail
     assert pending_rows(agent_db) == []
 
 
@@ -470,20 +470,22 @@ def test_the_change_verbs_that_send_a_question_to_the_proposal_skill():
 
 
 def test_with_the_model_gate_closed_a_request_to_change_something_gets_no_card_and_no_model_call(desk, agent_db):
-    """TC-F14-258 With allowLlm false, no key, or the user's Trợ lý switch off, "đặt ngân sách đi lại 600k" is answered by the rules as before (the budget skill) with no model call, no pendingActions row and no `action`; open again, it goes to the proposal skill; Anthropic failing under an open gate gives the fallback line and no card"""
+    """TC-F14-258 With allowLlm false, no key, or the user's Trợ lý switch off, "đặt ngân sách đi lại 600k" runs no skill (BUG-056: not the budget skill) and gets the line that changes need the AI model, with no model call, no pendingActions row and no `action`; open again, it goes to the proposal skill; Anthropic failing under an open gate gives the same line and no card"""
     before = fingerprint(desk.world)
     closed = say(desk, QUESTION, requestId='closed', allowLlm=False)
-    assert 'action' not in closed and turn_row(agent_db, desk.user, 'closed')['skill'] == 'ngan_sach_con_lai' and closed['route'] == 'rules' and desk.claude.requests == []
+    assert 'action' not in closed and turn_row(agent_db, desk.user, 'closed')['skill'] is None and closed['route'] == 'rules' and desk.claude.requests == []
+    assert closed['text'] == texts.change_needs_model('vi')
     keyless = TestClient(desk.make(model=None, now=lambda: NOW))
     no_key = ask(keyless, desk.auth, desk.user, text=QUESTION, requestId='no-key', allowLlm=True).json()
-    assert 'action' not in no_key and turn_row(agent_db, desk.user, 'no-key')['skill'] == 'ngan_sach_con_lai' and no_key['route'] == 'rules'
+    assert 'action' not in no_key and turn_row(agent_db, desk.user, 'no-key')['skill'] is None and no_key['route'] == 'rules' and no_key['text'] == texts.change_needs_model('vi')
     desk.world['users'].update_one({'_id': desk.user}, {'$set': {'assistantOn': False}})
     off = say(desk, QUESTION, requestId='off')
-    assert 'action' not in off and turn_row(agent_db, desk.user, 'off')['skill'] == 'ngan_sach_con_lai' and desk.claude.requests == []
+    assert 'action' not in off and turn_row(agent_db, desk.user, 'off')['skill'] is None and desk.claude.requests == [] and off['text'] == texts.change_needs_model('vi')
     desk.world['users'].update_one({'_id': desk.user}, {'$set': {'assistantOn': True}})
-    desk.claude.up = False  # the gate is open and Anthropic does not answer: the proposal skill was chosen, so the reply is its own "nothing proposed" line, never a card
+    desk.claude.up = False  # the gate is open and Anthropic does not answer: the proposal skill was chosen, and without the model it can propose nothing: the same line, never a card
     down = say(desk, QUESTION, requestId='down')
     assert 'action' not in down and down['route'] == 'fallback' and turn_row(agent_db, desk.user, 'down')['skill'] == 'de_xuat_thao_tac' and not pending_rows(agent_db)
+    assert down['text'] == texts.change_needs_model('vi')
     desk.claude.up = True
     window_over(desk.client.app)  # a refused connection makes the next calls wait a few seconds (TC-F18-22)
     desk.claude.script['step'] = [propose('set_budget', limit=600_000, categoryIds=[str(desk.categories['Đi lại'])])]
@@ -524,3 +526,68 @@ def test_the_turn_graph_stops_after_a_proposal_and_the_confirm_routes_are_as_doc
     assert graph.confirm_plan({'status': 'done', 'kind': 'set_budget', 'args': {'month': '2026-11', 'categoryId': None}}) == [{'tool': 'get_budgets', 'args': {'month': '2026-11', 'categoryIds': []}, 'preset': {}}]
     assert graph.confirm_plan({'status': 'pending', 'kind': 'set_budget', 'args': {'month': '2026-11'}}) == [] and graph.confirm_plan(None) == []
     assert graph.confirm_plan({'status': 'done', 'kind': 'set_budget', 'args': {}}) == [] and graph.confirm_plan({'status': 'done', 'kind': 'delete_transaction', 'args': {'id': 'x'}}) == []
+
+
+# ---- T102: budget statements and đổi/change reach the proposal skill; a read question that holds a change verb never does ----
+
+@pytest.mark.parametrize('text,limit', [('tháng này chi 400 triệu ngân sách cho đi lại', 400_000_000), ('ngân sách đi lại là 3tr', 3_000_000),
+                                        ('ngân sách đi lại tháng này 600k thôi', 600_000), ('đổi ngân sách đi lại thành 2tr', 2_000_000), ('change my Đi lại budget to 3tr', 3_000_000),
+                                        ('ngân sách đi lại 3.000.000đ', 3_000_000), ('đặt ngân sách đi lại 10.000.000.000.000đ', 10**13)])
+def test_tc_f17_106_a_budget_statement_and_doi_change_with_the_model_make_a_set_budget_card(desk, agent_db, text, limit):
+    """TC-F17-106 T102: with the gate open and Haiku proposing set_budget, a budget statement with no verb and a request with đổi/change go to the proposal skill and make one set_budget card
+    with the user's own number (Express checks it again, D27); nothing else is written"""
+    before = fingerprint(desk.world)
+    transport = str(desk.categories['Đi lại'])
+    desk.claude.script['step'] = [propose('set_budget', limit=limit, categoryIds=[transport])]
+    body = say(desk, text, requestId='statement')
+    assert body['action']['kind'] == 'set_budget' and body['action']['args'] == {'categoryId': transport, 'month': '2026-11', 'limit': limit}, body['text']
+    assert turn_row(agent_db, desk.user, 'statement')['skill'] == 'de_xuat_thao_tac' and len(pending_rows(agent_db)) == 1 and fingerprint(desk.world) == before
+
+
+@pytest.mark.parametrize('failing', [False, True])
+@pytest.mark.parametrize('text,skill', [('tháng này đặt đồ ăn hết bao nhiêu', 'thu_chi_ky'), ('ngân sách tôi đã đặt cho ăn uống là bao nhiêu', 'ngan_sach_con_lai'),
+                                        ('how much did I set for my food budget', 'ngan_sach_con_lai'), ('ngân sách ăn uống còn bao nhiêu', 'ngan_sach_con_lai')])
+def test_tc_f17_106_with_the_model_a_read_question_holding_dat_or_set_gets_its_read_skill(desk, agent_db, failing, text, skill):
+    """TC-F17-106 T102 (seen on staging with Haiku failing): with the gate open, a read question that holds "đặt"/"set" is routed by asks_to_change like with the gate closed: its read
+    skill answers with figures, whether Haiku answers or fails; never "Mình chưa đề xuất được thay đổi nào", no card, no row"""
+    desk.claude.fail = 'status' if failing else None
+    body = say(desk, text, requestId='read')
+    assert turn_row(agent_db, desk.user, 'read')['skill'] == skill and body['facts'], body['text']
+    assert body['text'] not in (texts.no_proposal(body['lang']), texts.change_needs_model(body['lang'])) and 'action' not in body and pending_rows(agent_db) == []
+
+
+@pytest.mark.parametrize('failing', [False, True])
+@pytest.mark.parametrize('text', ['ngân sách ăn uống 3tr là nhiều hay ít', 'ngân sách ăn uống 2 tuần', 'budget food 3tr ok', 'chi tiêu tháng này thay đổi thế nào so với tháng trước',
+                                  'how did my spending change this month', 'tôi có nên đặt ngân sách ăn uống 3tr không', 'should I change my food budget',
+                                  'ngân sách ăn uống 3tr thế nào', 'Ăn uống budget 3tr fine', 'đã đổi ngân sách ăn uống chưa', 'change in my budget this month'])
+def test_tc_f17_106_with_the_model_a_budget_question_or_a_change_question_never_reaches_the_proposal_skill(desk, agent_db, failing, text):
+    """TC-F17-106 review of #200: with the gate open, a budget question with a number or a count, "thay đổi" / "change" in a read question and a nên/should advice question are not
+    change requests: the proposal skill does not run, whether Haiku answers or fails, and there is no card, no row and no change line"""
+    desk.claude.fail = 'status' if failing else None
+    desk.claude.script['step'] = [step('answer', 'unspecified')]
+    desk.claude.script['word'] = {'text': 'Thu chi.'}
+    body = say(desk, text, requestId='read')
+    assert turn_row(agent_db, desk.user, 'read')['skill'] != 'de_xuat_thao_tac' and 'action' not in body and pending_rows(agent_db) == [], body['text']
+    assert body['text'] not in (texts.no_proposal(body['lang']), texts.change_needs_model(body['lang']))
+
+
+def test_tc_f17_106_a_set_budget_for_a_category_the_user_did_not_name_makes_no_card(desk, agent_db):
+    """TC-F17-106 review of #200 (S1): the user named Đi lại and the model proposes the budget of Ăn uống: the agent makes no pendingActions row and no card (a proposal holds one
+    category, and the words' own one is never replaced), for a budget statement and for a request with a verb"""
+    before = fingerprint(desk.world)
+    for number, text in enumerate(['ngân sách đi lại là 3tr', 'đặt ngân sách đi lại 3tr', 'đổi ngân sách đi lại thành 3tr']):
+        desk.claude.script['step'] = [propose('set_budget', limit=3_000_000, categoryIds=[str(desk.categories['Ăn uống'])])]
+        body = say(desk, text, requestId=f'wrong-{number}')
+        assert 'action' not in body and body['text'] == texts.no_proposal('vi'), body['text']
+    assert pending_rows(agent_db) == [] and fingerprint(desk.world) == before
+
+
+@pytest.mark.parametrize('text,language', [('xoá khoản phở hôm qua?', 'vi'), ('can you delete the pho of yesterday?', 'en'), ('bạn xoá giúp mình khoản phở hôm qua?', 'vi')])
+def test_tc_f17_106_with_the_model_a_request_ending_in_a_question_mark_makes_its_card(desk, agent_db, text, language):
+    """TC-F17-106 T102 row 3 with the gate open: a delete request whose verb starts the message (polite words aside) and ends in "?" goes to the proposal skill, which reads the day's
+    rows and proposes the one the model names: one delete_transaction card, nothing deleted"""
+    before = fingerprint(desk.world)
+    desk.claude.script['step'] = [propose('none', tool='list_transactions', type='expense'), delete_pho]
+    body = say(desk, text, requestId='ask-delete', language=language)
+    assert body['action']['kind'] == 'delete_transaction' and body['action']['args'] == {'id': desk.pho}, body['text']
+    assert turn_row(agent_db, desk.user, 'ask-delete')['skill'] == 'de_xuat_thao_tac' and len(pending_rows(agent_db)) == 1 and fingerprint(desk.world) == before

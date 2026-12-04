@@ -1,6 +1,7 @@
 # What a time phrase means on a given day (docs/02 §2.11.3 "period.py", docs/07 §7.9.2 "period rules").
 # The phrase rules are a port of server/src/bot/period.js and both read shared/fixtures/period.json; what a phrase
 # means against `today` (weeks Monday-Sunday, days in Asia/Ho_Chi_Minh) is in the same file under "ranges".
+import calendar
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -184,15 +185,58 @@ def phrase_starts(found):
     return starts
 
 
+DATE_KEY = re.compile(r'([0-9]{1,2})/([0-9]{1,2})(?:/([0-9]{4}))?')
+DASHED = re.compile(r'([0-9]{1,2}/[0-9]{1,2}(?:/[0-9]{4})?)[-–—](?=[0-9]{1,2}/[0-9]{1,2})')  # "1/11-15/11" written as one word
+TO_WORDS = {'den', 'to', 'toi'}  # "đến", "to", "tới" between the two dates of a range
+DASHES = {'-', '–', '—'}
+
+
+def on_day(year, month, day):
+    """The date, or the last day of its month when the day is past it: 31/11 is 30/11, 29/2 in a year that is not a leap year is 28/2."""
+    return date(year, month, min(day, calendar.monthrange(year, month)[1]))
+
+
+def range_from(words, keys, first, today):
+    """The range a date at words[first] opens (BUG-055): "1/11 đến 15/11", "from 1/11 to 15/11", "1/11 - 15/11", "đến ngày 15/11", "đến nay"; both days included, a period of days
+    named `range`. A day past its month's end is that month's last day ("đến 31/11" is 30/11). A year left out is the start's latest one not after today (as for one date, also before
+    "đến nay": on 04/12/2026 "từ 20/12 đến nay" is 20/12/2025–04/12/2026); the end's
+    is the start's, or the next when that makes the shorter range: "20/12 đến 5/1" crosses the new year, "15/11 đến 1/10" was typed the wrong way round and is 01/10–15/11.
+    None when no date of a range follows."""
+    at = first + 1
+    if at >= len(keys) or not (keys[at] in TO_WORDS or words[at] in DASHES):
+        return None
+    at += 2 if at + 1 < len(keys) and keys[at + 1] == 'ngay' else 1
+    now = at < len(keys) and (keys[at] in ('nay', 'today') or keys[at:at + 2] == ['hom', 'nay'])  # "đến nay", "đến hôm nay", "to today"
+    if not now and (at >= len(keys) or not DATE_KEY.fullmatch(keys[at])):
+        return None
+    day1, month1, year1 = (int(part) if part else None for part in DATE_KEY.fullmatch(keys[first]).groups())
+    day2, month2, year2 = (today.day, today.month, today.year) if now else (int(part) if part else None for part in DATE_KEY.fullmatch(keys[at]).groups())
+    if not (1 <= day1 <= 31 and 1 <= day2 <= 31 and 1 <= month1 <= 12 and 1 <= month2 <= 12):
+        return None
+    try:
+        if year1 is None:
+            year1 = year2 - (month1 > month2) if year2 and not now else today.year - ((month1, day1) > (today.month, today.day))  # "đến nay": as for one date (T102)
+        start = on_day(year1, month1, day1)
+        if year2:
+            end = on_day(year2, month2, day2)
+        else:
+            same, next_year = on_day(year1, month2, day2), on_day(year1 + 1, month2, day2)
+            end = same if same >= start or start - same < next_year - start else next_year
+    except ValueError:  # a year 0000
+        return None
+    return Period(min(start, end), max(start, end), 'days', 'range')
+
+
 def period_in(text, today):
     """The period the first period phrase of `text` means on `today`, or None. A date that does not exist is skipped, and so is a phrase
-    that follows "so với" (or "vs", "compared to"): it names what the question compares with, not what it asks about."""
-    words = words_of(text)
+    that follows "so với" (or "vs", "compared to"): it names what the question compares with, not what it asks about. A date that opens a range ("từ 1/11 đến 15/11")
+    means the whole range (range_from)."""
+    words = words_of(DASHED.sub(r'\1 - ', str(text or '')))
     keys, found = [to_key(word) for word in words], find_period(words)
     for phrase, first in zip(found.phrases, phrase_starts(found)):
         if any(tuple(keys[max(first - len(marker), 0):first]) == marker for marker in BASELINE):
             continue
-        period = meaning(phrase['kind'], phrase['text'], today)
+        period = (phrase['kind'] == 'date' and range_from(words, keys, first, today)) or meaning(phrase['kind'], phrase['text'], today)
         if period:
             return period
     return None

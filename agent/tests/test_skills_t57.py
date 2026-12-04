@@ -476,7 +476,7 @@ def test_the_forecast_in_english_and_with_a_category(story):
     """TC-F14-173 The forecast in English names the overall budget first; a category named in the question limits it to that category's budget (1.380.000 of 1.500.000 on day 25: 20.000 a day, 1.656.000 at the end, over on the 28th)"""
     budget(story.world, story.user, None, 8_000_000)
     budget(story.world, story.user, story.ids['Mua sắm'], 1_500_000)
-    both = say(story, 'dự báo cuối tháng', language='en')
+    both = say(story, 'forecast for the month end', language='en')
     assert [f['label'] for f in both['facts']] == ['Forecast · Overall', 'Forecast · Mua sắm']
     assert both['facts'][0]['display'] == (f"{en_money(5_990_000)} left for 6 days → at most {en_money(998_333)} a day; at this pace the month ends at about {en_money(2_412_000)}")
     one = say(story, 'mua sắm dự báo cuối tháng')

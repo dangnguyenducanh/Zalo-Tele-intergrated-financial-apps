@@ -9,20 +9,20 @@ import { env } from '../config/env.js';
 //   not both set, NODE_ENV is production           -> codes are off: sendCode() rejects, and callers ask canSendCodes() first
 // Where mail is on, neither the code nor the full address is ever logged.
 
-const SENDER_NAME = 'Sổ chi tiêu';
+const SENDER_NAME = 'Finance Copilot';
 const SMTP_TIMEOUT_MS = 15_000; // connecting (DNS included), the greeting and an idle socket: a hung Gmail must not hold a request for minutes
 
 // Any language but "en" is Vietnamese, the app's default.
 const COPY = {
   vi: {
-    subject: (code) => `Mã xác nhận Sổ chi tiêu: ${code}`,
-    about: { signup: 'Dùng mã này để hoàn tất đăng ký Sổ chi tiêu.', reset: 'Dùng mã này để đặt lại mật khẩu Sổ chi tiêu.' },
+    subject: (code) => `Mã xác nhận Finance Copilot: ${code}`,
+    about: { signup: 'Dùng mã này để hoàn tất đăng ký Finance Copilot.', reset: 'Dùng mã này để đặt lại mật khẩu Finance Copilot.' },
     valid: 'Mã có hiệu lực trong 10 phút.',
     ignore: 'Nếu bạn không yêu cầu, hãy bỏ qua email này.',
   },
   en: {
-    subject: (code) => `Your Sổ chi tiêu code: ${code}`,
-    about: { signup: 'Use this code to finish your Sổ chi tiêu sign-up.', reset: 'Use this code for your Sổ chi tiêu password reset.' },
+    subject: (code) => `Your Finance Copilot code: ${code}`,
+    about: { signup: 'Use this code to finish your Finance Copilot sign-up.', reset: 'Use this code for your Finance Copilot password reset.' },
     valid: 'The code is valid for 10 minutes.',
     ignore: "If you didn't ask for this, ignore this email.",
   },

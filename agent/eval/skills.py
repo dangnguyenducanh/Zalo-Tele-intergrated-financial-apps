@@ -30,7 +30,7 @@ class Link:
     categorize: Callable | None = None  # (body) → (status, json) of POST /v1/categorize: the categorizer eval's (T74)
 
 
-MARKERS = {'vi': ('Mình đề xuất:', 'Chi Tiêu Bot', 'Lời khuyên về chi tiêu'), 'en': ('I suggest:', 'Financial Bot', 'Spending advice needs')}  # what only a proposal or a small-talk template says (no sources line)
+MARKERS = {'vi': ('Mình đề xuất:', 'mình là Finance Copilot', 'Lời khuyên về chi tiêu'), 'en': ('I suggest:', "I'm Finance Copilot", 'Spending advice needs')}  # what only a proposal or a small-talk template says (no sources line)
 VIETNAMESE_ONLY = re.compile('[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]')
 
 

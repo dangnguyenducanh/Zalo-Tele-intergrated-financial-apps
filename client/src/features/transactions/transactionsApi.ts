@@ -36,8 +36,10 @@ export type TransactionQuery = {
   walletId?: string;
   categoryId?: string;
   status?: string;
+  source?: string;
   q?: string;
   page?: number;
+  limit?: number; // 20 by default, at most 100
 };
 
 export type Paginated<T> = { items: T[]; page: number; limit: number; total: number };

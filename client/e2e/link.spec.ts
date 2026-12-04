@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Page, type Request } from '@playwright/test';
-import { createAccount, logIn, noHorizontalScroll, PASSWORD } from './helpers';
+import { createAccount, logIn, noHorizontalScroll, PASSWORD, settled } from './helpers';
 
 // Linking that starts in the chat (docs/02 §2.10.3) in a real browser against the real API (in-memory MongoDB,
 // playwright.config.ts). The unlinked Zalo message arrives through the real webhook; the claim link is read from
@@ -66,7 +66,7 @@ const chatLinks = async (request: APIRequestContext, headers: Record<string, str
 // The whole element is inside the viewport: a fixed one (the snackbar) can stick out without any page scroll.
 async function expectOnScreen(page: Page, selector: string, message: string) {
   // The snackbar grows in: wait for it to reach its full size.
-  await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+  await settled(page);
   const [left, right, width] = await page.locator(selector).evaluate((el) => {
     const box = el.getBoundingClientRect();
     return [box.left, box.right, document.documentElement.clientWidth];
@@ -107,9 +107,10 @@ test('TC-F7-23 claim link, logged out: log in → warning → Confirm → linked
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
 
   // Back on /link: who is linked to what, and the warning.
-  const question = page.getByRole('heading', { level: 1, name: `Liên kết Zalo · Anh Nguyen với Lan (${account.email})?` });
+  const question = page.getByRole('heading', { level: 1, name: 'Liên kết Zalo · Anh Nguyen?' });
   await expect(question).toBeVisible();
   await expect(question).toBeFocused();
+  await expect(page.getByText(`Cuộc chat này sẽ được liên kết với tài khoản Lan (${account.email}).`)).toBeVisible();
   await expect(page).toHaveURL(/\/link$/);
   await expect(page.getByText(WARNING)).toBeVisible();
   const confirm = page.getByRole('button', { name: 'Xác nhận' });
@@ -137,15 +138,18 @@ test('TC-F7-23 claim link, logged out: log in → warning → Confirm → linked
   await expect(confirm).toBeFocused();
   await page.keyboard.press('Enter');
 
-  await expect(page.getByRole('heading', { level: 1, name: 'Hộp thư bot' })).toBeVisible();
-  await expect(page).toHaveURL(/\/bot$/);
+  // Settings › Kết nối chat, where linked chats are listed.
+  await expect(page.getByRole('heading', { level: 1, name: 'Cài đặt' })).toBeVisible();
+  await expect(page).toHaveURL(/\/settings#chats$/);
   await expect(page.getByText('Đã liên kết ✓ Zalo · Anh Nguyen')).toBeVisible();
+  const chats = page.getByRole('region', { name: 'Kết nối chat' });
+  await expect(chats.getByRole('listitem').filter({ hasText: 'Zalo' })).toContainText('Đã liên kết với Anh Nguyen');
   const notice = page.getByRole('group', { name: 'Chat mới được liên kết từ đường link chat: Zalo · Anh Nguyen. Không phải bạn?' });
   await expect(notice).toBeVisible();
   await notice.scrollIntoViewIfNeeded();
   expect(await noHorizontalScroll(page)).toBe(true);
   expect(await seriousViolations(page)).toEqual([]);
-  await page.screenshot({ path: testInfo.outputPath('bot-claim-notice-375.png'), animations: 'disabled' });
+  await page.screenshot({ path: testInfo.outputPath('chats-claim-notice-375.png'), animations: 'disabled' });
   await page.waitForTimeout(1500); // for the recording
   expect(await chatLinks(request, account.headers)).toMatchObject([{ platform: 'zalo', displayName: 'Anh Nguyen', viaClaim: true }]);
   // The chat heard the same text as after "/link CODE".
@@ -155,8 +159,8 @@ test('TC-F7-23 claim link, logged out: log in → warning → Confirm → linked
   await notice.getByRole('button', { name: 'Huỷ liên kết Zalo · Anh Nguyen' }).click();
   await page.getByRole('dialog', { name: 'Huỷ liên kết?' }).getByRole('button', { name: 'Huỷ liên kết' }).click();
   await expect(notice).toBeHidden();
-  await expect(page.getByRole('heading', { level: 2, name: 'Tài khoản đã liên kết' })).toBeFocused();
-  await expect(page.getByText('Chưa liên kết tài khoản chat nào.')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Kết nối chat' })).toBeFocused();
+  await expect(chats.getByRole('listitem').filter({ hasText: 'Zalo' })).toContainText('Chưa liên kết');
   expect(await chatLinks(request, account.headers)).toEqual([]);
   await page.waitForTimeout(1000); // for the recording
 
@@ -188,32 +192,32 @@ test('TC-F7-23 claim link, logged in: Cancel leaves it usable; Dismiss survives 
 
   // Cancel: nothing is linked and the token is left to expire.
   await page.goto(path);
-  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^Liên kết Zalo · ${longName} với Lan`) })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: `Liên kết Zalo · ${longName}?` })).toBeVisible();
   expect(await noHorizontalScroll(page), 'a long chat name wraps on /link').toBe(true);
   await page.screenshot({ path: testInfo.outputPath('link-confirm-long-name-360.png'), animations: 'disabled' });
   await page.getByRole('button', { name: 'Huỷ' }).click();
-  await expect(page).toHaveURL(/\/bot$/);
+  await expect(page).toHaveURL(/\/settings#chats$/);
   expect(await chatLinks(request, account.headers)).toEqual([]);
   expect((await request.post('/api/chat-links/claim/preview', { headers: account.headers, data: { token } })).status()).toBe(200);
 
   // The same link again: Confirm. A long name stays inside the message and the notice.
   await page.goto(path);
   await page.getByRole('button', { name: 'Xác nhận' }).click();
-  const snackbar = page.locator('.MuiSnackbar-root .MuiAlert-message');
+  const snackbar = page.locator('.MuiSnackbar-root .MuiSnackbarContent-message');
   await expect(snackbar).toHaveText(`Đã liên kết ✓ Zalo · ${longName}`);
-  await page.screenshot({ path: testInfo.outputPath('bot-linked-long-name-360.png'), animations: 'disabled' });
-  await expectOnScreen(page, '.MuiSnackbar-root .MuiAlert-root', '"Linked ✓" with a long name stays on a 360 px screen');
+  await page.screenshot({ path: testInfo.outputPath('chats-linked-long-name-360.png'), animations: 'disabled' });
+  await expectOnScreen(page, '.MuiSnackbar-root .MuiSnackbarContent-root', '"Linked ✓" with a long name stays on a 360 px screen');
   const dismiss = page.getByRole('button', { name: `Đóng thông báo về Zalo · ${longName}` });
   await expect(dismiss).toBeVisible();
   const notice = page.getByRole('group', { name: /Chat mới được liên kết từ đường link chat/ });
   await notice.scrollIntoViewIfNeeded();
   expect(await noHorizontalScroll(page), 'the notice wraps the name').toBe(true);
   expect(await notice.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await notice.screenshot({ path: testInfo.outputPath('bot-claim-notice-long-name-360.png'), animations: 'disabled' });
+  await notice.screenshot({ path: testInfo.outputPath('chats-claim-notice-long-name-360.png'), animations: 'disabled' });
   await dismiss.click();
   await expect(notice).toBeHidden();
   await page.reload();
-  await expect(page.getByRole('region', { name: 'Tài khoản đã liên kết' })).toContainText(longName);
+  await expect(page.getByRole('region', { name: 'Kết nối chat' }).getByRole('list', { name: 'Kết nối chat' })).toContainText(longName);
   await expect(notice).toBeHidden();
 
   // The used link again.
@@ -222,8 +226,8 @@ test('TC-F7-23 claim link, logged in: Cancel leaves it usable; Dismiss survives 
     page.getByRole('heading', { level: 1, name: 'Đường link đã hết hạn hoặc đã được dùng. Gửi một tin nhắn bất kỳ cho bot để nhận link mới.' }),
   ).toBeFocused();
   await page.screenshot({ path: testInfo.outputPath('link-expired-360.png'), animations: 'disabled' });
-  await page.getByRole('link', { name: 'Đến Hộp thư bot' }).click();
-  await expect(page).toHaveURL(/\/bot$/);
+  await page.getByRole('link', { name: 'Xem các chat đã liên kết' }).click();
+  await expect(page).toHaveURL(/\/settings#chats$/);
 
   // A second chat gets a claim link, then is linked with a website code before the link is confirmed.
   const second = newChatId();
@@ -236,5 +240,5 @@ test('TC-F7-23 claim link, logged in: Cancel leaves it usable; Dismiss survives 
   await page.getByRole('button', { name: 'Xác nhận' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Cuộc chat này đã được liên kết với một tài khoản.' })).toBeFocused();
   await page.screenshot({ path: testInfo.outputPath('link-already-linked-360.png'), animations: 'disabled' });
-  await expect(page.getByRole('link', { name: 'Đến Hộp thư bot' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Xem các chat đã liên kết' })).toBeVisible();
 });

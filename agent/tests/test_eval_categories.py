@@ -73,9 +73,11 @@ def test_the_shipped_notes_are_a_hundred_labelled_expenses_of_every_kind_the_spe
 @pytest.mark.parametrize('note,filed', [
     ('trà sữa gongcha', 'Ăn uống'), ('CƠM TẤM', 'Ăn uống'), ('grab về nhà', 'Đi lại'), ('tiền điện t11', 'Hoá đơn'), ('tiền nhà', 'Nhà ở'), ('bell', 'Khác'),  # whole words only: "be" is not in "bell"
     ('xem phim ở grab', 'Đi lại'),  # two 4-letter keywords: the first category in the list keeps it, as the parser does
-    ('cước điện thoại', 'Hoá đơn'), ('đặt tiền nhà qua momo', 'Nhà ở'), ('bánh tráng trộn', 'Khác'), ('', 'Khác')])
+    ('cước điện thoại', 'Hoá đơn'), ('đặt tiền nhà qua momo', 'Nhà ở'), ('bánh tráng trộn', 'Khác'), ('', 'Khác'),
+    # the parser's NOT_THE_KEYWORD: a keyword inside a phrase that means something else does not count (BUG-053)
+    ('ngân sách tháng này', 'Khác'), ('sữa cho bé', 'Khác'), ('nước mía', 'Khác'), ('nước ngọt', 'Khác'), ('tiền nước', 'Hoá đơn'), ('tiền nước sạch', 'Hoá đơn')])
 def test_the_keyword_rule_is_the_parsers_longest_whole_word_match(note, filed):
-    """TC-F14-308 keyword_rule gives the category of the longest keyword found as whole words in the note without accents or case, the first category on a tie, and Khác when none is (the same rows give the same answers as server/src/bot/parser.js bestCategory, checked by hand over all 100 notes)"""
+    """TC-F14-308 keyword_rule gives the category of the longest keyword found as whole words in the note without accents or case, outside the parser's NOT_THE_KEYWORD phrases, the first category on a tie, and Khác when none is (the same rows give the same answers as server/src/bot/parser.js bestCategory, checked by hand over all 100 notes)"""
     assert categories.keyword_rule(note) == filed
 
 

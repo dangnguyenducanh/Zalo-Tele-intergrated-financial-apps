@@ -1,0 +1,71 @@
+{
+  "title": "Month",
+  "heading": "{{name}} {{y}}",
+  "copy": "Copy {{name}}'s limits",
+  "add": "Add limit",
+  "loadError": "Could not load this month's figures.",
+  "retry": "Retry",
+  "lead": {
+    "soFar": "So far you have spent {{amount}}",
+    "whole": "In {{name}} you spent {{amount}}",
+    "moreSameDays": "{{diff}} more than the same days last month",
+    "lessSameDays": "{{diff}} less than the same days last month",
+    "sameSameDays": "the same as the same days last month",
+    "moreWhole": "{{diff}} more than the month before",
+    "lessWhole": "{{diff}} less than the month before",
+    "sameWhole": "the same as the month before",
+    "percent": " ({{percent}}%)",
+    "sentence": "{{start}}, {{compare}}{{percent}}.",
+    "empty": "No income or spending in {{name}} yet."
+  },
+  "figures": {
+    "income": "Income",
+    "expense": "Spent",
+    "net": "Left"
+  },
+  "chart": {
+    "legendMonth": "{{name}}",
+    "pace": "At this pace",
+    "limit": "Limit",
+    "limitLabel": "Limit {{amount}}",
+    "today": "today",
+    "summary": "Running total of spending in {{name}}: {{now}} by day {{day}}; the same days last month: {{before}}.",
+    "summaryLimit": " Limit for the month: {{amount}}.",
+    "summaryPace": " At this pace the month ends at about {{amount}}."
+  },
+  "callouts": {
+    "paceTitle": "At this pace",
+    "date": "{{name}} {{d}}",
+    "overSince": "You have been over the month's limit since <b>{{date}}</b>.",
+    "willHit_one": "If you keep spending as in the last {{count}} day, you will reach the limit around <b>{{date}}</b> and spend about <hl>{{amount}}</hl> this month.",
+    "willHit_other": "If you keep spending as in the last {{count}} days, you will reach the limit around <b>{{date}}</b> and spend about <hl>{{amount}}</hl> this month.",
+    "within_one": "If you keep spending as in the last {{count}} day, you will spend about <hl>{{amount}}</hl> this month, within your {{limit}} limit.",
+    "within_other": "If you keep spending as in the last {{count}} days, you will spend about <hl>{{amount}}</hl> this month, within your {{limit}} limit.",
+    "noLimit_one": "If you keep spending as in the last {{count}} day, you will spend about <hl>{{amount}}</hl> this month.",
+    "noLimit_other": "If you keep spending as in the last {{count}} days, you will spend about <hl>{{amount}}</hl> this month.",
+    "weekTitle": "Biggest spending week",
+    "week": "Week {{n}} ({{name}} {{from}}–{{to}}): <b>{{amount}}</b>"
+  },
+  "budgets": {
+    "title": "Limits by category",
+    "paceHint": "Tick = expected by today",
+    "head": {
+      "category": "Category",
+      "spent": "Spent",
+      "limit": "Limit",
+      "left": "Left"
+    },
+    "overall": "Whole month",
+    "noLimit": "not set",
+    "setLimit": "Set limit",
+    "setLimitFor": "Set limit {{name}}",
+    "editLimit": "{{amount}}, edit limit {{name}}",
+    "limitInput": "Limit {{name}} (₫)",
+    "left": "{{amount}} left",
+    "nearlyGone": "{{amount}} left · almost used up",
+    "over": "Over by {{amount}}",
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete limit {{name}}"
+  }
+}
