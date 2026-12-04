@@ -531,7 +531,8 @@ def test_the_turn_graph_stops_after_a_proposal_and_the_confirm_routes_are_as_doc
 # ---- T102: budget statements and đổi/change reach the proposal skill; a read question that holds a change verb never does ----
 
 @pytest.mark.parametrize('text,limit', [('tháng này chi 400 triệu ngân sách cho đi lại', 400_000_000), ('ngân sách đi lại là 3tr', 3_000_000),
-                                        ('ngân sách đi lại tháng này 600k thôi', 600_000), ('đổi ngân sách đi lại thành 2tr', 2_000_000), ('change my Đi lại budget to 3tr', 3_000_000)])
+                                        ('ngân sách đi lại tháng này 600k thôi', 600_000), ('đổi ngân sách đi lại thành 2tr', 2_000_000), ('change my Đi lại budget to 3tr', 3_000_000),
+                                        ('ngân sách đi lại 3.000.000đ', 3_000_000), ('đặt ngân sách đi lại 10.000.000.000.000đ', 10**13)])
 def test_tc_f17_106_a_budget_statement_and_doi_change_with_the_model_make_a_set_budget_card(desk, agent_db, text, limit):
     """TC-F17-106 T102: with the gate open and Haiku proposing set_budget, a budget statement with no verb and a request with đổi/change go to the proposal skill and make one set_budget card
     with the user's own number (Express checks it again, D27); nothing else is written"""
@@ -557,7 +558,8 @@ def test_tc_f17_106_with_the_model_a_read_question_holding_dat_or_set_gets_its_r
 
 @pytest.mark.parametrize('failing', [False, True])
 @pytest.mark.parametrize('text', ['ngân sách ăn uống 3tr là nhiều hay ít', 'ngân sách ăn uống 2 tuần', 'budget food 3tr ok', 'chi tiêu tháng này thay đổi thế nào so với tháng trước',
-                                  'how did my spending change this month', 'tôi có nên đặt ngân sách ăn uống 3tr không', 'should I change my food budget'])
+                                  'how did my spending change this month', 'tôi có nên đặt ngân sách ăn uống 3tr không', 'should I change my food budget',
+                                  'ngân sách ăn uống 3tr thế nào', 'Ăn uống budget 3tr fine', 'đã đổi ngân sách ăn uống chưa', 'change in my budget this month'])
 def test_tc_f17_106_with_the_model_a_budget_question_or_a_change_question_never_reaches_the_proposal_skill(desk, agent_db, failing, text):
     """TC-F17-106 review of #200: with the gate open, a budget question with a number or a count, "thay đổi" / "change" in a read question and a nên/should advice question are not
     change requests: the proposal skill does not run, whether Haiku answers or fails, and there is no card, no row and no change line"""

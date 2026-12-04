@@ -159,13 +159,18 @@ FOOD = [{'kind': 'category', 'id': 'food', 'name': 'Ăn uống'}]
     ('ngân sách ăn uống tháng 12', FOOD, False), ('ngân sách ăn uống', FOOD, False), ('mua 100 ngân sách 50k ăn uống', FOOD, False),  # no amount; 100.000 ₫ of books
     ('đổi ngân sách di chuyển thành 2tr', [], True), ('change my food budget to 3tr', [], True), ('Đổi ngân sách ăn uống thành 3tr.', [], True),
     ('xoá khoản grab hôm nay?', [], True), ('can you delete the grab of today?', [], True), ('bạn xoá giúp mình khoản grab hôm nay?', [], True),
-    ('đặt ngân sách ăn uống 3 triệu được không?', [], True), ('bạn đã đặt ngân sách chưa?', [], False), ('tháng này đặt đồ ăn hết bao nhiêu', [], False),
+    ('đặt ngân sách ăn uống 3 triệu được không?', [], False),  # review round 2: không last is a yes/no question, on the verb path too ('bạn đã đặt ngân sách chưa?', [], False), ('tháng này đặt đồ ăn hết bao nhiêu', [], False),
     ('đổi tiền hết bao nhiêu', [], False), ('đói quá', [], False),
     # review of #200: read and advice questions, "thay đổi", "change" as a noun
     ('ngân sách ăn uống 3tr là nhiều hay ít', FOOD, False), ('ngân sách ăn uống 2 tuần', FOOD, False), ('budget food 3tr ok', FOOD, False), ('ngân sách ăn uống top 3', FOOD, False),
     ('chi tiêu tháng này thay đổi thế nào so với tháng trước', [], False), ('how did my spending change this month', [], False), ('thay đổi ngân sách ăn uống thành 3tr', FOOD, True),  # "thay đổi" is no verb, but the words are a budget statement
     ('thay đổi ngân sách ăn uống thành 3tr', [], False),
-    ('tôi có nên đặt ngân sách ăn uống 3tr không', FOOD, False), ('should I change my food budget', FOOD, False), ('có nên đổi ngân sách không', [], False)])
+    ('tôi có nên đặt ngân sách ăn uống 3tr không', FOOD, False), ('should I change my food budget', FOOD, False), ('có nên đổi ngân sách không', [], False),
+    # review round 2: "when" / "did I" with a verb, "change in", money with several separators, questions shaped unlike a statement
+    ('đã đổi ngân sách ăn uống chưa', FOOD, False), ('đổi ngân sách lúc nào', [], False), ('đặt ngân sách khi nào', [], False), ('change in my budget this month', FOOD, False),
+    ('ngân sách ăn uống tháng 11 đã dùng hết 2tr rồi', FOOD, False), ('ngân sách ăn uống 3tr thế nào', FOOD, False), ('ngân sách ăn uống 3tr là sao', FOOD, False),
+    ('ngân sách ăn uống 3tr liệu có đủ', FOOD, False), ('Ăn uống budget 3tr fine', FOOD, False),
+    ('ngân sách ăn uống 2.500.000đ', FOOD, True), ('Ngân sách ăn uống: 3.000.000đ', FOOD, True), ('đặt ngân sách đi lại 3.000.000đ', [], True)])
 def test_tc_f17_106_a_budget_statement_and_doi_change_are_change_requests(text, entities, change):
     """TC-F17-106 T102: a budget noun + a category of the user's + one explicit money amount, with no read, advice or statement marker, is a change request; đổi (not "thay đổi")
     and change before a budget or a record are change verbs; a trailing "?" does not make a request a question when the verb starts it (polite words aside); nên/should are advice"""
@@ -191,20 +196,24 @@ def test_tc_f17_106_the_shared_table_of_change_verbs(row):
 READS = ['ngân sách ăn uống 3tr là nhiều hay ít', 'so sánh ngân sách ăn uống 2tr với chi tiêu', 'ngân sách ăn uống 3tr thì sao', 'ngân sách ăn uống 2 tuần',
          'ngân sách ăn uống tháng 10/2026', 'is my Ăn uống budget 3tr enough', 'ngân sách ăn uống 3 tháng gần đây', 'tôi vượt ngân sách ăn uống 500k',
          'ngân sách ăn uống còn bao nhiêu', 'ngân sách ăn uống tháng này', 'ngân sách ăn uống 3tr chưa',
-         'chi tiêu tháng này thay đổi thế nào so với tháng trước', 'chi tiêu có thay đổi gì không', 'how did my spending change this month', 'thu nhập thay đổi thế nào']
+         'chi tiêu tháng này thay đổi thế nào so với tháng trước', 'chi tiêu có thay đổi gì không', 'how did my spending change this month', 'thu nhập thay đổi thế nào',
+         # review round 2
+         'ngân sách ăn uống tháng 11 đã dùng hết 2tr rồi', 'ngân sách ăn uống 3tr thế nào', 'ngân sách ăn uống 3tr là sao', 'ngân sách ăn uống 3tr liệu có đủ', 'Ăn uống budget 3tr fine',
+         'đã đổi ngân sách ăn uống chưa', 'đổi ngân sách lúc nào', 'đặt ngân sách khi nào', 'change in my budget this month']
 
 
 @pytest.mark.parametrize('way', WAYS)
 @pytest.mark.parametrize('text', READS)
 def test_tc_f17_106_a_read_question_about_a_budget_or_a_change_is_not_a_change_request(desk, way, text):
     """TC-F17-106 review of #200: a budget question with a number, a count or a date, and a question about how spending changed ("thay đổi", "change"), get their answer with the gate
-    closed or Haiku failing, never the change line (15 texts that staging answered)"""
+    closed or Haiku failing, never the change line (the 15 texts of review round 1 and the 9 of round 2, all answered on staging)"""
     body = say(desk, way, text)
     assert body['text'] != texts.change_needs_model(body['lang']), body['text']
 
 
 @pytest.mark.parametrize('way', WAYS)
 @pytest.mark.parametrize('text', ['tháng này chi 400 triệu ngân sách cho ăn uống', 'ngân sách ăn uống là 3tr', 'ngân sách đi lại tháng này 600k thôi', 'đổi ngân sách đi lại thành 2tr',
+                                  'ngân sách ăn uống 2.500.000đ', 'đặt ngân sách đi lại 3.000.000đ',
                                   'change my food budget to 3tr', 'xoá khoản grab hôm nay?', 'can you delete the grab of today?'])
 def test_tc_f17_106_without_the_model_a_budget_statement_and_a_polite_request_get_the_change_line(desk, way, text):
     """TC-F17-106 T102: with the gate closed or Haiku failing, a budget statement, đổi/change and a request ending in "?" get the line that changes need the AI model (not the budget

@@ -307,6 +307,7 @@ describe('TC-F14-260 which proposals become a card', () => {
     }
     for (const row of statements.changeVerbs) expect([row.text, hasChangeVerb(row.text)]).toEqual([row.text, row.verb]);
     expect([moneyIn('ngân sách đi lại 2 tuần'), moneyIn('3 tháng gần đây'), moneyIn('năm 2026'), moneyIn('3tr hay 4tr'), moneyIn(null)]).toEqual([null, null, null, null, null]);
+    expect([moneyIn('3.000.000đ'), moneyIn('10.000.000.000.000đ'), moneyIn('10.000.000.000.001đ'), moneyIn('1.250.000 đồng')]).toEqual([3_000_000, MAX_MONEY, null, 1_250_000]);
     expect(amountIn('phở 45')).toBe(45_000); // the parser of captures is unchanged
   });
 
@@ -333,6 +334,16 @@ describe('TC-F14-260 which proposals become a card', () => {
       { message: 'ngân sách đi lại 2 tuần', proposal: budget(2_000), card: false }, // "2 tuần" is no 2.000 ₫
       { message: '? chi tiêu đi lại thay đổi thế nào 3tr', proposal: budget(3_000_000), card: false },
       { message: 'đặt ngân sách đi lại 600', proposal: budget(600_000), card: false }, // a bare 600 is a guess, never a limit
+      // review round 2: money with several separators before its unit, the ceiling, and questions shaped unlike a statement
+      { message: 'đặt ngân sách đi lại 3.000.000đ', proposal: budget(3_000_000), card: true },
+      { message: 'ngân sách đi lại 3.000.000đ', proposal: budget(3_000_000), card: true },
+      { message: `đặt ngân sách đi lại 10.000.000.000.000đ`, proposal: budget(MAX_MONEY), card: true },
+      { message: 'ngân sách đi lại 3,5tr', proposal: budget(3_500_000), card: true },
+      { message: '? ngân sách đi lại tháng 11 đã dùng hết 2tr rồi', proposal: budget(2_000_000), card: false },
+      { message: '? ngân sách đi lại 3tr thế nào', proposal: budget(3_000_000), card: false },
+      { message: '? ngân sách đi lại 3tr là sao', proposal: budget(3_000_000), card: false },
+      { message: '? ngân sách đi lại 3tr liệu có đủ', proposal: budget(3_000_000), card: false },
+      { message: '? Đi lại budget 3tr fine', proposal: budget(3_000_000), card: false },
     ];
     for (const { message, proposal, card } of rows) {
       agentProposes(async () => proposal);

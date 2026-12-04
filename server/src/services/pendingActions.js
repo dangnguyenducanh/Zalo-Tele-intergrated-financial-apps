@@ -38,10 +38,11 @@ const budgetNoun = (keys) =>
 const namesAChange = (keys, at) => budgetNoun(keys.slice(at + 1)) || RECORD_WORDS.some((word) => spokenOf(keys.slice(at + 1)).includes(word));
 
 // "đổi" counts only when "thay" is not right before it ("thay đổi" in a read question) and a budget noun, a record word or "thành" comes after it; "change" only when
-// a budget noun or a record word comes after it ("how did my spending change" is a read question).
+// a budget noun or a record word comes after it and the next word is no preposition ("how did my spending change", "change in my budget" are read questions).
+const NOT_A_CHANGE_AFTER = ['in', 'of', 'on', 'vs', 'versus', 'from', 'between', 'since', 'over', 'for', 'with'];
 function verbAt(words, keys, i) {
   if (words[i] === 'đổi') return words[i - 1] !== 'thay' && (namesAChange(keys, i) || words.slice(i + 1).includes('thành'));
-  if (words[i] === 'change') return namesAChange(keys, i);
+  if (words[i] === 'change') return keys[i + 1] !== undefined && !NOT_A_CHANGE_AFTER.includes(keys[i + 1]) && namesAChange(keys, i);
   return CHANGE_VERBS.has(words[i]);
 }
 export function hasChangeVerb(text) {
@@ -50,51 +51,138 @@ export function hasChangeVerb(text) {
   return words.some((_, i) => verbAt(words, keys, i));
 }
 
-// The explicit money amounts of a message: a number with a unit ("3tr", "45k", "400 triệu", "3 củ", "600.000 ₫"), or a bare number with thousands separators or of
-// 4+ digits that is not a year, not after "tháng"/"năm"/"top"… and not before a count word ("2 tuần", "1000 người"). [{ at, text }], `text` written so the parser reads it.
+// The words of a message as [{ typed, key }]; a word that is only punctuation ("?", ":", "=") is left out, "₫" is kept (a unit).
+const tokensOf = (text) => typedWords(text).map((typed) => ({ typed, key: toKey(typed) })).filter(({ typed, key }) => key || typed === '₫');
+
+// The explicit money amount at tokens[i]: how many words it takes (1 or 2, or 0) and its text as the parser reads it. A number with a unit ("3tr", "45k", "400 triệu", "3 củ",
+// "3.000.000đ", "600.000 ₫"), or a bare number with thousands separators or of 4+ digits that is not a year, not after "tháng"/"năm"/"top"… and not before a count word.
 const MONEY_UNITS = ['k', 'nghin', 'ngan', 'ng', 'tr', 'trieu', 'cu', 'm', 'd', 'vnd', 'dong'];
-const MONEY_WORD = new RegExp(`^(\\d+(?:[.,]\\d+)?)(${MONEY_UNITS.join('|')})(\\d{0,3})$`);
+const MONEY_WORD = new RegExp(`^(\\d+(?:[.,]\\d+)*)(${MONEY_UNITS.join('|')})(\\d{0,3})$`);
 const NUMBER = /^\d+(?:[.,]\d+)*$/;
 const GROUPED = /^(?:\d{1,3}(?:[.,]\d{3})+|\d{4,})$/;
 const COUNTED = ['ngay', 'tuan', 'thang', 'nam', 'lan', 'nguoi', 'khoan'];
 const PERIOD_BEFORE = ['thang', 'nam', 'ngay', 'tuan', 'top'];
 const parserUnit = (unit) => ({ cu: 'tr', dong: 'd', '₫': 'd' })[unit] ?? unit; // "3 củ" is 3 million; the parser has no "củ", "đồng" or "₫"
-function moneyWords(text) {
-  const words = typedWords(text);
-  const keys = words.map(toKey);
+function moneyAt(tokens, i) {
+  const { key } = tokens[i] ?? { key: '' };
+  const after = tokens[i + 1] ?? { typed: '', key: '' };
+  const before = tokens[i - 1]?.key ?? '';
+  const unit = MONEY_WORD.exec(key);
+  if (unit) return { size: 1, text: unit[1] + parserUnit(unit[2]) + unit[3] };
+  if (NUMBER.test(key) && (MONEY_UNITS.includes(after.key) || after.typed === '₫')) return { size: 2, text: key + parserUnit(after.key || '₫') };
+  if (GROUPED.test(key) && !COUNTED.includes(after.key) && !PERIOD_BEFORE.includes(before) && !(key.length === 4 && Number(key) >= 1900 && Number(key) <= 2099)) return { size: 1, text: key };
+  return { size: 0 };
+}
+function moneyWords(tokens) {
   const found = [];
-  for (let i = 0; i < keys.length; i++) {
-    const [key, after, before] = [keys[i], keys[i + 1] ?? '', keys[i - 1] ?? ''];
-    const unit = MONEY_WORD.exec(key);
-    if (unit) found.push({ at: i, text: unit[1] + parserUnit(unit[2]) + unit[3] });
-    else if (NUMBER.test(key) && (MONEY_UNITS.includes(after) || words[i + 1] === '₫')) found.push({ at: i++, text: key + parserUnit(after || '₫') });
-    else if (GROUPED.test(key) && !COUNTED.includes(after) && !PERIOD_BEFORE.includes(before) && !(key.length === 4 && Number(key) >= 1900 && Number(key) <= 2099)) found.push({ at: i, text: key });
+  for (let i = 0; i < tokens.length; ) {
+    const money = moneyAt(tokens, i);
+    if (money.size) found.push(money);
+    i += money.size || 1;
   }
   return found;
 }
 // The one explicit money amount of a message in dong, or null (none, two, or past MAX_MONEY): what a set_budget's limit must be (D27).
 export function moneyIn(text) {
-  const found = moneyWords(text);
+  const found = moneyWords(tokensOf(text));
   return found.length === 1 ? amountIn(found[0].text) : null;
 }
 
-// Read and advice markers (folded, whole words; or as typed, where the word without accents is another one), and the ones only a budget statement must not hold.
-const READ_MARKERS = [' bao nhieu ', ' la gi ', ' how much ', ' how many ', ' what ', ' which ', ' did i ', ' should '];
+// Words of a question that reads figures, asks advice or asks when / whether (folded, whole words; or as typed, where the word without accents is another one), and
+// không / chưa / ko as the last word: a change verb or a budget statement next to any of them is a question. The statement markers are a budget statement's second guard.
+const READ_MARKERS = [' bao nhieu ', ' la gi ', ' how much ', ' how many ', ' what ', ' which ', ' did i ', ' should ', ' luc nao ', ' khi nao ', ' bao gio ', ' when '];
 const TYPED_READ_MARKERS = ['mấy', 'nên'];
-const STATEMENT_MARKERS = [' la nhieu hay it ', ' thi sao ', ' ok ', ' duoc khong ', ' du khong ', ' enough ', ' is my ', ' so sanh ', ' compare ', ' vuot ', ' over ', ' hay ', ' or ',
-  ' too much ', ' vs ', ' toi tieu ', ' minh tieu ', ' da tieu ', ' ma tieu ', ' spent '];
-const TYPED_STATEMENT_MARKERS = ['hả', 'à', 'nhỉ', 'còn'];
 const ASKING_LAST = ['khong', 'chua', 'ko'];
-
-// A budget statement (T102): a budget noun, a category the user named (`namedCategory`), exactly one explicit money amount, no "?" at the end, no yes/no word last and
-// none of the markers: "ngân sách ăn uống là 3tr", "tháng này chi 400 triệu ngân sách cho ăn uống"; not "ngân sách ăn uống 3tr là nhiều hay ít", "ngân sách ăn uống 2 tuần".
-export function isBudgetStatement(text, namedCategory) {
+const STATEMENT_MARKERS = [' la nhieu hay it ', ' thi sao ', ' the nao ', ' la sao ', ' lieu ', ' chu ', ' ok ', ' duoc khong ', ' du khong ', ' enough ', ' is my ', ' is it ',
+  ' fine ', ' good ', ' right ', ' so sanh ', ' compare ', ' vuot ', ' over ', ' hay ', ' or ', ' too much ', ' vs ', ' tieu ', ' dung het ', ' spent ', ' xem ', ' kiem tra ', ' du bao '];
+const TYPED_STATEMENT_MARKERS = ['hả', 'à', 'nhỉ', 'còn', 'rồi'];
+function marked(text, folded, typed) {
   const words = typedWords(text);
-  const keys = words.map(toKey).filter(Boolean);
-  const spoken = spokenOf(keys);
-  const marked = [...READ_MARKERS, ...STATEMENT_MARKERS].some((marker) => spoken.includes(marker)) || [...TYPED_READ_MARKERS, ...TYPED_STATEMENT_MARKERS].some((word) => words.includes(word));
-  const yesNo = ASKING_LAST.includes(keys.at(-1)) || (spoken.includes(' co ') && keys.includes('khong'));
-  return Boolean(namedCategory) && budgetNoun(keys) && moneyWords(text).length === 1 && !String(text ?? '').trim().endsWith('?') && !yesNo && !marked;
+  const spoken = spokenOf(words.map(toKey));
+  return folded.some((marker) => spoken.includes(marker)) || typed.some((word) => words.includes(word));
+}
+const readsFigures = (text) => marked(text, READ_MARKERS, TYPED_READ_MARKERS) || ASKING_LAST.includes(typedWords(text).map(toKey).filter(Boolean).at(-1));
+
+// The two shapes of a budget statement (T102), as the agent's shape_a and shape_b:
+//  (a) [đặt|đổi|thay đổi|set|change]? <budget noun> [cho|của|tháng này…]* <category> [tháng này…]* [là|thành|to|is]? <amount> [thôi|nhé…]*, or, as English writes it,
+//      <category> <budget noun> [this month]* [is|to]? <amount> [please]*;
+//  (b) [tháng này|tháng sau]? [chi|cho|dành|để]? <amount> [cho]? <budget noun> [cho]? <category> [thôi|nhé…]*.
+const LEAD_VERBS = ['đặt', 'đổi', 'set', 'change'];
+const FILLERS = ['cho', 'cua', 'for', 'of', 'my', 'the'];
+const LINKS = ['la', 'thanh', 'to', 'is'];
+const TAILS = ['thoi', 'nhe', 'nha', 'please'];
+const TYPED_TAILS = ['đi', 'ạ'];
+const SPENDS = ['chi', 'cho', 'danh', 'de'];
+const MAX_CATEGORY_WORDS = 4;
+const keyAt = (tokens, i) => tokens[i]?.key;
+function nounAt(tokens, i) {
+  const pair = `${keyAt(tokens, i)} ${keyAt(tokens, i + 1)}`;
+  return pair === 'ngan sach' || pair === 'han muc' ? 2 : keyAt(tokens, i) === 'budget' ? 1 : 0;
+}
+function monthAt(tokens, i) {
+  const [first, second] = [keyAt(tokens, i), keyAt(tokens, i + 1)];
+  if (second === undefined) return 0;
+  const month = first === 'thang' && (['nay', 'sau', 'toi'].includes(second) || (/^\d+$/.test(second) && Number(second) >= 1 && Number(second) <= 12));
+  return month || (['this', 'next'].includes(first) && second === 'month') ? 2 : 0;
+}
+const isTail = (token) => TAILS.includes(token.key) || TYPED_TAILS.includes(token.typed);
+function categoryRun(tokens, i, stop) {
+  let end = i;
+  while (end < tokens.length && !stop(end)) end++;
+  return end - i >= 1 && end - i <= MAX_CATEGORY_WORDS ? end : null;
+}
+function skip(tokens, i, size) {
+  while (i < tokens.length && size(i)) i += size(i);
+  return i;
+}
+function amountThenTails(tokens, i) {
+  const { size } = moneyAt(tokens, i);
+  return i < tokens.length && size > 0 && tokens.slice(i + size).every(isTail);
+}
+function shapeA(tokens) {
+  let i = tokens[0]?.typed === 'thay' && tokens[1]?.typed === 'đổi' ? 2 : tokens.length && LEAD_VERBS.includes(tokens[0].typed) ? 1 : 0; // "thay đổi" may open a statement
+  const ends = (j) => nounAt(tokens, j) || monthAt(tokens, j) || LINKS.includes(tokens[j].key) || moneyAt(tokens, j).size || FILLERS.includes(tokens[j].key);
+  if (nounAt(tokens, i)) {
+    i = skip(tokens, i + nounAt(tokens, i), (j) => monthAt(tokens, j) || Number(FILLERS.includes(tokens[j].key)));
+    i = categoryRun(tokens, i, ends);
+  } else {
+    i = categoryRun(tokens, skip(tokens, i, (j) => Number(FILLERS.includes(tokens[j].key))), ends);
+    if (i === null || !nounAt(tokens, i)) return false;
+    i += nounAt(tokens, i);
+  }
+  if (i === null) return false;
+  i = skip(tokens, i, (j) => monthAt(tokens, j));
+  if (LINKS.includes(keyAt(tokens, i))) i++;
+  return amountThenTails(tokens, i);
+}
+function shapeB(tokens) {
+  let i = monthAt(tokens, 0);
+  if (SPENDS.includes(keyAt(tokens, i))) i++;
+  const { size } = moneyAt(tokens, i);
+  if (!size) return false;
+  i += size;
+  if (keyAt(tokens, i) === 'cho') i++;
+  if (!nounAt(tokens, i)) return false;
+  i += nounAt(tokens, i);
+  if (keyAt(tokens, i) === 'cho') i++;
+  let end = tokens.length;
+  while (end > i && isTail(tokens[end - 1])) end--;
+  const words = [...Array(end - i).keys()].map((n) => i + n);
+  return end - i >= 1 && end - i <= MAX_CATEGORY_WORDS && !words.some((j) => moneyAt(tokens, j).size || nounAt(tokens, j));
+}
+
+// A budget statement with no verb (T102): a category the user named (`namedCategory`: the card's category id), the words in one of the two shapes above (one explicit money
+// amount, nothing after it but "thôi", "nhé"…), no "?" at the end and none of the read and statement markers. The same rule as the agent's routing.states_a_budget.
+export function isBudgetStatement(text, namedCategory) {
+  const tokens = tokensOf(text);
+  return (
+    Boolean(namedCategory) &&
+    (shapeA(tokens) || shapeB(tokens)) &&
+    moneyWords(tokens).length === 1 &&
+    !String(text ?? '').trim().endsWith('?') &&
+    !readsFigures(text) &&
+    !marked(text, STATEMENT_MARKERS, TYPED_STATEMENT_MARKERS)
+  );
 }
 
 // Does the user's own message support this proposal? `toolCalls` are the turn's, as the agent kept them (docs/03 `agentTurns.toolCalls`).
