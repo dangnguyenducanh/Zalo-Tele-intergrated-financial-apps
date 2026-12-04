@@ -1,15 +1,18 @@
-import { Alert, Box, Button, Link, Paper, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, InputAdornment, Link, Skeleton, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import RefreshCw from 'lucide-react/icons/refresh-cw';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link as RouterLink } from 'react-router';
 import { errorMessage } from '@/i18n/errors';
 import { formatDate } from '@/i18n/format';
 import type { Language } from '@/types/api';
+import { FONT_MONO } from '@/theme/theme';
 import { useGetErrorsQuery, type ErrorGroup } from './adminApi';
+import { Figures, PageHeader, SectionHeading } from './ledger';
 import { tableWrapperSx } from './tableSx';
 
 // /admin/errors (docs/05 §5.12.3): failed requests grouped by status + reason, and degraded spans (the request answered, a part failed) by node + reason, over a time range
-// (default the last 24 h). Three cards on top. Each group links to the traces list with its filter in the URL.
+// (default the last 24 h). Three figures on top as a ruled strip. Each group links to the traces list with its filter in the URL.
 const RANGES = { '24h': 24, '7d': 7 * 24, '30d': 30 * 24 } as const; // hours
 type Range = keyof typeof RANGES;
 
@@ -37,24 +40,35 @@ export default function ErrorsPage() {
   return (
     <>
       <title>{`${t('errors.title')} · ${t('common:appName')}`}</title>
-      <Typography variant="h4" component="h1" sx={{ mb: 0.5 }}>
-        {t('errors.title')}
-      </Typography>
-      <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2, maxWidth: 720 }}>
-        {t('errors.intro')}
-      </Typography>
-      <Stack direction="row" spacing={1.5} sx={{ mb: 2, alignItems: 'center' }}>
-        <TextField select size="small" label={t('errors.range.label')} value={pick.range} onChange={(event) => choose(event.target.value as Range)} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }} sx={{ minWidth: 180 }}>
+      <PageHeader title={t('errors.title')} intro={t('errors.intro')}>
+        <TextField
+          select
+          size="small"
+          value={pick.range}
+          onChange={(event) => choose(event.target.value as Range)}
+          slotProps={{
+            select: { native: true },
+            htmlInput: { 'aria-label': t('errors.range.label') },
+            input: {
+              startAdornment: (
+                <InputAdornment position="start" sx={{ mr: 0.5, '&, & p': { color: 'text.primary', whiteSpace: 'nowrap' } }}>
+                  {`${t('errors.range.label')}:`}
+                </InputAdornment>
+              ),
+            },
+          }}
+          sx={{ '& select': { fontWeight: 600 } }}
+        >
           {(Object.keys(RANGES) as Range[]).map((key) => (
             <option key={key} value={key}>
               {t(`errors.range.${key}`)}
             </option>
           ))}
         </TextField>
-        <Button variant="outlined" size="small" loading={isFetching && !!data} onClick={refresh}>
+        <Button variant="outlined" loading={isFetching && !!data} loadingPosition="start" startIcon={<RefreshCw size={16} aria-hidden />} onClick={refresh}>
           {t('refresh')}
         </Button>
-      </Stack>
+      </PageHeader>
 
       {isError ? (
         <Alert
@@ -70,16 +84,18 @@ export default function ErrorsPage() {
       ) : !data ? (
         <Skeleton variant="rounded" height={320} aria-label={t('common:loading')} />
       ) : (
-        <Stack spacing={3}>
-          <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' } }}>
-            <Card label={t('errors.cards.errors')} value={data.summary.errors.toLocaleString(language)} />
-            <Card label={t('errors.cards.rate')} value={data.summary.errorRate.toLocaleString(language, { style: 'percent', maximumFractionDigits: 1 })} />
-            <Card
-              label={t('errors.cards.top')}
-              value={data.summary.top ? [data.summary.top.status, data.summary.top.reason].filter(Boolean).join(' · ') : t('errors.cards.topNone')}
-              note={data.summary.top ? t('errors.cards.topCount', { count: data.summary.top.count }) : undefined}
-            />
-          </Box>
+        <Stack spacing={5}>
+          <Figures
+            items={[
+              { label: t('errors.cards.errors'), value: data.summary.errors.toLocaleString(language) },
+              { label: t('errors.cards.rate'), value: data.summary.errorRate.toLocaleString(language, { style: 'percent', maximumFractionDigits: 1 }) },
+              {
+                label: t('errors.cards.top'),
+                value: data.summary.top ? [data.summary.top.status, data.summary.top.reason].filter(Boolean).join(' · ') : t('errors.cards.topNone'),
+                detail: data.summary.top ? t('errors.cards.topCount', { count: data.summary.top.count }) : undefined,
+              },
+            ]}
+          />
           {data.failed.length === 0 && data.degraded.length === 0 ? (
             <Alert severity="success">{t('errors.none')}</Alert>
           ) : (
@@ -91,24 +107,6 @@ export default function ErrorsPage() {
         </Stack>
       )}
     </>
-  );
-}
-
-function Card({ label, value, note }: { label: string; value: string; note?: string }) {
-  return (
-    <Paper variant="outlined" sx={{ p: 2, minWidth: 0 }}>
-      <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-        {label}
-      </Typography>
-      <Typography variant="h5" component="p" sx={{ m: 0, overflowWrap: 'anywhere' }}>
-        {value}
-      </Typography>
-      {note && (
-        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-          {note}
-        </Typography>
-      )}
-    </Paper>
   );
 }
 
@@ -128,21 +126,19 @@ function Groups({ kind, groups, from, to, language }: { kind: 'failed' | 'degrad
   }
   return (
     <Box>
-      <Typography variant="h6" component="h2" sx={{ mb: 0.5 }}>
-        {t(`errors.${kind}.title`)}
-      </Typography>
-      <Typography variant="body2" sx={{ color: 'text.secondary', mb: 1 }}>
+      <SectionHeading>{t(`errors.${kind}.title`)}</SectionHeading>
+      <Typography variant="body2" sx={{ color: 'text.secondary', mt: 1 }}>
         {t(`errors.${kind}.intro`)}
       </Typography>
       <Box role="region" aria-labelledby={captionId} tabIndex={0} sx={tableWrapperSx}>
         <Table size="small">
-          <caption id={captionId} style={{ captionSide: 'top', textAlign: 'start', padding: '8px 0' }}>
+          <caption id={captionId} style={{ captionSide: 'top', textAlign: 'start', padding: '8px 0', fontSize: '0.8125rem' }}>
             {t(`errors.${kind}.caption`, { count: groups.length })}
           </caption>
           <TableHead>
             <TableRow>
               <TableCell>{t('errors.columns.cause')}</TableCell>
-              <TableCell>{t('errors.columns.count')}</TableCell>
+              <TableCell align="right">{t('errors.columns.count')}</TableCell>
               <TableCell>{t('errors.columns.firstSeen')}</TableCell>
               <TableCell>{t('errors.columns.lastSeen')}</TableCell>
               <TableCell>{t('errors.columns.channels')}</TableCell>
@@ -157,18 +153,20 @@ function Groups({ kind, groups, from, to, language }: { kind: 'failed' | 'degrad
             )}
             {groups.map((group) => (
               <TableRow key={cause(group)}>
-                <TableCell component="th" scope="row" sx={{ overflowWrap: 'anywhere', maxWidth: 360 }}>
+                <TableCell component="th" scope="row" sx={{ overflowWrap: 'anywhere', maxWidth: 360, fontFamily: FONT_MONO, fontSize: '0.8125rem', fontWeight: 500 }}>
                   {cause(group)}
                 </TableCell>
-                <TableCell data-label={t('errors.columns.count')}>{group.count.toLocaleString(language)}</TableCell>
-                <TableCell data-label={t('errors.columns.firstSeen')} sx={{ whiteSpace: 'nowrap' }}>
+                <TableCell data-label={t('errors.columns.count')} align="right" sx={{ fontFamily: FONT_MONO, fontWeight: 500 }}>
+                  {group.count.toLocaleString(language)}
+                </TableCell>
+                <TableCell data-label={t('errors.columns.firstSeen')} sx={{ whiteSpace: 'nowrap', color: 'text.secondary' }}>
                   {when(group.firstSeen)}
                 </TableCell>
-                <TableCell data-label={t('errors.columns.lastSeen')} sx={{ whiteSpace: 'nowrap' }}>
+                <TableCell data-label={t('errors.columns.lastSeen')} sx={{ whiteSpace: 'nowrap', color: 'text.secondary' }}>
                   {when(group.lastSeen)}
                 </TableCell>
                 <TableCell data-label={t('errors.columns.channels')}>{group.channels.map((channel) => t(`traces.channels.${channel}`, { defaultValue: channel })).join(', ') || t('traces.none')}</TableCell>
-                <TableCell>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>
                   <Link component={RouterLink} to={link(group)} aria-label={`${t('errors.seeTraces')}: ${cause(group)}`}>
                     {t('errors.seeTraces')}
                   </Link>

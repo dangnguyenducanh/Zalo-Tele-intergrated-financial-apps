@@ -1,17 +1,19 @@
-import { Alert, Box, Button, Chip, Paper, Skeleton, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, Skeleton, Stack, Typography } from '@mui/material';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { errorMessage } from '@/i18n/errors';
+import { FONT_MONO } from '@/theme/theme';
 import { useGetTraceQuery, type Trace } from './adminApi';
 import MessagePanel, { type TabName } from './MessagePanel';
 import RoutingView from './RoutingView';
 import SpanCard from './SpanCard';
 import TraceTimeline from './TraceTimeline';
-import { Ms } from './traceParts';
-import { useWhen } from './traceUtils';
+import { Ms, StatusChip } from './traceParts';
+import { questionOf, useWhen } from './traceUtils';
 
-// The detail of one trace (docs/05 §5.12.2): the header, the timeline bar, the config it used and one collapsible card per span.
+// The detail of one trace (docs/05 §5.12.2): the question as its title, the facts in a ruled grid, the waterfall of its steps, one collapsible card per span, the message panel
+// and the config it used.
 export default function TraceDetail({ id }: { id: string }) {
   const { t } = useTranslation('monitoring');
   const [tab, setTab] = useState<TabName>('chat');
@@ -55,25 +57,24 @@ function Detail({ trace, tab, onTab }: { trace: Trace; tab: TabName; onTab: (tab
     setTimeout(() => cards.current.get(index)?.scrollIntoView?.({ block: 'nearest' }), 0);
   }
 
+  const sub = { mt: 3.5, mb: 1 } as const;
   return (
-    <Stack component="section" spacing={2} aria-label={t('traces.detail.title')}>
+    <Box component="section" aria-label={t('traces.detail.title')}>
       <Header trace={trace} />
-      <MessagePanel trace={trace} tab={tab} onTab={onTab} />
       {trace.spans.length === 0 ? (
-        <Alert severity="info">{t('traces.detail.noSpans')}</Alert>
+        <Alert severity="info" sx={{ mt: 3 }}>
+          {t('traces.detail.noSpans')}
+        </Alert>
       ) : (
         <>
-          <Box>
-            <Typography variant="subtitle2" component="h3" sx={{ mb: 0.5 }}>
-              {t('traces.detail.timeline')}
-            </Typography>
-            <TraceTimeline spans={trace.spans} onPick={pick} />
-          </Box>
-          <ConfigUsed versions={trace.configVersions} />
-          <Box>
-            <Typography variant="subtitle2" component="h3" sx={{ mb: 0.5 }}>
-              {t('traces.detail.spans')}
-            </Typography>
+          <Typography variant="h6" component="h3" sx={sub}>
+            {t('traces.detail.timeline')}
+          </Typography>
+          <TraceTimeline spans={trace.spans} open={open} onPick={pick} />
+          <Typography variant="h6" component="h3" sx={sub}>
+            {t('traces.detail.spans')}
+          </Typography>
+          <Box sx={{ borderTop: 1, borderColor: 'rule' }}>
             {trace.spans.map((span, index) => (
               <SpanCard
                 key={index}
@@ -90,7 +91,11 @@ function Detail({ trace, tab, onTab }: { trace: Trace; tab: TabName; onTab: (tab
           </Box>
         </>
       )}
-    </Stack>
+      <Box sx={{ mt: 3.5 }}>
+        <MessagePanel trace={trace} tab={tab} onTab={onTab} />
+      </Box>
+      <ConfigUsed versions={trace.configVersions} />
+    </Box>
   );
 }
 
@@ -99,42 +104,47 @@ function Header({ trace }: { trace: Trace }) {
   const { t, i18n } = useTranslation('monitoring');
   const when = useWhen();
   const none = t('traces.none');
+  const mono = (text: string) => (
+    <Box component="span" sx={{ fontFamily: FONT_MONO, fontWeight: 500 }}>
+      {text}
+    </Box>
+  );
   const rows: [string, React.ReactNode][] = [
-    [t('traces.detail.time'), when(trace.createdAt)],
     [t('traces.detail.user'), trace.userEmail ?? none],
     [t('traces.detail.channel'), trace.channel ? t(`traces.channels.${trace.channel}`, { defaultValue: trace.channel }) : none],
+    [t('traces.detail.skill'), trace.skillCode ? mono(trace.skillCode) : none],
+    [t('traces.detail.status'), <StatusChip key="status" status={trace.status} degradedCount={trace.degraded.length} />],
+    [t('traces.detail.model'), trace.model ?? none],
+    [t('traces.detail.latency'), <Ms key="ms" ms={trace.ms} />],
+    [t('traces.detail.tokens'), trace.promptTokens === null ? none : mono(t('traces.tokens', { prompt: trace.promptTokens.toLocaleString(i18n.language), completion: (trace.completionTokens ?? 0).toLocaleString(i18n.language) }))],
+    [t('traces.detail.time'), when(trace.createdAt)],
     [t('traces.detail.language'), trace.language ?? none],
     [t('traces.detail.lang'), trace.lang ?? none],
     [t('traces.detail.kind'), t(`traces.kinds.${trace.kind}`)],
     [t('traces.detail.route'), trace.route ? t(`traces.routes.${trace.route}`) : none],
-    [t('traces.detail.skill'), trace.skillCode ?? none],
-    [t('traces.detail.model'), trace.model ?? none],
-    [t('traces.detail.latency'), <Ms key="ms" ms={trace.ms} />],
-    [t('traces.detail.tokens'), trace.promptTokens === null ? none : t('traces.tokens', { prompt: trace.promptTokens.toLocaleString(i18n.language), completion: (trace.completionTokens ?? 0).toLocaleString(i18n.language) })],
-    [t('traces.detail.status'), trace.status],
     [t('traces.detail.reason'), trace.reason ?? none],
-    [t('traces.detail.turnId'), trace.turnId ?? none],
-    [t('traces.detail.requestId'), trace.requestId ?? none],
+    [t('traces.detail.turnId'), trace.turnId ? mono(trace.turnId) : none],
+    [t('traces.detail.requestId'), trace.requestId ? mono(trace.requestId) : none],
   ];
   return (
-    <Paper variant="outlined" sx={{ p: 2 }}>
-      <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
-        {t('traces.detail.header')}
+    <>
+      <Typography variant="h2" sx={{ fontSize: '1.625rem', lineHeight: 1.2, letterSpacing: '-0.025em', overflowWrap: 'anywhere' }}>
+        {questionOf(trace, t('traces.receiptPhoto')) ?? t('traces.noQuestion')}
       </Typography>
-      <Box component="dl" sx={{ m: 0, display: 'grid', gap: 1, gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>
+      <Box component="dl" sx={{ m: 0, mt: 2, display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(4, minmax(0, 1fr))' }, borderTop: 1, borderColor: 'rule' }}>
         {rows.map(([label, value]) => (
-          <Box key={label}>
-            <Typography component="dt" variant="caption" sx={{ color: 'text.secondary' }}>
+          <Box key={label} sx={{ py: 1.25, pr: 1.5, borderBottom: 1, borderColor: 'rule', minWidth: 0 }}>
+            <Typography component="dt" sx={{ fontSize: '0.78125rem', color: 'ink3' }}>
               {label}
             </Typography>
-            <Typography component="dd" variant="body2" sx={{ m: 0, overflowWrap: 'anywhere' }}>
+            <Typography component="dd" sx={{ m: 0, fontSize: '0.875rem', fontWeight: 500, overflowWrap: 'anywhere' }}>
               {value}
             </Typography>
           </Box>
         ))}
       </Box>
       {trace.degraded.length > 0 && (
-        <Alert severity="warning" sx={{ mt: 1.5 }}>
+        <Alert severity="warning" sx={{ mt: 2 }}>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
             {t('traces.detail.degraded')}
           </Typography>
@@ -147,7 +157,7 @@ function Header({ trace }: { trace: Trace }) {
           </Box>
         </Alert>
       )}
-    </Paper>
+    </>
   );
 }
 
@@ -157,7 +167,7 @@ function ConfigUsed({ versions }: { versions: Record<string, number> }) {
   const entries = Object.entries(versions ?? {});
   return (
     <Box>
-      <Typography variant="subtitle2" component="h3" sx={{ mb: 0.5 }}>
+      <Typography variant="h6" component="h3" sx={{ mt: 3.5, mb: 1 }}>
         {t('traces.detail.configUsed')}
       </Typography>
       {entries.length === 0 ? (

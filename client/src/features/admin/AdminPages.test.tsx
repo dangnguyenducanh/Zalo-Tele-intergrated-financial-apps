@@ -91,16 +91,17 @@ test('TC-F11-08 users page: stats, search, lock behind a confirm dialog, and LAS
   expect(await screen.findByRole('heading', { level: 1, name: 'Quản trị người dùng' })).toBeInTheDocument();
   const chats = (await screen.findByText('Chat đã liên kết')).parentElement!;
   expect(chats).toHaveTextContent('6'); // Telegram 3 + WhatsApp 2 + Zalo 1
-  expect(chats).toHaveTextContent('Telegram 3 · WhatsApp 2 · Zalo 1');
+  expect(chats).toHaveTextContent('Telegram 3 · Zalo 1 · WhatsApp 2');
   expect(screen.getByText('Web 10 · Telegram 5 · WhatsApp 4 · Zalo 0 · Hoá đơn 2')).toBeInTheDocument();
 
   const table = await screen.findByRole('region', { name: 'Số người dùng tìm thấy: 2' });
   expect(within(table).getByRole('rowheader', { name: /Lan \(bạn\)/ })).toBeInTheDocument();
+  expect(screen.getByText('1–2 trong 2 người dùng')).toBeInTheDocument(); // the pager line says the count
 
   // Filters are sent when the search form is submitted; empty ones are left out.
   await user.type(screen.getByRole('searchbox', { name: 'Tìm theo tên hoặc email' }), 'minh');
   await user.selectOptions(screen.getByRole('combobox', { name: 'Trạng thái' }), 'Đang hoạt động');
-  await user.click(screen.getByRole('button', { name: 'Tìm' }));
+  await user.click(screen.getByRole('button', { name: 'Lọc' }));
   await screen.findByRole('region', { name: 'Số người dùng tìm thấy: 1' });
   const lastQuery = sent('GET').at(-1)!.url.searchParams;
   expect(Object.fromEntries(lastQuery)).toEqual({ q: 'minh', status: 'active', page: '1', limit: '20' });
@@ -119,14 +120,17 @@ test('TC-F11-08 users page: stats, search, lock behind a confirm dialog, and LAS
   // The server refuses to demote the last admin; the page shows the translated error code.
   await user.clear(screen.getByRole('searchbox'));
   await user.selectOptions(screen.getByRole('combobox', { name: 'Trạng thái' }), 'Tất cả');
-  await user.click(screen.getByRole('button', { name: 'Tìm' }));
-  await user.click(await screen.findByRole('button', { name: 'Bỏ quyền quản trị Lan' }));
+  await user.click(screen.getByRole('button', { name: 'Lọc' }));
+  // Role changes are in the row's "⋯" menu.
+  await user.click(await screen.findByRole('button', { name: 'Thêm thao tác cho Lan' }));
+  expect(screen.queryByRole('menuitem', { name: 'Cấp quyền quản trị' })).not.toBeInTheDocument(); // only what changes something
+  await user.click(await screen.findByRole('menuitem', { name: 'Bỏ quyền quản trị' }));
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Bỏ quyền quản trị' }));
   expect(await screen.findByText('Không thể khoá hoặc hạ quyền quản trị viên cuối cùng.')).toBeInTheDocument();
 });
 
-// BUG-015: one failed GET /admin/users must not leave the list stuck; Retry and Tìm both load it again.
-test('TC-F11-09 users page: a failed load offers Retry, and pressing Tìm again with the same search reloads it', async () => {
+// BUG-015: one failed GET /admin/users must not leave the list stuck; Retry and Lọc both load it again.
+test('TC-F11-09 users page: a failed load offers Retry, and pressing Lọc again with the same search reloads it', async () => {
   const user = userEvent.setup();
   const failOnce = () =>
     server.use(http.get('*/api/admin/users', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x' } }, { status: 500 }), { once: true }));
@@ -142,10 +146,10 @@ test('TC-F11-09 users page: a failed load offers Retry, and pressing Tìm again 
 
   // The same search again (nothing changed in the form) still asks the server.
   failOnce();
-  await user.click(screen.getByRole('button', { name: 'Tìm' }));
+  await user.click(screen.getByRole('button', { name: 'Lọc' }));
   expect(await screen.findByRole('alert')).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: /Số người dùng tìm thấy/ })).not.toBeInTheDocument(); // no stale rows under the error
-  await user.click(screen.getByRole('button', { name: 'Tìm' }));
+  await user.click(screen.getByRole('button', { name: 'Lọc' }));
   await screen.findByRole('region', { name: 'Số người dùng tìm thấy: 2' });
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
@@ -165,14 +169,16 @@ test('TC-F11-08 users page: an action that empties the current page goes back to
   renderApp('/admin/users');
 
   await screen.findByRole('region', { name: 'Số người dùng tìm thấy: 21' });
-  await user.click(screen.getByRole('button', { name: 'Trang 2' }));
+  expect(screen.getByRole('button', { name: 'Trang trước' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Trang sau' }));
+  expect(await screen.findByText('21–21 trong 21 người dùng')).toBeInTheDocument();
   await user.click(await screen.findByRole('button', { name: 'Khoá Minh' }));
   await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Khoá' }));
 
   // Locking Minh leaves 20 active users, one page: the page shows page 1, not "no users".
   expect(await screen.findByRole('rowheader', { name: /Người 0/ })).toBeInTheDocument();
   expect(sent('GET').at(-1)!.url.searchParams.get('page')).toBe('1');
-  expect(screen.queryByRole('button', { name: 'Trang 2' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Trang sau' })).not.toBeInTheDocument();
 });
 
 test('TC-F11-08 default categories page: tabs, add, edit and delete; the fallback has no delete button', async () => {
@@ -235,8 +241,8 @@ test('TC-F11-08 default categories page: tabs, add, edit and delete; the fallbac
   expect(sent('GET').at(-1)!.url.searchParams.get('type')).toBe('income');
 });
 
-// T54 (docs/05 §5.10.5): "Chạy ngay" runs the daily cron now, for the demo, and shows its counts in a snackbar.
-test('TC-F14-153 users page: "Chạy ngay" runs the daily cron once per press and shows the counts', async () => {
+// T54 (docs/05 §5.10.5): "Chạy nhắc nhở hằng ngày" runs the daily cron now, for the demo, and shows its counts in a snackbar.
+test('TC-F14-153 users page: "Chạy nhắc nhở hằng ngày" runs the daily cron once per press and shows the counts', async () => {
   const user = userEvent.setup();
   let calls = 0;
   server.use(
@@ -248,17 +254,17 @@ test('TC-F14-153 users page: "Chạy ngay" runs the daily cron once per press an
   );
   renderApp('/admin/users');
 
-  const button = await screen.findByRole('button', { name: 'Chạy ngay' });
+  const button = await screen.findByRole('button', { name: 'Chạy nhắc nhở hằng ngày' });
   expect(button).toHaveAccessibleDescription(/bản tin buổi tối.*người dùng đã bật/);
   await user.click(button);
   await waitFor(() => expect(button).toBeDisabled()); // while the run lasts the button is disabled: the next click sends nothing
   fireEvent.click(button);
   expect(await screen.findByText('Đã chạy xong cho 3 người dùng: gửi 2, chờ Zalo 1, chỉ lưu 0, bỏ qua 0, lỗi 0.')).toBeInTheDocument();
   expect(calls).toBe(1);
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Chạy ngay' })).toBeEnabled()); // ready for the next press
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Chạy nhắc nhở hằng ngày' })).toBeEnabled()); // ready for the next press
 });
 
-test('TC-F14-154 users page: "Chạy ngay" failing shows the error, a run with failed users warns, and the button works again', async () => {
+test('TC-F14-154 users page: "Chạy nhắc nhở hằng ngày" failing shows the error, a run with failed users warns, and the button works again', async () => {
   const user = userEvent.setup();
   server.use(
     http.post('*/api/admin/cron/daily', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x' } }, { status: 500 }), { once: true }),
@@ -266,9 +272,9 @@ test('TC-F14-154 users page: "Chạy ngay" failing shows the error, a run with f
   );
   renderApp('/admin/users');
 
-  await user.click(await screen.findByRole('button', { name: 'Chạy ngay' }));
+  await user.click(await screen.findByRole('button', { name: 'Chạy nhắc nhở hằng ngày' }));
   expect(await screen.findByText('Máy chủ gặp sự cố. Vui lòng thử lại sau.')).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Chạy ngay' }));
+  await user.click(screen.getByRole('button', { name: 'Chạy nhắc nhở hằng ngày' }));
   const warning = await screen.findByText('Đã chạy xong cho 1 người dùng: gửi 0, chờ Zalo 0, chỉ lưu 0, bỏ qua 0, lỗi 1.');
   expect(warning.closest('[role="alert"]')).toHaveClass('MuiAlert-colorWarning');
 });
@@ -285,14 +291,16 @@ test('TC-F14-228 users page: the model switch shows the saved state, sends only 
   expect(toggle).toHaveAccessibleDescription(/mọi người.*không cần triển khai lại.*vẫn trả lời theo mẫu/);
   expect(toggle).not.toHaveAccessibleDescription(/ASSISTANT_ENABLED/); // the server's setting is open: nothing to warn about
 
+  expect(toggle.closest('label')).toHaveTextContent('Mô hình AI của trợ lý: bật'); // the state in words beside it; the switch's name stays the label
   await user.click(toggle);
   expect(await screen.findByText('Đã tắt mô hình AI cho mọi người.')).toBeInTheDocument();
   await waitFor(() => expect(toggle).not.toBeChecked());
+  expect(toggle.closest('label')).toHaveTextContent('Mô hình AI của trợ lý: tắt');
   await user.click(toggle);
   expect(await screen.findByText('Đã bật mô hình AI cho mọi người.')).toBeInTheDocument();
   await waitFor(() => expect(toggle).toBeChecked());
   expect(fake.assistantPatches).toEqual([{ assistantEnabled: false }, { assistantEnabled: true }]);
-  expect(screen.getByRole('button', { name: 'Chạy ngay' })).toBeEnabled(); // beside "Chạy ngay", which still works
+  expect(screen.getByRole('button', { name: 'Chạy nhắc nhở hằng ngày' })).toBeEnabled(); // beside "Chạy nhắc nhở hằng ngày", which still works
 });
 
 test('TC-F14-228 users page: with ASSISTANT_ENABLED false on the server the page says the model stays off whatever the switch says, and the switch can still be set', async () => {
@@ -324,7 +332,7 @@ test('TC-F14-228 users page: a failed change shows the error and the switch goes
 
   server.use(http.get('*/api/admin/assistant', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x' } }, { status: 500 })));
   renderApp('/admin/users');
-  expect(await screen.findByRole('button', { name: 'Chạy ngay' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Chạy nhắc nhở hằng ngày' })).toBeInTheDocument();
   expect(await screen.findByRole('rowheader', { name: /Minh/ })).toBeInTheDocument();
   expect(screen.queryByRole('switch', { name: 'Mô hình AI của trợ lý' })).not.toBeInTheDocument();
 });

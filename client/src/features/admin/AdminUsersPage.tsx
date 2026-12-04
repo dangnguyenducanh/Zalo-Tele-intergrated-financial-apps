@@ -1,15 +1,22 @@
-import { Alert, Box, Button, Chip, Pagination, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, IconButton, InputAdornment, Menu, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField } from '@mui/material';
+import MoreHorizontal from 'lucide-react/icons/ellipsis';
+import RefreshCw from 'lucide-react/icons/refresh-cw';
+import Search from 'lucide-react/icons/search';
 import { useId, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppDispatch } from '@/app/hooks';
 import { showSnackbar } from '@/app/uiSlice';
 import { useAuth } from '@/auth/useAuth';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { ChevronLeft, ChevronRight } from '@/components/icons';
 import { errorMessage } from '@/i18n/errors';
+import { needsYouSx, squareButtonSx } from '@/theme/theme';
 import type { User } from '@/types/api';
 import { errorCodeOf, useGetAdminStatsQuery, useGetAdminUsersQuery, useRunDailyCronMutation, useUpdateAdminUserMutation, type UserFilters } from './adminApi';
+import { Figures, PageHeader, Tag } from './ledger';
 import ModelSwitch from './ModelSwitch';
 import { tableWrapperSx } from './tableSx';
+import { visuallyHidden } from './traceUtils';
 
 const PAGE_SIZE = 20;
 
@@ -23,16 +30,17 @@ const CHANGES: Record<Action, Partial<Pick<User, 'role' | 'status'>>> = {
 };
 const DESTRUCTIVE: Action[] = ['lock', 'removeAdmin'];
 
-// /admin/users (docs/05 §5.7): system stats, search and filters, role/status chips, and
-// lock/unlock and promote/demote, each behind a confirm dialog.
+// /admin/users (docs/05 §5.7): system figures, search and filters, role/status chips, and lock/unlock on the row and
+// promote/demote in its "⋯" menu, each behind a confirm dialog.
 export default function AdminUsersPage() {
-  const { t } = useTranslation('admin');
+  const { t, i18n } = useTranslation('admin');
   const dispatch = useAppDispatch();
   const { user: me } = useAuth();
   const captionId = useId();
   const [filters, setFilters] = useState<UserFilters>({});
   const [page, setPage] = useState(1);
   const [pending, setPending] = useState<{ user: User; action: Action } | null>(null);
+  const [menu, setMenu] = useState<{ anchor: HTMLElement; user: User } | null>(null);
   const { data: lastData, isError, isFetching, refetch } = useGetAdminUsersQuery({ ...filters, page, limit: PAGE_SIZE });
   const data = isError ? undefined : lastData; // after a failed load, lastData is an older answer: don't show it
   const [updateUser] = useUpdateAdminUserMutation();
@@ -41,8 +49,9 @@ export default function AdminUsersPage() {
   // go back to the last page that still exists instead of showing "no users".
   const lastPage = Math.max(pageCount, 1);
   if (data && page > lastPage) setPage(lastPage);
+  const n = (value: number) => value.toLocaleString(i18n.language);
 
-  // Filters apply when the form is submitted (Enter or the Search button), not on every keystroke.
+  // Filters apply when the form is submitted (Enter or the Lọc button), not on every keystroke.
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -66,41 +75,72 @@ export default function AdminUsersPage() {
     }
   }
 
+  // A select with its name in front ("Vai trò: Tất cả"); the name is also the select's accessible name.
+  const select = (name: 'role' | 'status', options: [string, string][]) => (
+    <TextField
+      name={name}
+      select
+      size="small"
+      defaultValue=""
+      slotProps={{
+        select: { native: true },
+        htmlInput: { 'aria-label': t(`users.${name}`) },
+        input: {
+          startAdornment: (
+            <InputAdornment position="start" sx={{ mr: 0.5, '&, & p': { color: 'text.primary' } }}>
+              {`${t(`users.${name}`)}:`}
+            </InputAdornment>
+          ),
+        },
+      }}
+      sx={{ '& select': { fontWeight: 600 } }}
+    >
+      <option value="">{t('users.all')}</option>
+      {options.map(([value, label]) => (
+        <option key={value} value={value}>
+          {label}
+        </option>
+      ))}
+    </TextField>
+  );
+
   return (
     <>
       <title>{`${t('users.title')} · ${t('common:appName')}`}</title>
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'flex-start' }, justifyContent: 'space-between', mb: 2 }}>
-        <Typography variant="h4" component="h1">
-          {t('users.title')}
-        </Typography>
-        <Stack spacing={2} sx={{ maxWidth: { sm: 360 } }}>
-          <RunDailyCron />
-          <ModelSwitch />
-        </Stack>
-      </Stack>
-      <StatsCards />
+      <PageHeader title={t('users.title')}>
+        <ModelSwitch />
+        <RunDailyCron />
+      </PageHeader>
+      <StatsStrip />
 
-      <Box component="search" sx={{ my: 3 }}>
-        <Stack component="form" onSubmit={search} direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' } }}>
+      <Box component="search" sx={{ mt: 3.25, mb: 2.25 }}>
+        <Stack component="form" onSubmit={search} direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
           <TextField
             name="q"
             type="search"
-            label={t('users.search')}
             size="small"
-            sx={{ flexGrow: 1 }}
-            slotProps={{ htmlInput: { maxLength: 100, autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false } }}
+            placeholder={t('users.search')}
+            sx={{ width: { xs: '100%', sm: 300 } }}
+            slotProps={{
+              htmlInput: { 'aria-label': t('users.search'), maxLength: 100, autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false },
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <Search size={16} aria-hidden />
+                  </InputAdornment>
+                ),
+              },
+            }}
           />
-          <TextField name="role" select label={t('users.role')} size="small" defaultValue="" slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
-            <option value="">{t('users.all')}</option>
-            <option value="user">{t('users.roles.user')}</option>
-            <option value="admin">{t('users.roles.admin')}</option>
-          </TextField>
-          <TextField name="status" select label={t('users.status')} size="small" defaultValue="" slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
-            <option value="">{t('users.all')}</option>
-            <option value="active">{t('users.statuses.active')}</option>
-            <option value="locked">{t('users.statuses.locked')}</option>
-          </TextField>
-          <Button type="submit" variant="contained">
+          {select('role', [
+            ['user', t('users.roles.user')],
+            ['admin', t('users.roles.admin')],
+          ])}
+          {select('status', [
+            ['active', t('users.statuses.active')],
+            ['locked', t('users.statuses.locked')],
+          ])}
+          <Button type="submit" variant="outlined">
             {t('users.apply')}
           </Button>
         </Stack>
@@ -119,16 +159,27 @@ export default function AdminUsersPage() {
         </Alert>
       ) : (
         <Box role="region" aria-labelledby={captionId} tabIndex={0} sx={tableWrapperSx}>
-          <Table size="small">
-            <caption id={captionId} style={{ captionSide: 'top', textAlign: 'start', padding: '8px 0' }}>
+          <Table sx={{ tableLayout: { sm: 'fixed' } }}>
+            {/* The pager line under the table says the count; the caption names the region for a screen reader. */}
+            <caption id={captionId} style={visuallyHidden}>
               {data ? t('users.caption', { count: data.total }) : t('common:loading')}
             </caption>
+            <colgroup>
+              <col style={{ width: '42%' }} />
+              <col style={{ width: '16%' }} />
+              <col style={{ width: '17%' }} />
+              <col style={{ width: '25%' }} />
+            </colgroup>
             <TableHead>
               <TableRow>
                 <TableCell>{t('users.user')}</TableCell>
                 <TableCell>{t('users.role')}</TableCell>
                 <TableCell>{t('users.status')}</TableCell>
-                <TableCell>{t('users.actions')}</TableCell>
+                <TableCell>
+                  <Box component="span" sx={visuallyHidden}>
+                    {t('users.actions')}
+                  </Box>
+                </TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -137,53 +188,89 @@ export default function AdminUsersPage() {
                   <TableCell colSpan={4}>{t('users.empty')}</TableCell>
                 </TableRow>
               )}
-              {data?.items.map((user) => (
-                <TableRow key={user.id}>
-                  <TableCell component="th" scope="row">
-                    <strong>{user.name}</strong>
-                    {user.id === me?.id && ` (${t('users.you')})`}
-                    <Typography variant="body2" sx={{ color: 'text.secondary', overflowWrap: 'anywhere' }}>
-                      {user.email}
-                    </Typography>
-                  </TableCell>
-                  <TableCell data-label={t('users.role')}>
-                    <Chip size="small" label={t(`users.roles.${user.role}`)} color={user.role === 'admin' ? 'primary' : 'default'} />
-                  </TableCell>
-                  <TableCell data-label={t('users.status')}>
-                    <Chip size="small" variant="outlined" label={t(`users.statuses.${user.status}`)} color={user.status === 'locked' ? 'error' : 'success'} />
-                  </TableCell>
-                  <TableCell>
-                    <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-                      {(['lock', 'unlock', 'makeAdmin', 'removeAdmin'] as const)
-                        .filter((action) => allowed(user, action))
-                        .map((action) => (
-                          <Button
-                            key={action}
-                            size="small"
-                            color={DESTRUCTIVE.includes(action) ? 'error' : 'primary'}
-                            aria-label={`${t(`users.${action}`)} ${user.name}`}
-                            onClick={() => setPending({ user, action })}
-                          >
-                            {t(`users.${action}`)}
-                          </Button>
-                        ))}
-                    </Stack>
-                  </TableCell>
-                </TableRow>
-              ))}
+              {data?.items.map((user) => {
+                const own = user.id === me?.id;
+                const lockOrUnlock = allowed(user, 'lock') ? 'lock' : 'unlock';
+                return (
+                  <TableRow key={user.id}>
+                    <TableCell component="th" scope="row" sx={own ? { ...needsYouSx, '&&': { pl: 1.75 } } : undefined}>
+                      <Box component="span" sx={{ display: 'block', fontWeight: 600, overflowWrap: 'anywhere' }}>
+                        {user.name}
+                        {own && (
+                          <>
+                            {' '}
+                            <Box component="span" sx={{ fontWeight: 400, color: 'ink3' }}>
+                              {`(${t('users.you')})`}
+                            </Box>
+                          </>
+                        )}
+                      </Box>
+                      <Box component="span" sx={{ display: 'block', fontSize: '0.84375rem', color: 'ink3', overflowWrap: 'anywhere' }}>
+                        {user.email}
+                      </Box>
+                    </TableCell>
+                    <TableCell data-label={t('users.role')}>
+                      <Tag tone={user.role === 'admin' ? 'adm' : 'plain'} label={t(`users.roles.${user.role}`)} />
+                    </TableCell>
+                    <TableCell data-label={t('users.status')}>
+                      <Tag tone={user.status === 'locked' ? 'bad' : 'ok'} label={t(`users.statuses.${user.status}`)} />
+                    </TableCell>
+                    <TableCell>
+                      <Stack direction="row" spacing={1} sx={{ justifyContent: { sm: 'flex-end' }, alignItems: 'center' }}>
+                        <Button size="small" variant="outlined" aria-label={`${t(`users.${lockOrUnlock}`)} ${user.name}`} onClick={() => setPending({ user, action: lockOrUnlock })}>
+                          {t(`users.${lockOrUnlock}`)}
+                        </Button>
+                        <IconButton
+                          size="small"
+                          aria-label={t('users.more', { name: user.name })}
+                          aria-haspopup="menu"
+                          aria-expanded={menu?.user.id === user.id ? 'true' : undefined}
+                          onClick={(event) => setMenu({ anchor: event.currentTarget, user })}
+                        >
+                          <MoreHorizontal size={18} aria-hidden />
+                        </IconButton>
+                      </Stack>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         </Box>
       )}
-      {pageCount > 1 && (
-        <Pagination
-          sx={{ mt: 2 }}
-          count={pageCount}
-          page={page}
-          onChange={(_event, next) => setPage(next)}
-          getItemAriaLabel={(type, number) => t(`users.pagination.${type}`, { page: number })}
-        />
+      {data && data.total > 0 && (
+        <Stack direction="row" sx={{ mt: 1.75, alignItems: 'center', justifyContent: 'space-between', gap: 1, color: 'text.secondary', fontSize: '0.875rem' }}>
+          <span>{t('users.range', { count: data.total, total: n(data.total), from: n((page - 1) * PAGE_SIZE + 1), to: n(Math.min(page * PAGE_SIZE, data.total)) })}</span>
+          {pageCount > 1 && (
+            <Stack component="nav" aria-label={t('users.pagination.label')} direction="row" spacing={1}>
+              <IconButton aria-label={t('users.pagination.previous')} disabled={page <= 1} onClick={() => setPage(page - 1)} sx={squareButtonSx}>
+                <ChevronLeft size={18} aria-hidden />
+              </IconButton>
+              <IconButton aria-label={t('users.pagination.next')} disabled={page >= pageCount} onClick={() => setPage(page + 1)} sx={squareButtonSx}>
+                <ChevronRight size={18} aria-hidden />
+              </IconButton>
+            </Stack>
+          )}
+        </Stack>
       )}
+
+      <Menu anchorEl={menu?.anchor} open={menu !== null} onClose={() => setMenu(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
+        {menu &&
+          (['makeAdmin', 'removeAdmin'] as const)
+            .filter((action) => allowed(menu.user, action))
+            .map((action) => (
+              <MenuItem
+                key={action}
+                sx={DESTRUCTIVE.includes(action) ? { color: 'error.main' } : undefined}
+                onClick={() => {
+                  setPending({ user: menu.user, action });
+                  setMenu(null);
+                }}
+              >
+                {t(`users.${action}`)}
+              </MenuItem>
+            ))}
+      </Menu>
 
       <ConfirmDialog
         open={pending !== null}
@@ -198,7 +285,7 @@ export default function AdminUsersPage() {
   );
 }
 
-// "Chạy ngay" (docs/05 §5.10.5): runs the daily cron now, for the demo. The button waits while the run lasts, and a second run
+// "Chạy nhắc nhở hằng ngày" (docs/05 §5.10.5): runs the daily cron now, for the demo. The button waits while the run lasts, and a second run
 // the same day sends nothing again (the server writes a `notices` row before each send). The snackbar shows the counts.
 function RunDailyCron() {
   const { t } = useTranslation('admin');
@@ -216,14 +303,14 @@ function RunDailyCron() {
   }
 
   return (
-    <Box>
-      <Button variant="outlined" loading={isLoading} aria-describedby={helpId} onClick={() => void runNow()}>
+    <>
+      <Button variant="outlined" loading={isLoading} loadingPosition="start" startIcon={<RefreshCw size={16} aria-hidden />} aria-describedby={helpId} title={t('users.cron.help')} onClick={() => void runNow()}>
         {t('users.cron.run')}
       </Button>
-      <Typography id={helpId} variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
+      <Box component="span" id={helpId} sx={visuallyHidden}>
         {t('users.cron.help')}
-      </Typography>
-    </Box>
+      </Box>
+    </>
   );
 }
 
@@ -233,40 +320,22 @@ function allowed(user: User, action: Action): boolean {
   return (change.role ?? user.role) !== user.role || (change.status ?? user.status) !== user.status;
 }
 
-// Counts for the whole system (GET /admin/stats). No one's transactions, only how many there are.
-function StatsCards() {
+// Counts for the whole system (GET /admin/stats), as the figures strip. No one's transactions, only how many there are.
+function StatsStrip() {
   const { t, i18n } = useTranslation('admin');
   const { data } = useGetAdminStatsQuery();
   if (!data) return null;
   const n = (value: number) => value.toLocaleString(i18n.language);
-  const cards = [
-    { label: t('stats.users'), value: n(data.users) },
-    { label: t('stats.activeUsers7d'), value: n(data.activeUsers7d) },
-    { label: t('stats.chatLinks'), value: n(Object.values(data.chatLinks).reduce((sum, count) => sum + count, 0)), detail: t('stats.chatLinksDetail', mapValues(data.chatLinks, n)) },
-    {
-      label: t('stats.transactions'),
-      value: n(Object.values(data.transactionsBySource).reduce((sum, count) => sum + count, 0)),
-      detail: t('stats.transactionsDetail', mapValues(data.transactionsBySource, n)),
-    },
-  ];
+  const sum = (counts: Record<string, number>) => n(Object.values(counts).reduce((total, count) => total + count, 0));
   return (
-    <Box component="dl" sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', m: 0 }}>
-      {cards.map((card) => (
-        <Paper key={card.label} variant="outlined" sx={{ p: 2 }}>
-          <Typography component="dt" variant="body2" sx={{ color: 'text.secondary' }}>
-            {card.label}
-          </Typography>
-          <Typography component="dd" variant="h5" sx={{ m: 0, fontWeight: 700 }}>
-            {card.value}
-          </Typography>
-          {card.detail && (
-            <Typography component="dd" variant="body2" sx={{ m: 0, color: 'text.secondary' }}>
-              {card.detail}
-            </Typography>
-          )}
-        </Paper>
-      ))}
-    </Box>
+    <Figures
+      items={[
+        { label: t('stats.users'), value: n(data.users) },
+        { label: t('stats.activeUsers7d'), value: n(data.activeUsers7d) },
+        { label: t('stats.chatLinks'), value: sum(data.chatLinks), detail: t('stats.chatLinksDetail', mapValues(data.chatLinks, n)) },
+        { label: t('stats.transactions'), value: sum(data.transactionsBySource), detail: t('stats.transactionsDetail', mapValues(data.transactionsBySource, n)) },
+      ]}
+    />
   );
 }
 

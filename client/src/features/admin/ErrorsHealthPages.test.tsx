@@ -150,7 +150,7 @@ test('TC-F16-43 /admin/health: each part as a chip with its word and the time of
   renderApp('/admin/health');
   expect(await screen.findByRole('heading', { level: 1, name: 'Tình trạng' })).toBeInTheDocument();
   const now = await screen.findByRole('region', { name: 'Bây giờ' });
-  const card = (name: RegExp) => within(now).getByRole('heading', { name }).closest('div') as HTMLElement;
+  const card = (name: RegExp) => within(now).getByRole('heading', { name }).closest('li') as HTMLElement; // one ruled row a part
   expect(within(card(/^Express/)).getByText('Ổn')).toBeInTheDocument();
   expect(within(card(/^Trợ lý \(qua/)).getByText('Lỗi')).toBeInTheDocument();
   expect(card(/^Trợ lý \(qua/)).toHaveTextContent('Lần ổn gần nhất: 09:44'); // 02:44 UTC is 09:44 in Vietnam
@@ -169,9 +169,9 @@ test('TC-F16-43 the history: a strip per part with its text summary and uptime; 
   expect(within(history).getByText('Express, 24 giờ qua: 287 ổn, 1 một phần, 0 lỗi, 0 không có dữ liệu')).toBeInTheDocument();
   expect(within(history).getByText('Trợ lý (qua địa chỉ công khai), 24 giờ qua: 285 ổn, 0 một phần, 2 lỗi, 1 không có dữ liệu')).toBeInTheDocument();
   const agent = within(history).getByText(/^Trợ lý \(qua địa chỉ công khai\)$/).closest('figure') as HTMLElement;
-  expect(agent).toHaveTextContent('24 giờ 99,31%');
-  expect(agent).toHaveTextContent('7 ngày 98%');
-  expect(within(history).getByText(/^Embedder \(bge-m3\)$/).closest('figure')).toHaveTextContent('24 giờ –');
+  expect(agent).toHaveTextContent('99,31% / 98%'); // 24 hours / 7 days, as the section's note says
+  expect(history).toHaveTextContent('24 giờ / 7 ngày');
+  expect(within(history).getByText(/^Embedder \(bge-m3\)$/).closest('figure')).toHaveTextContent(/– \/ /);
   const boxes = Array.from(agent.querySelectorAll('[title]'));
   expect(boxes).toHaveLength(288);
   expect(boxes[101]!.getAttribute('title')).toMatch(/Lỗi$/);
