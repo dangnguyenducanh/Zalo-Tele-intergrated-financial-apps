@@ -30,7 +30,7 @@ local one passed on 2 runs in a row restarts the tunnel, pushes the new URL to p
 
 Reads agent/.env (PROD_URL, AGENT_COMPOSE_PROJECT, AGENT_COMPOSE_FILES, AGENT_LOCAL_PORT) and server/.env (VERCEL_ORG_ID, VERCEL_PROJECT_ID_PROD, AGENT_PUBLIC_URL).
 State and log: ${HEAL_STATE_DIR:-~/.local/state/sochitieu-agent} (fails, healed, attempts, last, heal.log via cron). Never prints a URL or a token.
-Drills: HEAL_NOW (the clock, epoch seconds), HEAL_STATE_DIR, HEAL_SLEEP (seconds between polls, 2), HEAL_WAIT (seconds the new URL gets to answer, 90).
+Drills: HEAL_NOW (the clock, epoch seconds), HEAL_STATE_DIR, HEAL_SLEEP (seconds between polls, 2), HEAL_WAIT (seconds the new URL gets to answer, 90); numbers without a leading zero.
 USAGE
 }
 
@@ -48,7 +48,10 @@ state="${HEAL_STATE_DIR:-$HOME/.local/state/sochitieu-agent}"
 now="${HEAL_NOW:-$(date +%s)}"
 pause="${HEAL_SLEEP:-2}"
 wait_s="${HEAL_WAIT:-90}"
-[[ "$pause" =~ ^[0-9]+$ && "$wait_s" =~ ^[0-9]+$ ]] || { echo "HEAL_SLEEP and HEAL_WAIT are whole seconds" >&2; exit 2; }
+# Whole numbers without leading zeros: bash arithmetic reads 08 or 090 as octal and would die in the middle of a heal, after the restart.
+for value in "$now" "$pause" "$wait_s"; do
+  [[ "$value" =~ ^(0|[1-9][0-9]*)$ ]] || { echo "HEAL_NOW, HEAL_SLEEP and HEAL_WAIT are whole numbers without leading zeros" >&2; exit 2; }
+done
 stamp() { date -u -d "@$now" +%Y-%m-%dT%H:%M:%SZ; }
 say() { printf '%s %s\n' "$(stamp)" "$*"; }
 
@@ -161,13 +164,14 @@ done
 # A new quick tunnel answers 10-20 s after its banner, and a lookup made before its name exists is kept by the host's resolver as "no such name" for up to
 # 60 s (the negative TTL of trycloudflare.com): 10 tries 2 s apart gave up while the tunnel was fine (BUG-059). So keep trying for wait_s seconds.
 tries=$((wait_s / (pause > 0 ? pause : 2))); [ "$tries" -ge 1 ] || tries=1
-checked=0; code=""; rc=0
+checked=0; code=""; rc=0; started=$SECONDS
 for ((try = 1; try <= tries; try++)); do
   code="$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "$url/health" 2>/dev/null)"; rc=$?
   [ "$rc" = 0 ] && [ "$code" = 200 ] && { checked=1; break; }
   sleep "$pause"
 done
-[ "$checked" = 1 ] || fail "check the new tunnel URL" "$tries tries over ${wait_s} s, the last one: HTTP ${code:-000}, curl exit $rc"
+if [ "$tries" = 1 ]; then made="1 try"; else made="$tries tries $pause s apart"; fi # what really happened: HEAL_SLEEP=0 or HEAL_WAIT=0 waits no 90 s
+[ "$checked" = 1 ] || fail "check the new tunnel URL" "$made in $((SECONDS - started)) s, the last one: HTTP ${code:-000}, curl exit $rc"
 
 [ -f "$server_env" ] || fail "server/.env missing"
 tmp="$(mktemp "$server_env.XXXXXX")" || fail "write server/.env"
