@@ -38,7 +38,7 @@ templates:
       {facts}
     sources: Giao dịch, ví và ngân sách đã xác nhận {range}
     greeting: |-
-      Chào bạn, mình là Chi Tiêu Bot. Mình giúp bạn xem thu chi của chính bạn, ví dụ:
+      Chào bạn, mình là Finance Copilot. Mình giúp bạn xem thu chi của chính bạn, ví dụ:
       - Tháng này tôi chi bao nhiêu?
       - Ăn uống tháng này hết bao nhiêu?
       - Số dư các ví
@@ -50,7 +50,7 @@ templates:
       {facts}
     sources: Confirmed transactions, wallets and budgets {range}
     greeting: |-
-      Hi, I'm Financial Bot. I can help with your own income and spending, for example:
+      Hi, I'm Finance Copilot. I can help with your own income and spending, for example:
       - How much did I spend this month?
       - How much did I spend on food this month?
       - Wallet balances

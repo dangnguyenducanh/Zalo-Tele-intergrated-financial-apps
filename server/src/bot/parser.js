@@ -215,6 +215,7 @@ const NOT_THE_KEYWORD = {
   qua: ['hom qua', 'hoa qua', 'qua sinh nhat', 'mua qua', 'tang qua', 'chuyen qua', 'gui qua', 'tra qua', 'di qua', 'thanh toan qua', 'nap qua'],
   be: ['em be', 'cho be', 'con be', 'be con', 'be gai', 'be trai'],
   thuoc: ['thuoc ve', 'phu thuoc', 'quen thuoc', 'thuoc long', 'thuoc dien'],
+  nuoc: ['nuoc mia', 'nuoc cam', 'nuoc ep', 'nuoc ngot', 'nuoc dua', 'nuoc chanh', 'nuoc suoi', 'nuoc uong', 'nuoc mam'], // drinks and fish sauce, not the water bill
 };
 
 // "Food & drinks" → "food drinks": a name or keyword written the way the padded match text is.

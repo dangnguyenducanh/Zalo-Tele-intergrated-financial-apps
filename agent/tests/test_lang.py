@@ -68,7 +68,7 @@ def test_the_prompts_that_write_text_name_no_language_and_detect_language_names_
     for node in ('generate_answer', 'rewrite_question'):
         text = prompts.load(node)
         assert 'replyLanguage' in text and not re.search(r'\bin (English|Vietnamese)\b|bằng tiếng', text), node
-    assert '[[f1]]' in prompts.load('generate_answer') and 'Chi Tiêu Bot' in prompts.load('generate_answer') and 'Financial Bot' in prompts.load('generate_answer')
+    assert '[[f1]]' in prompts.load('generate_answer') and 'Finance Copilot' in prompts.load('generate_answer') and 'Chi Tiêu Bot' not in prompts.load('generate_answer') and 'Financial Bot' not in prompts.load('generate_answer')
     detect = prompts.load('detect_language')
     assert 'without accents' in detect and 'most of its words' in detect and 'fallbackLanguage' in detect and '"vi" or "en"' in detect
     assert prompts.load('generate_answer').startswith('You') and all(prompts.load(node).startswith('You') for node in ('decide', 'decide_agent', 'decide_propose', 'rewrite_question', 'detect_language'))

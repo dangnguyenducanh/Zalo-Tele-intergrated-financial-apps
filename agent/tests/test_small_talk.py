@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from agent import graph, guard, prompts, routing
 from agent.eval import cases
+from agent.eval import skills as eval_skills
 from agent.skills import FOLDER, load_skills
 from agent.tools import default_registry
 from fake_anthropic import FakeAnthropic
@@ -131,7 +132,7 @@ def test_a_bare_food_word_that_folds_to_a_greeting_is_a_thing_to_record_not_hell
     found = routing.ranking(text, [], ranked(), {}, None)
     assert found.retrieval == 'none' and found.candidates == [], (text, found.candidates)
     vi = say(desk, text, allowLlm=False, requestId='vi')
-    assert vi['text'].startswith('Mình trả lời được') and vi['text'].endswith(f'\nĐể ghi chi tiêu, thêm số tiền, ví dụ: {text} 45k') and 'Chi Tiêu Bot' not in vi['text'], (text, vi['text'])
+    assert vi['text'].startswith('Mình trả lời được') and vi['text'].endswith(f'\nĐể ghi chi tiêu, thêm số tiền, ví dụ: {text} 45k') and 'Finance Copilot' not in vi['text'], (text, vi['text'])
     en = say(desk, text, allowLlm=False, language='en', requestId='en')
     assert en['text'].startswith('I can answer') and en['text'].endswith(f'\nTo record it, add an amount, e.g. {text} 45k')
     row = turn_row(desk.db, desk.user, 'vi')
@@ -151,31 +152,34 @@ def test_the_follow_up_chips_are_answered_by_the_skill_the_same_text_finds_direc
 # ---- the gate closed: TC-F17-77, 82, 84 ----
 
 def test_with_the_model_off_a_direct_hit_answers_from_the_templates_in_the_language_of_the_answer(desk):
-    """TC-F17-77 the gate closed, nothing asked of any model: a direct hit answers from the templates in lang (a greeting: what the assistant can do and three example questions; advice: one line saying it needs the AI model, plus /visao and /dubao), none keeps the help text; the assistant is Chi Tiêu Bot in Vietnamese and Financial Bot in English"""
+    """TC-F17-77 the gate closed, nothing asked of any model: a direct hit answers from the templates in lang (a greeting: what the assistant can do and three example questions; advice: one line saying it needs the AI model, plus /visao and /dubao), none keeps the help text; the assistant is Finance Copilot in both languages"""
     greeting = say(desk, 'xin chào', allowLlm=False, requestId='g1')
-    assert greeting['route'] == 'rules' and greeting['lang'] == 'vi' and greeting['text'] == SMALL.templates['vi']['greeting'] and 'Chi Tiêu Bot' in greeting['text'] and greeting['text'].count('\n- ') == 3
+    assert greeting['route'] == 'rules' and greeting['lang'] == 'vi' and greeting['text'] == SMALL.templates['vi']['greeting'] and 'mình là Finance Copilot' in greeting['text'] and greeting['text'].count('\n- ') == 3
     assert greeting['followups'] == [chip['vi'] for chip in SMALL.followups] and greeting['facts'] == []
     english = say(desk, 'hello', allowLlm=False, language='en', requestId='g2')
-    assert english['text'] == SMALL.templates['en']['greeting'] and 'Financial Bot' in english['text'] and english['text'].count('\n- ') == 3
+    assert english['text'] == SMALL.templates['en']['greeting'] and "I'm Finance Copilot" in english['text'] and english['text'].count('\n- ') == 3
     advice = say(desk, 'làm sao để tiết kiệm?', allowLlm=False, requestId='a1')
     assert advice['text'] == SMALL.templates['vi']['advice'] and '/visao' in advice['text'] and '/dubao' in advice['text'] and 'mô hình AI' in advice['text']
     assert say(desk, 'how can I save on food?', allowLlm=False, language='en', requestId='a2')['text'] == SMALL.templates['en']['advice']
     none = say(desk, FREE, allowLlm=False, requestId='n1')
-    assert none['text'].startswith('Mình trả lời được') and 'Chi Tiêu Bot' not in none['text']  # a `none` keeps the help text with its three examples
+    assert none['text'].startswith('Mình trả lời được') and 'Finance Copilot' not in none['text']  # a `none` keeps the help text with its three examples
     assert desk.claude.requests == [] and desk.claude.language_requests == []
     row = turn_row(desk.db, desk.user, 'g1')
     assert (row['skill'], row['retrieval'], row['route'], row['toolCalls'], row['trigger']) == ('tro_chuyen', 'direct', 'rules', [], 'chat')
 
 
-def test_the_assistant_name_follows_the_language_of_the_answer_not_the_apps(desk):
-    """TC-F17-84 "xin chào" in a Vietnamese app is answered as Chi Tiêu Bot, "hello" in a Vietnamese app as Financial Bot (the model names English), in the template and in the wording; screen titles are not changed"""
+def test_the_assistant_introduces_itself_in_the_language_of_the_answer_not_the_apps(desk):
+    """TC-F17-84 the assistant is Finance Copilot in both languages and introduces itself in the language of the answer: "hello" in a Vietnamese app gets the English greeting (the model names English), "xin chào" in an English app the Vietnamese one; no prompt keeps the old names, and the eval tells the two greetings apart"""
     vietnamese(desk, 'en')
     desk.claude.fail, desk.claude.fail_on = 'status', {'word', 'step'}  # the model names the language and then cannot word it: the template of that language answers
     hello = say(desk, 'hello', requestId='h')
-    assert hello['lang'] == 'en' and 'Financial Bot' in hello['text'] and 'Chi Tiêu Bot' not in hello['text']
+    assert hello['lang'] == 'en' and "I'm Finance Copilot" in hello['text'] and 'mình là Finance Copilot' not in hello['text']
     vietnamese(desk, 'vi')
-    assert 'Chi Tiêu Bot' in say(desk, 'xin chào', requestId='x', language='en')['text']  # an English app, a Vietnamese greeting
-    assert 'Chi Tiêu Bot' in prompts.load('tro_chuyen') and 'Financial Bot' in prompts.load('tro_chuyen') and 'Financial Bot' in prompts.load('generate_answer')
+    assert 'mình là Finance Copilot' in say(desk, 'xin chào', requestId='x', language='en')['text']  # an English app, a Vietnamese greeting
+    for name in ('tro_chuyen', 'generate_answer'):
+        assert 'Finance Copilot' in prompts.load(name) and 'Chi Tiêu Bot' not in prompts.load(name) and 'Financial Bot' not in prompts.load(name), name
+    for lang, other in (('vi', 'en'), ('en', 'vi')):  # the eval tells the two greetings apart by their own words, not by the shared name
+        assert eval_skills.in_language(SMALL.templates[lang]['greeting'], lang) and not eval_skills.in_language(SMALL.templates[lang]['greeting'], other), lang
     assert json.loads(open(FOLDER.parent.parent / 'client' / 'src' / 'i18n' / 'vi' / 'assistant.json', encoding='utf-8').read())['title'] == 'Finance Copilot'  # the web dock's own title (renamed in the 2026-12-04 redesign), untouched by the model's naming
 
 
@@ -226,10 +230,10 @@ def test_a_none_with_the_gate_open_picks_between_the_two_agent_skills_with_one_c
 
 def test_a_greeting_runs_no_tool_and_advice_reads_this_month_and_last_in_at_most_two_rounds(desk):
     """TC-F17-78 with a fake model a greeting runs no tool (toolCalls empty) and makes one call for its wording; advice reads this month and, when it helps, last month, at most 2 rounds; the text is in lang, every figure a [[factId]] our code fills, verdict words allowed; the row has skill tro_chuyen and route agent"""
-    desk.claude.script['word'] = {'text': 'Chào bạn, mình là Chi Tiêu Bot. Bạn thử hỏi: tháng này tôi chi bao nhiêu nhé.'}
+    desk.claude.script['word'] = {'text': 'Chào bạn, mình là Finance Copilot. Bạn thử hỏi: tháng này tôi chi bao nhiêu nhé.'}
     hello = say(desk, 'xin chào', requestId='hi')
     row = turn_row(desk.db, desk.user, 'hi')
-    assert (hello['route'], row['skill'], row['toolCalls'], row['route'], row['guard']) == ('agent', 'tro_chuyen', [], 'agent', 'pass') and hello['text'].startswith('Chào bạn, mình là Chi Tiêu Bot')
+    assert (hello['route'], row['skill'], row['toolCalls'], row['route'], row['guard']) == ('agent', 'tro_chuyen', [], 'agent', 'pass') and hello['text'].startswith('Chào bạn, mình là Finance Copilot')
     assert [body['response_format']['json_schema']['name'] for body in desk.claude.requests] == ['word'] and hello['followups'] == [chip['vi'] for chip in SMALL.followups]
     assert desk.claude.requests[0]['messages'][0]['content'] == prompts.load('tro_chuyen') and json.loads(desk.claude.requests[0]['messages'][1]['content'])['replyLanguage'] == 'vi'
     desk.claude.requests.clear()
@@ -261,16 +265,16 @@ def test_everything_else_is_still_refused_for_small_talk(text, reason):
 
 def test_a_text_with_no_figure_needs_no_placeholder_only_for_small_talk():
     """TC-F17-79 a greeting has no fact and so no placeholder: allowed with the exception, refused without it, and an unknown placeholder is refused either way"""
-    assert guard.check('Chào bạn, mình là Chi Tiêu Bot.', [], allow_verdicts=True) is None
-    assert guard.check('Chào bạn, mình là Chi Tiêu Bot.', []) == 'placeholder'
+    assert guard.check('Chào bạn, mình là Finance Copilot.', [], allow_verdicts=True) is None
+    assert guard.check('Chào bạn, mình là Finance Copilot.', []) == 'placeholder'
     assert guard.check('Chi tiêu của bạn là [[f1]] nhé.', [], allow_verdicts=True) == 'placeholder'
     assert guard.check('Chào bạn.', [{'id': 'f1', 'label': 'x', 'display': 'y'}], allow_verdicts=True) == 'placeholder'  # figures were read: the wording must carry one
 
 
 def test_the_prompt_is_english_allows_only_money_and_greetings_and_names_what_it_must_not_advise_on():
-    """TC-F17-80 tro_chuyen.txt is English, says write in the language of replyLanguage, names Chi Tiêu Bot and Financial Bot, allows only money and greetings (one friendly line and three example questions for anything else) and names the five things it must not advise on"""
+    """TC-F17-80 tro_chuyen.txt is English, says write in the language of replyLanguage, names Finance Copilot, allows only money and greetings (one friendly line and three example questions for anything else) and names the five things it must not advise on"""
     text = prompts.load('tro_chuyen')
-    assert text.startswith('You are') and 'replyLanguage' in text and 'Chi Tiêu Bot' in text and 'Financial Bot' in text
+    assert text.startswith('You are') and 'replyLanguage' in text and 'Finance Copilot' in text
     assert 'one friendly line' in text and 'three example questions' in text and 'only help with the user\'s money' in text
     for word in ('Investments', 'stocks', 'crypto', 'loans', 'tax'):
         assert word.lower() in text.lower(), word
@@ -292,9 +296,9 @@ def test_a_small_talk_turn_counts_against_the_daily_cap_and_a_command_never_does
 def test_haiku_words_the_small_talk_with_its_prompt_and_the_guard_and_its_exception_judge_the_text(haiku_lab):
     """TC-F17-85 tro_chuyen is worded by Haiku with its own prompt and schema; the guard and its exception judge the text and a refused text gives the template; the input holds facts only, no identity"""
     lab = haiku_lab
-    lab.fx.script['word'] = {'text': 'Chào bạn, mình là Chi Tiêu Bot! Mình giúp bạn về chi tiêu của chính bạn.'}
+    lab.fx.script['word'] = {'text': 'Chào bạn, mình là Finance Copilot! Mình giúp bạn về chi tiêu của chính bạn.'}
     body = haiku_say(lab, 'xin chào', requestId='hello')
-    assert body['route'] == 'agent' and body['text'].startswith('Chào bạn, mình là Chi Tiêu Bot') and tasks(lab.fx) == ['language', 'word']
+    assert body['route'] == 'agent' and body['text'].startswith('Chào bạn, mình là Finance Copilot') and tasks(lab.fx) == ['language', 'word']
     sent = request_of(lab.fx, 'word')
     assert sent['system'] == prompts.load('tro_chuyen') and set(json.loads(sent['messages'][0]['content'])) == {'question', 'replyLanguage'}
     assert str(lab.user) not in json.dumps(sent) and turn_row(lab.db, lab.user, 'hello')['provider'] == 'anthropic'
@@ -305,7 +309,7 @@ def test_haiku_words_the_small_talk_with_its_prompt_and_the_guard_and_its_except
 
 def test_a_small_talk_trace_shows_the_decisive_words_the_two_options_and_the_versions(desk):
     """TC-F17-87 a tro_chuyen trace: the find_skills span shows direct and the exact trigger or only word hit; the decide span for a none shows the two options and what it picked; configVersions has prompt:tro_chuyen and skill:tro_chuyen at 0"""
-    desk.claude.script['word'] = {'text': 'Chào bạn, mình là Chi Tiêu Bot.'}
+    desk.claude.script['word'] = {'text': 'Chào bạn, mình là Finance Copilot.'}
     say(desk, 'xin chào', requestId='direct')
     trace = desk.db['turnTraces'].find_one({'requestId': 'direct'})
     find = next(span for span in trace['spans'] if span['node'] == 'find_skills')
@@ -348,7 +352,7 @@ def test_a_saved_prompt_and_templates_go_live_within_a_minute_for_both_languages
     clock = {'t': 1000.0}
     app = desk.make(model=desk.claude, embedder=Near(FREE, 'get_period_summary'), now=lambda: NOW, config_clock=lambda: clock['t'])
     client = TestClient(app)
-    desk.claude.script['word'] = {'text': 'Chào bạn, mình là Chi Tiêu Bot.'}
+    desk.claude.script['word'] = {'text': 'Chào bạn, mình là Finance Copilot.'}
     edited = prompts.read_file('tro_chuyen') + '\nKeep it short.'
     assert client.post('/v1/config', json={'kind': 'prompt', 'key': 'tro_chuyen', 'body': edited, 'authorId': None}, headers=desk.auth).status_code == 200
     templates = {lang: {**SMALL.templates[lang], 'greeting': f'EDITED {lang}'} for lang in ('vi', 'en')}

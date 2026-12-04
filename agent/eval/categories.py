@@ -34,21 +34,41 @@ CATEGORIES = [
     ('expense', FALLBACK, 'Other', [], True),
     ('income', 'Lương', 'Salary', ['luong', 'salary'], False),
     ('income', 'Thưởng', 'Bonus', ['thuong', 'bonus'], False),
-    ('income', 'Được tặng', 'Gifts', ['li xi', 'qua', 'gift'], False),
+    ('income', 'Được tặng', 'Gifts', ['li xi', 'mung tuoi', 'gift'], False),
     ('income', 'Thu khác', 'Other income', ['nhan', 'received'], True),
 ]
 LABELS = {vi for kind, vi, _, _, _ in CATEGORIES if kind == 'expense'}  # what a note of this eval may be labelled with
+# The parser's NOT_THE_KEYWORD (server/src/bot/parser.js): phrases inside which a keyword means something else and does not count.
+NOT_THE_KEYWORD = {
+    'sach': ['ngan sach', 'sach se', 'nuoc sach'],
+    'qua': ['hom qua', 'hoa qua', 'qua sinh nhat', 'mua qua', 'tang qua', 'chuyen qua', 'gui qua', 'tra qua', 'di qua', 'thanh toan qua', 'nap qua'],
+    'be': ['em be', 'cho be', 'con be', 'be con', 'be gai', 'be trai'],
+    'thuoc': ['thuoc ve', 'phu thuoc', 'quen thuoc', 'thuoc long', 'thuoc dien'],
+    'nuoc': ['nuoc mia', 'nuoc cam', 'nuoc ep', 'nuoc ngot', 'nuoc dua', 'nuoc chanh', 'nuoc suoi', 'nuoc uong', 'nuoc mam'],
+}
+
+
+def as_words(text):
+    """"Food & drinks" → "food drinks": lower case, no accents, words only."""
+    return re.sub(r'[^a-z0-9]+', ' ', normalize(text)).strip()
+
+
+def has_keyword(text, key):
+    """Whether `key` is whole words of the padded `text`, outside the phrases where it means something else."""
+    for phrase in NOT_THE_KEYWORD.get(key, []):
+        text = re.sub(rf'(?<= ){phrase}(?= )', '#', text)
+    return f' {key} ' in text
 
 
 def keyword_rule(note):
-    """The category the parser's keyword rules give a note (server/src/bot/parser.js `bestCategory`): the longest keyword that is found as whole words in the note without accents;
-    the fallback when there is none. Expense categories only: the notes of this eval are expenses."""
-    text = f" {re.sub(r'[^a-z0-9]+', ' ', normalize(note)).strip()} "
+    """The category the parser's keyword rules give a note (server/src/bot/parser.js `bestCategory`): the longest keyword that is found as whole words in the note without accents,
+    outside NOT_THE_KEYWORD's phrases; the fallback when there is none. Expense categories only: the notes of this eval are expenses. Unlike the parser it does not match the
+    categories' own names (since T98): that would file "hoa don gas" and move the eval's measured counts (docs/07 §7.9.6), a change for a card that owns docs/07."""
+    text = f' {as_words(note)} '
     best, longest = FALLBACK, 0
     for kind, vi, _, keywords, _ in CATEGORIES:
-        for keyword in keywords if kind == 'expense' else []:
-            key = normalize(keyword)
-            if len(key) > longest and f' {key} ' in text:
+        for key in [as_words(word) for word in keywords] if kind == 'expense' else []:
+            if len(key) > longest and has_keyword(text, key):
                 best, longest = vi, len(key)
     return best
 
