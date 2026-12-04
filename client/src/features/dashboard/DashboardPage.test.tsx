@@ -220,7 +220,7 @@ test('TC-F6-10 a busy day: more entries than one page links to Giao dịch with 
   );
   renderApp('/');
   const today = await screen.findByRole('region', { name: /^Hôm nay/ });
-  expect(await within(today).findByRole('link', { name: 'Xem cả 120 khoản hôm nay' })).toHaveAttribute('href', '/transactions');
+  expect(await within(today).findByRole('link', { name: 'Xem cả 120 khoản hôm nay' })).toHaveAttribute('href', '/transactions?from=2026-11-20&to=2026-11-20'); // Giao dịch filtered to today, as the words say
 });
 
 test('TC-F6-10 today with nothing recorded says so', async () => {

@@ -275,7 +275,7 @@ function TodayList({ headingRef, transactions, count, total, wide }: { headingRe
         </Box>
       )}
       {transactions && count !== undefined && count > transactions.length && (
-        <Link component={RouterLink} to="/transactions" sx={{ display: 'inline-block', mt: 1.5 }}>
+        <Link component={RouterLink} to={`/transactions?from=${vnToday()}&to=${vnToday()}`} sx={{ display: 'inline-block', mt: 1.5 }}>
           {t('today.seeAll', { count })}
         </Link>
       )}
