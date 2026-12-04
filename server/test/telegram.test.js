@@ -582,7 +582,7 @@ test('TC-F8-10 an unlinked chat gets link instructions in both languages and not
   for (const text of ['phở 45k', '/today', '/start', '/link']) {
     const reply = await say(text);
     expect(reply.map((c) => c.method)).toEqual(['sendMessage']);
-    expect(textOf(reply[0])).toContain('http://localhost:5300/bot'); // APP_URL under NODE_ENV=test
+    expect(textOf(reply[0])).toContain('http://localhost:5300/settings#chats'); // APP_URL under NODE_ENV=test
     expect(textOf(reply[0])).toContain('Vui lòng liên kết');
     expect(textOf(reply[0])).toContain('Please link');
   }

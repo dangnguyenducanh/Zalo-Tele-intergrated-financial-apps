@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { assertMailStub, createAccount, logIn, mailedCode, noHorizontalScroll, PASSWORD } from './helpers';
+import { accountButton, assertMailStub, createAccount, logIn, mailedCode, noHorizontalScroll, PASSWORD } from './helpers';
 
 // docs/02 §2.12.3 in a real browser against the real API: the Login link, the emailed code, the new password, and every
 // other device logged out. The code is read from the E2E mail stub (docs/07 §7.10.5). Screenshots are for the PR.
@@ -16,7 +16,7 @@ test('TC-F1-66 forgot password: Login link, a wrong then the right code, the new
   const other = await browser.newContext({ locale: 'vi-VN' });
   const otherPage = await other.newPage();
   await logIn(otherPage, email);
-  await expect(otherPage.getByRole('heading', { level: 1, name: /^Xin chào/ })).toBeVisible();
+  await expect(otherPage.getByRole('heading', { level: 1, name: 'Hôm nay' })).toBeVisible();
 
   await page.goto('/login');
   await page.getByRole('link', { name: 'Quên mật khẩu?' }).click();
@@ -49,7 +49,7 @@ test('TC-F1-66 forgot password: Login link, a wrong then the right code, the new
   await page.getByRole('button', { name: 'Đổi mật khẩu' }).click();
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole('status')).toHaveText('Mật khẩu đã được đổi, hãy đăng nhập lại');
-  await expect(page.getByRole('button', { name: 'Tài khoản' })).toHaveCount(0); // no automatic login
+  await expect(accountButton(page)).toHaveCount(0); // no automatic login
   expect(page.url()).not.toContain(code);
   await page.screenshot({ path: testInfo.outputPath('forgot-done-login-1280.png'), animations: 'disabled' });
 
@@ -59,7 +59,7 @@ test('TC-F1-66 forgot password: Login link, a wrong then the right code, the new
   await expect(page.getByRole('alert')).toHaveText('Email hoặc mật khẩu không đúng.');
   await page.getByLabel(/^Mật khẩu/).fill(NEW_PASSWORD);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: /^Xin chào/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Hôm nay' })).toBeVisible();
 
   // The other browser held a session from before the reset: its next refresh sends it to /login.
   await otherPage.reload();

@@ -1,8 +1,8 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { expect, test, vi } from 'vitest';
-import { fake, LAN, server } from '@/test/fakeApi';
+import { fake, LAN, PASSWORD, resetFake, server } from '@/test/fakeApi';
 import { renderApp } from '@/test/renderApp';
 
 test('TC-F1-16 login shows translated field errors, focuses the first one and sends nothing', async () => {
@@ -23,7 +23,7 @@ test('TC-F1-16 login shows translated field errors, focuses the first one and se
   expect(login).not.toHaveBeenCalled();
 });
 
-test('TC-F1-16 login shows the server error code translated, and the show/hide password button works', async () => {
+test('TC-F1-16 login shows the server error code translated (first sentence bold), and the show/hide password button works', async () => {
   const user = userEvent.setup();
   renderApp('/login');
 
@@ -31,11 +31,16 @@ test('TC-F1-16 login shows the server error code translated, and the show/hide p
   const password = screen.getByLabelText(/^Mật khẩu/);
   await user.type(password, 'wrong-password');
   expect(password).toHaveAttribute('type', 'password');
-  await user.click(screen.getByRole('button', { name: 'Hiện mật khẩu' }));
+  const toggle = screen.getByRole('button', { name: 'Hiện mật khẩu' });
+  expect(toggle).toHaveTextContent(/^Hiện$/); // the accessible name starts with the visible word (WCAG 2.5.3)
+  await user.click(toggle);
   expect(password).toHaveAttribute('type', 'text');
+  expect(screen.getByRole('button', { name: 'Ẩn mật khẩu' })).toHaveTextContent(/^Ẩn$/);
   await user.click(screen.getByRole('button', { name: 'Đăng nhập' }));
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('Email hoặc mật khẩu không đúng.');
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Email hoặc mật khẩu không đúng.');
+  expect(within(alert).getByText('Email hoặc mật khẩu không đúng.').tagName).toBe('B');
 });
 
 test('TC-F1-16 an unknown or network error falls back to a generic translated message', async () => {
@@ -81,7 +86,7 @@ test('TC-F1-16 register shows EMAIL_TAKEN translated, then succeeds with a new e
   await user.type(email, 'minh@example.com');
   await user.click(screen.getByRole('button', { name: 'Đăng ký' }));
 
-  expect(await screen.findByRole('heading', { level: 1, name: 'Xin chào, Minh' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Hôm nay' })).toBeInTheDocument();
   await waitFor(() => expect(fake.account).toMatchObject({ email: 'minh@example.com', language: 'vi' }));
 });
 
@@ -148,4 +153,53 @@ test('TC-F1-23 a locked account that reloads the app lands on the login page wit
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Tài khoản của bạn đã bị khoá. Vui lòng liên hệ quản trị viên.');
   expect(screen.getByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
+});
+
+// The page Log out lands on (navigate('/logged-out', { state: { email } })).
+function renderLoggedOut(email?: string) {
+  const view = renderApp('/login');
+  void view.router.navigate('/logged-out', { state: email === undefined ? null : { email } });
+  return view;
+}
+
+test('TC-F1-67 /logged-out names the account that was cleared, and "Đăng nhập lại" opens login with that address filled in', async () => {
+  const user = userEvent.setup();
+  const { router } = renderLoggedOut(LAN.email);
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Bạn đã đăng xuất.' })).toBeInTheDocument();
+  expect(screen.getByText(LAN.email).tagName).toBe('B');
+  expect(screen.getByText(/Máy này không còn lưu gì của tài khoản/)).toHaveTextContent(`Máy này không còn lưu gì của tài khoản ${LAN.email}.`);
+  expect(screen.getByText(/Copilot trên Telegram và Zalo vẫn ghi khoản bạn nhắn/)).toBeInTheDocument();
+
+  await user.click(screen.getByRole('link', { name: 'Đăng nhập lại' }));
+  expect(await screen.findByRole('heading', { level: 1, name: 'Đăng nhập' })).toBeInTheDocument();
+  expect(router.state.location.pathname).toBe('/login');
+  expect(screen.getByRole('textbox', { name: 'Email' })).toHaveValue(LAN.email);
+  const password = screen.getByLabelText(/^Mật khẩu/);
+  expect(password).toHaveFocus();
+  await user.type(password, PASSWORD);
+  await user.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+  expect(await screen.findByRole('heading', { level: 1, name: 'Hôm nay' })).toBeInTheDocument();
+});
+
+test('TC-F1-67 /logged-out without an address says the device keeps nothing, and "Dùng tài khoản khác" opens an empty login', async () => {
+  const user = userEvent.setup();
+  renderLoggedOut();
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Bạn đã đăng xuất.' })).toBeInTheDocument();
+  expect(screen.getByText('Máy này không còn lưu gì của tài khoản của bạn.')).toBeInTheDocument();
+  expect(screen.queryByText(LAN.email)).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('link', { name: 'Dùng tài khoản khác' }));
+  const email = await screen.findByRole('textbox', { name: 'Email' });
+  expect(email).toHaveValue('');
+  expect(email).toHaveFocus();
+});
+
+test('TC-F1-67 a user who is still logged in and opens /logged-out goes to Hôm nay', async () => {
+  resetFake(LAN, true);
+  const { router } = renderApp('/logged-out');
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Hôm nay' })).toBeInTheDocument();
+  expect(router.state.location.pathname).toBe('/');
 });

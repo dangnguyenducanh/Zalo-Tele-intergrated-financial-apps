@@ -1,12 +1,17 @@
-import { Box, Button, Chip, Paper, Stack, TextField, Typography } from '@mui/material';
-import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Alert, Box, Button, Chip, CircularProgress, IconButton, InputAdornment, Stack, TextField, Typography } from '@mui/material';
+import Camera from 'lucide-react/icons/camera';
+import Plus from 'lucide-react/icons/plus';
+import { useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { assistantAsked, showSnackbar } from '@/app/uiSlice';
+import MoneyText from '@/components/MoneyText';
 import { isComplete, toInput } from '@/features/assistant/drafts';
+import { useReceiptUpload } from '@/features/bot/ReceiptUpload';
 import { categoryName, useGetCategoriesQuery } from '@/features/categories/categoriesApi';
 import { apiErrorMessage } from '@/features/categories/helpers';
-import { signedMoney } from '@/features/transactions/helpers';
+import { Dot } from '@/features/dashboard/bits';
+import { dayWord, ICON, visuallyHidden } from '@/features/dashboard/today';
 import TransactionDialog from '@/features/transactions/TransactionDialog';
 import {
   useCreateTransactionMutation,
@@ -19,20 +24,26 @@ import {
 } from '@/features/transactions/transactionsApi';
 import { useDebounced } from '@/features/transactions/useDebounced';
 import { useGetWalletsQuery } from '@/features/wallets/walletsApi';
-import { formatDate, formatMoney } from '@/i18n/format';
+import { errorMessage } from '@/i18n/errors';
+import { formatMoney } from '@/i18n/format';
+import { FONT_MONO } from '@/theme/theme';
+import { vnToday } from '@/utils/vnToday';
 
 // Which dialog is open: "apply" edits one preview line, "save" is the full add form (Shift+Enter).
 type OpenForm = { mode: 'apply'; index: number; draft: ParsedDraft } | { mode: 'save'; draft: Partial<ParsedDraft> };
 
-// The quick-add box (docs/05 §5.7, F13): type "phở 45k" like in the bot. After a 300 ms pause the server parser
-// (POST /transactions/parse, saves nothing) shows a preview; Enter saves every line, Shift+Enter opens the full form.
+// The composer on "Hôm nay" (docs/05 §5.7, F13): type "phở 45k" like in the chat. After a 300 ms pause the server parser
+// (POST /transactions/parse, saves nothing) shows "Sẽ lưu: …"; Enter saves every line, Shift+Enter opens the full form.
+// Each part of a preview line is a button that opens that line in the form, to change it before saving.
 // A question ("tháng 10 thu bao nhiêu") is not money: the server answers question: true, the preview becomes a notice,
 // and Enter, Save, Shift+Enter and "Open full form" do nothing (docs/05 §5.10.2). Only the chip that replaces the preview asks it:
-// it opens the "Hỏi Sổ chi tiêu" drawer, mounted in AppLayout so it works here and on Transactions, and sends the text.
+// it opens the Copilot drawer, mounted in AppLayout, and sends the text.
+// The camera button inside the field uploads a receipt photo (F10): the draft it makes waits under "Chờ bạn xác nhận".
 export default function QuickAdd() {
   const { t } = useTranslation('transactions');
   const dispatch = useAppDispatch();
   const language = useAppSelector((s) => s.ui.language);
+  const fieldId = useId();
   const [text, setText] = useState('');
   const value = text.trim();
   const settled = useDebounced(value, 300);
@@ -41,7 +52,9 @@ export default function QuickAdd() {
   const [createTransaction, { isLoading: saving }] = useCreateTransactionMutation();
   const { data: categories = [] } = useGetCategoriesQuery();
   const { data: wallets = [] } = useGetWalletsQuery({ includeArchived: true });
-  // Lines changed through a chip, by line number; they only count while the text is still the same.
+  const receipt = useReceiptUpload();
+  const photoInput = useRef<HTMLInputElement>(null);
+  // Lines changed through the preview, by line number; they only count while the text is still the same.
   const [edits, setEdits] = useState<{ text: string; drafts: Record<number, ParsedDraft> }>({ text: '', drafts: {} });
   const [error, setError] = useState<string | null>(null); // from the last Enter; cleared when typing
   const [form, setForm] = useState<OpenForm | null>(null);
@@ -57,7 +70,8 @@ export default function QuickAdd() {
     noAmountLines.length > 0 ? t('quickAdd.noAmountLines', { lines: noAmountLines.join(', ') }) : truncated ? t('quickAdd.tooManyLines') : null;
   const isQuestion = Boolean(preview.currentData?.question) && value === settled;
   const warning = preview.currentData && value === settled ? skipped(preview.currentData) : null;
-  const hint = preview.error && value === settled ? apiErrorMessage(preview.error) : isQuestion ? t('quickAdd.questionHint') : (warning ?? t('quickAdd.hint'));
+  const notice = preview.error && value === settled ? apiErrorMessage(preview.error) : isQuestion ? t('quickAdd.questionHint') : warning;
+  const today = vnToday();
 
   function reset(count: number) {
     setText('');
@@ -130,75 +144,179 @@ export default function QuickAdd() {
     reset(1); // the full form saves one line, so the box is cleared
   }
 
-  const chip = (label: string, index: number, draft: ParsedDraft) => (
-    <Chip
-      label={label}
-      aria-label={t('quickAdd.change', { value: label })}
+  // One part of a preview line: its visible text is its name; a click opens the line in the form.
+  const part = (label: ReactNode, title: string, index: number, draft: ParsedDraft) => (
+    <Button
+      variant="text"
+      size="small"
+      title={t('quickAdd.change', { value: title })}
       onClick={() => setForm({ mode: 'apply', index, draft })}
-      variant="outlined"
-    />
+      sx={{ minHeight: 0, minWidth: 0, px: 0.5, py: 0, fontSize: 'inherit', fontWeight: 'inherit', color: 'inherit', gap: 0.75, textDecoration: 'underline dotted', textDecorationColor: (theme) => theme.palette.rule2, textUnderlineOffset: 4 }}
+    >
+      {label}
+    </Button>
+  );
+  const sep = (
+    <Box component="span" aria-hidden sx={{ color: 'rule2' }}>
+      ·
+    </Box>
   );
 
   return (
-    <Paper variant="outlined" sx={{ p: 2, mb: 3 }}>
+    <Box sx={{ mt: { xs: 3.75, md: 5 }, maxWidth: 680 }}>
+      <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'baseline', gap: 2, mb: 1 }}>
+        <Box component="label" htmlFor={fieldId} sx={{ fontWeight: 600, fontSize: '0.875rem', '@media (max-width:599.95px)': visuallyHidden }}>
+          {t('dashboard:composer.label')}
+        </Box>
+        <Typography component="span" sx={{ fontSize: '0.875rem', color: 'ink3', display: { xs: 'none', sm: 'inline' } }}>
+          {t('dashboard:composer.hint')}
+        </Typography>
+      </Stack>
+
       <Box component="form" noValidate onSubmit={onSubmit}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'flex-start' } }}>
-          <TextField
-            label={t('quickAdd.label')}
-            placeholder={t('quickAdd.placeholder')}
-            value={text}
-            onChange={(event) => {
-              setText(event.target.value);
-              setError(null);
-            }}
-            onKeyDown={onKeyDown}
-            error={error !== null}
-            helperText={error ?? hint}
-            multiline
-            maxRows={6}
-            fullWidth
-            slotProps={{ htmlInput: { enterKeyHint: 'done', autoComplete: 'off' } }}
-          />
-          <Stack direction="row" spacing={1} sx={{ flexShrink: 0, pt: { sm: 1 } }}>
-            <Button type="submit" variant="contained" loading={saving}>
-              {t('quickAdd.save')}
-            </Button>
-            <Button type="button" onClick={() => void once(openFullForm)}>
+        <TextField
+          id={fieldId}
+          placeholder={t('dashboard:composer.placeholder')}
+          value={text}
+          onChange={(event) => {
+            setText(event.target.value);
+            setError(null);
+          }}
+          onKeyDown={onKeyDown}
+          error={error !== null}
+          helperText={error ?? notice ?? t('quickAdd.hint')}
+          multiline
+          maxRows={6}
+          fullWidth
+          slotProps={{
+            htmlInput: { enterKeyHint: 'done', autoComplete: 'off' },
+            input: {
+              startAdornment: (
+                <InputAdornment position="start" sx={{ color: 'ink', alignSelf: 'center' }}>
+                  <Plus {...ICON} />
+                </InputAdornment>
+              ),
+              endAdornment: (
+                <InputAdornment position="end" sx={{ alignSelf: 'center' }}>
+                  <IconButton aria-label={t('dashboard:composer.photo')} title={t('dashboard:composer.photo')} disabled={receipt.busy} onClick={() => photoInput.current?.click()}>
+                    {receipt.busy ? <CircularProgress size={18} aria-hidden /> : <Camera {...ICON} />}
+                  </IconButton>
+                </InputAdornment>
+              ),
+            },
+            // The usual hint is read with the field but not shown: the preview line and "Enter để lưu" say it.
+            formHelperText: { sx: error || notice ? { mx: 0, mt: 1 } : visuallyHidden },
+          }}
+          sx={{
+            '& .MuiOutlinedInput-root': { minHeight: { xs: 52, sm: 56 }, py: 1, pl: 2, pr: 1, borderRadius: '8px', fontSize: { xs: '1rem', sm: '1.0625rem' }, fontWeight: 500 },
+            '& .MuiOutlinedInput-root .MuiOutlinedInput-notchedOutline, & .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': { borderWidth: 1.5, borderColor: 'ink' },
+          }}
+        />
+        {/* accept="image/*" lets a phone offer its camera; whatever the format, it is re-encoded as JPEG */}
+        <input
+          ref={photoInput}
+          type="file"
+          accept="image/*"
+          hidden
+          aria-label={t('bot:upload.button')}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = ''; // so choosing the same photo again still uploads it
+            if (file) void receipt.upload(file);
+          }}
+        />
+
+        <Stack direction="row" sx={{ alignItems: 'flex-start', gap: 1, mt: 1.25, flexWrap: 'wrap' }}>
+          <Box sx={{ flex: '1 1 260px', minWidth: 0, fontSize: '0.90625rem', color: 'text.secondary' }}>
+            {shown.length > 0 && (
+              <Stack direction="row" sx={{ gap: 0.5, alignItems: 'baseline' }}>
+                <Box component="span" sx={{ whiteSpace: 'nowrap', py: '1px' }}>
+                  {t('dashboard:composer.willSave')}
+                </Box>
+                <Stack component="ul" aria-label={t('quickAdd.preview')} sx={{ listStyle: 'none', p: 0, m: 0, gap: 0.5, minWidth: 0 }}>
+                  {shown.map((draft, i) => {
+                    const category = categories.find((c) => c.id === draft.categoryId);
+                    const wallet = wallets.find((w) => w.id === draft.walletId);
+                    const name = category ? categoryName(category, language) : '';
+                    const income = draft.type === 'income';
+                    const money = formatMoney(draft.amount, language);
+                    const kind = t(income ? 'dashboard:composer.income' : 'dashboard:composer.expense');
+                    const hintText = (hint: DraftHint) =>
+                      hint.code === 'big'
+                        ? t('quickAdd.hintBig', { times: hint.times, category: name, median: formatMoney(hint.median, language) })
+                        : t('quickAdd.hintDuplicate', { category: name });
+                    return (
+                      <Stack component="li" key={i} direction="row" useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center', columnGap: 0.5 }}>
+                        <Box component="span" sx={{ color: income ? 'income' : 'spend', fontWeight: 600 }}>
+                          {part(
+                            <>
+                              {kind} <MoneyText amount={draft.amount} flow={income ? 'in' : 'out'} />
+                            </>,
+                            `${kind} ${money}`,
+                            i,
+                            draft,
+                          )}
+                        </Box>
+                        {sep}
+                        {part(
+                          <>
+                            {category && <Dot color={category.color} />}
+                            {name || t('quickAdd.noCategory')}
+                          </>,
+                          name || t('quickAdd.noCategory'),
+                          i,
+                          draft,
+                        )}
+                        {sep}
+                        {part(wallet?.name ?? t('quickAdd.noWallet'), wallet?.name ?? t('quickAdd.noWallet'), i, draft)}
+                        {sep}
+                        {part(dayWord(draft.occurredAt, today, language, t), dayWord(draft.occurredAt, today, language, t), i, draft)}
+                        {draft.hints?.map((hint) => (
+                          <Typography key={hint.code} variant="caption" sx={{ flexBasis: '100%', color: 'warning.main' }}>
+                            {hintText(hint)}
+                          </Typography>
+                        ))}
+                      </Stack>
+                    );
+                  })}
+                </Stack>
+              </Stack>
+            )}
+            <Box role="status" aria-label={t('dashboard:composer.questionStatus')}>
+              {isQuestion && <Chip label={t('quickAdd.question')} onClick={() => dispatch(assistantAsked(value))} variant="outlined" sx={{ mt: 0.5 }} />}
+            </Box>
+            <Typography role="status" aria-label={t('dashboard:composer.photoStatus')} sx={{ fontSize: 'inherit', color: 'text.secondary', '&:empty': { display: 'none' } }}>
+              {receipt.status && t(`bot:upload.${receipt.status}`)}
+            </Typography>
+          </Box>
+          <Stack direction="row" sx={{ alignItems: 'center', gap: 1, ml: 'auto', flexShrink: 0 }}>
+            {value && (
+              <Box component="span" sx={{ display: { xs: 'none', sm: 'inline-flex' }, alignItems: 'center', gap: 0.75, fontSize: '0.8125rem', color: 'ink3' }}>
+                <Box
+                  component="kbd"
+                  sx={{ fontFamily: FONT_MONO, fontWeight: 500, fontSize: '0.75rem', border: 1, borderColor: 'rule2', borderBottomWidth: 2, borderRadius: '4px', px: 0.75, lineHeight: '18px' }}
+                >
+                  Enter
+                </Box>
+                {t('dashboard:composer.enterToSave')}
+              </Box>
+            )}
+            {value && (
+              <Button type="submit" variant="contained" size="small" loading={saving} sx={{ display: { sm: 'none' } }}>
+                {t('quickAdd.save')}
+              </Button>
+            )}
+            <Button type="button" size="small" onClick={() => void once(openFullForm)}>
               {t('quickAdd.fullForm')}
             </Button>
           </Stack>
         </Stack>
       </Box>
 
-      <Box role="status">
-        {isQuestion && <Chip label={t('quickAdd.question')} onClick={() => dispatch(assistantAsked(value))} variant="outlined" color="primary" sx={{ mt: 1.5 }} />}
-      </Box>
-
-      {shown.length > 0 && (
-        <Stack component="ul" aria-label={t('quickAdd.preview')} spacing={1} sx={{ listStyle: 'none', p: 0, m: 0, mt: 1.5 }}>
-          {shown.map((draft, i) => {
-            const category = categories.find((c) => c.id === draft.categoryId);
-            const wallet = wallets.find((w) => w.id === draft.walletId);
-            const name = category ? categoryName(category, language) : '';
-            const hintText = (hint: DraftHint) =>
-              hint.code === 'big'
-                ? t('quickAdd.hintBig', { times: hint.times, category: name, median: formatMoney(hint.median, language) })
-                : t('quickAdd.hintDuplicate', { category: name });
-            return (
-              <Stack component="li" key={i} direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
-                {chip(signedMoney(draft.type, draft.amount, language), i, draft)}
-                {chip(category ? categoryName(category, language) : t('quickAdd.noCategory'), i, draft)}
-                {chip(wallet?.name ?? t('quickAdd.noWallet'), i, draft)}
-                {chip(formatDate(draft.occurredAt, language), i, draft)}
-                {draft.hints?.map((hint) => (
-                  <Typography key={hint.code} variant="caption" sx={{ flexBasis: '100%', color: 'warning.dark' }}>
-                    {hintText(hint)}
-                  </Typography>
-                ))}
-              </Stack>
-            );
-          })}
-        </Stack>
+      {receipt.error && (
+        <Alert severity="error" sx={{ mt: 1 }}>
+          {errorMessage(receipt.error)}
+        </Alert>
       )}
 
       {form && (
@@ -210,6 +328,6 @@ export default function QuickAdd() {
           onClose={() => setForm(null)}
         />
       )}
-    </Paper>
+    </Box>
   );
 }

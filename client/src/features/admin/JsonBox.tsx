@@ -1,7 +1,9 @@
-import { Box, Button, Chip, Stack, Typography } from '@mui/material';
+import { Box, Button, Stack, Typography } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { useAppDispatch } from '@/app/hooks';
 import { showSnackbar } from '@/app/uiSlice';
+import { FONT_MONO } from '@/theme/theme';
+import { Tag } from './ledger';
 import { hasTruncated, pretty } from './traceUtils';
 
 type Props = { part: string; node: string; value: unknown };
@@ -27,7 +29,11 @@ export default function JsonBox({ part, node, value }: Props) {
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
         <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>
           {part}
-          {hasTruncated(value) && <Chip size="small" variant="outlined" color="warning" label={t('traces.box.truncated')} sx={{ ml: 1 }} />}
+          {hasTruncated(value) && (
+            <Box component="span" sx={{ ml: 1 }}>
+              <Tag tone="warn" label={t('traces.box.truncated')} />
+            </Box>
+          )}
         </Typography>
         <Button size="small" aria-label={t('traces.box.copy', { part, node })} onClick={() => void copy()}>
           {t('copy')}
@@ -38,7 +44,7 @@ export default function JsonBox({ part, node, value }: Props) {
         role="region"
         tabIndex={0}
         aria-label={t('traces.box.label', { part, node })}
-        sx={{ m: 0, p: 1.5, bgcolor: 'action.hover', borderRadius: 1, maxHeight: 360, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'ui-monospace, monospace', fontSize: 13 }}
+        sx={{ m: 0, px: 1.75, py: 1.5, bgcolor: 'background.paper', border: 1, borderColor: 'rule', borderRadius: '6px', maxHeight: 360, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: FONT_MONO, fontSize: '0.78125rem', lineHeight: 1.6 }}
       >
         {text || t('traces.box.empty')}
       </Box>

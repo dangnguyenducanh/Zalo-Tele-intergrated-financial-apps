@@ -1,70 +1,94 @@
-import { Button, FormControl, FormControlLabel, FormHelperText, FormLabel, Paper, Radio, RadioGroup, Typography } from '@mui/material';
-import { useId, useState, type FormEvent } from 'react';
+import { Box, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { applyLanguage, applyThemeMode, showSnackbar } from '@/app/uiSlice';
 import { LANGUAGES } from '@/i18n';
 import type { Language, ThemeMode } from '@/types/api';
+import { rowSx } from './rowSx';
+import Section from './Section';
 import { useSaveProfile } from './useSaveProfile';
 
 const THEMES: ThemeMode[] = ['light', 'dark', 'system'];
 const LANGUAGE_NAMES: Record<Language, string> = { vi: 'Tiếng Việt', en: 'English' }; // each in its own language
 
-// Language and theme (light / dark / system). Nothing changes until Save: then the choice applies on this
-// device at once (uiSlice + localStorage) and is saved to the profile, so it follows the user and the bots
-// reply in the new language. The radios show the current setting until the user picks something else,
-// so a change made with the app bar buttons shows up here too.
+// Giao diện: language and colours as segmented controls. A choice applies on this device at once (uiSlice +
+// localStorage) and is saved to the profile with the other one, so it follows the user and the bots reply in the new
+// language. If the profile cannot be saved the choice still applies, with a warning that a reload resets it.
+// The controls show the current setting, so a change made with the app bar buttons shows up here too.
 export default function PreferencesForm() {
   const { t } = useTranslation('settings');
-  const titleId = useId();
-  const languageHelpId = useId();
   const dispatch = useAppDispatch();
-  const [save, busy] = useSaveProfile();
-  const current = useAppSelector((s) => s.ui);
-  const [picked, setPicked] = useState<{ language?: Language; theme?: ThemeMode }>({});
-  const language = picked.language ?? current.language;
-  const theme = picked.theme ?? current.themeMode;
+  const [save] = useSaveProfile();
+  const { language, themeMode } = useAppSelector((s) => s.ui);
+  const languageHelpId = useId();
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    dispatch(applyThemeMode(theme));
-    dispatch(applyLanguage(language));
-    setPicked({});
+  async function choose(next: { language: Language; theme: ThemeMode }) {
+    dispatch(applyThemeMode(next.theme));
+    dispatch(applyLanguage(next.language));
     try {
-      await save({ language, theme });
-      dispatch(showSnackbar({ message: t('preferences.saved', { lng: language }), severity: 'success' }));
+      await save(next);
+      dispatch(showSnackbar({ message: t('preferences.saved', { lng: next.language }), severity: 'success' }));
     } catch {
-      dispatch(showSnackbar({ message: t('common:preferenceNotSaved', { lng: language }), severity: 'warning' }));
+      dispatch(showSnackbar({ message: t('common:preferenceNotSaved', { lng: next.language }), severity: 'warning' }));
     }
   }
 
   return (
-    <Paper variant="outlined" sx={{ p: 2 }}>
-      <Typography id={titleId} variant="h6" component="h2">
-        {t('preferences.title')}
-      </Typography>
-      <form noValidate aria-labelledby={titleId} onSubmit={(event) => void submit(event)}>
-        <FormControl component="fieldset" margin="normal" aria-describedby={languageHelpId} sx={{ display: 'flex' }}>
-          <FormLabel component="legend">{t('preferences.language')}</FormLabel>
-          <RadioGroup row name="language" value={language} onChange={(event) => setPicked({ ...picked, language: event.target.value as Language })}>
+    <Section id="appearance" title={t('preferences.title')}>
+      <Row label={t('preferences.language')} help={<span id={languageHelpId}>{t('preferences.languageHelp')}</span>}>
+        {(labelId) => (
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            value={language}
+            aria-labelledby={labelId}
+            aria-describedby={languageHelpId}
+            onChange={(_, value: Language | null) => value && value !== language && void choose({ language: value, theme: themeMode })}
+          >
             {LANGUAGES.map((value) => (
-              <FormControlLabel key={value} value={value} control={<Radio />} label={<span lang={value}>{LANGUAGE_NAMES[value]}</span>} />
+              <ToggleButton key={value} value={value}>
+                <span lang={value}>{LANGUAGE_NAMES[value]}</span>
+              </ToggleButton>
             ))}
-          </RadioGroup>
-          <FormHelperText id={languageHelpId} sx={{ mx: 0 }}>{t('preferences.languageHelp')}</FormHelperText>
-        </FormControl>
-        <FormControl component="fieldset" margin="normal" sx={{ display: 'flex' }}>
-          <FormLabel component="legend">{t('preferences.theme')}</FormLabel>
-          <RadioGroup row name="theme" value={theme} onChange={(event) => setPicked({ ...picked, theme: event.target.value as ThemeMode })}>
+          </ToggleButtonGroup>
+        )}
+      </Row>
+      <Row label={t('preferences.theme')}>
+        {(labelId) => (
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            value={themeMode}
+            aria-labelledby={labelId}
+            onChange={(_, value: ThemeMode | null) => value && value !== themeMode && void choose({ language, theme: value })}
+          >
             {THEMES.map((value) => (
-              <FormControlLabel key={value} value={value} control={<Radio />} label={t(`preferences.themes.${value}`)} />
+              <ToggleButton key={value} value={value}>
+                {t(`preferences.themes.${value}`)}
+              </ToggleButton>
             ))}
-          </RadioGroup>
-        </FormControl>
-        <Button type="submit" variant="contained" loading={busy} sx={{ mt: 1 }}>
-          {t('preferences.save')}
-        </Button>
-      </form>
-    </Paper>
+          </ToggleButtonGroup>
+        )}
+      </Row>
+    </Section>
+  );
+}
+
+// A ruled row: the setting's name on the left (200px on wide screens), its control on the right, a hint under both.
+function Row({ label, help, children }: { label: string; help?: ReactNode; children: (labelId: string) => ReactNode }) {
+  const labelId = useId();
+  return (
+    <Box sx={{ ...rowSx, py: 1.5, display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: '200px auto' }, justifyContent: 'start', alignItems: 'center', gap: 1 }}>
+      <Typography id={labelId} component="span" sx={{ fontWeight: 500 }}>
+        {label}
+      </Typography>
+      <div>{children(labelId)}</div>
+      {help && (
+        <Typography component="div" variant="body2" sx={{ color: 'ink3', gridColumn: { sm: '2' } }}>
+          {help}
+        </Typography>
+      )}
+    </Box>
   );
 }

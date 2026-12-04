@@ -1,5 +1,4 @@
-import type { RouteObject } from 'react-router';
+import { Navigate, type RouteObject } from 'react-router';
 
-export const categoriesRoutes: RouteObject[] = [
-  { path: '/categories', lazy: async () => ({ Component: (await import('./CategoriesPage')).default }) },
-];
+// Categories live in Cài đặt now (features/settings/CategoriesSection.tsx): old links and bookmarks land on that section.
+export const categoriesRoutes: RouteObject[] = [{ path: '/categories', element: <Navigate to="/settings#categories" replace /> }];

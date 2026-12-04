@@ -28,8 +28,9 @@ function saveThemeMode(mode: ThemeMode) {
 
 export type Snackbar = { message: string; severity: 'success' | 'info' | 'warning' | 'error' };
 
-// The "Hỏi Sổ chi tiêu" drawer (docs/05 §5.10.1) is mounted once in AppLayout; the Dashboard button and the QuickAdd chip open it.
-// `ask` is a question the chip hands over: the drawer sends it once, then clears it (the id tells one press from the next).
+// Finance Copilot (docs/05 §5.10.1) is mounted once in AppLayout, so `open` survives a change of page; the mascot, "/", the Dashboard
+// button and the QuickAdd chip open it, Thu nhỏ / Đóng / Esc close it. `ask` is a question the chip hands over: Copilot sends it once,
+// then clears it (the id tells one press from the next).
 export type AssistantAsk = { id: string; text: string };
 
 type UiState = {

@@ -1,9 +1,9 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { addTransaction, createAccount, logIn } from './helpers';
+import { addTransaction, createAccount, logIn, logOut, openAccountMenu } from './helpers';
 
 // TC-NF-03: axe-core (WCAG 2.1 A/AA rules, colour contrast included) finds no serious or critical problem on
-// the login page, the verify-email and forgot-password pages and every user page (dashboard, transactions and the rest), in light
+// the login page, the verify-email, forgot-password and logged-out pages, every user page (Hôm nay, transactions and the rest), the Copilot panel and the account menu, in light
 // and in dark. A failure lists every problem on every page: the page, the rule, its help text and the elements.
 test.use({ locale: 'vi-VN', reducedMotion: 'reduce' });
 
@@ -41,20 +41,33 @@ for (const scheme of ['light', 'dark'] as const) {
     found.push(...(await seriousViolations(page)));
 
     await logIn(page, account.email);
+    // The four places, Settings (with chats and categories, which replaced /bot and /categories; /budgets is now Tháng),
+    // then the Copilot panel and the account menu open over Hôm nay.
     for (const [path, title] of [
-      ['/', 'Xin chào, Lan'],
+      ['/', 'Hôm nay'],
       ['/transactions', 'Giao dịch'],
-      ['/settings', 'Cài đặt'],
+      ['/month', /^Tháng \d+, \d{4}$/],
       ['/wallets', 'Ví'],
-      ['/categories', 'Danh mục'],
-      ['/budgets', 'Ngân sách'],
-      ['/bot', 'Hộp thư bot'],
-    ]) {
-      await page.goto(path!);
+      ['/settings', 'Cài đặt'],
+    ] as const) {
+      await page.goto(path);
       await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
       await page.waitForLoadState('networkidle');
       found.push(...(await seriousViolations(page)));
     }
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Hỏi Copilot', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Finance Copilot' }).getByRole('textbox', { name: 'Câu hỏi của bạn' })).toBeFocused();
+    found.push(...(await seriousViolations(page)));
+    await page.keyboard.press('Escape');
+    await openAccountMenu(page);
+    found.push(...(await seriousViolations(page)));
+    await page.keyboard.press('Escape');
+
+    // The public page a logout lands on.
+    await logOut(page);
+    await expect(page.getByRole('heading', { level: 1, name: 'Bạn đã đăng xuất.' })).toBeVisible();
+    found.push(...(await seriousViolations(page)));
     expect(found).toEqual([]); // every page is checked before failing, so one run lists every problem
   });
 }

@@ -1,14 +1,16 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { applyThemeMode } from '@/app/uiSlice';
 import i18n from '@/i18n';
 import { fake, LAN, PASSWORD, resetFake, server } from '@/test/fakeApi';
 import { renderApp } from '@/test/renderApp';
 import { describeDevice } from './device';
 import type { Session } from './settingsApi';
 
-// An in-memory /api/sessions, /api/users/me/password and /api/wallets (MSW) with the docs/04 shapes.
+// An in-memory /api/sessions, /api/users/me/password and /api/wallets (MSW) with the docs/04 shapes; the Kết nối chat and
+// Danh mục sections have their own tests (ChatLinks.test.tsx, CategoriesSection.test.tsx) and get empty lists here.
 // PATCH /api/users/me comes from test/fakeApi.ts and records its bodies in fake.patches.
 const CHROME_WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
 const SAFARI_IPHONE =
@@ -33,6 +35,8 @@ beforeEach(() => {
       ]),
     ),
     http.get('*/api/sessions', () => HttpResponse.json(sessions)),
+    http.get('*/api/categories', () => HttpResponse.json([])),
+    http.get('*/api/chat-links', () => HttpResponse.json([])),
     http.delete('*/api/sessions/:id', ({ request, params }) => {
       sent.push({ method: 'DELETE', url: new URL(request.url).pathname });
       sessions = sessions.filter((s) => s.id !== params.id || s.current);
@@ -67,7 +71,8 @@ test('TC-F1-10 settings lists the logged-in devices, marks this one, and logs ou
   expect(items[0]).toHaveTextContent('Chrome · Windows');
   expect(items[0]).toHaveTextContent(/203\.0\.113\.5 · dùng lần cuối .*10:00/); // shown in Vietnam time
   expect(within(items[0]!).getByText('Thiết bị này')).toBeInTheDocument();
-  expect(within(items[0]!).queryByRole('button')).not.toBeInTheDocument(); // this device logs out from the account menu
+  // This device logs out like the account menu, not with a revoke.
+  expect(within(items[0]!).getAllByRole('button').map((button) => button.textContent)).toEqual(['Đăng xuất thiết bị này']);
   expect(items[2]).toHaveTextContent('Thiết bị không rõ');
 
   // One device: asks first, then DELETE /sessions/:id; the list refetches and focus stays on the section.
@@ -78,7 +83,7 @@ test('TC-F1-10 settings lists the logged-in devices, marks this one, and logs ou
   await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(2));
   expect(sent).toEqual([{ method: 'DELETE', url: '/api/sessions/s2' }]);
   expect(await screen.findByText('Đã đăng xuất Safari · iOS')).toBeInTheDocument();
-  expect(screen.getByRole('heading', { level: 2, name: 'Thiết bị đang đăng nhập' })).toHaveFocus();
+  expect(screen.getByRole('heading', { level: 3, name: 'Thiết bị đang đăng nhập' })).toHaveFocus();
 
   // All the others: cancel does nothing, confirm sends DELETE /sessions?others=true.
   await user.click(within(section).getByRole('button', { name: 'Đăng xuất các thiết bị khác' }));
@@ -154,9 +159,9 @@ test('TC-F1-18 profile: the name is checked, then name and default wallet are sa
   expect(await screen.findByText('Đã lưu hồ sơ')).toBeInTheDocument();
   expect(fake.patches).toEqual([{ name: 'Lan Anh', defaultWalletId: 'w2' }]);
 
-  // AuthContext got the saved user, so the app bar shows the new name without logging in again.
-  await user.click(screen.getByRole('button', { name: 'Tài khoản' }));
-  expect(within(await screen.findByRole('menu')).getByText('Lan Anh')).toBeInTheDocument();
+  // AuthContext got the saved user, so the account menu shows the new name (and initials) without logging in again.
+  await user.click(screen.getByRole('button', { name: 'LA, tài khoản' }));
+  expect(within(await screen.findByRole('dialog', { name: 'Tài khoản' })).getByText('Lan Anh')).toBeInTheDocument();
 });
 
 test('TC-F1-18 password: fields are checked, a wrong current password is shown on its field, success clears the form and the device list', async () => {
@@ -201,54 +206,50 @@ test('TC-F1-18 password: fields are checked, a wrong current password is shown o
   expect(await within(section).findByText('Chỉ có thiết bị này đang đăng nhập.')).toBeInTheDocument();
 });
 
-test('TC-F12-01 settings: Dark applies only on Save, then at once, in localStorage and in the profile', async () => {
+test('TC-F12-01 Giao diện: Tối applies at once, in localStorage and in the profile, and the control follows a change made elsewhere', async () => {
   const user = userEvent.setup();
   const { store } = renderApp('/settings');
 
-  const form = await screen.findByRole('form', { name: 'Tuỳ chọn' });
-  const themes = within(form).getByRole('group', { name: 'Giao diện' });
-  expect(within(themes).getByRole('radio', { name: 'Theo hệ thống' })).toBeChecked();
+  const colours = await screen.findByRole('group', { name: 'Màu nền' });
+  expect(within(colours).getByRole('button', { name: 'Theo máy' })).toHaveAttribute('aria-pressed', 'true');
 
-  await user.click(within(themes).getByRole('radio', { name: 'Tối' }));
-  expect(store.getState().ui.themeMode).toBe('system'); // a radio alone does not submit the form
-
-  await user.click(within(form).getByRole('button', { name: 'Lưu tuỳ chọn' }));
+  await user.click(within(colours).getByRole('button', { name: 'Tối' }));
   expect(store.getState().ui.themeMode).toBe('dark');
   expect(localStorage.getItem('themeMode')).toBe('dark');
-  expect(screen.getByRole('button', { name: 'Chuyển sang giao diện sáng' })).toBeInTheDocument();
+  expect(within(colours).getByRole('button', { name: 'Tối' })).toHaveAttribute('aria-pressed', 'true');
   await waitFor(() => expect(fake.patches).toEqual([{ language: 'vi', theme: 'dark' }]));
   expect(await screen.findByText('Đã lưu tuỳ chọn')).toBeInTheDocument();
 
-  // The app bar toggle changes the same setting, and the radios follow it.
-  await user.click(screen.getByRole('button', { name: 'Chuyển sang giao diện sáng' }));
-  expect(within(themes).getByRole('radio', { name: 'Theo hệ thống' })).toBeChecked();
+  // The app bar's toggle changes the same setting, and the segmented control follows it.
+  act(() => {
+    store.dispatch(applyThemeMode('system'));
+  });
+  expect(within(colours).getByRole('button', { name: 'Theo máy' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('TC-F12-02 settings: English translates the page on Save and saves the language to the profile', async () => {
+test('TC-F12-02 Giao diện: English translates the page at once and saves the language to the profile', async () => {
   const user = userEvent.setup();
   renderApp('/settings');
 
-  const form = await screen.findByRole('form', { name: 'Tuỳ chọn' });
-  const languages = within(form).getByRole('group', { name: 'Ngôn ngữ' });
+  const languages = await screen.findByRole('group', { name: 'Ngôn ngữ' });
   expect(languages).toHaveAccessibleDescription('Bot Telegram và Zalo cũng trả lời bằng ngôn ngữ này');
-  await user.click(within(languages).getByRole('radio', { name: 'English' }));
-  await user.click(within(form).getByRole('button', { name: 'Lưu tuỳ chọn' }));
+  expect(within(languages).getByRole('button', { name: 'Tiếng Việt' })).toHaveAttribute('aria-pressed', 'true');
+  await user.click(within(languages).getByRole('button', { name: 'English' }));
 
   expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
   expect(document.documentElement.lang).toBe('en');
-  expect(within(screen.getByRole('form', { name: 'Preferences' })).getByRole('radio', { name: 'English' })).toBeChecked();
+  expect(within(screen.getByRole('group', { name: 'Language' })).getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('heading', { level: 2, name: 'Appearance' })).toBeInTheDocument();
   await waitFor(() => expect(fake.patches).toEqual([{ language: 'en', theme: 'system' }]));
   expect(await screen.findByText('Preferences saved')).toBeInTheDocument();
 });
 
-test('TC-F12-02 settings: when the profile cannot be saved the choice applies for now, with a warning that a reload resets it', async () => {
+test('TC-F12-02 Giao diện: when the profile cannot be saved the choice applies for now, with a warning that a reload resets it', async () => {
   const user = userEvent.setup();
   server.use(http.patch('*/api/users/me', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x' } }, { status: 500 })));
   renderApp('/settings');
 
-  const form = await screen.findByRole('form', { name: 'Tuỳ chọn' });
-  await user.click(within(form).getByRole('radio', { name: 'English' }));
-  await user.click(within(form).getByRole('button', { name: 'Lưu tuỳ chọn' }));
+  await user.click(within(await screen.findByRole('group', { name: 'Ngôn ngữ' })).getByRole('button', { name: 'English' }));
 
   expect(await screen.findByText('Could not save this choice to your account. It only lasts until the page is reloaded – please try again.')).toBeInTheDocument();
   expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
@@ -298,7 +299,7 @@ test('TC-F14-150 reminder: each choice sends only { notify }, shows the saved va
 test('TC-F14-151 reminder: the text says what each choice sends and where it arrives, and where it arrives (Telegram, Zalo, the web banner), in vi and en, without WhatsApp', async () => {
   const vi = renderApp('/settings');
   const group = await reminder();
-  expect(group).toHaveAccessibleDescription(/Telegram.*Zalo.*tin trả lời tiếp theo.*Trên web.*Tổng quan.*lần bạn ghé thăm tiếp theo/);
+  expect(group).toHaveAccessibleDescription(/Telegram.*Zalo.*tin trả lời tiếp theo.*Trên web.*Hôm nay.*lần bạn ghé thăm tiếp theo/);
   expect(within(group).getByRole('radio', { name: 'Mỗi tối' })).toHaveAccessibleDescription(/bản tin buổi tối.*báo cáo tuần và tháng/);
   expect(within(group).getByRole('radio', { name: 'Hằng tuần' })).toHaveAccessibleDescription(/báo cáo tuần và tháng.*Không có bản tin buổi tối.*cảnh báo vượt ngân sách sớm/);
   expect(within(group).getByRole('radio', { name: 'Tắt' })).toHaveAccessibleDescription('Không gửi nhắc nhở nào.');
@@ -311,7 +312,7 @@ test('TC-F14-151 reminder: the text says what each choice sends and where it arr
   expect(within(en).getByRole('radio', { name: 'Every evening' })).toHaveAccessibleDescription(/evening digest.*weekly and monthly reports/);
   expect(within(en).getByRole('radio', { name: 'Weekly' })).toBeChecked();
   expect(within(en).getByRole('radio', { name: 'Weekly' })).toHaveAccessibleDescription(/No evening digest.*early over-budget warning/);
-  expect(en).toHaveAccessibleDescription(/Telegram.*Zalo.*next reply.*On the web.*banner.*Dashboard.*next time you visit/);
+  expect(en).toHaveAccessibleDescription(/Telegram.*Zalo.*next reply.*On the web.*banner.*Today page.*next time you visit/);
   expect(en.closest('section')).not.toHaveTextContent(/WhatsApp/i);
 });
 
@@ -345,59 +346,59 @@ test('TC-F14-152 reminder: when the save fails the old choice stays, an error sh
   await waitFor(() => expect(within(group).getByRole('radio', { name: 'Mỗi tối' })).toBeChecked());
 });
 
-// T64 (docs/05 §5.10.4): the "Trợ lý" switch, `assistantOn` (on by default), saved at once with PATCH /users/me like the reminder choice.
-const PRIVACY_VI = 'Câu trả lời của trợ lý do Claude (Anthropic) tạo ra. Câu hỏi, các con số cần để trả lời và ảnh hoá đơn của bạn được gửi tới Anthropic; tên, email và số điện thoại thì không bao giờ. Quản trị viên có thể xem lại câu hỏi và câu trả lời để sửa lỗi.'; // docs/02 §2.15.2: the Claude line
-const PRIVACY_EN = "The assistant's answers are made by Claude (Anthropic). Your question, the figures needed to answer it and your receipt photos are sent to Anthropic; your name, email and phone number never are. Admins may review questions and answers to fix problems.";
+// T64 (docs/05 §5.10.4): the Copilot switch (was "Trợ lý"), `assistantOn` (on by default), saved at once with PATCH /users/me like the reminder choice.
+const PRIVACY_VI = 'Câu trả lời do Claude (Anthropic) tạo. Câu hỏi, các con số cần để trả lời và ảnh hoá đơn của bạn được gửi tới Anthropic; tên, email và số điện thoại thì không bao giờ. Quản trị viên có thể xem lại câu hỏi và câu trả lời để sửa lỗi.'; // docs/02 §2.15.2: the Claude line
+const PRIVACY_EN = "Answers are made by Claude (Anthropic). Your question, the figures needed to answer it and your receipt photos are sent to Anthropic; your name, email and phone number never are. Admins may review questions and answers to fix problems.";
 
-test('TC-F14-227 "Trợ lý": a switch that starts on, is read together with its privacy line, saves at once as { assistantOn } alone, and shows the saved value on the next visit', async () => {
+test('TC-F14-227 Copilot (was "Trợ lý"): a switch that starts on, is read together with its privacy line, saves at once as { assistantOn } alone, and shows the saved value on the next visit', async () => {
   const user = userEvent.setup();
   const first = renderApp('/settings');
 
-  const toggle = await screen.findByRole('switch', { name: 'Trợ lý' });
+  const toggle = await screen.findByRole('switch', { name: 'Copilot' });
   expect(toggle).toBeChecked(); // on for a new user
   expect(toggle).toHaveAccessibleDescription(PRIVACY_VI); // aria-describedby: read with the switch
-  expect(screen.getByRole('region', { name: 'Trợ lý' })).toHaveTextContent(PRIVACY_VI);
+  expect(screen.getByRole('region', { name: 'Copilot' })).toHaveTextContent(PRIVACY_VI);
 
   await user.click(toggle);
-  expect(await screen.findByText('Đã lưu cài đặt Trợ lý')).toBeInTheDocument();
-  await waitFor(() => expect(screen.getByRole('switch', { name: 'Trợ lý' })).not.toBeChecked());
-  await user.click(screen.getByRole('switch', { name: 'Trợ lý' }));
-  await waitFor(() => expect(screen.getByRole('switch', { name: 'Trợ lý' })).toBeChecked());
+  expect(await screen.findByText('Đã lưu cài đặt Copilot')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('switch', { name: 'Copilot' })).not.toBeChecked());
+  await user.click(screen.getByRole('switch', { name: 'Copilot' }));
+  await waitFor(() => expect(screen.getByRole('switch', { name: 'Copilot' })).toBeChecked());
   expect(fake.patches).toEqual([{ assistantOn: false }, { assistantOn: true }]);
   first.unmount();
 
   resetFake({ ...LAN, assistantOn: false }, true); // a new visit shows the saved choice
   renderApp('/settings');
-  expect(await screen.findByRole('switch', { name: 'Trợ lý' })).not.toBeChecked();
+  expect(await screen.findByRole('switch', { name: 'Copilot' })).not.toBeChecked();
 });
 
-test('TC-F18-45 "Trợ lý": the line under the switch says the answers are made by Claude (Anthropic) and what is sent to it, in Vietnamese and English, and no longer says that nothing goes to a third party or offers Auto or Haiku', async () => {
+test('TC-F18-45 Copilot: the line under the switch says the answers are made by Claude (Anthropic) and what is sent to it, in Vietnamese and English, and no longer says that nothing goes to a third party or offers Auto or Haiku', async () => {
   const first = renderApp('/settings');
-  const toggle = await screen.findByRole('switch', { name: 'Trợ lý' });
-  expect(toggle).toHaveAccessibleDescription(/do Claude \(Anthropic\) tạo ra/);
+  const toggle = await screen.findByRole('switch', { name: 'Copilot' });
+  expect(toggle).toHaveAccessibleDescription(/do Claude \(Anthropic\) tạo\./);
   expect(toggle).toHaveAccessibleDescription(/ảnh hoá đơn của bạn được gửi tới Anthropic; tên, email và số điện thoại thì không bao giờ/);
-  expect(screen.getByRole('region', { name: 'Trợ lý' })).not.toHaveTextContent(/không gửi cho bên thứ ba|Tự động|Haiku/);
+  expect(screen.getByRole('region', { name: 'Copilot' })).not.toHaveTextContent(/không gửi cho bên thứ ba|Tự động|Haiku/);
   first.unmount();
 
   resetFake({ ...LAN, language: 'en' }, true);
   renderApp('/settings');
-  const english = await screen.findByRole('switch', { name: 'Assistant' });
+  const english = await screen.findByRole('switch', { name: 'Copilot' });
   expect(english).toHaveAccessibleDescription(/made by Claude \(Anthropic\)/);
   expect(english).toHaveAccessibleDescription(/your receipt photos are sent to Anthropic; your name, email and phone number never are/);
-  expect(screen.getByRole('region', { name: 'Assistant' })).not.toHaveTextContent(/never sent to a third party|Auto or Haiku/);
+  expect(screen.getByRole('region', { name: 'Copilot' })).not.toHaveTextContent(/never sent to a third party|Auto or Haiku/);
 });
 
-test('TC-F14-227 "Trợ lý" in English, and an account that has no assistantOn yet (an older server) shows it on', async () => {
+test('TC-F14-227 Copilot in English, and an account that has no assistantOn yet (an older server) shows it on', async () => {
   resetFake({ ...LAN, language: 'en', assistantOn: undefined as unknown as boolean }, true);
   renderApp('/settings');
-  const toggle = await screen.findByRole('switch', { name: 'Assistant' });
+  const toggle = await screen.findByRole('switch', { name: 'Copilot' });
   expect(toggle).toBeChecked();
   expect(toggle).toHaveAccessibleDescription(PRIVACY_EN);
 });
 
-test('TC-F16-22 the line under the "Trợ lý" switch says that admins may review questions and answers, in Vietnamese and in English, and stays tied to the switch', async () => {
+test('TC-F16-22 the line under the Copilot switch says that admins may review questions and answers, in Vietnamese and in English, and stays tied to the switch', async () => {
   const first = renderApp('/settings');
-  const toggle = await screen.findByRole('switch', { name: 'Trợ lý' });
+  const toggle = await screen.findByRole('switch', { name: 'Copilot' });
   expect(toggle).toHaveAccessibleDescription(PRIVACY_VI);
   expect(screen.getByText(PRIVACY_VI)).toBeInTheDocument();
   first.unmount();
@@ -405,21 +406,104 @@ test('TC-F16-22 the line under the "Trợ lý" switch says that admins may revie
   resetFake({ ...LAN, language: 'en' }, true);
   await i18n.changeLanguage('en');
   renderApp('/settings');
-  expect(await screen.findByRole('switch', { name: 'Assistant' })).toHaveAccessibleDescription(PRIVACY_EN);
+  expect(await screen.findByRole('switch', { name: 'Copilot' })).toHaveAccessibleDescription(PRIVACY_EN);
   expect(screen.getByText(PRIVACY_EN)).toBeInTheDocument();
 });
 
-test('TC-F14-227 "Trợ lý": when the save fails the switch goes back to the saved value with an error, and the next try works', async () => {
+test('TC-F14-227 Copilot (was "Trợ lý"): when the save fails the switch goes back to the saved value with an error, and the next try works', async () => {
   const user = userEvent.setup();
   server.use(http.patch('*/api/users/me', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x' } }, { status: 500 }), { once: true }));
   renderApp('/settings');
 
-  const toggle = await screen.findByRole('switch', { name: 'Trợ lý' });
+  const toggle = await screen.findByRole('switch', { name: 'Copilot' });
   await user.click(toggle);
   expect(await screen.findByText('Máy chủ gặp sự cố. Vui lòng thử lại sau.')).toBeInTheDocument();
-  await waitFor(() => expect(screen.getByRole('switch', { name: 'Trợ lý' })).toBeChecked());
+  await waitFor(() => expect(screen.getByRole('switch', { name: 'Copilot' })).toBeChecked());
 
-  await user.click(screen.getByRole('switch', { name: 'Trợ lý' }));
-  expect(await screen.findByText('Đã lưu cài đặt Trợ lý')).toBeInTheDocument();
-  await waitFor(() => expect(screen.getByRole('switch', { name: 'Trợ lý' })).not.toBeChecked());
+  await user.click(screen.getByRole('switch', { name: 'Copilot' }));
+  expect(await screen.findByText('Đã lưu cài đặt Copilot')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('switch', { name: 'Copilot' })).not.toBeChecked());
+});
+
+// ---------- the page: sub-nav, anchors, scroll-spy fallbacks and logout ----------
+const scrolled: string[] = [];
+beforeEach(() => {
+  scrolled.length = 0;
+  // jsdom does not lay out or scroll: record which section was asked to come into view.
+  Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
+    scrolled.push(this.id);
+  });
+});
+afterEach(() => {
+  delete (Element.prototype as Partial<Element>).scrollIntoView;
+});
+
+const subNav = () => screen.findByRole('navigation', { name: 'Mục cài đặt' });
+
+test('TC-F1-10 Cài đặt: one page with every section in order, a sub-nav that jumps to each one and marks where you are', async () => {
+  const user = userEvent.setup();
+  const { router } = renderApp('/settings');
+
+  const nav = await subNav();
+  expect(within(nav).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+    ['Hồ sơ', '#profile'],
+    ['Kết nối chat', '#chats'],
+    ['Danh mục', '#categories'],
+    ['Nhắc nhở', '#reminders'],
+    ['Copilot', '#copilot'],
+    ['Giao diện', '#appearance'],
+    ['Bảo mật', '#security'],
+  ]);
+  expect(within(nav).getByRole('button', { name: 'Đăng xuất' })).toBeInTheDocument();
+  expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
+    'Hồ sơ',
+    'Kết nối chat',
+    'Danh mục',
+    'Nhắc nhở',
+    'Copilot',
+    'Giao diện',
+    'Bảo mật',
+  ]);
+  expect(within(nav).getByRole('link', { name: 'Hồ sơ' })).toHaveAttribute('aria-current', 'true');
+
+  await user.click(within(nav).getByRole('link', { name: 'Nhắc nhở' }));
+  expect(within(nav).getByRole('link', { name: 'Nhắc nhở' })).toHaveAttribute('aria-current', 'true');
+  expect(within(nav).getByRole('link', { name: 'Hồ sơ' })).not.toHaveAttribute('aria-current');
+  expect(scrolled.at(-1)).toBe('reminders');
+  expect(screen.getByRole('heading', { level: 2, name: 'Nhắc nhở' })).toHaveFocus(); // keyboard users land in the section
+  expect(router.state.location.hash).toBe('#reminders');
+});
+
+test('TC-F1-10 /settings#categories opens at Danh mục, and the old /categories lands there too', async () => {
+  const first = renderApp('/settings#categories');
+  const nav = await subNav();
+  expect(within(nav).getByRole('link', { name: 'Danh mục' })).toHaveAttribute('aria-current', 'true');
+  await waitFor(() => expect(scrolled).toContain('categories'));
+  first.unmount();
+
+  scrolled.length = 0;
+  const { router } = renderApp('/categories');
+  expect(await screen.findByRole('heading', { level: 1, name: 'Cài đặt' })).toBeInTheDocument();
+  expect(router.state.location).toMatchObject({ pathname: '/settings', hash: '#categories' });
+  await waitFor(() => expect(scrolled).toContain('categories'));
+});
+
+test('TC-F1-10 Đăng xuất in the sub-nav and "Đăng xuất thiết bị này" log out like the account menu and open /logged-out with the e-mail', async () => {
+  let logouts = 0;
+  server.use(http.post('*/api/auth/logout', () => (logouts++, new HttpResponse(null, { status: 204 }))));
+  const user = userEvent.setup();
+  const first = renderApp('/settings');
+  await user.click(within(await subNav()).getByRole('button', { name: 'Đăng xuất' }));
+  await waitFor(() => expect(first.router.state.location.pathname).toBe('/logged-out'));
+  expect(first.router.state.location.state).toEqual({ email: 'lan@example.com' });
+  expect(logouts).toBe(1);
+  first.unmount();
+
+  resetFake({ ...LAN, defaultWalletId: 'w1' }, true);
+  const second = renderApp('/settings');
+  const devices = await screen.findByRole('region', { name: 'Thiết bị đang đăng nhập' });
+  await user.click(await within(devices).findByRole('button', { name: 'Đăng xuất thiết bị này' }));
+  await waitFor(() => expect(second.router.state.location.pathname).toBe('/logged-out'));
+  expect(logouts).toBe(2);
+  expect(sent).toEqual([]); // not a revoke of this session: the normal logout
 });

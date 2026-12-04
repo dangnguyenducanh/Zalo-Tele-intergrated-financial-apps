@@ -4,6 +4,9 @@ import type { SkillForm as Form } from './configParts';
 
 type Props = { form: Form; onChange: (next: Form) => void };
 
+// A group of fields: a hairline above and its name as a small heading, no box around it (the ledger look).
+const GROUP = { border: 0, borderTop: 1, borderColor: 'rule', m: 0, p: 0, pt: 1.5, minWidth: 0, '& > :not(legend)': { clear: 'both' } } as const;
+
 // The names the agent fills in a skill's answer and sources templates (agent/skills ANSWER_FIELDS and SOURCES_FIELDS; the agent refuses any other, docs/02 §2.13.4).
 const ANSWER_NAMES = '{period}, {facts}, {filter}';
 
@@ -18,13 +21,13 @@ export default function SkillForm({ form, onChange }: Props) {
   const setTemplate = (lang: 'vi' | 'en', change: Partial<Form['templates']['vi']>) => set({ templates: { ...form.templates, [lang]: { ...form.templates[lang], ...change } } });
   return (
     <Stack spacing={2}>
-      <FormControlLabel control={<Switch checked={form.enabled} onChange={(event) => set({ enabled: event.target.checked })} />} label={t('config.skill.enabled')} />
+      <FormControlLabel sx={{ ml: 0 }} control={<Switch checked={form.enabled} onChange={(event) => set({ enabled: event.target.checked })} />} label={t('config.skill.enabled')} />
       <TextField {...lines} label={t('config.skill.description')} value={form.description} onChange={(event) => set({ description: event.target.value })} />
       <TextField {...lines} label={t('config.skill.examples')} helperText={t('config.skill.onePerLine')} value={form.examples} onChange={(event) => set({ examples: event.target.value })} />
       <TextField {...lines} label={t('config.skill.triggers')} helperText={t('config.skill.onePerLine')} value={form.triggers} onChange={(event) => set({ triggers: event.target.value })} />
 
-      <Box component="fieldset" sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1.5, m: 0, minWidth: 0 }}>
-        <Typography component="legend" variant="subtitle2" sx={{ px: 0.5 }}>
+      <Box component="fieldset" sx={GROUP}>
+        <Typography component="legend" variant="h6" sx={{ float: 'left', width: '100%', p: 0, mb: 1.5 }}>
           {t('config.skill.pairs')}
         </Typography>
         <Stack spacing={1.5}>
@@ -48,8 +51,8 @@ export default function SkillForm({ form, onChange }: Props) {
         </Stack>
       </Box>
 
-      <Box component="fieldset" sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1.5, m: 0, minWidth: 0 }}>
-        <Typography component="legend" variant="subtitle2" sx={{ px: 0.5 }}>
+      <Box component="fieldset" sx={GROUP}>
+        <Typography component="legend" variant="h6" sx={{ float: 'left', width: '100%', p: 0, mb: 1.5 }}>
           {t('config.skill.followups')}
         </Typography>
         <Stack spacing={1.5}>
@@ -71,8 +74,8 @@ export default function SkillForm({ form, onChange }: Props) {
       </Box>
 
       {(['vi', 'en'] as const).map((lang) => (
-        <Box key={lang} component="fieldset" sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1.5, m: 0, minWidth: 0 }}>
-          <Typography component="legend" variant="subtitle2" sx={{ px: 0.5 }}>
+        <Box key={lang} component="fieldset" sx={GROUP}>
+          <Typography component="legend" variant="h6" sx={{ float: 'left', width: '100%', p: 0, mb: 1.5 }}>
             {t(`config.skill.templates.${lang}`)}
           </Typography>
           <Stack spacing={1.5}>

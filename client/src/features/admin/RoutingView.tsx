@@ -2,7 +2,9 @@ import { Box, Table, TableBody, TableCell, TableHead, TableRow, Typography } fro
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Retrieval } from './adminApi';
+import { FONT_MONO } from '@/theme/theme';
 import JsonBox from './JsonBox';
+import { Tag } from './ledger';
 import { tableWrapperSx } from './tableSx';
 
 // The Retrieval tab of a span (docs/02 §2.13.2, docs/05 §5.12.2): the scores of every skill find_skills ranked, with the decision; the memories recall_memory matched; or the options
@@ -16,6 +18,14 @@ export default function RoutingView({ retrieval, node }: { retrieval: Retrieval;
 function useNumbers() {
   const { t, i18n } = useTranslation('monitoring');
   return (value: number | null | undefined) => (value === null || value === undefined ? t('traces.none') : value.toLocaleString(i18n.language, { minimumFractionDigits: 3, maximumFractionDigits: 3 }));
+}
+
+const mono = { fontFamily: FONT_MONO, fontWeight: 500 } as const;
+
+// "#2" after a figure: its rank, quiet.
+function Rank({ rank }: { rank: number | null }) {
+  if (rank === null || rank === undefined) return null;
+  return <Box component="span" sx={{ ml: 0.75, fontFamily: FONT_MONO, fontSize: '0.75rem', color: 'ink3' }}>{`#${rank}`}</Box>;
 }
 
 function Skills({ retrieval }: { retrieval: Extract<Retrieval, { kind: 'skills' }> }) {
@@ -41,36 +51,51 @@ function Skills({ retrieval }: { retrieval: Extract<Retrieval, { kind: 'skills' 
       ) : (
         <Box role="region" aria-labelledby={captionId} tabIndex={0} sx={{ ...tableWrapperSx, mb: 1.5 }}>
           <Table size="small">
-            <caption id={captionId} style={{ captionSide: 'top', textAlign: 'start', padding: '4px 0' }}>
+            <caption id={captionId} style={{ captionSide: 'top', textAlign: 'start', padding: '4px 0', fontSize: '0.8125rem' }}>
               {t('traces.routing.table')}
             </caption>
             <TableHead>
               <TableRow>
-                {(['skill', 'cosine', 'cosineRank', 'words', 'decisive', 'wordRank', 'score', 'rank', 'selected'] as const).map((column) => (
+                {(['skill', 'score', 'cosine', 'words', 'selected'] as const).map((column) => (
                   <TableCell key={column}>{t(`traces.routing.${column}`)}</TableCell>
                 ))}
               </TableRow>
             </TableHead>
             <TableBody>
               {skills.map((skill) => (
-                <TableRow key={skill.code} selected={skill.selected} aria-current={skill.selected ? 'true' : undefined} sx={skill.selected ? { '& td, & th': { fontWeight: 700 } } : undefined}>
+                <TableRow key={skill.code} aria-current={skill.selected ? 'true' : undefined}>
                   <TableCell component="th" scope="row" sx={{ overflowWrap: 'anywhere' }}>
-                    {skill.code}
-                    <Typography variant="body2" component="div" sx={{ color: 'text.secondary', fontWeight: 400 }}>
+                    <Box component="span" sx={{ display: 'block', fontFamily: FONT_MONO, fontWeight: skill.selected ? 600 : 500 }}>
+                      {skill.code}
+                    </Box>
+                    <Box component="span" sx={{ display: 'block', fontSize: '0.8125rem', color: 'ink3' }}>
                       {skill.label}
-                    </Typography>
+                    </Box>
                   </TableCell>
-                  <TableCell data-label={t('traces.routing.cosine')}>{number(skill.cosine)}</TableCell>
-                  <TableCell data-label={t('traces.routing.cosineRank')}>{skill.cosineRank ?? none}</TableCell>
+                  <TableCell data-label={t('traces.routing.score')}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', columnGap: 1, flexWrap: 'wrap' }}>
+                      <Box component="span" sx={mono}>
+                        {number(skill.score)}
+                      </Box>
+                      <Rank rank={skill.rank} />
+                      <Box aria-hidden sx={{ flex: 'none', width: 72, height: 5, bgcolor: 'track', borderRadius: '1px', position: 'relative' }}>
+                        <Box sx={{ position: 'absolute', inset: 0, right: 'auto', width: `${Math.max(0, Math.min(1, skill.score)) * 100}%`, bgcolor: skill.selected ? 'ink' : 'ink3', borderRadius: '1px' }} />
+                      </Box>
+                    </Box>
+                  </TableCell>
+                  <TableCell data-label={t('traces.routing.cosine')}>
+                    <Box component="span" sx={mono}>
+                      {number(skill.cosine)}
+                    </Box>
+                    <Rank rank={skill.cosineRank} />
+                  </TableCell>
                   <TableCell data-label={t('traces.routing.words')} sx={{ overflowWrap: 'anywhere' }}>
+                    {skill.decisive && `✓ ${t('traces.routing.decisive')}: `}
                     {skill.words.length > 0 ? skill.words.join(', ') : none}
+                    <Rank rank={skill.wordRank} />
                   </TableCell>
-                  <TableCell data-label={t('traces.routing.decisive')}>{skill.decisive ? `✓ ${t('traces.routing.yes')}` : t('traces.routing.no')}</TableCell>
-                  <TableCell data-label={t('traces.routing.wordRank')}>{skill.wordRank ?? none}</TableCell>
-                  <TableCell data-label={t('traces.routing.score')}>{number(skill.score)}</TableCell>
-                  <TableCell data-label={t('traces.routing.rank')}>{skill.rank}</TableCell>
-                  <TableCell data-label={t('traces.routing.selected')} sx={{ overflowWrap: 'anywhere' }}>
-                    {skill.selected ? `✓ ${t('traces.routing.chosen')}` : (skill.why ?? none)}
+                  <TableCell data-label={t('traces.routing.selected')} sx={{ overflowWrap: 'anywhere', color: 'ink3' }}>
+                    {skill.selected ? <Tag tone="warn" label={`✓ ${t('traces.routing.chosen')}`} /> : (skill.why ?? none)}
                   </TableCell>
                 </TableRow>
               ))}
@@ -79,13 +104,13 @@ function Skills({ retrieval }: { retrieval: Extract<Retrieval, { kind: 'skills' 
         </Box>
       )}
       <Box role="group" aria-label={t('traces.routing.decision')}>
-        <Typography variant="subtitle2" component="h4">
+        <Typography variant="subtitle2" component="h4" sx={{ mb: 0.5 }}>
           {t('traces.routing.decision')}
         </Typography>
-        <Box component="dl" sx={{ m: 0, display: 'grid', gap: 0.5, gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))' }}>
+        <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', borderTop: 1, borderColor: 'rule' }}>
           {facts.map(([label, value]) => (
-            <Box key={label}>
-              <Typography component="dt" variant="caption" sx={{ color: 'text.secondary' }}>
+            <Box key={label} sx={{ py: 1, pr: 1.5, borderBottom: 1, borderColor: 'rule', minWidth: 0 }}>
+              <Typography component="dt" sx={{ fontSize: '0.78125rem', color: 'ink3' }}>
                 {label}
               </Typography>
               <Typography component="dd" variant="body2" sx={{ m: 0, overflowWrap: 'anywhere' }}>
@@ -126,12 +151,12 @@ function Choice({ retrieval, node }: { retrieval: Extract<Retrieval, { kind: 'ch
   const captionId = useId();
   return (
     <>
-      <Typography variant="caption" component="p" sx={{ color: 'text.secondary', fontFamily: 'ui-monospace, monospace' }}>
+      <Typography variant="caption" component="p" sx={{ color: 'text.secondary', fontFamily: FONT_MONO }}>
         {retrieval.node}
       </Typography>
       <Box role="region" aria-labelledby={captionId} tabIndex={0} sx={{ ...tableWrapperSx, mb: 1.5 }}>
         <Table size="small">
-          <caption id={captionId} style={{ captionSide: 'top', textAlign: 'start', padding: '4px 0' }}>
+          <caption id={captionId} style={{ captionSide: 'top', textAlign: 'start', padding: '4px 0', fontSize: '0.8125rem' }}>
             {t('traces.routing.options')}
           </caption>
           <TableHead>
@@ -145,8 +170,8 @@ function Choice({ retrieval, node }: { retrieval: Extract<Retrieval, { kind: 'ch
             {retrieval.options.map((option) => {
               const picked = option.id === retrieval.picked;
               return (
-                <TableRow key={option.id} selected={picked} aria-current={picked ? 'true' : undefined} sx={picked ? { '& td, & th': { fontWeight: 700 } } : undefined}>
-                  <TableCell component="th" scope="row" sx={{ overflowWrap: 'anywhere' }}>
+                <TableRow key={option.id} aria-current={picked ? 'true' : undefined}>
+                  <TableCell component="th" scope="row" sx={{ overflowWrap: 'anywhere', fontFamily: FONT_MONO, fontWeight: picked ? 600 : 500 }}>
                     {option.id}
                     {option.label !== option.id && (
                       <Typography variant="body2" component="div" sx={{ color: 'text.secondary', fontWeight: 400 }}>
@@ -154,8 +179,12 @@ function Choice({ retrieval, node }: { retrieval: Extract<Retrieval, { kind: 'ch
                       </Typography>
                     )}
                   </TableCell>
-                  <TableCell data-label={t('traces.routing.cosine')}>{number(option.cosine)}</TableCell>
-                  <TableCell data-label={t('traces.routing.picked')}>{picked ? `✓ ${t('traces.routing.picked')}` : t('traces.none')}</TableCell>
+                  <TableCell data-label={t('traces.routing.cosine')} sx={mono}>
+                    {number(option.cosine)}
+                  </TableCell>
+                  <TableCell data-label={t('traces.routing.picked')} sx={{ color: 'ink3' }}>
+                    {picked ? <Tag tone="warn" label={`✓ ${t('traces.routing.picked')}`} /> : t('traces.none')}
+                  </TableCell>
                 </TableRow>
               );
             })}

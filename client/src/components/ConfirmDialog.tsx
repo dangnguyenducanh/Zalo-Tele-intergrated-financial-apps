@@ -20,13 +20,23 @@ export default function ConfirmDialog({ open, title, message, confirmLabel, canc
   const { t } = useTranslation();
   const id = useId();
   return (
-    <Dialog open={open} onClose={onCancel} aria-labelledby={`${id}-title`} aria-describedby={`${id}-message`}>
-      <DialogTitle id={`${id}-title`}>{title}</DialogTitle>
+    <Dialog
+      open={open}
+      onClose={onCancel}
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-message`}
+      slotProps={{ paper: { sx: { width: 'calc(100% - 32px)', maxWidth: 440, m: 2 } } }}
+    >
+      <DialogTitle id={`${id}-title`} sx={{ pt: 3, pb: 1, overflowWrap: 'anywhere' }}>
+        {title}
+      </DialogTitle>
       <DialogContent>
-        <DialogContentText id={`${id}-message`}>{message}</DialogContentText>
+        <DialogContentText id={`${id}-message`} sx={{ color: 'text.secondary', overflowWrap: 'anywhere' }}>
+          {message}
+        </DialogContentText>
       </DialogContent>
-      <DialogActions>
-        <Button onClick={onCancel} autoFocus>
+      <DialogActions sx={{ px: 3, pb: 3, pt: 1, gap: 1, '& > :not(style) ~ :not(style)': { ml: 0 } }}>
+        <Button onClick={onCancel} variant="outlined" autoFocus>
           {cancelLabel ?? t('cancel')}
         </Button>
         <Button onClick={onConfirm} variant="contained" color={destructive ? 'error' : 'primary'}>

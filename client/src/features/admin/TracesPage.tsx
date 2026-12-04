@@ -1,15 +1,19 @@
-import { Alert, Box, Button, Skeleton, Stack, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { Alert, Box, Button, Skeleton, Typography, useMediaQuery, useTheme } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { errorMessage } from '@/i18n/errors';
+import { formatDate } from '@/i18n/format';
 import { ChevronLeft } from '@/components/icons';
-import { TRACE_FILTER_KEYS, useGetTracesQuery, type TraceFilters as Filters } from './adminApi';
+import type { Language } from '@/types/api';
+import { TRACE_FILTER_KEYS, useGetTracesQuery, type TraceFilters as Filters, type TraceStorage } from './adminApi';
+import { PageHeader } from './ledger';
 import TraceDetail from './TraceDetail';
 import TraceFilters from './TraceFilters';
 import TraceList from './TraceList';
 
-// /admin/traces (docs/05 §5.12.2): the filters, the list (newest first, 20 a page) and, when a trace is open, its detail beside the list from `md` up and in place of it below.
-// Filters, page and the open trace are in the URL query string (`id`), so "Xem trace" on /admin/errors is a plain link and a page can be shared with another admin.
+// /admin/traces (docs/05 §5.12.2): the filters, then the list (440px, newest first, 20 a page) and the open trace's detail side by side under one ink rule from `md` up; below `md`
+// the detail takes the list's place. Filters, page and the open trace are in the URL query string (`id`), so "Xem trace" on /admin/errors is a plain link and a page can be shared
+// with another admin.
 export default function TracesPage() {
   const { t } = useTranslation('monitoring');
   const [params, setParams] = useSearchParams();
@@ -44,19 +48,17 @@ export default function TracesPage() {
   return (
     <>
       <title>{`${t('traces.title')} · ${t('common:appName')}`}</title>
-      <Typography variant="h4" component="h1" sx={{ mb: 0.5 }}>
-        {t('traces.title')}
-      </Typography>
-      <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2, maxWidth: 720 }}>
-        {t('traces.intro')}
-      </Typography>
+      <PageHeader title={t('traces.title')} intro={t('traces.intro')}>
+        {data && <StorageLine storage={data.storage} />}
+      </PageHeader>
       <TraceFilters key={JSON.stringify(filters)} filters={filters} onApply={apply} onClear={() => setParams({})} />
-      <Box sx={{ display: 'grid', gap: 3, alignItems: 'start', gridTemplateColumns: wide && showDetail ? 'minmax(0, 5fr) minmax(0, 7fr)' : 'minmax(0, 1fr)' }}>
+      <Box sx={{ display: 'grid', alignItems: 'start', borderTop: '1.5px solid', borderColor: 'ink', gridTemplateColumns: wide ? '440px minmax(0, 1fr)' : 'minmax(0, 1fr)' }}>
         {showList && (
-          <Box sx={{ minWidth: 0 }}>
+          <Box sx={{ minWidth: 0, ...(wide && { borderRight: 1, borderColor: 'rule', alignSelf: 'stretch' }) }}>
             {isError ? (
               <Alert
                 severity="error"
+                sx={{ mt: 2, mr: wide ? 2 : 0 }}
                 action={
                   <Button color="inherit" size="small" loading={isFetching} onClick={() => void refetch()}>
                     {t('retry')}
@@ -74,24 +76,38 @@ export default function TracesPage() {
                 onPage={(next) => update((query) => (next === 1 ? query.delete('page') : query.set('page', String(next))))}
               />
             ) : (
-              <Skeleton variant="rounded" height={320} aria-label={t('common:loading')} />
+              <Skeleton variant="rounded" height={320} aria-label={t('common:loading')} sx={{ mt: 2, mr: wide ? 2 : 0 }} />
             )}
           </Box>
         )}
-        {showDetail && (
-          <Box sx={{ minWidth: 0 }}>
+        {(showDetail || wide) && (
+          <Box sx={{ minWidth: 0, pt: { xs: 1.5, md: 2.75 }, pl: { md: 4 } }}>
             {!wide && (
-              <Button startIcon={<ChevronLeft size={18} aria-hidden />} onClick={() => update((query) => query.delete('id'))} sx={{ mb: 1 }}>
+              <Button startIcon={<ChevronLeft size={18} aria-hidden />} onClick={() => update((query) => query.delete('id'))} sx={{ mb: 1, ml: -1 }}>
                 {t('traces.back')}
               </Button>
             )}
-            <Stack spacing={2}>
+            {id ? (
               <TraceDetail id={id} />
-            </Stack>
+            ) : (
+              <Typography sx={{ color: 'text.secondary' }}>{t('traces.pick')}</Typography>
+            )}
           </Box>
         )}
       </Box>
     </>
+  );
+}
+
+// "Đang dùng 63,2 / 150 MB · cũ nhất 21/10": how much of the trace cap is used, on the right of the title.
+function StorageLine({ storage }: { storage: TraceStorage }) {
+  const { t, i18n } = useTranslation('monitoring');
+  const { usedMb, maxMb, oldestAt } = storage;
+  const numbers = { used: usedMb.toLocaleString(i18n.language), max: maxMb.toLocaleString(i18n.language) };
+  return (
+    <Typography variant="body2" sx={{ color: 'ink3' }}>
+      {oldestAt ? t('traces.storage', { ...numbers, oldest: formatDate(oldestAt, i18n.language as Language, { dateStyle: 'short' }) }) : t('traces.storageEmpty', numbers)}
+    </Typography>
   );
 }
 

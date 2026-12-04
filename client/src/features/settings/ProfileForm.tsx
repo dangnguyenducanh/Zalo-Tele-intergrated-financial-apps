@@ -1,17 +1,17 @@
-import { Alert, Button, Paper, TextField, Typography } from '@mui/material';
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { Alert, Box, Button, TextField } from '@mui/material';
+import { useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppDispatch } from '@/app/hooks';
 import { showSnackbar } from '@/app/uiSlice';
 import { useAuth } from '@/auth/useAuth';
 import { apiErrorMessage } from '@/features/categories/helpers';
 import { useGetWalletsQuery } from '@/features/wallets/walletsApi';
+import Section from './Section';
 import { useSaveProfile } from './useSaveProfile';
 
-// Name and default wallet (the wallet the bots and quick add use when no wallet is named).
+// Hồ sơ: name and default wallet (the wallet the bots and quick add use when no wallet is named).
 export default function ProfileForm() {
   const { t } = useTranslation('settings');
-  const titleId = useId();
   const dispatch = useAppDispatch();
   const { user } = useAuth();
   const { data: wallets } = useGetWalletsQuery();
@@ -40,14 +40,8 @@ export default function ProfileForm() {
   }
 
   return (
-    <Paper variant="outlined" sx={{ p: 2 }}>
-      <Typography id={titleId} variant="h6" component="h2">
-        {t('profile.title')}
-      </Typography>
-      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-        {t('profile.email', { email: user?.email })}
-      </Typography>
-      <form noValidate aria-labelledby={titleId} onSubmit={(event) => void submit(event)}>
+    <Section id="profile" title={t('profile.title')} description={<span style={{ overflowWrap: 'anywhere' }}>{t('profile.email', { email: user?.email })}</span>}>
+      <Box component="form" noValidate aria-label={t('profile.title')} onSubmit={(event) => void submit(event)} sx={{ maxWidth: 460, pt: 1 }}>
         {serverError && (
           <Alert severity="error" sx={{ mt: 2 }}>
             {serverError}
@@ -90,7 +84,7 @@ export default function ProfileForm() {
         <Button type="submit" variant="contained" loading={busy} sx={{ mt: 1 }}>
           {t('profile.save')}
         </Button>
-      </form>
-    </Paper>
+      </Box>
+    </Section>
   );
 }

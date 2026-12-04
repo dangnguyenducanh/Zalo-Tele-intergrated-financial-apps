@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { formatNumber, fromDateTimeInput, isOverMax, MAX_MONEY, parseAmount, signedMoney, toDateTimeInput } from './helpers';
+import { vnToday } from '@/utils/vnToday';
+import { fitFontSize, formatNumber, fromDateTimeInput, isOverMax, MAX_MONEY, monthRange, parseAmount, relativeDay, shortDay, signedMoney, toDateTimeInput, vnDay } from './helpers';
 
 test.each([
   ['45000', 45000],
@@ -49,4 +50,25 @@ test.each([
   expect(MAX_MONEY).toBe(10_000_000_000_000); // the server's ceiling (docs/03)
   expect(parseAmount(text)).toBe(amount);
   expect(isOverMax(text)).toBe(over);
+});
+
+test('monthRange gives the first and last calendar day, leap years included', () => {
+  expect(monthRange('2026-11')).toEqual({ from: '2026-11-01', to: '2026-11-30' });
+  expect(monthRange('2028-02')).toEqual({ from: '2028-02-01', to: '2028-02-29' });
+  expect(monthRange('2026-12')).toEqual({ from: '2026-12-01', to: '2026-12-31' });
+});
+
+test('vnDay groups by the Vietnamese calendar day, shortDay writes it, relativeDay names today and yesterday', () => {
+  expect(vnDay('2026-11-20T18:30:00.000Z')).toBe('2026-11-21'); // 01:30 the next day in Vietnam
+  expect(shortDay('2026-11-20', 'vi')).toBe('20/11');
+  expect(shortDay('2026-11-20', 'en')).toBe('Nov 20');
+  const today = vnToday();
+  expect(relativeDay(today)).toBe('today');
+  expect(relativeDay(vnDay(new Date(Date.parse(`${today}T12:00:00+07:00`) - 86_400_000)))).toBe('yesterday');
+  expect(relativeDay('2000-01-01')).toBeNull();
+});
+
+test('fitFontSize shrinks a long figure to its container width, never above the maximum', () => {
+  expect(fitFontSize('45.000 ₫', 17)).toBe('min(17px, calc(100cqi / 4.80))');
+  expect(fitFontSize('10.000.000.000.000 ₫', 56, 0.62)).toBe('min(56px, calc(100cqi / 12.40))');
 });

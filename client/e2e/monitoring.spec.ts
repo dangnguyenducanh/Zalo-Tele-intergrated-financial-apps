@@ -216,7 +216,7 @@ test('TC-F16-43 /admin/health shows every part with its word, the live check and
   await page.goto('/admin/health');
   await expect(page.getByRole('heading', { level: 1, name: 'Tình trạng' })).toBeVisible();
   const now = page.getByRole('region', { name: 'Bây giờ' });
-  for (const part of ['Express', 'MongoDB', 'Trợ lý (qua địa chỉ công khai)']) await expect(now.locator('div', { has: page.getByRole('heading', { name: part }) }).filter({ hasText: 'Ổn' }).first()).toBeVisible();
+  for (const part of ['Express', 'MongoDB', 'Trợ lý (qua địa chỉ công khai)']) await expect(now.getByRole('listitem').filter({ has: page.getByRole('heading', { name: part, exact: true }) }).filter({ hasText: 'Ổn' })).toBeVisible();
   await expect(now.getByText('Trên máy chủ riêng: Ổn')).toBeVisible(); // the agent host's own line, from the newest row
   await expect(now.getByText('Không rõ')).toHaveCount(0);
   const history = page.getByRole('region', { name: 'Lịch sử 24 giờ' });

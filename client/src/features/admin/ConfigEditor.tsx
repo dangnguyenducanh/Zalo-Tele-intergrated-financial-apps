@@ -1,9 +1,10 @@
-import { Alert, Box, Button, Chip, FormControlLabel, Paper, Skeleton, Stack, Switch, TextField, Typography } from '@mui/material';
-import { useState } from 'react';
+import { Alert, Box, Button, FormControlLabel, Skeleton, Stack, Switch, TextField, Typography } from '@mui/material';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppDispatch } from '@/app/hooks';
 import { showSnackbar } from '@/app/uiSlice';
 import { errorMessage } from '@/i18n/errors';
+import { FONT_MONO } from '@/theme/theme';
 import {
   errorCodeOf,
   useActivateConfigMutation,
@@ -16,7 +17,7 @@ import {
   type SkillBody,
   type ToolBody,
 } from './adminApi';
-import { changesText, fromSkillForm, PROMPT_MAX, sameBody, TIMEOUT_MAX, TIMEOUT_MIN, toSkillForm, type SkillForm as Form } from './configParts';
+import { changesText, diffRows, fromSkillForm, PROMPT_MAX, sameBody, TIMEOUT_MAX, TIMEOUT_MIN, toSkillForm, type SkillForm as Form } from './configParts';
 import SaveConfigDialog from './SaveConfigDialog';
 import SkillForm from './SkillForm';
 import VersionCompare from './VersionCompare';
@@ -24,7 +25,8 @@ import VersionList from './VersionList';
 
 type Props = { kind: ConfigKind; item: ConfigItem; view: number | null; onView: (version: number | null) => void };
 
-// The editor of one prompt, skill or tool (docs/05 §5.12.5): what can be edited, the versions with View, Roll back and Reset to code, Compare, and Save with its dialog. A failed load
+// The editor of one prompt, skill or tool (docs/05 §5.12.5): what can be edited with Save (and its dialog) and Discard, and beside it (below it on a narrow screen) the versions with
+// View, Roll back and Reset to code, and Compare. A failed load
 // has the Retry banner. The form is keyed by the key, the version looked at and the version in use, so a save or a roll back starts it again from what is now in use.
 export default function ConfigEditor({ kind, item, view, onView }: Props) {
   const { t } = useTranslation('monitoring');
@@ -59,6 +61,13 @@ function Editor({ kind, item, data, viewed, onView }: { kind: ConfigKind; item: 
   const [skill, setSkill] = useState<Form | null>(kind === 'skill' ? toSkillForm(base as SkillBody) : null);
   const [tool, setTool] = useState(kind === 'tool' ? { enabled: (base as ToolBody).enabled, timeout: String((base as ToolBody).timeoutMs) } : null);
   const [asking, setAsking] = useState(false);
+  const textId = useId();
+  // "Bỏ thay đổi": back to the version on screen.
+  function discard() {
+    setText(typeof base === 'string' ? base : '');
+    if (kind === 'skill') setSkill(toSkillForm(base as SkillBody));
+    if (kind === 'tool') setTool({ enabled: (base as ToolBody).enabled, timeout: String((base as ToolBody).timeoutMs) });
+  }
   const [failure, setFailure] = useState<string | null>(null);
 
   const draft: ConfigBody = kind === 'prompt' ? text : kind === 'skill' ? fromSkillForm(skill!) : { enabled: tool!.enabled, timeoutMs: Number(tool!.timeout) };
@@ -105,74 +114,96 @@ function Editor({ kind, item, data, viewed, onView }: { kind: ConfigKind; item: 
   }
 
   const notViewingUse = viewed !== data.activeVersion;
+  const editedLines = kind === 'prompt' && dirty ? diffRows(base as string, text).filter((row) => row.kind !== 'same').length : 0;
   return (
-    <Stack component="section" spacing={2} aria-label={t('config.editor', { key: item.key })}>
-      <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-        <Typography variant="h6" component="h2" sx={{ overflowWrap: 'anywhere' }}>
+    <Box component="section" aria-label={t('config.editor', { key: item.key })} sx={{ display: 'grid', columnGap: 4, rowGap: 4, alignItems: 'start', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1fr) 300px' } }}>
+      <Stack spacing={2} sx={{ minWidth: 0, pt: 1.25 }}>
+        <Typography variant="h2" sx={{ fontFamily: FONT_MONO, fontSize: '0.9375rem', fontWeight: 600, letterSpacing: 0, overflowWrap: 'anywhere' }}>
           {item.key}
         </Typography>
-        <Chip size="small" color="success" label={`${t('config.versions.inUse')}: ${data.activeVersion === 0 ? t('config.versions.fromCodeLabel') : t('config.versions.number', { version: data.activeVersion })}`} />
-      </Stack>
-      <ReadOnly kind={kind} item={item} />
-      {notViewingUse && (
-        <Alert severity="info">{t('config.viewing', { version: viewed === 0 ? t('config.versions.fromCodeLabel') : t('config.versions.number', { version: viewed }) })}</Alert>
-      )}
+        <ReadOnly kind={kind} item={item} />
+        {notViewingUse && (
+          <Alert severity="info">{t('config.viewing', { version: viewed === 0 ? t('config.versions.fromCodeLabel') : t('config.versions.number', { version: viewed }) })}</Alert>
+        )}
 
-      {kind === 'prompt' && (
-        <TextField
-          multiline
-          minRows={10}
-          maxRows={30}
-          fullWidth
-          label={t('config.prompt.text')}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          error={Boolean(problem)}
-          helperText={problem ?? t('config.prompt.count', { count: number(text.length), max: number(PROMPT_MAX) })}
-          slotProps={{ htmlInput: { spellCheck: false, style: { fontFamily: 'ui-monospace, monospace', fontSize: 13, overflowWrap: 'anywhere' } } }}
-        />
-      )}
-      {kind === 'skill' && skill && (
-        <>
-          <SkillForm form={skill} onChange={setSkill} />
-          {problem && <Alert severity="warning">{problem}</Alert>}
-        </>
-      )}
-      {kind === 'tool' && tool && (
-        <Stack spacing={2}>
-          <FormControlLabel control={<Switch checked={tool.enabled} onChange={(event) => setTool({ ...tool, enabled: event.target.checked })} />} label={t('config.tool.enabled')} />
-          <TextField
-            size="small"
-            type="number"
-            label={t('config.tool.timeout')}
-            value={tool.timeout}
-            onChange={(event) => setTool({ ...tool, timeout: event.target.value })}
-            error={Boolean(problem)}
-            helperText={problem ?? t('config.tool.timeoutHelp', { min: number(TIMEOUT_MIN), max: number(TIMEOUT_MAX) })}
-            slotProps={{ htmlInput: { min: TIMEOUT_MIN, max: TIMEOUT_MAX, step: 100, inputMode: 'numeric' } }}
-            sx={{ maxWidth: 260 }}
-          />
+        {kind === 'prompt' && (
+          <Box>
+            <Stack direction="row" sx={{ alignItems: 'baseline', justifyContent: 'space-between', gap: 1, mb: 1 }}>
+              <Typography component="label" htmlFor={textId} sx={{ fontWeight: 600 }}>
+                {t('config.prompt.text')}
+              </Typography>
+              <Typography component="span" sx={{ fontFamily: FONT_MONO, fontSize: '0.8125rem', color: text.length > PROMPT_MAX ? 'error.main' : 'ink3' }}>
+                {t('config.prompt.count', { count: number(text.length), max: number(PROMPT_MAX) })}
+              </Typography>
+            </Stack>
+            <TextField
+              id={textId}
+              multiline
+              minRows={16}
+              maxRows={40}
+              fullWidth
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              error={Boolean(problem)}
+              helperText={problem}
+              sx={{
+                '& .MuiOutlinedInput-root': { px: 2, py: 1.75, alignItems: 'flex-start' },
+                '& .MuiOutlinedInput-root:not(.Mui-error) .MuiOutlinedInput-notchedOutline': { borderWidth: 1.5, borderColor: 'ink' },
+                '& .MuiFormHelperText-root': { mx: 0 },
+              }}
+              slotProps={{ htmlInput: { spellCheck: false, style: { fontFamily: FONT_MONO, fontSize: 13.5, lineHeight: 1.65, overflowWrap: 'anywhere' } } }}
+            />
+          </Box>
+        )}
+        {kind === 'skill' && skill && (
+          <>
+            <SkillForm form={skill} onChange={setSkill} />
+            {problem && <Alert severity="warning">{problem}</Alert>}
+          </>
+        )}
+        {kind === 'tool' && tool && (
+          <Stack spacing={2}>
+            <FormControlLabel sx={{ ml: 0 }} control={<Switch checked={tool.enabled} onChange={(event) => setTool({ ...tool, enabled: event.target.checked })} />} label={t('config.tool.enabled')} />
+            <TextField
+              size="small"
+              type="number"
+              label={t('config.tool.timeout')}
+              value={tool.timeout}
+              onChange={(event) => setTool({ ...tool, timeout: event.target.value })}
+              error={Boolean(problem)}
+              helperText={problem ?? t('config.tool.timeoutHelp', { min: number(TIMEOUT_MIN), max: number(TIMEOUT_MAX) })}
+              slotProps={{ htmlInput: { min: TIMEOUT_MIN, max: TIMEOUT_MAX, step: 100, inputMode: 'numeric' } }}
+              sx={{ maxWidth: 260 }}
+            />
+          </Stack>
+        )}
+        <Stack direction="row" useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+          <Button variant="contained" disabled={!dirty || Boolean(problem)} loading={saving && !asking} onClick={submit}>
+            {t('config.save.button')}
+          </Button>
+          <Button disabled={!dirty || saving} onClick={discard}>
+            {t('config.discard')}
+          </Button>
+          {editedLines > 0 && (
+            <Typography component="span" sx={{ ml: 'auto', fontSize: '0.84375rem', color: 'ink3' }}>
+              {t('config.edited', { count: editedLines })}
+            </Typography>
+          )}
         </Stack>
-      )}
-      <Box>
-        <Button variant="contained" disabled={!dirty || Boolean(problem)} loading={saving && !asking} onClick={submit}>
-          {t('config.save.button')}
-        </Button>
-      </Box>
+      </Stack>
 
-      <Box component="section" aria-labelledby="config-versions">
-        <Typography id="config-versions" variant="h6" component="h3" sx={{ mb: 1 }}>
-          {t('config.versions.title')}
-        </Typography>
-        <Alert severity="info" sx={{ mb: 1.5 }}>
-          {t('config.liveIn')}
-        </Alert>
-        <VersionList data={data} viewed={viewed} busy={activating} onView={onView} onRollBack={(version) => void rollBack(version)} />
-      </Box>
-      {data.items.length > 1 && <VersionCompare versions={data.items} initial={[data.items[1]!.version, data.items[0]!.version]} />}
+      <Stack spacing={3.5} sx={{ minWidth: 0, pt: 1.25 }}>
+        <Box component="section" aria-labelledby="config-versions">
+          <Typography id="config-versions" variant="h6" component="h3" sx={{ pb: 0.5 }}>
+            {t('config.versions.title')}
+          </Typography>
+          <VersionList data={data} viewed={viewed} busy={activating} onView={onView} onRollBack={(version) => void rollBack(version)} />
+        </Box>
+        {data.items.length > 1 && <VersionCompare versions={data.items} initial={[data.items[1]!.version, data.items[0]!.version]} />}
+      </Stack>
 
       <SaveConfigDialog open={asking} saving={saving} error={failure} warn={kind !== 'tool'} onClose={() => setAsking(false)} onSave={(note) => void send(note)} />
-    </Stack>
+    </Box>
   );
 }
 
@@ -193,14 +224,14 @@ function ReadOnly({ kind, item }: { kind: ConfigKind; item: ConfigItem }) {
           [t('config.readOnly.usedBy'), item.skills?.length ? item.skills.join(', ') : t('traces.none')],
         ];
   return (
-    <Paper variant="outlined" sx={{ p: 1.5 }}>
+    <Box>
       <Typography variant="subtitle2" component="h3" sx={{ mb: 0.5 }}>
         {t('config.readOnly.title')}
       </Typography>
-      <Box component="dl" sx={{ m: 0, display: 'grid', gap: 1, gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+      <Box component="dl" sx={{ m: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', borderTop: 1, borderColor: 'rule' }}>
         {rows.map(([label, value]) => (
-          <Box key={label}>
-            <Typography component="dt" variant="caption" sx={{ color: 'text.secondary' }}>
+          <Box key={label} sx={{ py: 1, pr: 1.5, borderBottom: 1, borderColor: 'rule', minWidth: 0 }}>
+            <Typography component="dt" sx={{ fontSize: '0.78125rem', color: 'ink3' }}>
               {label}
             </Typography>
             <Typography component="dd" variant="body2" sx={{ m: 0, overflowWrap: 'anywhere' }}>
@@ -215,11 +246,11 @@ function ReadOnly({ kind, item }: { kind: ConfigKind; item: ConfigItem }) {
           role="region"
           tabIndex={0}
           aria-label={t('config.readOnly.parameters')}
-          sx={{ m: 0, mt: 1, p: 1.5, bgcolor: 'action.hover', borderRadius: 1, maxHeight: 220, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'ui-monospace, monospace', fontSize: 13 }}
+          sx={{ m: 0, mt: 1.5, px: 1.75, py: 1.5, bgcolor: 'background.paper', border: 1, borderColor: 'rule', borderRadius: '6px', maxHeight: 220, overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: FONT_MONO, fontSize: '0.78125rem' }}
         >
           {JSON.stringify(item.parameters, null, 2)}
         </Box>
       )}
-    </Paper>
+    </Box>
   );
 }
