@@ -162,7 +162,7 @@ export type HealthResult = {
   uptime: Record<HealthPartKey, { h24: number | null; d7: number | null }>;
   banner: { kind: 'agent_down' | 'no_data'; since: string | null } | null;
   healed: string[]; // the times the tunnel was healed in the last 24 hours, oldest first
-  haiku?: { state: 'ok' | 'not_configured'; month: string; usd: number; inputTokens: number; outputTokens: number }; // the Haiku line and this month's spend (docs/02 §2.15.2); an older server sends none
+  haiku?: { state: 'ok' | 'not_configured' | 'failing'; error?: string | null; month: string; usd: number; inputTokens: number; outputTokens: number }; // the Haiku line and this month's spend (docs/02 §2.15.2); an older server sends none
 };
 
 // ---- prompts, skills and tools with versions (docs/04 §4.4, docs/02 §2.13.4) ----
