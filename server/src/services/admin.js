@@ -305,12 +305,13 @@ function bannerOf(rows, newest, nowMs) {
   return since && nowMs - since.getTime() >= BANNER_MS ? { kind: 'agent_down', since } : null;
 }
 
-// The Haiku line of the health page (docs/02 §2.15.2): `ok` when the agent answers and says it has a key, else `not_configured`, and this month's spend from `modelUsage` (zeros with no row; Express
+// The Haiku line of the health page (docs/02 §2.15.2): `ok` when the agent answers and says it has a key, `failing` with `error` ("400 invalid_request_error") when it says Anthropic refuses
+// the key, else `not_configured`, and this month's spend from `modelUsage` (zeros with no row; Express
 // reads the row and never writes it). There is no limit to be reached: the spend is for the admin's eyes, and the limit that matters is the one set in the Anthropic Console.
-async function haikuLine(state) {
+async function haikuLine(state, error) {
   const month = monthKey(new Date());
   const row = await ModelUsage.findOne({ month, provider: 'anthropic' }).lean().catch(() => null);
-  return { state, month, usd: row?.usd ?? 0, inputTokens: row?.inputTokens ?? 0, outputTokens: row?.outputTokens ?? 0 };
+  return { state, ...(state === 'failing' && { error }), month, usd: row?.usd ?? 0, inputTokens: row?.inputTokens ?? 0, outputTokens: row?.outputTokens ?? 0 };
 }
 
 // GET /admin/health: { now, history, uptime, banner, healed, haiku }. A dead agent is 200 with red parts, never an error.
@@ -351,7 +352,7 @@ export async function getHealth() {
   }
   // The times the tunnel was healed in these 24 hours (the heal script's `healed`, copied into a row by `monitor`), oldest first: the drill and the page show that the script acted.
   const healed = rows.filter((row) => row.healed && row.healed.getTime() >= dayAgo).map((row) => row.healed); // `monitor` copies the time of a heal into a row, which can be a row of today for a heal of days ago: only a heal of the last 24 hours counts
-  return { now, history, uptime, banner: bannerOf(rows, newest, nowMs), healed, haiku: await haikuLine(probe.agent === 'ok' ? probe.haiku : 'not_configured') };
+  return { now, history, uptime, banner: bannerOf(rows, newest, nowMs), healed, haiku: await haikuLine(probe.agent === 'ok' ? probe.haiku : 'not_configured', probe.haikuError) };
 }
 
 // ---- versioned config (docs/02 §2.13.4, docs/04 §4.4): read here, written only by the agent ----

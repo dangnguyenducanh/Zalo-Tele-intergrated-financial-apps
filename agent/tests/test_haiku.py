@@ -30,7 +30,7 @@ from agent.setup import main as setup_main
 from agent.tools import read_receipt as receipt_tool
 from agent.usage import Usage, cost
 from conftest import DB, SECRET, mongo_uri
-from fake_anthropic import KEY, MODEL as HAIKU, TASKS, FakeAnthropic, task_of, window_over
+from fake_anthropic import ERROR_TYPES, KEY, MODEL as HAIKU, TASKS, FakeAnthropic, task_of, window_over
 from test_agent_mode import DONE, FREE, Near, step
 from test_categorizer import NOTE, categorize, category, id_of, make_categories, said, start as start_categorizer, text_of
 from test_receipt import CLEAN, JPEG_B64, answers, body_of, reading
@@ -268,6 +268,43 @@ def test_health_says_haiku_in_two_words_with_three_fields_and_makes_no_call_to_a
     never(lab)
 
 
+@pytest.mark.parametrize('status,failing', [('400', True), ('401', True), ('403', True), ('404', True), ('413', True), ('408', False), ('409', False), ('429', False), ('500', False), ('529', False)])
+def test_a_4xx_that_is_not_transient_marks_the_key_failing_until_a_call_answers(status, failing):
+    """TC-F18-52 (BUG-057) an error status is ModelFailed `status` with its detail "<code> <Anthropic error type>"; any 4xx but 408, 409 and 429 (400, 401, 403, 404, 413) marks the key failing with that detail, 408, 409, 429 and 5xx leave it as it was; the next call that answers clears it; Anthropic's message is in neither"""
+    fx = FakeAnthropic()
+    model = haiku_model(fx)
+    fx.script['choose'], fx.fail = PICK, status
+    schema = choice_model(['so_du_vi'], ['a' * 24], [])
+    with pytest.raises(ModelFailed) as failed:
+        model.ask('choose', schema, 'system', 'user', time.monotonic() + 30)
+    detail = f"{status} {ERROR_TYPES.get(status, 'api_error')}"
+    assert failed.value.reason == 'status' and failed.value.detail == detail
+    assert model.failing == (detail if failing else None)
+    fx.fail = None
+    model.ask('choose', schema, 'system', 'user', time.monotonic() + 30)
+    assert model.failing is None
+
+
+def test_a_key_anthropic_refuses_is_failing_on_health_and_in_the_trace_until_a_call_answers(lab):
+    """TC-F18-53 (BUG-057, BUG-058) every call answered 400 invalid_request_error (a key not scoped to a workspace): /health says haiku failing with haikuError "400 invalid_request_error", the trace says
+    "ModelFailed: status 400 invalid_request_error"; a 429 or a 500 after it leaves it failing; the next call that answers makes /health ok again; Anthropic's message and the key are in neither"""
+    lab.fx.fail = '400'
+    say(lab, CHOOSE, requestId='refused')
+    health = lab.client.get('/health').json()
+    assert health == {'embedder': 'ok', 'model': HAIKU, 'haiku': 'failing', 'haikuError': '400 invalid_request_error'}
+    trace = lab.db['turnTraces'].find_one({'requestId': 'refused'})
+    assert 'ModelFailed: status 400 invalid_request_error' in [one['reason'] for one in trace['degraded']]
+    for seen in (json.dumps(health), json.dumps(trace, default=str)):
+        assert 'SENTINEL-error-text' not in seen and KEY not in seen
+    for transient in ('429', '500'):
+        lab.fx.fail = transient
+        say(lab, CHOOSE, requestId=f'busy-{transient}')
+        assert lab.client.get('/health').json()['haiku'] == 'failing'
+    lab.fx.fail = None
+    say(lab, CHOOSE, requestId='answered')
+    assert lab.client.get('/health').json() == {'embedder': 'ok', 'model': HAIKU, 'haiku': 'ok'}
+
+
 def test_every_model_node_asks_haiku_with_its_own_schema_and_the_one_request_shape(lab):
     """TC-F18-07 detect_language, rewrite_question, decide (choose and the choice of agent skill), agent mode's step, the wording and the category tie each reach the fake Anthropic once, as model claude-haiku-5-5 with output_config.format json_schema, effort low, a max_tokens, no temperature, top_p or thinking, to api.anthropic.com only"""
     lab.fx.script['step'] = [step('get_period_summary'), DONE]
@@ -298,7 +335,7 @@ def test_when_haiku_cannot_answer_the_templates_and_the_rules_do_with_one_reques
     body = say(lab, CHOOSE, requestId='pick')
     assert body['route'] == 'rules' and body['card']['kind'] == 'ask_back' and turn_row(lab.db, lab.user, 'pick')['model'] is None
     reasons = [one['reason'] for one in lab.db['turnTraces'].find_one({'requestId': 'pick'})['degraded']]
-    word = {'500': 'status', '401': 'status', '429': 'status', 'wrong_shape': 'not_json', 'cut': 'not_json'}.get(how, how)
+    word = {'500': 'status 500 api_error', '401': 'status 401 authentication_error', '429': 'status 429 rate_limit_error', 'wrong_shape': 'not_json', 'cut': 'not_json'}.get(how, how)
     assert f'ModelFailed: {word}' in reasons and not any('→' in reason for reason in reasons)  # no second model to name
     assert len(lab.fx.requests) <= 1 and lab.fx.strangers == []
     lab.fx.fail, lab.fx.up = None, True

@@ -151,10 +151,10 @@ function Content({ data }: { data: HealthResult }) {
   );
 }
 
-const HAIKU_COLOR = { ok: 'success', not_configured: 'default' } as const;
+const HAIKU_COLOR = { ok: 'success', not_configured: 'default', failing: 'error' } as const;
 
 // Claude Haiku 5.5, the only model (docs/05 §5.12.4, docs/02 §2.15.2): a line under "Now" with a chip and this month's spend (no limit: it is for the admin's eyes). It is not one of the parts `monitor` checks,
-// so it has no history strip, and a Haiku that is not set up is not an error: no red, no banner.
+// so it has no history strip, and a Haiku that is not set up is not an error: no red, no banner. A key Anthropic refuses (`failing`, BUG-057) is red, with the code and error type in the chip.
 function HaikuLine({ haiku, language }: { haiku: NonNullable<HealthResult['haiku']>; language: Language }) {
   const { t } = useTranslation('monitoring');
   const money = new Intl.NumberFormat(language, { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(haiku.usd);
@@ -164,13 +164,13 @@ function HaikuLine({ haiku, language }: { haiku: NonNullable<HealthResult['haiku
       <Typography id="health-haiku" variant="subtitle2" component="h2" sx={{ overflowWrap: 'anywhere' }}>
         {t('health.haiku.title')}
       </Typography>
-      <Chip size="small" color={HAIKU_COLOR[haiku.state]} label={t(`health.haiku.states.${haiku.state}`)} sx={{ my: 0.5 }} />
+      <Chip size="small" color={HAIKU_COLOR[haiku.state]} label={t(`health.haiku.states.${haiku.state}`, { error: haiku.error ?? '?' })} sx={{ my: 0.5 }} />
       <Typography variant="body2" sx={{ color: 'text.secondary' }}>
         {t('health.haiku.spend', { month: `${haiku.month.slice(5)}/${haiku.month.slice(0, 4)}`, usd: money, input: tokens.format(haiku.inputTokens), output: tokens.format(haiku.outputTokens) })}
       </Typography>
-      {haiku.state === 'not_configured' && (
+      {haiku.state !== 'ok' && (
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-          {t('health.haiku.noKeyHelp')}
+          {t(haiku.state === 'failing' ? 'health.haiku.failingHelp' : 'health.haiku.noKeyHelp')}
         </Typography>
       )}
     </Paper>
