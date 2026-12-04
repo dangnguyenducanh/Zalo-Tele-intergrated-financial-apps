@@ -1,3 +1,4 @@
+/* global document */ // used inside page.evaluate, which runs in the browser
 // Renders every .frame of mockups.html to png/<id>.png (phone frames at 2x, desktop at 1x).
 // Usage from the repo root: node docs/design/highlighter-ledger/render.mjs
 import { chromium } from 'playwright';
