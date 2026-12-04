@@ -1,5 +1,6 @@
 import {
   Alert,
+  Box,
   Button,
   Dialog,
   DialogActions,
@@ -22,6 +23,7 @@ import { apiErrorMessage } from '@/features/categories/helpers';
 import KeywordInput from '@/features/categories/KeywordInput';
 import { MAX_MONEY } from '@/features/transactions/helpers';
 import { formatMoney } from '@/i18n/format';
+import { moneySx } from '@/theme/theme';
 import { useCreateWalletMutation, useUpdateWalletMutation, type Wallet, type WalletType } from './walletsApi';
 
 const WALLET_TYPES: WalletType[] = ['cash', 'bank', 'ewallet', 'credit'];
@@ -46,10 +48,11 @@ function balanceError(amount: number | null, type: WalletType, wallet?: Wallet):
   return undefined;
 }
 
-type Props = { wallet?: Wallet; onClose: () => void }; // no wallet = add a new one
+// No wallet = add a new one. onToggleArchive / onDelete: the edit dialog also archives (or unarchives) and deletes the wallet.
+type Props = { wallet?: Wallet; onClose: () => void; onToggleArchive?: () => void; onDelete?: () => void };
 
 // Add/edit dialog for one wallet: name, type, opening balance and the aliases the bot understands (docs/05 §5.7).
-export default function WalletDialog({ wallet, onClose }: Props) {
+export default function WalletDialog({ wallet, onClose, onToggleArchive, onDelete }: Props) {
   const { t } = useTranslation('wallets');
   const dispatch = useAppDispatch();
   const language = useAppSelector((s) => s.ui.language);
@@ -134,10 +137,25 @@ export default function WalletDialog({ wallet, onClose }: Props) {
             fullWidth
             margin="normal"
             slotProps={{ htmlInput: { inputMode: 'numeric', autoComplete: 'off' } }}
+            sx={{ '& .MuiInputBase-input': moneySx }}
           />
           <KeywordInput label={t('fields.aliases')} helperText={t('fields.aliasesHelp')} value={aliases} onChange={setAliases} />
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
+          {wallet && (onToggleArchive || onDelete) && (
+            <Box sx={{ mr: 'auto', display: 'flex', gap: 0.5 }}>
+              {onToggleArchive && (
+                <Button type="button" aria-label={t(wallet.archived ? 'actions.unarchive' : 'actions.archive', { name: wallet.name })} onClick={onToggleArchive}>
+                  {t(wallet.archived ? 'unarchive' : 'archive')}
+                </Button>
+              )}
+              {onDelete && (
+                <Button type="button" color="error" aria-label={t('actions.delete', { name: wallet.name })} onClick={onDelete} sx={{ color: 'error.main' }}>
+                  {t('delete')}
+                </Button>
+              )}
+            </Box>
+          )}
           <Button type="button" onClick={onClose}>
             {t('common:cancel')}
           </Button>

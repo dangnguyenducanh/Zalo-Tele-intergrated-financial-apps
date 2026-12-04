@@ -8,7 +8,6 @@
   "loadError": "Không tải được danh sách ví.",
   "empty": "Bạn chưa có ví nào",
   "archived": "Đã lưu trữ",
-  "archivedTitle": "Ví đã lưu trữ",
   "types": {
     "cash": "Tiền mặt",
     "bank": "Ngân hàng",
@@ -43,5 +42,14 @@
     "title": "Xoá ví?",
     "message": "Ví \"{{name}}\" sẽ bị xoá. Ví đang có giao dịch thì không xoá được, khi đó hãy lưu trữ ví.",
     "confirm": "Xoá"
-  }
+  },
+  "totalIn_one": "Tổng trong {{count}} ví",
+  "totalIn_other": "Tổng trong {{count}} ví",
+  "debtNote": "Đã trừ {{amount}} dư nợ thẻ tín dụng.",
+  "default": "Mặc định",
+  "debt": "dư nợ",
+  "archivedToggle": "Đã lưu trữ ({{count}})",
+  "archive": "Lưu trữ",
+  "unarchive": "Bỏ lưu trữ",
+  "delete": "Xoá"
 }

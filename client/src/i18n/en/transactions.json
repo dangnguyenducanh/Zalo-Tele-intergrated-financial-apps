@@ -1,15 +1,16 @@
 {
   "title": "Transactions",
   "add": "Add transaction",
+  "addShort": "Add",
   "saved": "Transaction saved",
   "deleted": "Transaction deleted",
+  "deletedNamed": "Deleted “{{name}}”",
   "undo": "Undo",
   "restored": "Transaction restored",
   "retry": "Retry",
   "loadError": "Could not load your transactions.",
-  "empty": "No transactions yet",
-  "emptyHint": "Type in the Quick add box, e.g. \"pho 45k\", and press Enter.",
-  "noMatch": "No transactions match these filters",
+  "emptyMonth": "No transactions this month.",
+  "noMatch": "No transactions match these filters.",
   "total_one": "Total: {{count}} transaction",
   "total_other": "Total: {{count}} transactions",
   "listLabel": "Transaction list",
@@ -27,31 +28,19 @@
     "expense": "Expense",
     "income": "Income"
   },
-  "statuses": {
-    "confirmed": "Confirmed",
-    "draft": "Draft"
-  },
-  "columns": {
-    "date": "Date",
-    "description": "Description",
-    "wallet": "Wallet",
-    "amount": "Amount",
-    "actions": "Actions"
-  },
-  "actions": {
-    "edit": "Edit transaction {{name}}",
-    "delete": "Delete transaction {{name}}"
-  },
   "filters": {
     "label": "Transaction filters",
     "q": "Search notes",
     "from": "From",
     "to": "To",
-    "type": "Type",
+    "type": "Spending and income",
     "wallet": "Wallet",
     "category": "Category",
-    "status": "Status",
+    "source": "Source",
+    "dates": "Date range",
+    "drafts": "Drafts ({{count}})",
     "all": "All",
+    "byMonth": "By month",
     "clear": "Clear filters"
   },
   "dialog": {
@@ -59,7 +48,8 @@
     "editTitle": "Edit transaction",
     "draftTitle": "Edit quick-add line",
     "save": "Save",
-    "apply": "Apply"
+    "apply": "Apply",
+    "delete": "Delete"
   },
   "fields": {
     "type": "Type",
@@ -68,7 +58,8 @@
     "category": "Category",
     "wallet": "Wallet",
     "occurredAt": "Date and time",
-    "note": "Note"
+    "note": "Note",
+    "source": "Source"
   },
   "validation": {
     "amount": "Enter an amount above 0, e.g. 45000 or 45k",
@@ -95,5 +86,22 @@
     "hintBig": "{{times}} times your usual {{category}} amount ({{median}}). A typo?",
     "hintDuplicate": "Same amount as a recent {{category}} entry in the last 10 minutes. Entered twice?",
     "saved": "Transactions saved: {{count}}"
+  },
+  "figures": {
+    "label": "Totals of the list",
+    "expense": "Spent",
+    "income": "Received",
+    "count": "Entries"
+  },
+  "days": {
+    "today": "today",
+    "yesterday": "yesterday"
+  },
+  "sources": {
+    "web": "Web",
+    "telegram": "Telegram",
+    "zalo": "Zalo",
+    "whatsapp": "WhatsApp",
+    "receipt": "Receipt photo"
   }
 }
