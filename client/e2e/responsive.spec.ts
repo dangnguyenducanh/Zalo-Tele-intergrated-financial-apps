@@ -6,15 +6,14 @@ import { addTransaction, createAccount, logIn, noHorizontalScroll, TODAY } from 
 // page on /admin/*; the admin tables need an admin account, which the E2E server does not create.
 test.use({ locale: 'vi-VN', reducedMotion: 'reduce' });
 
-const PAGES = [
-  { path: '/', title: 'Xin chào, Lan' },
+// The old /categories, /budgets and /bot now open Settings › Danh mục, Tháng and Hôm nay: Settings and Tháng are here.
+const PAGES: { path: string; title: string | RegExp }[] = [
+  { path: '/', title: 'Hôm nay' },
   { path: '/transactions', title: 'Giao dịch' },
   { path: '/wallets', title: 'Ví' },
-  { path: '/categories', title: 'Danh mục' },
-  { path: '/budgets', title: 'Ngân sách' },
-  { path: '/bot', title: 'Hộp thư bot' },
   { path: '/settings', title: 'Cài đặt' },
   { path: '/admin/users', title: 'Không có quyền truy cập' },
+  { path: '/month', title: /^Tháng \d+, \d{4}$/ },
 ];
 
 const VIEWPORTS = [
@@ -25,7 +24,7 @@ const VIEWPORTS = [
 
 for (const scheme of ['light', 'dark'] as const) {
   for (const viewport of VIEWPORTS) {
-    test(`TC-NF-02 every app page at ${viewport.width}x${viewport.height} in ${scheme}: no sideways scroll, ${viewport.desktop ? 'side drawer' : 'bottom nav'}`, async ({ page, request }, testInfo) => {
+    test(`TC-NF-02 every app page at ${viewport.width}x${viewport.height} in ${scheme}: no sideways scroll, ${viewport.desktop ? 'left rail' : 'bottom tabs'}`, async ({ page, request }, testInfo) => {
       const account = await createAccount(request);
       await addTransaction(request, account, 45_000, 'Ăn uống', 'phở bò tái chín nạm gầu gân sách');
       await addTransaction(request, account, 15_000_000, 'Lương', 'lương tháng', 'income');
@@ -42,10 +41,11 @@ for (const scheme of ['light', 'dark'] as const) {
         await page.waitForLoadState('networkidle'); // lists and charts are in
         await expect(page.locator('html')).toHaveCSS('color-scheme', scheme);
         const nav = page.getByRole('navigation', { name: 'Điều hướng chính' });
-        if (viewport.desktop) await expect(nav.getByRole('link', { name: 'Ví' })).toBeVisible();
-        else await expect(nav.getByRole('button', { name: 'Thêm' })).toBeVisible();
+        await expect(nav.getByRole('link', { name: 'Ví' })).toBeVisible(); // the four places: in the rail, or as the phone's tabs
+        // Settings: at the foot of the rail on a desktop; on phones and tablets in the account sheet, not among the tabs.
+        await expect(nav.getByRole('link', { name: 'Cài đặt' })).toHaveCount(viewport.desktop ? 1 : 0);
 
-        const label = path === '/' ? 'dashboard' : path.slice(1).replace('/', '-');
+        const label = path === '/' ? 'today' : path.slice(1).replace('/', '-');
         await page.screenshot({ path: testInfo.outputPath(`${label}-${viewport.name}-${scheme}.png`), fullPage: true, animations: 'disabled' });
         // Polled: charts shrink to the width on their next ResizeObserver callback.
         await expect.poll(() => noHorizontalScroll(page), { message: `${path} scrolls sideways` }).toBe(true);

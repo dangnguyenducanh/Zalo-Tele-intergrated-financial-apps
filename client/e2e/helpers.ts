@@ -88,23 +88,46 @@ export async function addTransaction(request: APIRequestContext, account: Accoun
   expect(res.status()).toBe(201);
 }
 
+// The account button of the shell: "Lan, tài khoản" in the desktop rail, "L, tài khoản" (the initials) in the phone top bar.
+export const accountButton = (page: Page) => page.getByRole('button', { name: /, (tài khoản|account)$/ });
+
 // Logs in through the login page (Vietnamese UI) and waits for the app shell.
 export async function logIn(page: Page, email: string, password = PASSWORD) {
   await page.goto('/login');
   await page.getByRole('textbox', { name: 'Email' }).fill(email);
   await page.getByLabel(/^Mật khẩu/).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
-  await expect(page.getByRole('button', { name: 'Tài khoản' })).toBeVisible();
+  await expect(accountButton(page)).toBeVisible();
 }
 
-// The side drawer has finished sliding in (BUG-047): its transform is back to none, checked after two painted frames. A box
-// measured earlier is still on its way in from the right edge (384 px against a 375 px phone) and fails on a busy machine.
+// Opens the account menu (a popover on a desktop, a bottom sheet on a phone) and returns it.
+export async function openAccountMenu(page: Page) {
+  await accountButton(page).click();
+  const menu = page.getByRole('dialog', { name: /^(Tài khoản|Account)$/ });
+  await expect(menu).toBeVisible();
+  await settled(page); // it grows or slides in: measured or checked by axe only once it is fully there
+  return menu;
+}
+
+// Logs out from the account menu: the session ends and the public /logged-out page says so.
+export async function logOut(page: Page) {
+  await (await openAccountMenu(page)).getByRole('button', { name: /^(Đăng xuất|Log out)$/ }).click();
+  await expect(page).toHaveURL(/\/logged-out$/);
+}
+
+// A panel has finished moving in (BUG-047): its transform is back to none, checked after two painted frames. A box
+// measured earlier is still on its way in and fails on a busy machine. The Copilot panel slides up 12 px unless motion is reduced.
 export const drawerSettled = (drawer: Locator) =>
   expect
     .poll(() => drawer.evaluate(async (el) => {
       await new Promise((frame) => requestAnimationFrame(() => requestAnimationFrame(frame)));
       return getComputedStyle(el).transform;
-    }), { message: 'the drawer has finished sliding in' })
+    }), { message: 'the panel has finished moving in' })
     .toBe('none');
+
+// Every finite CSS animation and transition on the page has ended (a menu growing in, a sheet sliding up, a colour fading).
+// Endless ones (the mascot's blink, a loading pulse) never end, so they are not waited for.
+export const settled = (page: Page) =>
+  page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity), null, { timeout: 30_000 });
 
 export const noHorizontalScroll = (page: Page) => page.evaluate('document.documentElement.scrollWidth <= window.innerWidth');

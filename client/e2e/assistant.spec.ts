@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addTransaction, createAccount, drawerSettled, logIn, noHorizontalScroll, type Account } from './helpers';
 
-// The "Hỏi Sổ chi tiêu" drawer in a real browser against the real API (docs/07 §7.9.5 *drawer E2E*). The E2E API server answers the
+// The Copilot panel (the mascot "Hỏi Copilot" floating on every signed-in page) in a real browser against the real API (docs/07 §7.9.5 *drawer E2E*). The E2E API server answers the
 // agent service with canned texts and writes its agentTurns rows like the real agent (server/test/helpers/bot-api-stub.js): these
 // specs prove the screens and the real Express code, not the numbers. A spec switches the stub to a 503 by writing a word to a file.
 test.use({ locale: 'vi-VN', reducedMotion: 'reduce' });
@@ -22,7 +22,7 @@ const setAgent = (account: Account, mode: 'down' | 'busy' | 'ok') => {
 test.afterEach(() => switched.splice(0).forEach((account) => setAgent(account, 'ok'))); // a failed spec must not leave its account's agent down
 
 const QUESTION = 'tháng 10 thu bao nhiêu';
-const CHIP = 'Đây là câu hỏi · Hỏi Sổ chi tiêu ›';
+const CHIP = 'Đây là câu hỏi · Hỏi Copilot ›';
 const ANSWER = 'Tháng 10 bạn thu 15.000.000 ₫.';
 const DOWN = 'Trợ lý đang bận bảo trì, thử lại sau';
 
@@ -31,7 +31,8 @@ async function countSaved(request: APIRequestContext, account: Account) {
   return ((await (await request.get('/api/transactions', { headers: account.headers })).json()) as { total: number }).total;
 }
 
-const drawer = (page: Page) => page.getByRole('dialog', { name: 'Hỏi Sổ chi tiêu' });
+const drawer = (page: Page) => page.getByRole('dialog', { name: 'Finance Copilot' });
+const mascot = (page: Page) => page.getByRole('button', { name: 'Hỏi Copilot', exact: true });
 const askBox = (dialog: Locator) => dialog.getByRole('textbox', { name: 'Câu hỏi của bạn' });
 // Text of the thread. The visually hidden live region repeats each answer and error once, so a plain search of the dialog finds it twice.
 const said = (dialog: Locator, text: string, exact = true) => dialog.getByRole('log').getByText(text, { exact });
@@ -58,7 +59,7 @@ for (const [width, height, scheme] of [[1280, 800, 'light'], [1280, 800, 'dark']
     const phone = width < 600;
 
     // A question typed in QuickAdd: Enter saves nothing, the chip is the way in.
-    const box = page.getByRole('textbox', { name: 'Thêm nhanh' });
+    const box = page.getByRole('textbox', { name: 'Ghi một khoản' });
     await box.fill(QUESTION);
     const chip = page.getByRole('button', { name: CHIP });
     await expect(chip).toBeVisible();
@@ -69,7 +70,7 @@ for (const [width, height, scheme] of [[1280, 800, 'light'], [1280, 800, 'dark']
     await chip.click();
     const dialog = drawer(page);
     await expect(dialog).toBeVisible();
-    await expect.poll(async () => Math.round((await dialog.boundingBox())!.width)).toBe(phone ? width : 420); // 420 px from sm, full width on phones
+    await expect.poll(async () => Math.round((await dialog.boundingBox())!.width)).toBe(phone ? width : 408); // a 408 px panel in the corner, a full-width sheet on phones
     await expect(askBox(dialog)).toBeFocused();
     await expect(said(dialog, ANSWER)).toBeVisible(); // the chip sent the text
     await expect(said(dialog, QUESTION)).toBeVisible(); // as the first message
@@ -101,7 +102,7 @@ for (const [width, height, scheme] of [[1280, 800, 'light'], [1280, 800, 'dark']
     setAgent(account, 'down');
     await ask(dialog, 'số dư các ví');
     await expect(said(dialog, DOWN)).toBeVisible();
-    await expect(said(dialog, 'Trang Tổng quan và Giao dịch vẫn hiện số liệu của bạn.')).toBeVisible();
+    await expect(said(dialog, 'Trang Hôm nay và Giao dịch vẫn hiện số liệu của bạn.')).toBeVisible();
     await expect(askBox(dialog)).toHaveValue('số dư các ví'); // the question stays in the input
     expect(await violations(page)).toEqual([]);
     setAgent(account, 'ok');
@@ -122,9 +123,9 @@ test('TC-F14-117 ask-back in the drawer: options are buttons with their full lab
   await page.setViewportSize({ width: 375, height: 812 });
   await logIn(page, account.email);
 
-  const opener = page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' });
-  await expect(opener).toHaveText('', { useInnerText: true }); // icon only on a phone: the name is its aria-label
-  await page.screenshot({ path: testInfo.outputPath('dashboard-button-375.png'), clip: { x: 0, y: 0, width: 375, height: 200 }, animations: 'disabled' });
+  const opener = mascot(page);
+  await expect(opener).toHaveText('', { useInnerText: true }); // the mascot only: the name is its aria-label
+  await opener.screenshot({ path: testInfo.outputPath('mascot-375.png'), animations: 'disabled' });
   await opener.click();
   const dialog = drawer(page);
   await expect(askBox(dialog)).toBeFocused();
@@ -161,16 +162,18 @@ test('TC-F14-117 ask-back in the drawer: options are buttons with their full lab
   expect(await countSaved(request, account)).toBe(0);
 
   await page.keyboard.press('Escape');
-  await expect(opener).toBeFocused(); // back on the header button
+  await expect(opener).toBeFocused(); // back on the mascot that opened it
 });
 
 test('TC-F14-118 the thread reloads, Xoá hides it and keeps the count, and the count is the server\'s', async ({ page, request }, testInfo) => {
   const account = await createAccount(request);
   await logIn(page, account.email);
-  const opener = page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' });
-  await expect(opener).toHaveText('Hỏi Sổ chi tiêu', { useInnerText: true }); // the text shows from sm up
-  await page.screenshot({ path: testInfo.outputPath('dashboard-button-1280.png'), clip: { x: 232, y: 64, width: 1048, height: 120 }, animations: 'disabled' });
+  const opener = mascot(page);
+  const teaser = page.getByText('Hỏi Copilot về chi tiêu'); // the speech bubble beside the mascot, until Copilot is first opened
+  await expect(teaser).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('mascot-1280.png'), clip: { x: 880, y: 600, width: 400, height: 200 }, animations: 'disabled' });
   await opener.click();
+  await expect(teaser).toHaveCount(0);
   let dialog = drawer(page);
   await expect(dialog.getByRole('group', { name: 'Câu hỏi gợi ý' }).getByRole('button')).toHaveCount(4);
   await expect(dialog.getByText('Còn 30 câu hỏi hôm nay')).toBeVisible();
@@ -191,7 +194,7 @@ test('TC-F14-118 the thread reloads, Xoá hides it and keeps the count, and the 
   await expect(dialog.getByRole('button', { name: 'Còn tháng 9?' })).toBeVisible(); // follow-ups under the newest answer only
   await expect(dialog.getByRole('button', { name: 'Còn tháng trước?' })).toHaveCount(0);
 
-  await dialog.getByRole('button', { name: 'Xoá' }).click();
+  await dialog.getByRole('button', { name: 'Xoá cuộc trò chuyện' }).click();
   await expect(dialog.getByRole('group', { name: 'Câu hỏi gợi ý' })).toBeVisible();
   await expect(said(dialog, ANSWER)).toHaveCount(0);
   await expect(dialog.getByText('Còn 28 câu hỏi hôm nay')).toBeVisible(); // clearing gives nothing back
@@ -206,14 +209,14 @@ test('TC-F14-118 the thread reloads, Xoá hides it and keeps the count, and the 
   await expect(drawer(page).getByText('Còn 27 câu hỏi hôm nay')).toBeVisible();
 });
 
-test('TC-F14-119 with the agent service stopped the app still works: the bubble and Thử lại, busy, Dashboard numbers, capture in QuickAdd and in the drawer', async ({ page, request }) => {
+test('TC-F14-119 with the agent service stopped the app still works: the bubble and Thử lại, busy, Hôm nay numbers, capture in QuickAdd and in the drawer', async ({ page, request }) => {
   const account = await createAccount(request);
   await page.setViewportSize({ width: 375, height: 812 });
   await logIn(page, account.email);
   setAgent(account, 'down');
 
   // A question typed in QuickAdd, sent by the chip: the drawer shows the unavailable bubble and keeps the question.
-  const box = page.getByRole('textbox', { name: 'Thêm nhanh' });
+  const box = page.getByRole('textbox', { name: 'Ghi một khoản' });
   await box.fill(QUESTION);
   await page.getByRole('button', { name: CHIP }).click();
   const dialog = drawer(page);
@@ -238,15 +241,15 @@ test('TC-F14-119 with the agent service stopped the app still works: the bubble 
   await expect(page.getByText('Đã lưu giao dịch: 1', { exact: true }).last()).toBeVisible();
   expect(await countSaved(request, account)).toBe(2);
 
-  // The numbers are on the Dashboard and Transactions, agent or not.
-  await expect(page.getByRole('article', { name: 'Chi tiêu' })).toContainText(/75\.000\s₫/);
+  // The numbers are on Hôm nay and Transactions, agent or not.
+  await expect(page.getByRole('region', { name: 'Đã chi tháng này' })).toContainText(/75\.000\s?₫/);
   await page.goto('/transactions');
   await expect(page.getByRole('main')).toContainText('cafe'); // a card list on a phone, a table on a desktop
 
   // Back up: a question is answered again, no redeploy and no reload of the server.
   setAgent(account, 'ok');
   await page.goto('/');
-  await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).click();
+  await mascot(page).click();
   await ask(drawer(page), 'số dư các ví');
   await expect(said(drawer(page), 'Mình trả lời được các câu hỏi về thu chi của bạn, ví dụ:', false)).toBeVisible();
 });
@@ -269,13 +272,13 @@ async function cardFits(page: Page, card: Locator) {
 }
 
 for (const scheme of ['light', 'dark'] as const) {
-  test(`TC-F14-314 the confirm card at 375 px in ${scheme}: Đồng ý sets the budget, Thôi changes nothing, a deleted transaction can be brought back, no axe violation and no button cut off`, async ({ page, request }, testInfo) => {
+  test(`TC-F14-314 the confirm card at 375 px in ${scheme}: Đồng ý sets the budget, Không changes nothing, a deleted transaction can be brought back, no axe violation and no button cut off`, async ({ page, request }, testInfo) => {
     const account = await createAccount(request);
     await page.setViewportSize(PHONE_FRAME);
     await page.emulateMedia({ colorScheme: scheme });
     await addTransaction(request, account, 45_000, 'Ăn uống', 'phở bò');
     await logIn(page, account.email);
-    await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).click();
+    await mascot(page).click();
     const dialog = drawer(page);
     await drawerSettled(dialog); // the card is measured at 375 px: not while the drawer is still sliding in (BUG-047)
     const budgetsSet = async () => ((await (await request.get('/api/budgets', { headers: account.headers })).json()) as unknown[]).length;
@@ -283,7 +286,7 @@ for (const scheme of ['light', 'dark'] as const) {
 
     // A proposal waits: nothing is set until Đồng ý, and the card says what it would do.
     await ask(dialog, '/hoi đặt ngân sách đi lại 600k'); // with an amount and no command the drawer reads it as a capture (docs/02 §2.11.1)
-    const card = dialog.getByRole('group', { name: 'Đề xuất của trợ lý' });
+    const card = dialog.getByRole('group', { name: 'Đề xuất của Copilot' });
     await expect(card).toContainText('Đặt ngân sách Đi lại');
     await expect(card.getByRole('button', { name: /^Đồng ý/ })).toBeVisible();
     await cardFits(page, card);
@@ -293,21 +296,21 @@ for (const scheme of ['light', 'dark'] as const) {
 
     // Đồng ý runs the write through the web's own service; the buttons go and the card says it is done.
     await card.getByRole('button', { name: /^Đồng ý/ }).click();
-    await expect(dialog.getByRole('group', { name: 'Đề xuất của trợ lý' }).getByText('Đã xong.')).toBeVisible();
-    await expect(dialog.getByRole('group', { name: 'Đề xuất của trợ lý' }).getByRole('button')).toHaveCount(0);
+    await expect(dialog.getByRole('group', { name: 'Đề xuất của Copilot' }).getByText('Đã xong.')).toBeVisible();
+    await expect(dialog.getByRole('group', { name: 'Đề xuất của Copilot' }).getByRole('button')).toHaveCount(0);
     expect(await budgetsSet()).toBe(1);
 
-    // Thôi on the next card: it changes nothing (a second budget for the same month would be refused anyway, so the count is what shows it).
+    // Không on the next card: it changes nothing (a second budget for the same month would be refused anyway, so the count is what shows it).
     await ask(dialog, '/hoi đặt ngân sách đi lại 600k');
-    const second = dialog.getByRole('group', { name: 'Đề xuất của trợ lý' }).last();
-    await expect(second.getByRole('button', { name: /^Thôi/ })).toBeVisible();
-    await second.getByRole('button', { name: /^Thôi/ }).click();
-    await expect(dialog.getByRole('group', { name: 'Đề xuất của trợ lý' }).last().getByText('Đã huỷ, không có gì thay đổi.')).toBeVisible();
+    const second = dialog.getByRole('group', { name: 'Đề xuất của Copilot' }).last();
+    await expect(second.getByRole('button', { name: /^Không/ })).toBeVisible();
+    await second.getByRole('button', { name: /^Không/ }).click();
+    await expect(dialog.getByRole('group', { name: 'Đề xuất của Copilot' }).last().getByText('Đã huỷ, không có gì thay đổi.')).toBeVisible();
     expect(await budgetsSet()).toBe(1);
 
     // A proposed delete: Đồng ý removes the transaction, and the same Hoàn tác as the Transactions page brings it back.
     await ask(dialog, 'xoá khoản cuối cùng');
-    const third = dialog.getByRole('group', { name: 'Đề xuất của trợ lý' }).last();
+    const third = dialog.getByRole('group', { name: 'Đề xuất của Copilot' }).last();
     await expect(third).toContainText('Xoá giao dịch: phở bò');
     await cardFits(page, third);
     expect(await violations(page)).toEqual([]); // axe with three cards in the thread, two of them answered: the thread scrolls and has a button to reach
@@ -321,16 +324,17 @@ for (const scheme of ['light', 'dark'] as const) {
 test('TC-F17-23 a Vietnamese app asks an English question: the thread shows the English answer, facts, sources and chips while the app\'s own text stays Vietnamese, and a reload keeps the thread', async ({ page, request }) => {
   const account = await createAccount(request);
   await logIn(page, account.email);
-  await page.getByRole('button', { name: /Hỏi Sổ chi tiêu/ }).first().click();
+  await mascot(page).click();
   const dialog = drawer(page);
   await ask(dialog, 'how much did I spend on food this month?');
   await expect(said(dialog, 'You spent ₫45,000 on food this month.')).toBeVisible();
   await expect(said(dialog, 'Source: Confirmed transactions this month')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'And last month?' })).toBeVisible(); // the chip is the answer's language
-  await expect(dialog.getByRole('heading', { name: 'Hỏi Sổ chi tiêu' })).toBeVisible(); // the app's own text is the user's setting
+  await expect(dialog.getByRole('heading', { name: 'Finance Copilot' })).toBeVisible(); // the app's own text is the user's setting
+  await expect(dialog.getByText('trả lời từ số liệu của bạn')).toBeVisible();
   await expect(askBox(dialog)).toBeVisible();
   await page.reload();
-  await page.getByRole('button', { name: /Hỏi Sổ chi tiêu/ }).first().click();
+  await mascot(page).click();
   await expect(said(drawer(page), 'You spent ₫45,000 on food this month.')).toBeVisible();
   expect(await violations(page)).toEqual([]);
 });
@@ -340,10 +344,10 @@ for (const [width, height] of [[1280, 800], [375, 812]] as const) {
     const account = await createAccount(request);
     await page.setViewportSize({ width, height });
     await logIn(page, account.email);
-    await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).first().click();
+    await mascot(page).click();
     const dialog = drawer(page);
     await expect(askBox(dialog)).toBeVisible();
-    await expect(dialog.getByText('Câu trả lời do Claude (Anthropic) tạo ra.')).toBeVisible();
+    await expect(dialog.getByText('Trả lời do Claude (Anthropic) tạo từ số liệu của bạn.')).toBeVisible();
     await expect(dialog.getByRole('combobox')).toHaveCount(0); // the model is not the user's to choose
     await expect(page.getByRole('dialog', { name: 'Gửi tới Anthropic?' })).toHaveCount(0);
     expect(await noHorizontalScroll(page)).toBe(true);
@@ -351,7 +355,7 @@ for (const [width, height] of [[1280, 800], [375, 812]] as const) {
     await expect(said(dialog, 'Claude Haiku 5.5 trả lời câu này.')).toBeVisible(); // the stub agent's model answer
     await expect(dialog.getByRole('log').getByText('AI · Haiku')).toBeVisible();
     await page.reload();
-    await page.getByRole('button', { name: 'Hỏi Sổ chi tiêu' }).first().click();
+    await mascot(page).click();
     await expect(drawer(page).getByRole('log').getByText('AI · Haiku')).toBeVisible();
     expect(await violations(page)).toEqual([]);
   });
@@ -363,7 +367,7 @@ for (const [width, height, scheme] of [[1280, 800, 'light'], [375, 812, 'dark']]
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ colorScheme: scheme });
     await logIn(page, account.email);
-    const box = page.getByRole('textbox', { name: 'Thêm nhanh' });
+    const box = page.getByRole('textbox', { name: 'Ghi một khoản' });
     await box.fill('phở');
     const chip = page.getByRole('button', { name: CHIP });
     await expect(chip).toBeVisible(); // a text with a letter and no number is a question now (rule 7b), so QuickAdd shows the chip
