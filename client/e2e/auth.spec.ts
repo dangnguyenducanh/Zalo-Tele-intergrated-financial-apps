@@ -39,7 +39,7 @@ test('TC-F1-08 register, confirm the emailed code, reload (still logged in), log
   await confirmSignup(page, email); // docs/07 §7.10.1: the code from the mail stub, typed on /verify-email
 
   await expect(page.getByRole('heading', { level: 1, name: 'Hôm nay' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'An, tài khoản' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^An\s?\S+@\S+\s?, tài khoản$/ })).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
 
   // The refresh token is an httpOnly cookie and the access token is never written to storage.
@@ -49,7 +49,7 @@ test('TC-F1-08 register, confirm the emailed code, reload (still logged in), log
 
   // The access token lived only in memory; the reload restores the session from the refresh cookie.
   await page.reload();
-  await expect(page.getByRole('button', { name: 'An, tài khoản' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^An\s?\S+@\S+\s?, tài khoản$/ })).toBeVisible();
 
   await logOut(page); // the account menu's Đăng xuất lands on the public /logged-out page
   await expect(page.getByRole('heading', { level: 1, name: 'Bạn đã đăng xuất.' })).toBeVisible();
@@ -78,7 +78,7 @@ test('TC-F1-25 after a logout the next user lands on / and sees their own transa
   await page.getByLabel(/^Mật khẩu/).fill(PASSWORD);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Hôm nay' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Minh, tài khoản' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Minh\s?\S+@\S+\s?, tài khoản$/ })).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
   await page.screenshot({ path: testInfo.outputPath('next-user-landing-1280.png'), animations: 'disabled' });
   await page.goto('/transactions');
@@ -118,7 +118,7 @@ test('TC-F12-02 switching to English translates the UI and follows the user to a
   await page.keyboard.press('Escape');
   await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Today' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Lan, account' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Lan\s?\S+@\S+\s?, account$/ })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect.poll(async () => (await profileOf(request, email)).language).toBe('en'); // the bots reply in it too
 
@@ -173,7 +173,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(current.getByText('Hôm nay')).toHaveCSS('font-weight', '650'); // bolder than the others, not colour alone
       await expect(nav.getByRole('link')).toHaveText(viewport.desktop ? ['Hôm nay', 'Giao dịch', 'Tháng', 'Ví', 'Cài đặt'] : ['Hôm nay', 'Giao dịch', 'Tháng', 'Ví']);
       if (viewport.desktop) {
-        await expect(page.getByRole('button', { name: /^Lan \S+@\S+, tài khoản$/ })).toBeVisible(); // the user block at the foot of the rail
+        await expect(page.getByRole('button', { name: /^Lan\s?\S+@\S+\s?, tài khoản$/ })).toBeVisible(); // the user block at the foot of the rail
       } else {
         await expect(page.getByRole('banner').getByRole('button', { name: 'L, tài khoản' })).toBeVisible(); // the avatar in the top bar
       }
@@ -223,7 +223,7 @@ test('TC-F1-52 sign-up with a code: /verify-email shows the masked address, a wr
   await expect(page.getByRole('heading', { level: 1, name: 'Hôm nay' })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: 'Hôm nay' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Lan \S+@\S+, tài khoản$/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Lan\s?\S+@\S+\s?, tài khoản$/ })).toBeVisible();
   await page.getByRole('navigation', { name: 'Điều hướng chính' }).getByRole('link', { name: 'Ví' }).click();
   await expect(page.getByRole('list', { name: 'Ví' }).getByRole('button', { name: /^Tiền mặt/ })).toBeVisible(); // the default wallet seeded by the verify
 });

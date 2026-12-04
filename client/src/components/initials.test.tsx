@@ -23,6 +23,6 @@ test('TC-F12-06 the top bar and the rail show the same initials for a multi-word
   );
 
   expect(screen.getByRole('button', { name: 'VA, tài khoản' })).toHaveTextContent(/^VA$/);
-  expect(screen.getByRole('button', { name: /^Nguyễn Văn An \S+@\S+, tài khoản$/ })).toHaveTextContent(/^VA/);
+  expect(screen.getByRole('button', { name: /^Nguyễn Văn An\s?\S+@\S+\s?, tài khoản$/ })).toHaveTextContent(/^VA/);
   expect(screen.getAllByText('VA')).toHaveLength(2);
 });

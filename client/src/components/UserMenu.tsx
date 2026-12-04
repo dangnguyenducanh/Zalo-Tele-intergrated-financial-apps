@@ -6,6 +6,7 @@ import { useAppSelector } from '@/app/hooks';
 import { useAuth } from '@/auth/useAuth';
 import { Globe, LogOut, Moon, SlidersHorizontal } from '@/components/icons';
 import type { Language, ThemeMode } from '@/types/api';
+import { visuallyHidden } from '@/features/dashboard/today';
 import { initials } from './initials';
 import { useSetLanguage } from './LanguageSwitch';
 import NavList from './NavList';
@@ -60,22 +61,25 @@ export default function UserMenu({ variant }: { variant: 'rail' | 'avatar' }) {
   return (
     <>
       {variant === 'rail' ? (
-        // The name is the visible text, name then e-mail, plus ", tài khoản" (WCAG 2.5.3; the initials are decoration here).
+        // Named by its own content, so the name is exactly the visible text plus a hidden ", tài khoản"
+        // ("Lan Nguyễn lan@… , tài khoản"; WCAG 2.5.3). No aria-label: axe compared one with the avatar's letters.
         <ButtonBase
           {...trigger}
-          aria-label={t('account.open', { who: `${user.name} ${user.email}` })}
           sx={{ width: '100%', justifyContent: 'flex-start', gap: '10px', p: '8px 10px', borderRadius: '6px', textAlign: 'left', '&:hover': { bgcolor: 'panel2' } }}
         >
           <Avatar aria-hidden sx={{ width: 34, height: 34, fontSize: 13 }}>
             {letters}
           </Avatar>
           <Box sx={{ minWidth: 0 }}>
-            <Typography noWrap sx={{ fontWeight: 600, fontSize: '0.90625rem', lineHeight: 1.3 }}>
+            <Typography component="span" noWrap sx={{ display: 'block', fontWeight: 600, fontSize: '0.90625rem', lineHeight: 1.3 }}>
               {user.name}
-            </Typography>
-            <Typography noWrap sx={{ fontSize: '0.8125rem', color: 'ink3' }}>
+            </Typography>{' '}
+            <Typography component="span" noWrap sx={{ display: 'block', fontSize: '0.8125rem', color: 'ink3' }}>
               {user.email}
             </Typography>
+            <Box component="span" sx={visuallyHidden}>
+              {t('account.open', { who: '' })}
+            </Box>
           </Box>
         </ButtonBase>
       ) : (

@@ -67,7 +67,7 @@ test('TC-NAV-03 desktop: the rail has the four places, Quản trị for an admin
   expect(within(nav).getByRole('link', { name: 'Cài đặt' })).toHaveAttribute('href', '/settings');
   expect(screen.queryByRole('banner')).not.toBeInTheDocument(); // no top app bar on desktop
 
-  await userEvent.click(screen.getByRole('button', { name: /^Lan Nguyễn \S+@\S+, tài khoản$/ }));
+  await userEvent.click(screen.getByRole('button', { name: /^Lan Nguyễn\s?\S+@\S+\s?, tài khoản$/ }));
   const menu = await screen.findByRole('dialog', { name: 'Tài khoản' });
   expect(within(menu).getByRole('link', { name: 'Cài đặt' })).toHaveAttribute('href', '/settings');
   expect(within(menu).queryByRole('navigation', { name: 'Quản trị' })).not.toBeInTheDocument(); // already in the rail
@@ -78,7 +78,7 @@ test('TC-NAV-04 Đăng xuất from the desktop menu revokes the session and open
   desktop();
   resetFake(LAN, true);
   const { router } = renderApp('/wallets?x=1');
-  await userEvent.click(await screen.findByRole('button', { name: /^Lan \S+@\S+, tài khoản$/ }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Lan\s?\S+@\S+\s?, tài khoản$/ }));
   await userEvent.click(within(await screen.findByRole('dialog', { name: 'Tài khoản' })).getByRole('button', { name: 'Đăng xuất' }));
 
   await waitFor(() => expect(router.state.location).toMatchObject({ pathname: '/logged-out', search: '', state: { email: LAN.email } }));

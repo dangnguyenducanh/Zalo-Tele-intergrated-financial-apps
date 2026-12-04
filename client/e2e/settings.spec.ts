@@ -116,6 +116,6 @@ test('TC-F12-02 English picked in Settings: English UI, money as ₫45,000, save
   await otherPage.getByLabel(/^Mật khẩu/).fill(PASSWORD);
   await otherPage.getByRole('button', { name: 'Đăng nhập' }).click();
   await expect(otherPage.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
-  await expect(otherPage.getByRole('button', { name: 'Lan, account' })).toBeVisible();
+  await expect(otherPage.getByRole('button', { name: /^Lan\s?\S+@\S+\s?, account$/ })).toBeVisible();
   await fresh.close();
 });
