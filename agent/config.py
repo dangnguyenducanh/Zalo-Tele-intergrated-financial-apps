@@ -18,6 +18,7 @@ class Settings:
     mongodb_uri_agent: str = field(repr=False)
     embed_model: str = 'BAAI/bge-m3'  # must have a revision in models.lock
     anthropic_api_key: str | None = field(default=None, repr=False)  # Claude Haiku 5.5, the only model (docs/02 §2.15); unset = no model, the rules answer. repr=False: a settings object in a log shows no key
+    openrouter_api_key: str | None = field(default=None, repr=False)  # the same Haiku through OpenRouter; when set it is used instead of anthropic_api_key
     haiku_model: str = 'claude-haiku-5-5'
     trace_max_mb: float = 150  # `turnTraces` is cut back to this size, oldest rows first (docs/02 §2.13.1: the free cluster has 512 MB for everything)
 
@@ -43,6 +44,7 @@ class Settings:
             mongodb_uri_agent=env['MONGODB_URI_AGENT'],
             embed_model=env.get('EMBED_MODEL') or cls.embed_model,
             anthropic_api_key=env.get('ANTHROPIC_API_KEY', '').strip() or None,
+            openrouter_api_key=env.get('OPENROUTER_API_KEY', '').strip() or None,
             haiku_model=env.get('HAIKU_MODEL', '').strip() or cls.haiku_model,
             trace_max_mb=trace_max,
         )

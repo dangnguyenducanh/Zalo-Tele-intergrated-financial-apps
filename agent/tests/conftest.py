@@ -53,6 +53,7 @@ def hermetic(monkeypatch):
     """No weights downloaded, no real key, no other machine (docs/07 §7.9.8, BUG-002): a test that tries fails."""
     monkeypatch.setenv('HF_HUB_OFFLINE', '1')
     monkeypatch.delenv('ANTHROPIC_API_KEY', raising=False)
+    monkeypatch.delenv('OPENROUTER_API_KEY', raising=False)
     connect, getaddrinfo = socket.socket.connect, socket.getaddrinfo
 
     def local_connect(self, address):
