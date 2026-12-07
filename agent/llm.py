@@ -17,6 +17,8 @@ DOWN_SECONDS = 10  # after a call that timed out or could not connect, the next 
 MIN_LEFT = 2  # with less of the turn's time left than this, the model is not asked
 logging.getLogger('anthropic').setLevel(logging.WARNING)  # the SDK's own DEBUG log writes the whole request, prompt included: off, even when someone turns DEBUG on for the rest
 ANTHROPIC_URL = 'https://api.anthropic.com'  # fixed here, never read from ANTHROPIC_BASE_URL: no setting can send a prompt anywhere else
+OPENROUTER_URL = 'https://openrouter.ai/api'  # OpenRouter's Anthropic-compatible Messages API, used when OPENROUTER_API_KEY is set (app.py); fixed here too
+OPENROUTER_MODELS = {'claude-haiku-5-5': 'anthropic/claude-haiku-5.5'}  # OpenRouter's name of the model; the answer, the rows, the trace and /health keep Anthropic's
 TRANSIENT = {408, 409, 429}  # 4xx statuses that say "not now" (a timeout, a conflict, a rate limit), not "this key cannot answer"; tools/set-agent-secret.sh keeps the same list
 ERROR_TYPE = re.compile(r'[a-z_]{1,40}')  # the shape of Anthropic's `error.type` (invalid_request_error, authentication_error…): anything else in that place is not kept
 
@@ -65,11 +67,12 @@ class HaikuModel:
     """Claude Haiku 5.5 (docs/02 §2.15.2). `usage` (usage.Usage) counts every call that answered, for the Health page's spend; nothing reads it to refuse a call."""
     provider = 'anthropic'
 
-    def __init__(self, api_key, model, usage=None, *, http_client=None, down_seconds=DOWN_SECONDS, clock=time.monotonic):
+    def __init__(self, api_key, model, usage=None, *, openrouter=False, http_client=None, down_seconds=DOWN_SECONDS, clock=time.monotonic):
         self.model, self.usage = model, usage
+        self.api_model = OPENROUTER_MODELS.get(model, model) if openrouter else model  # the name the request carries
         self.down_seconds, self.clock, self.down_until = down_seconds, clock, 0.0  # the short memory of "Anthropic is not answering": without it every question waits for its own timeout
         self.failing = None  # "401 authentication_error" while Anthropic refuses this key (BUG-057): set by a 4xx that is not TRANSIENT, cleared by the next call that answers; /health shows it
-        self.client = anthropic.Anthropic(api_key=api_key, base_url=ANTHROPIC_URL, max_retries=0, timeout=CALL_SECONDS,
+        self.client = anthropic.Anthropic(api_key=api_key, base_url=OPENROUTER_URL if openrouter else ANTHROPIC_URL, max_retries=0, timeout=CALL_SECONDS,
                                           http_client=http_client or anthropic.DefaultHttpxClient(trust_env=False))  # trust_env False: HTTPS_PROXY and the like are never read, so no setting sends the key and the prompts through another host
 
     def ask(self, task, schema, system, user, deadline, *, max_tokens=MAX_TOKENS, call_seconds=CALL_SECONDS):
@@ -84,7 +87,7 @@ class HaikuModel:
             raise ModelFailed('deadline')
         try:
             reply = self.client.messages.create(
-                model=self.model, max_tokens=max_tokens, timeout=min(left, call_seconds), **({'system': system} if system else {}), messages=[{'role': 'user', 'content': blocks(user)}],
+                model=self.api_model, max_tokens=max_tokens, timeout=min(left, call_seconds), **({'system': system} if system else {}), messages=[{'role': 'user', 'content': blocks(user)}],
                 output_config={'format': {'type': 'json_schema', 'schema': anthropic.transform_schema(schema.model_json_schema())}, 'effort': 'low'})
         except anthropic.APITimeoutError:
             self.down_until = self.clock() + self.down_seconds

@@ -317,7 +317,7 @@ A Meta app has one callback URL, so, like the Telegram and Zalo bots, the WhatsA
 - **An NVIDIA GPU, for bge-m3 only** (T91; the owner decided on 2026-12-03 that bge-m3 stays on the GPU). **A few GB free** are enough (bge-m3 ≈ 2.3 GB; vLLM and Qwen are gone, so the 12 GB they took are free), with the NVIDIA driver and the NVIDIA Container Toolkit (`docker run --rm --gpus all <any CUDA image> nvidia-smi` works). The embedder is loaded with no device, so sentence-transformers uses CUDA when it is there and falls back to the CPU by itself (slower, nothing breaks); the image installs torch the normal way.
 - Docker with Compose v2.
 - About **3 GB of disk** for the model cache (`HF_HOME`): bge-m3 ≈ 2.3 GB, downloaded once.
-- Outbound HTTPS to Hugging Face (first start), Cloudflare (the tunnel), Atlas (port 27017) and **`api.anthropic.com` (port 443)**, from the `agent` container only (it is on the host network, so the host's own firewall decides; no proxy setting is read, and the base address is fixed in code). Nothing inbound: the tunnel dials out.
+- Outbound HTTPS to Hugging Face (first start), Cloudflare (the tunnel), Atlas (port 27017) and **`api.anthropic.com` (port 443)**, or **`openrouter.ai` (port 443)** when `OPENROUTER_API_KEY` is set, from the `agent` container only (it is on the host network, so the host's own firewall decides; no proxy setting is read, and the base address is fixed in code). Nothing inbound: the tunnel dials out.
 
 ### Model pinning
 

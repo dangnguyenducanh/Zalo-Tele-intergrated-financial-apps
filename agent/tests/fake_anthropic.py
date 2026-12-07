@@ -50,7 +50,7 @@ class FakeAnthropic:
         self.strangers = []  # (host, path) of a request to anything but the Messages API: a test asserts it stays empty
 
     def handler(self, request):
-        if request.url.host != 'api.anthropic.com' or request.url.path != '/v1/messages' or request.method != 'POST':
+        if (request.url.host, request.url.path) not in {('api.anthropic.com', '/v1/messages'), ('openrouter.ai', '/api/v1/messages')} or request.method != 'POST':
             self.strangers.append((request.url.host, request.url.path))
             raise AssertionError(f'a request to {request.url.host}{request.url.path}')
         if not self.up:
