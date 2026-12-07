@@ -4,7 +4,7 @@
 # POST /v1/turn (T45) runs the question engine of graph.py behind the queue of turn_queue.py; POST /v1/receipt (T71) runs receipt_graph.py behind the same
 # queue; POST /v1/categorize (T74) runs categorize_graph behind it too. All of them inherit the bearer check, the error shape and the log line.
 # Every one of the three leaves one `turnTraces` row when it ends, whatever the answer was (trace.py, docs/02 §2.13.1): a failed insert is logged by class and never changes the answer.
-# The model (docs/02 §2.15): ANTHROPIC_API_KEY makes the one HaikuModel (llm.py); /health says whether there is a key and whether Anthropic refuses it, and nothing here needs one: with none the rules answer.
+# The model (docs/02 §2.15): OPENROUTER_API_KEY (Haiku through OpenRouter) or else ANTHROPIC_API_KEY makes the one HaikuModel (llm.py); /health says whether there is a key and whether Anthropic refuses it, and nothing here needs one: with none the rules answer.
 # When the service starts (the lifespan below) sync.py copies the skills and tools to MongoDB and embeds the new ones, and versions.py writes the version-0 rows of every prompt, skill and tool
 # and loads the active saved versions; a background task looks again every 60 s (docs/02 §2.13.4). POST /v1/config and /v1/config/activate are how an admin's draft is checked, saved and
 # made active (Express never writes those rows).
@@ -122,9 +122,9 @@ def create_app(settings=None, embedder=None, *, now=None, skills=None, queue=Non
     mongo = MongoClient(settings.mongodb_uri_agent, tz_aware=True)  # aware datetimes: no host time zone can move a day
     deps = Deps(db=mongo.get_default_database(), skills=skills, registry=registry, now=now or (lambda: datetime.now(timezone.utc)),
                 embedder=embedder)
-    if settings.anthropic_api_key:  # no key: no client is even built, so nothing can reach Anthropic, and the rules answer (docs/02 §2.15)
+    if key := settings.openrouter_api_key or settings.anthropic_api_key:  # no key: no client is even built, so nothing can reach Anthropic, and the rules answer (docs/02 §2.15)
         deps.usage = Usage(deps.db, deps.now, settings.haiku_model)
-        deps.haiku = HaikuModel(settings.anthropic_api_key, settings.haiku_model, deps.usage, http_client=anthropic_http_client)
+        deps.haiku = HaikuModel(key, settings.haiku_model, deps.usage, openrouter=bool(settings.openrouter_api_key), http_client=anthropic_http_client)
     graph = build_graph(deps)
     receipt_graph = build_receipt_graph(deps)
     categorize_graph = build_categorize_graph(deps)
