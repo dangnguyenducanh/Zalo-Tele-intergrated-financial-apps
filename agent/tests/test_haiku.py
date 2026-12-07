@@ -109,6 +109,18 @@ def test_the_request_is_the_nodes_prompt_and_schema_with_low_effort_and_no_sampl
     assert 'system' not in fx.raw[1] and fx.timeouts[1]['read'] <= 3  # an empty system text leaves the system message out; the call's own limit caps the time left
 
 
+def test_an_openrouter_key_sends_the_same_request_to_openrouter_and_wins_over_an_anthropic_key(turn_app):
+    """TC-F17-30 OPENROUTER_API_KEY (2026-12-07, the Anthropic key died): with both keys set the one Haiku client sends the same request to openrouter.ai/api/v1/messages (a fixed address, like Anthropic's),
+    the model as anthropic/claude-haiku-5.5 and the OpenRouter key as the only credential; the answer still names claude-haiku-5-5 and provider anthropic, so the rows, the web's badge and the spend row are unchanged"""
+    fx = FakeAnthropic()
+    fx.script['word'] = {'text': 'Chi'}
+    app = turn_app(model=None, anthropic_http_client=fx.client, settings={'openrouter_api_key': 'dummy-openrouter-key-for-tests', 'anthropic_api_key': KEY})
+    answer = app.state.deps.haiku.ask('word', Wording, 'sys', 'u', time.monotonic() + 4)
+    [body], [headers] = fx.raw, fx.headers
+    assert (headers['host'], headers['authorization']) == ('openrouter.ai', 'Bearer dummy-openrouter-key-for-tests') and KEY not in json.dumps(headers) and fx.strangers == []
+    assert (body['model'], body['output_config']['effort'], answer.value.text, answer.model, answer.provider) == ('anthropic/claude-haiku-5.5', 'low', 'Chi', HAIKU, 'anthropic')
+
+
 def test_no_proxy_setting_of_the_environment_is_read_for_the_anthropic_call(monkeypatch):
     """TC-F17-30 with HTTPS_PROXY, HTTP_PROXY and ALL_PROXY set the client mounts no proxy (no setting sends the key and the prompts through another host), while the SDK's own default client would"""
     for name in ('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'ALL_PROXY'):
