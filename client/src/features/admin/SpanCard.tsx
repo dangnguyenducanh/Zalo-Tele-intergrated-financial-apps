@@ -6,7 +6,7 @@ import type { ModelCall, Span, ToolCall } from './adminApi';
 import JsonBox from './JsonBox';
 import { Tag } from './ledger';
 import { FONT_MONO } from '@/theme/theme';
-import { Ms } from './traceParts';
+import { Ms, SpanCost } from './traceParts';
 
 const TABS = ['input', 'output', 'prompt', 'retrieval', 'tools'] as const;
 type TabName = (typeof TABS)[number];
@@ -33,7 +33,7 @@ type Props = {
   renderRetrieval?: (span: Span) => React.ReactNode; // the Routing view of find_skills (RoutingView); a JSON box when none is given
 };
 
-// One collapsible card per node (docs/05 §5.12.2): its ms and status in the header, the tabs Input · Output · Prompt · Retrieval · Tools inside.
+// One collapsible card per node (docs/05 §5.12.2): its ms, its tokens and cost when it asked the model, and status in the header, the tabs Input · Output · Prompt · Retrieval · Tools inside.
 export default function SpanCard({ span, expanded, onToggle, cardRef, renderRetrieval }: Props) {
   const { t } = useTranslation('monitoring');
   const tabs = tabsOf(span);
@@ -54,11 +54,16 @@ export default function SpanCard({ span, expanded, onToggle, cardRef, renderRetr
       sx={{ bgcolor: 'transparent', borderBottom: 1, borderColor: 'rule', '&:before': { display: 'none' } }}
     >
       <AccordionSummary expandIcon={<ChevronDown size={18} aria-hidden />} aria-controls={`${id}-panel`} id={`${id}-header`} sx={{ px: 0, minHeight: 44 }}>
-        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', flexWrap: 'wrap', width: '100%', pr: 1 }}>
+        <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5, width: '100%', pr: 1 }}>
           <Typography sx={{ fontWeight: 600, fontFamily: FONT_MONO, fontSize: '0.875rem', overflowWrap: 'anywhere' }}>{span.node}</Typography>
           <Typography variant="body2" sx={{ color: 'ink3', fontSize: '0.8125rem' }}>
             <Ms ms={span.ms} />
           </Typography>
+          {span.tokens && (
+            <Typography variant="body2" sx={{ color: 'ink3', fontSize: '0.8125rem' }}>
+              <SpanCost tokens={span.tokens} costUsd={span.costUsd} />
+            </Typography>
+          )}
           <Tag tone={span.status === 'ok' ? 'ok' : span.status === 'degraded' ? 'warn' : 'bad'} label={status} />
         </Stack>
       </AccordionSummary>

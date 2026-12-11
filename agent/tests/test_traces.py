@@ -19,7 +19,7 @@ from pymongo.errors import OperationFailure
 from agent.config import ConfigError, Settings
 from agent.graph import traced
 from agent.setup import main as setup_main
-from agent.trace import BATCH, LIMIT, Trace, TraceStore, cap, clean, image_note
+from agent.trace import BATCH, LIMIT, Trace, TraceStore, billed_failure, cap, clean, image_note
 from agent.turn_queue import TurnQueue
 from conftest import SECRET, mongo_uri
 from fake_anthropic import MODEL, FakeAnthropic, window_over
@@ -162,6 +162,102 @@ def test_a_model_call_that_failed_is_kept_with_its_reason_and_what_the_model_sai
     traced(decide, None, 'decide')(state)
     [call] = trace.spans[0]['prompt']
     assert call['error'] == 'ModelFailed: not_json' and call['raw'] == 'Xin chào, mình là trợ lý.' and 'promptTokens' not in call
+
+
+def test_a_node_that_asked_the_model_has_its_tokens_and_cost_and_the_row_their_sum_and_a_node_that_did_not_has_neither():
+    """TC-F16-71 A span with model calls has tokens {prompt, completion} summed over its calls and costUsd at the Health page's price; a span with none has neither field; the row's costUsd is the sum"""
+    claude = FakeAnthropic()
+    claude.script['choose'] = [{'skill': 'so_du_vi'}, {'skill': 'so_du_vi'}, {'skill': 'thu_chi_ky'}]
+    model = claude.haiku()
+    clock = Clock()
+    trace, state = start(clock)
+
+    def asks(times, usages):
+        def node(state, deps):
+            import time
+            for usage in usages[:times]:
+                claude.usage = usage
+                state['trace'].recording(model).ask('choose', Choice, 'SYS', 'USER', time.monotonic() + 5)
+            return {}
+        return node
+
+    state |= traced(asks(0, []), None, 'ingress')(state)
+    state |= traced(asks(2, [{'input_tokens': 1234, 'output_tokens': 56}, {'input_tokens': 1000, 'output_tokens': 44}]), None, 'rewrite_question')(state)
+    state |= traced(asks(1, [{'input_tokens': 300, 'output_tokens': 7}]), None, 'decide')(state)
+    ingress, rewrite, decide = trace.spans
+
+    assert 'tokens' not in ingress and 'costUsd' not in ingress  # absent, not 0
+    assert rewrite['tokens'] == {'prompt': 2234, 'completion': 100} and rewrite['costUsd'] == round((2234 * 0.10 + 100 * 0.50) / 1e6, 8) == 0.0002734
+    assert decide['tokens'] == {'prompt': 300, 'completion': 7} and decide['costUsd'] == 0.0000335
+    row = trace.finish(state=state)
+    assert row['costUsd'] == round(rewrite['costUsd'] + decide['costUsd'], 8) == 0.0003069
+    assert (row['promptTokens'], row['completionTokens']) == (2534, 107)
+
+
+@pytest.mark.parametrize('fail', ['refusal', 'not_json', 'cut', 'wrong_shape'])
+def test_a_call_billed_but_failed_leaves_its_span_and_row_without_a_cost_never_a_false_zero(fail):
+    """TC-F16-71 A model call that answered but failed (refusal, not JSON, cut at max_tokens, wrong shape) is billed on the Health page, but the trace has no tokens for it: its span has no tokens or costUsd and the row no costUsd (absent, not $0); a priced span beside it keeps its own"""
+    claude = FakeAnthropic()
+    claude.script['choose'] = {'skill': 'x'}
+    spend = []
+    model = claude.haiku(SimpleNamespace(add=lambda prompt, completion, name=None: spend.append((prompt, completion))))
+    trace, state = start(Clock())
+
+    def node(failing):
+        def ask(state, deps):
+            import time
+            claude.fail = fail if failing else None
+            try:
+                state['trace'].recording(model).ask('choose', Choice, 'SYS', 'USER', time.monotonic() + 5)
+            except Exception:
+                pass
+            return {}
+        return ask
+
+    state |= traced(node(False), None, 'rewrite_question')(state)
+    claude.usage = {'input_tokens': 5000, 'output_tokens': 4096}
+    state |= traced(node(True), None, 'decide')(state)
+    rewrite, decide = trace.spans
+    assert spend == [(120, 18), (5000, 4096)]  # the Health page counts both calls
+    assert rewrite['tokens'] == {'prompt': 120, 'completion': 18} and rewrite['costUsd'] == 0.000021
+    assert 'tokens' not in decide and 'costUsd' not in decide and decide['prompt'][0]['error'] == 'ModelFailed: ' + ('refusal' if fail == 'refusal' else 'not_json')
+    assert 'costUsd' not in trace.finish(state=state)
+
+
+def test_a_billed_failure_is_matched_on_its_reason_word_so_a_detail_added_later_still_counts():
+    """TC-F16-71 refusal and not_json are billed with or without a detail after the word; a status, a timeout or any other error is not"""
+    assert billed_failure({'error': 'ModelFailed: refusal'}) and billed_failure({'error': 'ModelFailed: not_json'}) and billed_failure({'error': 'ModelFailed: not_json cut at max_tokens'})
+    assert not any(billed_failure(call) for call in ({}, {'error': 'ModelFailed: status 400 invalid_request_error'}, {'error': 'ModelFailed: timeout'}, {'error': 'TypeError'}, {'error': 'refusal'}))
+
+
+def test_a_call_that_got_no_reply_is_not_billed_and_costs_zero():
+    """TC-F16-71 A call that timed out has no reply, so the Health page counts nothing and its span says 0 + 0 tokens and costUsd 0"""
+    claude = FakeAnthropic()
+    claude.fail = 'timeout'
+    spend = []
+    model = claude.haiku(SimpleNamespace(add=lambda prompt, completion, name=None: spend.append((prompt, completion))))
+    trace, state = start(Clock())
+
+    def decide(state, deps):
+        import time
+        try:
+            state['trace'].recording(model).ask('choose', Choice, 'SYS', 'USER', time.monotonic() + 5)
+        except Exception:
+            pass
+        return {}
+
+    state |= traced(decide, None, 'decide')(state)
+    assert spend == [] and trace.spans[0]['tokens'] == {'prompt': 0, 'completion': 0} and trace.spans[0]['costUsd'] == 0
+    assert trace.finish(state=state)['costUsd'] == 0
+
+
+def test_a_rules_only_trace_has_no_cost_on_any_span_and_zero_on_the_row():
+    """TC-F16-71 A request that never asked the model has no tokens or costUsd on any span and costUsd 0 on the row"""
+    clock = Clock()
+    trace, state = start(clock)
+    state |= traced(Node(clock, 3, {'skillCode': 'thu_chi_ky'}), None, 'find_skills')(state)
+    assert all('tokens' not in span and 'costUsd' not in span for span in trace.spans)
+    assert trace.finish(state=state)['costUsd'] == 0
 
 
 def test_a_photo_is_never_kept_only_its_placeholder():
@@ -351,12 +447,13 @@ def test_a_turn_that_used_the_model_has_the_prompt_and_the_raw_answer_on_that_no
     assert 'số dư tháng này' in call['messages'][1]['content']  # the question, as the model got it
     assert [name for name in ('prompt' in span and span['node'] for span in row['spans']) if name] == ['detect_language', 'decide']  # T88: the language call is a model call too
     assert (row['route'], row['model'], row['promptTokens'], row['completionTokens'], row['skillCode'], row['retrieval']) == ('model', MODEL, 240, 36, 'so_du_vi', 'choose')
+    assert decide['tokens'] == {'prompt': 120, 'completion': 18} and decide['costUsd'] == 0.000021 and row['costUsd'] == 0.000042  # TC-F16-71: detect_language's call is the other half
 
     desk.claude.requests.clear()
     rules = ask(desk.client, desk.auth, desk.user, text='tháng này thu bao nhiêu?', requestId='rules-1', allowLlm=False).json()
     assert rules['route'] == 'rules' and desk.claude.requests == []
     quiet = trace_of(agent_db, 'rules-1')
-    assert quiet['route'] == 'rules' and all('prompt' not in span for span in quiet['spans']) and quiet['model'] is None
+    assert quiet['route'] == 'rules' and all('prompt' not in span and 'costUsd' not in span for span in quiet['spans']) and quiet['model'] is None and quiet['costUsd'] == 0
 
 
 def test_a_receipt_leaves_a_receipt_row_with_its_four_asks_and_no_photo(desk, agent_db):
@@ -372,6 +469,7 @@ def test_a_receipt_leaves_a_receipt_row_with_its_four_asks_and_no_photo(desk, ag
     read = span_of(row, 'read_receipt')
     assert sorted(call['schema'] for call in read['prompt']) == ['lines', 'numbers', 'receipt', 'transcript'] and read['toolCalls'][0]['tool'] == 'read_receipt'
     assert (row['promptTokens'], row['completionTokens']) == (480, 72)  # four asks of 120 and 18
+    assert read['tokens'] == {'prompt': 480, 'completion': 72} and read['costUsd'] == 0.000084 and row['costUsd'] == read['costUsd']  # TC-F16-71: priced in the receipt graph too
     assert '[image, 1 KB, image/jpeg]' in json.dumps(read['prompt']) and row['request']['image'] == '[image, 1 KB, image/jpeg]'
     assert JPEG_B64 not in json_util.dumps(row) and JPEG_B64[:60] not in json_util.dumps(row) and 'base64' not in json_util.dumps(row)
     assert row['response']['total'] == 100_000

@@ -138,6 +138,7 @@ function spansFor(body, answer) {
     }),
     span('decide', 24, model ? 640 : 1, { skillCode: code, retrieval: 'direct' }, { skillCode: code, plan: [{ tool: 'get_period_summary', args: {} }] }, model && {
       prompt: [{ schema: 'choose', messages: [{ role: 'system', content: 'Chọn một kỹ năng.' }, { role: 'user', content: JSON.stringify({ question: body.text }) }], raw: JSON.stringify({ skill: code }), promptTokens: 120, completionTokens: 18, ms: 600 }],
+      tokens: { prompt: 120, completion: 18 }, costUsd: 0.000021, // T109: the node's calls summed and priced (Haiku 5.5, $0.10 / $0.50 per million)
     }),
     span('act', 700, 12, { plan: [{ tool: 'get_period_summary' }] }, { facts: answer.facts }, {
       toolCalls: [{ tool: 'get_period_summary', args: { start: '2026-11-01', end: '2026-11-30' }, ok: true, ms: 10, resultSummary: '3 figures' }],
@@ -151,7 +152,7 @@ async function writeTrace(body, answer, extra = {}) {
   const model = answer.route === 'agent';
   const row = {
     turnId: randomUUID().replaceAll('-', ''), requestId: body.requestId, kind: 'turn', trigger: body.trigger, userId: body.userId, channel: body.channel, threadKey: body.threadKey, language: body.language,
-    route: model ? 'model' : 'rules', skillCode: 'thu_chi_ky', retrieval: 'direct', model: model ? 'claude-haiku-5-5' : null, promptTokens: model ? 120 : 0, completionTokens: model ? 18 : 0, ms: 724,
+    route: model ? 'model' : 'rules', skillCode: 'thu_chi_ky', retrieval: 'direct', model: model ? 'claude-haiku-5-5' : null, promptTokens: model ? 120 : 0, completionTokens: model ? 18 : 0, costUsd: model ? 0.000021 : 0, ms: 724,
     status: 'ok', reason: null, degraded: [], configVersions: { 'skill:thu_chi_ky': 0, ...(model ? { 'prompt:decide.vi': 0 } : {}) }, request: body, response: { ...answer, steps: [], timingsMs: [] }, actionId: null, spans: spansFor(body, answer), createdAt: new Date(), ...extra,
   };
   row.bytes = Buffer.byteLength(JSON.stringify(row));

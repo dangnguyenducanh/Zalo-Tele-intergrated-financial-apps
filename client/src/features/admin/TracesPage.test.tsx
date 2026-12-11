@@ -606,3 +606,34 @@ test('TC-F17-22 the trace header shows the reply language beside the request\'s 
   expect(within(english).getByText('Reply language', { selector: 'dt' }).nextElementSibling).toHaveTextContent('en');
   expect(within(english).getByText('Language', { selector: 'dt' }).nextElementSibling).toHaveTextContent('vi');
 });
+
+test('TC-F16-72 a span that asked the model shows its tokens and cost beside its ms, one that did not shows neither, and the header shows the row\'s cost beside its tokens, in vi and en', async () => {
+  const decide: Span = { ...DECIDE, prompt: [{ ...DECIDE.prompt![0]!, promptTokens: 1234, completionTokens: 56 }], tokens: { prompt: 1234, completion: 56 }, costUsd: 0.0001514 };
+  const cheap: Span = { ...INGRESS, node: 'detect_language', tokens: { prompt: 10, completion: 2 }, costUsd: 0.000002 };
+  traces.t1 = detail('t1', { promptTokens: 1244, completionTokens: 58, costUsd: 0.0001534, spans: [INGRESS, cheap, decide, ACT] });
+  const { unmount } = renderApp('/admin/traces?id=t1');
+  const view = await screen.findByRole('region', { name: 'Chi tiết trace' });
+  const card = (node: string) => within(view).getByRole('button', { name: new RegExp(`^${node}`), expanded: false });
+  expect(card('decide')).toHaveTextContent('1.250 ms1.234 + 56 token · 0,00015 US$');
+  expect(card('detect_language')).toHaveTextContent('10 + 2 token · < 0,00001 US$'); // under a thousandth of a cent
+  expect(card('ingress')).not.toHaveTextContent('token');
+  expect(card('act')).not.toHaveTextContent('token');
+  expect(within(view).getByText('Token (hỏi + trả lời)', { selector: 'dt' }).nextElementSibling).toHaveTextContent('1.244 + 58 · 0,00015 US$');
+  unmount();
+
+  await i18n.changeLanguage('en');
+  resetFake({ ...ADMIN, language: 'en' }, true);
+  renderApp('/admin/traces?id=t1');
+  const english = await screen.findByRole('region', { name: 'Trace detail' });
+  expect(within(english).getByRole('button', { name: /^decide/, expanded: false })).toHaveTextContent('1,250 ms1,234 + 56 tok · $0.00015');
+  expect(within(english).getByRole('button', { name: /^detect_language/, expanded: false })).toHaveTextContent('10 + 2 tok · < $0.00001');
+  expect(within(english).getByText('Tokens (prompt + answer)', { selector: 'dt' }).nextElementSibling).toHaveTextContent('1,244 + 58 · $0.00015');
+});
+
+test('TC-F16-72 a trace from before the field (no costUsd) shows its tokens only', async () => {
+  traces.t1 = detail('t1', { promptTokens: 120, completionTokens: 18 });
+  renderApp('/admin/traces?id=t1');
+  const view = await screen.findByRole('region', { name: 'Chi tiết trace' });
+  expect(within(view).getByText('Token (hỏi + trả lời)', { selector: 'dt' }).nextElementSibling).toHaveTextContent(/^120 \+ 18$/);
+  expect(within(view).getByRole('button', { name: /^decide/, expanded: false })).not.toHaveTextContent('token');
+});

@@ -13,13 +13,15 @@ import bson
 from bson import ObjectId
 from pydantic import BaseModel
 
-from . import prompts
+from . import prompts, usage
 
 log = logging.getLogger('uvicorn.error')
 LIMIT = 20 * 1024  # bytes of one text field (docs/02 §2.13.1 "Size")
 BATCH = 500  # the oldest rows deleted at a time when the collection is over its cap
 CHECK_SECONDS = 60  # the size is read at most this often
 DATA_URL = re.compile(r'data:([\w.+/-]+);base64,([A-Za-z0-9+/=\s]*)', re.S)
+# The ModelFailed reasons llm.py raises after Anthropic answered (it counts their tokens on the Health page before it raises): the trace does not know those tokens, so a span or row with one shows no cost rather than a false $0.
+BILLED_REASONS = {'refusal', 'not_json'}
 
 # The state fields each node READS (a span's `input`; the fields it returned are its `output`). One table for the three graphs: a key that is not in a node's state is left out, so
 # `save_turn` of the question graph and of the receipt graph share a line. The photo (`image`) is in no list, and is scrubbed anyway.
@@ -129,6 +131,12 @@ def reason_of(failed):
     return f"ModelFailed: {reason}{f' {detail}' if detail else ''}" if reason else type(failed).__name__
 
 
+def billed_failure(call):
+    """True for a call that failed after a reply came (billed, tokens unknown). Matches the reason word of "ModelFailed: not_json …", so a detail added later still counts."""
+    error = call.get('error') or ''
+    return error.startswith('ModelFailed: ') and error.removeprefix('ModelFailed: ').split(' ')[0] in BILLED_REASONS
+
+
 def attach(state, **parts):
     """A node hands the wrapper something for its span (`retrieval`, `toolCalls`). Nothing happens when the request has no trace (a node called by itself in a test)."""
     trace = state.get('trace')
@@ -199,6 +207,11 @@ class Trace:
         calls = self.calls[mark:]
         if calls:
             span['prompt'] = calls
+            # The node's tokens and what they cost at the Health page's price (usage.cost); `self.model` is set by now: Recording names it when a call answers. Neither field when a call was billed but its tokens are unknown.
+            if not any(billed_failure(call) for call in calls):
+                prompt, completion = sum(call.get('promptTokens', 0) for call in calls), sum(call.get('completionTokens', 0) for call in calls)
+                span['tokens'] = {'prompt': prompt, 'completion': completion}
+                span['costUsd'] = round(usage.cost(self.model, prompt, completion), 8)
         if 'retrieval' in self.notes:
             span['retrieval'] = self.notes['retrieval']
         tools = self.notes.get('toolCalls')
@@ -233,8 +246,11 @@ class Trace:
                'threadKey': self.thread_key, 'language': self.language, 'lang': state.get('lang') if self.kind == 'turn' else None, 'provider': self.provider if done else None, 'route': 'model' if done else 'rules', 'skillCode': state.get('skillCode'),
                'retrieval': state.get('retrieval') if self.kind == 'turn' else None, 'model': self.model,
                'promptTokens': sum(call.get('promptTokens', 0) for call in self.calls), 'completionTokens': sum(call.get('completionTokens', 0) for call in self.calls),
+               'costUsd': round(sum(span.get('costUsd', 0) for span in self.spans), 8),  # the sum of the spans' own, so the row and its spans never disagree
                'ms': round((self.clock() - self.t0) * 1000), 'status': status, 'reason': reason, 'degraded': clean(self.degraded), 'configVersions': self.config_versions(state),
                'request': clean(self.request), 'response': clean(response), 'actionId': action_id, 'spans': self.spans, 'createdAt': now or self.created}
+        if any(billed_failure(call) for call in self.calls):
+            del row['costUsd']  # a span left its billed call unpriced: a sum without it would understate the row
         row['bytes'] = len(bson.encode(row))
         return row
 

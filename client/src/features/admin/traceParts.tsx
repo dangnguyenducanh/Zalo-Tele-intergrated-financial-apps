@@ -30,3 +30,26 @@ export function Ms({ ms }: { ms: number }) {
     </Box>
   );
 }
+
+// "· $0.00015": a model cost in the user's locale after its separator, up to 5 decimals; under that "< $0.00001", never a misleading $0. One unbreakable piece, so the "·" stays with its amount (T109).
+export function Usd({ value }: { value: number }) {
+  const { i18n } = useTranslation();
+  const format = (amount: number) => new Intl.NumberFormat(i18n.language, { style: 'currency', currency: 'USD', maximumFractionDigits: 5 }).format(amount);
+  return (
+    <Box component="span" sx={{ whiteSpace: 'nowrap' }}>
+      · {value > 0 && value < 0.00001 ? `< ${format(0.00001)}` : format(value)}
+    </Box>
+  );
+}
+
+// "1,234 + 56 tok · $0.00015": a span's tokens and what they cost, quiet beside its <Ms> (T109). Nothing for a span that asked no model.
+export function SpanCost({ tokens, costUsd }: { tokens?: { prompt: number; completion: number }; costUsd?: number }) {
+  const { t, i18n } = useTranslation('monitoring');
+  if (!tokens) return null;
+  return (
+    <Box component="span" sx={{ fontFamily: FONT_MONO, fontWeight: 500, whiteSpace: 'nowrap' }}>
+      {t('traces.spanTokens', { prompt: tokens.prompt.toLocaleString(i18n.language), completion: tokens.completion.toLocaleString(i18n.language) })}
+      {costUsd !== undefined && <> <Usd value={costUsd} /></>}
+    </Box>
+  );
+}

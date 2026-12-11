@@ -58,6 +58,7 @@
     "slow": "chậm",
     "ms": "{{ms}} ms",
     "tokens": "{{prompt}} + {{completion}}",
+    "spanTokens": "{{prompt}} + {{completion}} token",
     "none": "–",
     "open": "Mở trace",
     "back": "Về danh sách",

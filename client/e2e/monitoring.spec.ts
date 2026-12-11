@@ -145,6 +145,27 @@ test('TC-F16-21 the Trace page at phone and desktop widths in light and dark: no
   expect(found).toEqual([]); // every page is checked before failing, so one run lists every problem
 });
 
+test('TC-F16-72 a model span shows its tokens and cost beside its ms at 1440 and 390 px, light and dark, with no sideways scroll; a rules span shows none', async ({ page, request }, testInfo) => {
+  const MODEL_QUESTION = 'mô hình nào trả lời?'; // the E2E agent stub answers it as a model turn (bot-api-stub.js)
+  const lan = await createAccount(request, 'Lan');
+  await ask(request, lan, MODEL_QUESTION);
+  const mine = `?email=${encodeURIComponent(lan.email)}`;
+  await openAdminTraces(page, mine);
+  for (const [width, height, scheme] of [[1440, 900, 'light'], [1440, 900, 'dark'], [390, 844, 'light'], [390, 844, 'dark']] as const) {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto(`/admin/traces${mine}`);
+    await page.getByRole('region', { name: 'Số trace tìm thấy: 1', exact: true }).getByRole('button', { name: MODEL_QUESTION }).click();
+    const detail = page.getByRole('region', { name: 'Chi tiết trace' });
+    await expect(detail.getByRole('button', { name: /^decide/, expanded: false })).toContainText('120 + 18 token · 0,00002 US$');
+    await expect(detail.getByRole('button', { name: /^find_skills/, expanded: false })).not.toContainText('token');
+    await expect(detail.getByText('Token (hỏi + trả lời)', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('120 + 18 · 0,00002 US$');
+    expect(await noHorizontalScroll(page), `${width} ${scheme}`).toBe(true);
+    await detail.getByRole('button', { name: /^decide/, expanded: false }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`span-cost-${width}-${scheme}.png`), fullPage: true });
+  }
+});
+
 test('TC-F16-16 a normal user is refused by the API on every trace route and sees the 403 screen', async ({ page, request }) => {
   const { lan } = await seed(request);
   expect((await request.get('/api/admin/traces', { headers: lan.headers })).status()).toBe(403);
