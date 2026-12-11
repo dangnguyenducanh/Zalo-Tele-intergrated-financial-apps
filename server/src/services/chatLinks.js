@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { env, whatsappConfigured } from '../config/env.js';
 import { ChatLink } from '../models/ChatLink.js';
 import { LinkCode } from '../models/LinkCode.js';
-import { blockedUntil, countHit } from '../models/RateLimit.js';
+import { blockedUntil, countHit, undoHit } from '../models/RateLimit.js';
 import { AppError } from '../utils/AppError.js';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // A–Z and 2–9 without I and O, which look like 1 and 0
@@ -106,13 +106,25 @@ export const linkLockedUntil = (chat) => blockedUntil(triesKeys(chat), WRONG_COD
 
 // Takes one try at a code for this sender and chat, before the code is checked: one atomic count per key, so codes sent
 // at the same moment cannot all pass a read of the count first (bug-prevention §4). `allowed` while both counts, this
-// try included, are at most 5; `lockedUntil` is the end of the window once either count reached 5, else null. A right
-// code uses a try too, which costs nothing: the chat is linked after it and never redeems codes again.
+// try included, are at most 5; `lockedUntil` is the end of the window once either count reached 5, else null. If one of
+// the two counts fails (a database error), the other is taken back, so the try counts on both keys or on neither.
 export async function takeLinkTry(chat) {
-  const rows = await Promise.all(triesKeys(chat).map((key) => countHit(key, WRONG_CODE_WINDOW_MS)));
+  const keys = triesKeys(chat);
+  const results = await Promise.allSettled(keys.map((key) => countHit(key, WRONG_CODE_WINDOW_MS)));
+  const failed = results.find((result) => result.status === 'rejected');
+  if (failed) {
+    const counted = keys.filter((_, i) => results[i].status === 'fulfilled');
+    if (counted.length) await undoHit(counted).catch(() => {}); // the database error below is the one to report
+    throw failed.reason;
+  }
+  const rows = results.map((result) => result.value);
   const ends = rows.filter((row) => row.count >= WRONG_CODES).map((row) => row.windowEnd);
   return { allowed: rows.every((row) => row.count <= WRONG_CODES), lockedUntil: ends.length ? new Date(Math.max(...ends)) : null };
 }
+
+// A right code gives its try back, so only wrong codes stay counted: a chat that links, is unlinked and links again is
+// not locked out. Only that one try: a guesser who links a code of their own still has 5 wrong codes per window.
+export const giveLinkTryBack = (chat) => undoHit(triesKeys(chat));
 
 // A claim link for a chat that is not linked (docs/02 §2.10.3): 24 random bytes as 32 base64url characters,
 // 10 minutes, single use, stored as a hash with the chat. One atomic upsert replaces the chat's older link, so

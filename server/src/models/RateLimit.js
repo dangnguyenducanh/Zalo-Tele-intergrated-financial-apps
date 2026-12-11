@@ -48,3 +48,8 @@ export async function blockedUntil(keys, max) {
     .lean();
   return row?.windowEnd ?? null;
 }
+
+// Takes one hit back from each of `keys` (a hit that should not count), never below 0.
+export async function undoHit(keys) {
+  await RateLimit.updateMany({ key: mongoose.trusted({ $in: keys }), count: mongoose.trusted({ $gt: 0 }) }, { $inc: { count: -1 } });
+}
