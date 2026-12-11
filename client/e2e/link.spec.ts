@@ -12,7 +12,7 @@ import { createAccount, logIn, noHorizontalScroll, PASSWORD, settled } from './h
 const ZALO_SECRET = process.env.ZALO_WEBHOOK_SECRET ?? 'test-zalo-secret';
 const REPLIES = join(tmpdir(), `e2e-bot-replies-${process.env.PORT ?? '4100'}.jsonl`);
 const WARNING =
-  'Chỉ bấm Xác nhận nếu chính bạn vừa nhắn tin cho bot. Cuộc chat được liên kết có thể xem chi tiêu và ghi tiền vào tài khoản này.';
+  'Chỉ bấm Xác nhận nếu chính bạn vừa bấm vào đường link này trong cuộc chat Zalo của mình. Nếu ai đó gửi link này cho bạn, đừng xác nhận: họ sẽ xem và thay đổi được dữ liệu tiền của bạn.';
 test.use({ locale: 'vi-VN' });
 
 const newChatId = () => `e2e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -115,10 +115,11 @@ test('TC-F7-23 claim link, logged out: log in → warning → Confirm → linked
   await expect(page.getByText(WARNING)).toBeVisible();
   const confirm = page.getByRole('button', { name: 'Xác nhận' });
   await expect(confirm).toHaveAccessibleDescription(WARNING);
+  await expect(page.getByText(/^Đường link được tạo \d+ phút trước\.$/)).toBeVisible();
 
   // Switching the scheme live fades the buttons' colours; axe and the screenshots must see the final ones.
   const noFades = await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important }' });
-  for (const width of [360, 375, 390, 1280]) {
+  for (const width of [360, 375, 390, 1280, 1440]) {
     await page.setViewportSize({ width, height: 812 });
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });

@@ -3,7 +3,7 @@ import { skipToken } from '@reduxjs/toolkit/query';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
-import { useAppDispatch } from '@/app/hooks';
+import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import { showSnackbar } from '@/app/uiSlice';
 import { forgetClaimToken, keepClaimToken, readClaimToken } from '@/auth/claimToken';
 import { useAuth } from '@/auth/useAuth';
@@ -13,6 +13,7 @@ import LanguageSwitch from '@/components/LanguageSwitch';
 import ThemeToggle from '@/components/ThemeToggle';
 import { nameOf } from '@/features/bot/botApi';
 import { apiErrorMessage } from '@/features/categories/helpers';
+import { formatMinutesAgo } from '@/i18n/format';
 import { displaySx } from '@/theme/theme';
 import { isApiError } from '@/types/api';
 import { useClaimChatMutation, usePreviewClaimQuery } from './linkApi';
@@ -51,6 +52,7 @@ function Claim() {
   const { t } = useTranslation('link');
   const { t: tBot } = useTranslation('bot');
   const { user } = useAuth();
+  const language = useAppSelector((s) => s.ui.language);
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const warningId = useId();
@@ -115,9 +117,11 @@ function Claim() {
       <Typography sx={{ color: 'text.secondary', fontSize: '1.03125rem', overflowWrap: 'anywhere' }}>
         {t('account', { account: `${user?.name} (${user?.email})` })}
       </Typography>
+      {/* A link someone sends you was made a while ago in their chat: the age is a hint (security review, phishing). */}
+      <Typography sx={{ color: 'text.secondary' }}>{t('madeAt', { ago: formatMinutesAgo(chat.madeAt, language) })}</Typography>
       {/* Page content, not a live alert: it is read after the question, and again on Confirm. */}
       <Alert id={warningId} role="none" severity="warning">
-        {t('warning')}
+        {t('warning', { app: tBot(`sources.${chat.platform}`) })}
       </Alert>
       {claim.error && <Alert severity="error">{apiErrorMessage(claim.error)}</Alert>}
       <Stack spacing={1.5} sx={{ pt: 1 }}>

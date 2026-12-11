@@ -13,6 +13,7 @@ import { Category } from '../src/models/Category.js';
 import { ChannelUsage } from '../src/models/ChannelUsage.js';
 import { ChatLink } from '../src/models/ChatLink.js';
 import { LinkCode } from '../src/models/LinkCode.js';
+import { RateLimit } from '../src/models/RateLimit.js';
 import { Transaction } from '../src/models/Transaction.js';
 import { User } from '../src/models/User.js';
 import { createClaimToken } from '../src/services/chatLinks.js';
@@ -79,6 +80,7 @@ const SECRET = 'test-telegram-secret'; // TELEGRAM_WEBHOOK_SECRET under NODE_ENV
 const CHAT_A = 5550001111; // the private chat in the recorded fixtures
 const CHAT_B = 5550002222;
 const sha256 = (text) => createHash('sha256').update(text).digest('hex');
+const codeHashOf = (code) => sha256(code.replace('-', '')); // the code is shown as XXXX-XXXX and stored without the dash
 const oid = (id) => new mongoose.Types.ObjectId(String(id));
 const textOf = (call) => call.body.text;
 
@@ -137,7 +139,7 @@ async function linkedUser(chat = CHAT_A, overrides = {}) {
   return { me, user, food: byName('Ăn uống'), transport: byName('Đi lại'), salary: byName('Lương') };
 }
 
-test('TC-F7-01 POST /chat-links/code returns a 6-char code valid for 10 minutes and stores only its hash', async () => {
+test('TC-F7-01 POST /chat-links/code returns an 8-char code valid for 10 minutes and stores only its hash', async () => {
   const { accessToken, user } = await registerUser();
   const me = api(accessToken);
   const before = Date.now();
@@ -145,7 +147,7 @@ test('TC-F7-01 POST /chat-links/code returns a 6-char code valid for 10 minutes 
   expect(res.status).toBe(201);
 
   const { code, expiresAt, links } = res.body;
-  expect(code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/); // no I/O/0/1 look-alikes
+  expect(code).toMatch(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/); // no I/O/0/1 look-alikes
   // The link card assumes this lifetime too (CODE_LIFETIME_MS in client/src/features/bot/LinkCard.tsx): change both.
   const ttl = new Date(expiresAt).getTime() - before;
   expect(ttl).toBeGreaterThanOrEqual(10 * 60 * 1000);
@@ -155,7 +157,7 @@ test('TC-F7-01 POST /chat-links/code returns a 6-char code valid for 10 minutes 
   // The database has the SHA-256 of the code and no field with the code itself.
   const rows = await LinkCode.find().lean();
   expect(rows).toHaveLength(1);
-  expect(rows[0]).toMatchObject({ userId: oid(user.id), codeHash: sha256(code), usedAt: null });
+  expect(rows[0]).toMatchObject({ userId: oid(user.id), codeHash: codeHashOf(code), usedAt: null });
   expect(Object.keys(rows[0]).sort()).toEqual(['__v', '_id', 'codeHash', 'createdAt', 'expiresAt', 'updatedAt', 'usedAt', 'userId']);
 
   // Login required; at most 5 codes per user in 10 minutes.
@@ -202,7 +204,7 @@ test('TC-F7-11 an app whose setting is missing gets a null link, so the card hid
     for (const key of ['TELEGRAM_BOT_USERNAME', 'WHATSAPP_NUMBER', 'ZALO_BOT_URL']) env[key] = undefined;
     const res = await api(accessToken).post('/chat-links/code');
     expect(res.status).toBe(201);
-    expect(res.body.code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/); // "/link CODE" still works in any chat
+    expect(res.body.code).toMatch(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/); // "/link CODE" still works in any chat
     expect(res.body.links).toEqual({ telegram: null, whatsapp: null, zalo: null });
   } finally {
     Object.assign(env, saved);
@@ -230,7 +232,7 @@ test('TC-F7-02 a link code links one chat, once, before it expires', async () =>
 
   // So is an expired code.
   const { body: second } = await me.post('/chat-links/code');
-  await LinkCode.updateOne({ codeHash: sha256(second.code) }, { expiresAt: new Date(Date.now() - 1000) });
+  await LinkCode.updateOne({ codeHash: codeHashOf(second.code) }, { expiresAt: new Date(Date.now() - 1000) });
   expect(textOf((await say(`/link ${second.code}`, CHAT_B))[0])).toContain(viText.invalidCode);
   expect(await ChatLink.countDocuments()).toBe(1);
 
@@ -249,7 +251,7 @@ test('TC-F7-03 a chat already linked to user A cannot be linked to user B', asyn
   expect(textOf(reply[0])).toContain(viText.alreadyLinked);
   expect(await ChatLink.find().lean()).toMatchObject([{ userId: oid(a.user.id) }]);
   expect(await ChatLink.countDocuments()).toBe(1);
-  expect((await LinkCode.findOne({ codeHash: sha256(body.code) })).usedAt).toBeNull(); // B's code was not used up
+  expect((await LinkCode.findOne({ codeHash: codeHashOf(body.code) })).usedAt).toBeNull(); // B's code was not used up
 });
 
 test('TC-F7-04 GET /chat-links lists linked chats; DELETE unlinks and the bot then asks to link again', async () => {
@@ -949,7 +951,7 @@ test("TC-F7-17 codes and claim links never work in each other's place; a wrong o
   const { body: used } = await me.post('/chat-links/code');
   await say(`/link ${used.code}`, CHAT_B);
   const { body: expired } = await me.post('/chat-links/code');
-  await LinkCode.updateOne({ codeHash: sha256(expired.code) }, { expiresAt: new Date(Date.now() - 1000) });
+  await LinkCode.updateOne({ codeHash: codeHashOf(expired.code) }, { expiresAt: new Date(Date.now() - 1000) });
 
   let token = await askClaimLink();
   for (const arg of ['WRONG2', used.code, expired.code, 'the live claim token']) {
@@ -961,7 +963,9 @@ test("TC-F7-17 codes and claim links never work in each other's place; a wrong o
   }
   expect(await ChatLink.countDocuments({ platformUserId: String(CHAT_A) })).toBe(0);
 
-  // Even a claim row stored under exactly the hash "/link ABC234" looks up is not a code.
+  // Even a claim row stored under exactly the hash "/link ABC234" looks up is not a code. (Four wrong codes so far:
+  // start the count again, or the fifth would get the lockout line of TC-F7-24.)
+  await RateLimit.deleteMany({});
   await LinkCode.create({ chat: someChat, codeHash: sha256('ABC234'), expiresAt: new Date(Date.now() + 60_000) });
   expect(textOf((await say('/link ABC234'))[0])).toContain(viText.invalidCode);
   expect((await ChatLink.find().lean()).map((link) => link.platformUserId)).toEqual([String(CHAT_B)]); // only the used code's chat
@@ -986,7 +990,8 @@ test('TC-F7-18 claim API: login, single use, 10 minutes, claim links only; the c
   expect((await me.patch('/users/me', { language: 'en' })).status).toBe(200);
   for (let i = 0; i < 2; i++) {
     const res = await preview(me, token); // previewing does not spend the token
-    expect([res.status, res.body]).toEqual([200, { platform: 'telegram', displayName: 'Anh Nguyen' }]);
+    expect([res.status, res.body]).toEqual([200, { platform: 'telegram', displayName: 'Anh Nguyen', madeAt: expect.any(String) }]);
+    expect(Date.now() - Date.parse(res.body.madeAt)).toBeLessThan(5000); // when the chat asked for the link, shown as "2 minutes ago"
   }
 
   calls.length = 0;
@@ -1017,7 +1022,7 @@ test('TC-F7-18 claim API: login, single use, 10 minutes, claim links only; the c
       expect(outcome(await call(me, bad)), `${call.name} ${bad.length}`).toEqual([404, 'LINK_TOKEN_INVALID']);
     }
   }
-  expect((await LinkCode.findOne({ codeHash: sha256(code.code) })).usedAt).toBeNull();
+  expect((await LinkCode.findOne({ codeHash: codeHashOf(code.code) })).usedAt).toBeNull();
   for (const body of [{}, { token: '' }, { token: { $ne: null } }, { token: 'x'.repeat(101) }]) {
     for (const path of ['/chat-links/claim/preview', '/chat-links/claim']) {
       expect(outcome(await me.post(path, body))).toEqual([400, 'VALIDATION_ERROR']);
@@ -1137,6 +1142,74 @@ test('TC-F7-21 only claim-made links carry the "Not you?" notice, and only their
   const [byCode, byClaim] = await list();
   expect(Date.parse(byClaim.claimNoticeDismissedAt)).toBeGreaterThan(0);
   expect(byCode.claimNoticeDismissedAt).toBeNull();
+});
+
+// docs/02 §2.10.2: wrong link codes are counted per sender and per chat (rateLimits, shared by every server instance).
+const tooManyTries = (minutes) => `${viText.tooManyTries(minutes)}\n\n${enText.tooManyTries(minutes)}`;
+const claimRowsOf = async (chat) => (await LinkCode.find().lean()).filter((row) => row.chat?.chatId === String(chat)).map((row) => row.codeHash);
+// A private Telegram chat whose sender id is not the chat id, so the per-sender and per-chat counts can be told apart.
+async function sayAs(text, from, chat) {
+  const update = textUpdate(text, chat);
+  update.message.from.id = from;
+  const before = calls.length;
+  await deliver(update);
+  return calls.slice(before);
+}
+
+test('TC-F7-24 five wrong link codes in 10 minutes lock the sender out: no code check, no claim link, until the window ends', async () => {
+  const { accessToken } = await registerUser({ name: 'Lan' });
+  const { body: right } = await api(accessToken).post('/chat-links/code');
+  for (let i = 0; i < 4; i++) expect(textOf((await say('/link WXYZ-2345'))[0])).toContain(viText.invalidCode);
+  const claimBefore = await claimRowsOf(CHAT_A);
+  expect(claimBefore).toHaveLength(1);
+
+  // The fifth wrong code gets the fixed line in both languages, and from then on so does everything the sender sends.
+  expect(textOf((await say('/link WXYZ-2345'))[0])).toBe(tooManyTries(10));
+  expect(textOf((await say(`/start ${right.code}`))[0])).toBe(tooManyTries(10)); // the right code is refused too
+  expect(textOf((await say('xin chào'))[0])).toBe(tooManyTries(10));
+  expect(await ChatLink.countDocuments()).toBe(0);
+  expect((await LinkCode.findOne({ codeHash: codeHashOf(right.code) })).usedAt).toBeNull();
+  expect(await claimRowsOf(CHAT_A)).toEqual(claimBefore); // no claim upsert while locked
+
+  // The wait shown counts down with the window; another chat is not locked.
+  await RateLimit.updateMany({}, { windowEnd: new Date(Date.now() + 90_000) });
+  expect(textOf((await say('hi'))[0])).toBe(tooManyTries(2));
+  expect(claimTokenIn(textOf((await say('hi', CHAT_B))[0]))).toHaveLength(32);
+
+  // When the window ends the right code links, and the counts start again from zero.
+  await RateLimit.updateMany({}, { windowEnd: new Date(Date.now() - 1000) });
+  expect(textOf((await say('/link WXYZ-2345'))[0])).toContain(viText.invalidCode);
+  expect(await RateLimit.find({ key: `link:telegram:chat:${CHAT_A}` }).lean()).toMatchObject([{ count: 1 }]);
+  expect(textOf((await say(`/link ${right.code}`))[0])).toBe(viText.linked('Lan'));
+});
+
+test('TC-F7-24 the count is per sender across chats and per chat across senders, on one shared store', async () => {
+  // One sender, five chats: the sixth chat is locked for that sender.
+  for (let chat = 1; chat <= 5; chat++) await sayAs('/link AAAA-AAAA', 777, 9000 + chat);
+  expect(textOf((await sayAs('hi', 777, 9006))[0])).toBe(tooManyTries(10));
+  // One chat, five senders: a sixth sender in that chat is locked; the same sender elsewhere is not.
+  for (let from = 1; from <= 5; from++) await sayAs('/link AAAA-AAAA', 8000 + from, 4242);
+  expect(textOf((await sayAs('hi', 8006, 4242))[0])).toBe(tooManyTries(10));
+  expect(claimTokenIn(textOf((await sayAs('hi', 8006, 4343))[0]))).toHaveLength(32);
+  // One row per key, counted atomically: five misses at the same moment count five.
+  await Promise.all(Array.from({ length: 5 }, () => sayAs('/link AAAA-AAAA', 555, 6666)));
+  expect(await RateLimit.find({ key: mongoose.trusted({ $in: ['link:telegram:user:555', 'link:telegram:chat:6666'] }) }).lean()).toMatchObject([{ count: 5 }, { count: 5 }]);
+});
+
+test('TC-F7-25 codes are 8 characters shown as XXXX-XXXX and accepted with or without the dash, spaces and case', async () => {
+  const { accessToken, user } = await registerUser({ name: 'Lan' });
+  const me = api(accessToken);
+  const typed = [(code) => code, (code) => code.replace('-', ''), (code) => ` ${code.toLowerCase().replace('-', ' ')} `, (code) => code.replace('-', ' - ')];
+  for (const [i, type] of typed.entries()) {
+    const { body } = await me.post('/chat-links/code');
+    expect(body.code).toMatch(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+    expect(textOf((await say(`/link ${type(body.code)}`, 7000 + i))[0])).toBe(viText.linked('Lan'));
+  }
+  expect(await ChatLink.countDocuments({ userId: user.id })).toBe(4);
+
+  // A 6-character code made before the change keeps working until it expires.
+  await LinkCode.create({ userId: user.id, codeHash: sha256('ABC234'), expiresAt: new Date(Date.now() + 60_000) });
+  expect(textOf((await say('/link abc234', 7100))[0])).toBe(viText.linked('Lan'));
 });
 
 // docs/02 §2.11.6: only Zalo (and later WhatsApp) has a monthly quota. Telegram answers everything, whatever Zalo's count is.
