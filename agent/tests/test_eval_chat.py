@@ -228,7 +228,7 @@ def test_a_fetch_miss_fails_the_turn_and_lowers_context_recall(lab, tmp_path):
 # ---- TC-F14-326: the command line ----
 
 def test_the_chat_command_answers_help_and_refuses_bad_options(capsys, tmp_path):
-    """TC-F14-326 `chat --help` prints the usage with every option and exits 0; --k 0, an unknown option, --write-baseline outside a whole rules-only k 1 run of the shipped file or with --baseline, and a --baseline file that is not there stop with exit 2, the usage or the reason, and no stack trace, before anything is sent"""
+    """TC-F14-326 `chat --help` prints the usage with every option and exits 0; --k 0, an unknown option, --write-baseline outside a whole rules-only k 1 run of the shipped file or with --baseline, and a --baseline file that is not there or is JSON without metrics (an array, a string, a dict with no metrics) stop with exit 2, the usage or the reason, and no stack trace, before anything is sent"""
     with pytest.raises(SystemExit) as stop:
         cli.main(['chat', '--help'], {})
     printed = capsys.readouterr().out
@@ -246,6 +246,11 @@ def test_the_chat_command_answers_help_and_refuses_bad_options(capsys, tmp_path)
     sent = []
     assert cli.main(['chat', '--rules-only', '--baseline', str(tmp_path / 'none.json')], {}, lambda env, url: sent.append(url)) == 2
     assert 'cannot run' in capsys.readouterr().err and sent == []
+    for content in ('[]', '"x"', json.dumps({k: v for k, v in json.loads(chat.BASELINE.read_text(encoding='utf-8')).items() if k != 'metrics'})):  # valid JSON of the wrong shape
+        (tmp_path / 'bad.json').write_text(content, encoding='utf-8')
+        assert cli.main(['chat', '--rules-only', '--baseline', str(tmp_path / 'bad.json')], {}, lambda env, url: sent.append(url)) == 2
+        shown = capsys.readouterr().err
+        assert 'cannot run' in shown and 'no metrics' in shown and 'Traceback' not in shown and sent == []
 
 
 def test_the_chat_command_exits_1_on_a_regression_against_a_doctored_baseline_and_0_against_its_own(lab, tmp_path, capsys):
@@ -274,7 +279,7 @@ def test_the_chat_command_exits_1_on_a_regression_against_a_doctored_baseline_an
 
 
 def test_a_whole_rules_only_run_with_k_3_and_a_write_baseline_run_compare_with_nothing(lab, tmp_path, capsys, monkeypatch):
-    """TC-F14-326 a whole rules-only run of the shipped file with --k 3 (the dry run of the model command) is not compared with the k 1 baseline and exits 0; --write-baseline writes the new baseline and exits 0 even when the old one is of another dataset, printing neither 'not comparable' nor a regression"""
+    """TC-F14-326 a whole rules-only run of the shipped file with --k 3 (the dry run of the model command) is not compared with the k 1 baseline and exits 0; --write-baseline writes the new baseline and exits 0 even when the old one is of another dataset, printing neither 'not comparable' nor a regression; a baseline it cannot write is reported as not written and exits 1"""
     link, _ = lab
     connector = lambda env, url: link
     real = chat.load
@@ -290,10 +295,14 @@ def test_a_whole_rules_only_run_with_k_3_and_a_write_baseline_run_compare_with_n
     written = json.loads(old.read_text(encoding='utf-8'))
     assert f'baseline written to {old}' in printed and 'not comparable' not in printed and 'regression' not in printed and 'PASS' in printed
     assert written['sha'] == real()[1] and written['k'] == 1 and written['only'] is None and written['metrics']['scenarios'] == 1
+    monkeypatch.setattr(chat, 'BASELINE', tmp_path / 'not-there' / 'chat_baseline.json')  # a file it cannot write (a read-only image): said, exit 1, no traceback
+    assert cli.main(['chat', '--rules-only', '--write-baseline', '--out', str(tmp_path / 'out')], {}, connector) == 1
+    printed = capsys.readouterr().out
+    assert 'baseline NOT written: cannot write it' in printed and 'FAIL' in printed
 
 
 def test_a_model_run_whose_model_calls_fail_does_not_pass(turn_app, world, auth, tmp_path):
-    """TC-F14-325 a run with the model (not --rules-only) passes with a Haiku that answers (its tokens counted per node), and fails the model_errors gate when Haiku refuses the key (401 on every call): numbers the model never made are not a model run"""
+    """TC-F14-325 a run with the model (not --rules-only) passes with a Haiku that answers (its tokens counted per node), and fails the model_errors gate when Haiku refuses the key (401 on every call), the report's gate row giving the count of failed calls, not a percentage: numbers the model never made are not a model run"""
     users = fixture.seed(world, clock())
     scenarios, sha = chat.load(write_scenarios(tmp_path, [{'id': 'A', 'turns': [{'case': 'S01'}]}]))
 
@@ -306,8 +315,10 @@ def test_a_model_run_whose_model_calls_fail_does_not_pass(turn_app, world, auth,
     gates = {gate['name']: gate for gate in answering['gates']}
     assert answering['passed'] and gates['model_errors']['value'] == 0 and 'pass_k' not in gates
     assert answering['metrics']['nodes']['detect_language']['model_calls'] >= 1 and answering['metrics']['nodes']['detect_language']['prompt_tokens'] > 0
+    assert '| model_errors | 0 | at most 0 | pass |' in report.chat_markdown(answering).splitlines()  # a count, not a share
     refused = FakeAnthropic()
     refused.fail = '401'
     failed = run_with(refused)
     gates = {gate['name']: gate for gate in failed['gates']}
     assert not failed['passed'] and not gates['model_errors']['pass'] and gates['model_errors']['value'] >= 1 and failed['metrics']['model_errors'] >= 1
+    assert f"| model_errors | {gates['model_errors']['value']} | at most 0 | **FAIL** |" in report.chat_markdown(failed).splitlines()

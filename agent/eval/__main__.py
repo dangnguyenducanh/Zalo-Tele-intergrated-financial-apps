@@ -103,6 +103,8 @@ def main(argv=None, env=os.environ, connector=connect):
         # --write-baseline compares with nothing: it is the deliberate change that sets the new numbers
         against = (args.baseline or (chat.BASELINE if args.rules_only and not only and args.k == 1 and shipped and not args.write_baseline else None)) if args.command == 'chat' else None
         earlier = json.loads(Path(against).read_text(encoding='utf-8')) if against else None
+        if earlier is not None and not (isinstance(earlier, dict) and isinstance(earlier.get('metrics'), dict)):
+            raise Usage(f'{against} is not a chat-results.json or chat_baseline.json (no metrics in it)')
         link = connector(env, args.url)
         if not args.rules_only and link.health and link.health().get('haiku') != 'ok':
             raise Usage('/health says the service has no ANTHROPIC_API_KEY: set it, or use --rules-only for a dry run')
@@ -120,10 +122,13 @@ def main(argv=None, env=os.environ, connector=connect):
     if args.command == 'chat':
         result['only'] = sorted(only) if only else None
         if args.write_baseline:  # a deliberate change: the new numbers become the baseline when every gate holds, whatever the old baseline says
-            wrote = all(gate['pass'] for gate in result['gates'])
+            wrote, why = all(gate['pass'] for gate in result['gates']), 'a gate failed'
             if wrote:
-                Path(chat.BASELINE).write_text(json.dumps(chat.baseline(result), ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-            notes.append(f"baseline {'written to ' + str(chat.BASELINE) if wrote else 'NOT written: a gate failed'}")
+                try:
+                    Path(chat.BASELINE).write_text(json.dumps(chat.baseline(result), ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+                except OSError as exc:  # a read-only checkout: say so, no traceback, and the run did not do what it was asked
+                    wrote, why, result['passed'] = False, f'cannot write it ({exc.strerror or type(exc).__name__})', False
+            notes.append(f"baseline {'written to ' + str(chat.BASELINE) if wrote else 'NOT written: ' + why}")
         if earlier is not None:
             result['diff'] = chat.compare(earlier, result)
             result['passed'] = result['passed'] and result['diff']['comparable'] and not result['diff']['regressions']
