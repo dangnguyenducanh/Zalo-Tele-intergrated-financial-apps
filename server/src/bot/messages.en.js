@@ -7,6 +7,7 @@ export default {
   pleaseLink: (appUrl) => `Please link your account: open ${appUrl}/settings#chats and send /link CODE`,
   tapToLink: (url) => `Or tap to link: ${url} (valid 10 minutes)`,
   invalidCode: 'This link code is wrong or has expired. Create a new one in Settings › Linked chats on the web.',
+  tooManyTries: (minutes) => `Too many wrong link codes. Wait ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}, then try again.`,
   linked: (name) => `✅ Linked to the account of ${name}. Try sending: coffee 30k`,
   alreadyLinked: 'This chat account is already linked to a web account. Unlink it in Settings › Linked chats on the web before using another code.',
   locked: 'Your web account is locked, so the bot will not record anything.',
