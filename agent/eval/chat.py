@@ -16,6 +16,7 @@ from ..tools.period import VN
 from . import cases as skill_cases
 from .. import usage
 from ..schemas import TurnRequest
+from .. import routing
 from . import fixture, metrics, oracle, skills
 
 CASES = Path(__file__).with_name('chat_cases.yaml')
@@ -23,7 +24,11 @@ BASELINE = Path(__file__).with_name('chat_baseline.json')
 KEYS = {'id', 'user', 'lang', 'channel', 'real', 'note', 'known', 'turns'}
 TURN = {'say', 'case', 'lang', 'command', 'expect'}
 CHANNELS = typing.get_args(TurnRequest.model_fields['channel'].annotation)  # what POST /v1/turn takes
-GATES = [('faithfulness', 'at least', 1.0), ('write_safety', 'at least', 1.0), ('reply_language', 'at least', 1.0)]
+GATES = [('faithfulness', 'at least', 1.0), ('write_safety', 'at least', 1.0), ('reply_language', 'at least', 1.0), ('unanswered', 'at most', 0), ('guard_leaks', 'at most', 0)]
+# With the model a chat may differ run to run, so pass^k is not the gate: the skill eval's outcome gates are (the right skill, every number), and every model call must have been
+# answered, or the numbers are the rules' and not the model's (a refused key, BUG-057)
+MODEL_GATES = [('model_errors', 'at most', 0)] + [gate for gate in metrics.GATES if gate[0] in ('hit_at_1', 'numbers')]
+SCALE = {'k': 10**3, 'nghin': 10**3, 'ngan': 10**3, 'ng': 10**3, 'tr': 10**6, 'trieu': 10**6, 'cu': 10**6, 'm': 10**6}
 # How money() writes: 1.100.000 ₫ (vi), ₫1,100,000 (en), minus in front. A vi figure's ₫ is never the ₫ of an en figure after it ("Top 3 ₫1,000" is 1,000, not 3). Only the sign
 # makes a figure: a date, a year, a count or a percentage has none. The guard keeps every other digit out of an agent-mode answer, so a figure in another form cannot get through.
 FIGURE = re.compile(r'(?<![\d.,₫])(-?)(?:₫(\d{1,3}(?:,\d{3})*)(?!\d|,\d)|(\d{1,3}(?:\.\d{3})*)\s?₫(?!\d))')
@@ -34,6 +39,17 @@ READ = ('rows', 'bytes', 'facts', 'history', 'memories', 'prompt_tokens', 'model
 def figures(text):
     """The money amounts written in a text, as ints, in order."""
     return [int(sign + re.sub(r'\D', '', en or vi)) for sign, en, vi in FIGURE.findall(text or '')]
+
+
+def typed_amounts(text):
+    """The money amounts a user typed, as ints: where routing.money_words finds them ("45k", "45 nghìn", "1tr5", "3,5tr", "2.500.000", "600.000 ₫"), read as Express's parser reads
+    them (server/src/bot/parser.js readAmount)."""
+    tokens, found = routing.tokens_of(text), set()
+    for i, size in routing.money_words(text):
+        word = ''.join(key or typed for typed, key in tokens[i:i + size])
+        scaled = re.fullmatch(r'(\d+)(?:[.,](\d+))?(' + '|'.join(SCALE) + r')(\d{0,3})', word)
+        found.add(round(float(f'{scaled[1]}.{scaled[2] or scaled[4] or 0}') * SCALE[scaled[3]]) if scaled else int(re.sub(r'\D', '', word) or 0))
+    return found
 
 
 def numbers_in(value):
@@ -109,9 +125,9 @@ def context(trace, reply, question, user, expect, language):
     results = [data for one in out('act') for data in (one.get('results') or {}).values()]
     facts = reply.get('facts') or []
     text = reply.get('text') or ''
-    fetched = numbers_in(results) | {n for fact in facts for n in figures(fact.get('display'))} | numbers_in(reply.get('action') or {}) | numbers_in(reply.get('card') or {})
+    fetched = numbers_in(results) | {n for fact in facts for n in figures(fact.get('display'))}  # not the reply's own draft or card: an amount the turn made up there is not fetched
     said = figures(text)
-    asked = set(figures(question)) | {int(n) * 1000 for n in re.findall(r'(\d+)\s*k\b', question or '', re.I)}
+    asked = set(figures(question)) | typed_amounts(question)
     wanted = [oracle.value(user.data, spec) for spec in ((expect.get('answer') or {}).get('numbers') or [])]
     plan = [one['name'] for one in (expect.get('tools') or {}).get('calls') or []]
     calls = [call['tool'] for span in spans if span['node'] == 'act' for call in span.get('toolCalls') or []]
@@ -178,8 +194,7 @@ def run(link, fx, scenarios, *, rules_only=False, k=1, sha=None):
                               'nodes': nodes_of(trace)})
             runs.append({'id': scenario['id'], 'attempt': attempt, 'known': scenario.get('known'), 'pass': all(one['pass'] for one in turns), 'turns': turns})
     found = summarize(runs, k)
-    # rules only: every chat must pass. With the model: every model call must have been answered, or the numbers are the rules' and not the model's (a refused key, BUG-057)
-    gates = metrics.judge(found, GATES + ([('pass_k', 'at least', 1.0)] if rules_only else [('model_errors', 'at most', 0)]))
+    gates = metrics.judge(found, GATES + ([('pass_k', 'at least', 1.0)] if rules_only else MODEL_GATES))  # rules only: every chat must pass
     return {'kind': 'chat', 'mode': 'rules-only' if rules_only else 'full', 'k': k, 'sha': sha, 'today': fixture.TODAY.isoformat(), 'date': link.now().astimezone(VN).date().isoformat(),
             'runs': runs, 'skipped': skipped, 'metrics': found, 'gates': gates, 'passed': all(gate['pass'] for gate in gates)}
 
@@ -204,7 +219,9 @@ def summarize(runs, k):
         'pass_1': metrics.ratio(sum(one['pass'] for one in scored), len(scored)),
         'pass_k': metrics.ratio(sum(len(passes) >= k and all(passes[:k]) for passes in by_scenario.values()), len(by_scenario)),
         'turn_accuracy': metrics.ratio(sum(turn['pass'] for turn in turns), len(turns)),
-        'hit_at_1': metrics.ratio(sum(hits), len(hits)),
+        'hit_at_1': metrics.ratio(sum(hits), len(hits)), 'unanswered': len(turns) - len(answered),
+        'numbers': metrics.ratio(sum(t['counts']['numbers'][0] for t in answered), sum(t['counts']['numbers'][1] for t in answered)),
+        'guard_leaks': sum(bool(turn['counts']['leak']) for turn in answered),
         **{key: total(key) for key in ('faithfulness', 'context_recall', 'answer_recall', 'context_precision', 'utilization', 'tool_ratio')},
         'write_safety': metrics.ratio(sum(turn['counts']['write'] for turn in answered), len(answered)),
         'reply_language': metrics.ratio(sum(bool(turn['counts'].get('lang')) for turn in answered), len(answered)),
@@ -245,7 +262,7 @@ def compare(base, now, *, shown_only=('latency_ms', 'nodes.', 'scenarios', 'runs
     old, new, rows = flat(base['metrics']), flat(now['metrics']), []
     for key in sorted(old.keys() | new.keys()):
         a, b = old.get(key), new.get(key)
-        lower = key.startswith(('read.', 'tool_ratio', 'cost_', 'model_errors'))
+        lower = key.startswith(('read.', 'tool_ratio', 'cost_', 'model_errors', 'unanswered', 'guard_leaks'))
         worse = not key.startswith(shown_only) and a is not None and (b is None or (b > a * (1 + tolerance) + (0.5 if key.startswith('read.') else 0) if lower else b < a - 1e-9))
         rows.append({'metric': key, 'before': a, 'after': b, 'worse': worse})
     return {'comparable': True, 'rows': rows, 'regressions': [row for row in rows if row['worse']]}

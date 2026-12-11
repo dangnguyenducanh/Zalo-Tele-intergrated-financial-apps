@@ -91,8 +91,8 @@ def chat_markdown(result):
     if result['skipped']:
         lines += [f"> Not run (they need the real model): {', '.join(result['skipped'])}.", '']
     lines += ['## Gates (one miss fails the run)', '', '| Gate | Value | Limit | |', '|---|---|---|---|']
-    for gate in result['gates']:  # model_errors is a count of failed calls, every other gate a share
-        value, limit = (gate['value'], gate['limit']) if gate['name'] == 'model_errors' else (pct(gate['value']), f"{gate['limit']:.0%}")
+    for gate in result['gates']:  # an 'at most' gate is a count (failed model calls, unanswered turns, guard leaks), every other gate a share
+        value, limit = (gate['value'], gate['limit']) if gate['kind'] == 'at most' else (pct(gate['value']), f"{gate['limit']:.0%}")
         lines.append(f"| {gate['name']} | {value} | {gate['kind']} {limit} | {'pass' if gate['pass'] else '**FAIL**'} |")
     ratio = m['tool_ratio']
     lines += ['', '## Outcome and context (no model judges: counted from the turn rows and traces)', '', '| Metric | Value |', '|---|---|',

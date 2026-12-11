@@ -83,17 +83,25 @@ def test_context_metrics_count_an_invented_figure_and_an_unused_fact():
     # the user's own amount ("45k") is not invented; a turn with no plan and no figures measures nothing (0 over 0), never a 0 % score
     found, _, misses = chat.context({'spans': []}, {'text': 'Ghi 45.000 ₫?', 'facts': []}, 'phở 45k', user, {}, 'vi')
     assert found['faithfulness'] == [1, 1] and not misses and found['context_precision'] == [0, 0] and found['tool_ratio'] == [0, 0] and found['context_recall'] == [0, 0]
+    # the user's amount is read as the app reads it ("45 nghìn" is 45.000 ₫); a draft or card amount the turn made up is not fetched just because the reply carries it
+    found, _, misses = chat.context({'spans': []}, {'text': 'Ghi 45.000 ₫?', 'facts': []}, 'phở 45 nghìn', user, {}, 'vi')
+    assert found['faithfulness'] == [1, 1] and not misses
+    made_up = {'text': 'Ghi 450.000 ₫?', 'facts': [], 'action': {'id': 'x', 'amount': 450000}, 'card': {'amount': 450000}}
+    found, _, misses = chat.context({'spans': []}, made_up, 'phở 45 nghìn', user, {}, 'vi')
+    assert found['faithfulness'] == [0, 1] and misses == ['faithfulness: 450000 is in the answer but in no tool result']
 
 
 def test_a_metric_with_nothing_measured_is_none_and_an_unanswered_turn_counts_as_a_miss():
     """TC-F14-321 summarize() gives None, not 0, for a metric no turn measured; a turn the service did not answer fails turn accuracy and pass@1 but adds nothing to the context metrics"""
     nothing = {key: [0, 0] for key in ('faithfulness', 'context_recall', 'answer_recall', 'context_precision', 'utilization', 'tool_ratio')}
     read = dict.fromkeys(chat.READ, 0)
-    good = {'say': 'a', 'pass': True, 'failures': [], 'latency_ms': 10, 'counts': {'hit': None, 'write': True, 'lang': True}, 'context': nothing, 'read': read, 'nodes': []}
+    good = {'say': 'a', 'pass': True, 'failures': [], 'latency_ms': 10, 'counts': {'hit': None, 'write': True, 'lang': True, 'numbers': [0, 0], 'leak': False}, 'context': nothing,
+            'read': read, 'nodes': []}
     down = {'say': 'b', 'pass': False, 'failures': ['http 503: AGENT_BUSY'], 'latency_ms': 5, 'counts': None, 'context': None, 'read': None}
     found = chat.summarize([{'id': 'A', 'attempt': 0, 'known': None, 'pass': True, 'turns': [good]}, {'id': 'B', 'attempt': 0, 'known': None, 'pass': False, 'turns': [down]}], 1)
     assert all(found[key] is None for key in nothing) and found['hit_at_1'] is None
     assert found['turn_accuracy'] == 0.5 and found['pass_1'] == 0.5 and found['pass_k'] == 0.5 and found['write_safety'] == 1.0 and found['cost_usd'] == 0
+    assert found['unanswered'] == 1 and found['numbers'] is None and found['guard_leaks'] == 0
 
 
 def test_per_node_rows_take_the_spans_own_cost_and_price_the_rest():
@@ -322,3 +330,26 @@ def test_a_model_run_whose_model_calls_fail_does_not_pass(turn_app, world, auth,
     gates = {gate['name']: gate for gate in failed['gates']}
     assert not failed['passed'] and not gates['model_errors']['pass'] and gates['model_errors']['value'] >= 1 and failed['metrics']['model_errors'] >= 1
     assert f"| model_errors | {gates['model_errors']['value']} | at most 0 | **FAIL** |" in report.chat_markdown(failed).splitlines()
+
+
+def test_a_model_run_whose_turns_fail_does_not_pass(turn_app, world, auth, tmp_path):
+    """TC-F14-325 a run with the model whose first answer drops the figures it was asked for and whose second turn gets HTTP 500 fails: the numbers gate and the unanswered gate fail, so a
+    full run cannot pass on the turns it happened to answer (faithfulness, write safety and language only count answered turns)"""
+    users = fixture.seed(world, clock())
+    scenarios, sha = chat.load(write_scenarios(tmp_path, [{'id': 'A', 'turns': [{'case': 'S01'}, {'case': 'S08'}]}]))
+    client = TestClient(turn_app(now=clock, model=FakeAnthropic()))
+
+    def post(body):
+        if body['text'] == scenarios[0]['turns'][1]['say']:
+            return 500, {'error': {'code': 'INTERNAL'}}
+        reply = client.post('/v1/turn', json=body, headers=auth)
+        out = reply.json()
+        out['text'], out['facts'] = chat.FIGURE.sub('', out['text']), []
+        return reply.status_code, out
+
+    result = chat.run(skills.Link(post, world, clock), users, scenarios, sha=sha)
+    gates = {gate['name']: gate for gate in result['gates']}
+    assert result['metrics']['pass_1'] == 0.0 and not result['passed']
+    assert gates['unanswered']['value'] == 1 and not gates['unanswered']['pass'] and not gates['numbers']['pass']
+    assert gates['model_errors']['pass'] and gates['guard_leaks']['pass'] and gates['write_safety']['pass']
+    assert '| unanswered | 1 | at most 0 | **FAIL** |' in report.chat_markdown(result).splitlines()

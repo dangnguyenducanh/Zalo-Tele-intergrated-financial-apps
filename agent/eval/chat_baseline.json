@@ -12,6 +12,9 @@
     "pass_k": 1.0,
     "turn_accuracy": 1.0,
     "hit_at_1": 1.0,
+    "unanswered": 0,
+    "numbers": 1.0,
+    "guard_leaks": 0,
     "faithfulness": 1.0,
     "context_recall": 1.0,
     "answer_recall": 1.0,
@@ -51,14 +54,14 @@
       }
     },
     "latency_ms": {
-      "p50": 58,
-      "p95": 100
+      "p50": 17,
+      "p95": 23
     },
     "nodes": {
       "ingress": {
         "runs": 41,
-        "p50_ms": 5,
-        "p95_ms": 12,
+        "p50_ms": 1,
+        "p95_ms": 2,
         "model_calls": 0,
         "model_errors": 0,
         "prompt_tokens": 0,
@@ -67,8 +70,8 @@
       },
       "load_context": {
         "runs": 41,
-        "p50_ms": 7,
-        "p95_ms": 20,
+        "p50_ms": 1,
+        "p95_ms": 3,
         "model_calls": 0,
         "model_errors": 0,
         "prompt_tokens": 0,
@@ -88,7 +91,7 @@
       "rewrite_question": {
         "runs": 41,
         "p50_ms": 0,
-        "p95_ms": 2,
+        "p95_ms": 1,
         "model_calls": 0,
         "model_errors": 0,
         "prompt_tokens": 0,
@@ -97,8 +100,8 @@
       },
       "recall_memory": {
         "runs": 41,
-        "p50_ms": 4,
-        "p95_ms": 9,
+        "p50_ms": 1,
+        "p95_ms": 1,
         "model_calls": 0,
         "model_errors": 0,
         "prompt_tokens": 0,
@@ -108,7 +111,7 @@
       "find_skills": {
         "runs": 40,
         "p50_ms": 1,
-        "p95_ms": 4,
+        "p95_ms": 1,
         "model_calls": 0,
         "model_errors": 0,
         "prompt_tokens": 0,
@@ -127,8 +130,8 @@
       },
       "act": {
         "runs": 35,
-        "p50_ms": 11,
-        "p95_ms": 26,
+        "p50_ms": 2,
+        "p95_ms": 7,
         "model_calls": 0,
         "model_errors": 0,
         "prompt_tokens": 0,
@@ -167,8 +170,8 @@
       },
       "save_turn": {
         "runs": 41,
-        "p50_ms": 2,
-        "p95_ms": 9,
+        "p50_ms": 0,
+        "p95_ms": 1,
         "model_calls": 0,
         "model_errors": 0,
         "prompt_tokens": 0,
