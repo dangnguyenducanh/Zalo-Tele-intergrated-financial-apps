@@ -118,13 +118,13 @@ def test_per_node_rows_take_the_spans_own_cost_and_price_the_rest():
 # ---- TC-F14-322: the scenario file ----
 
 def test_a_scenario_file_with_a_typo_is_refused_before_anything_is_sent(tmp_path):
-    """TC-F14-322 an unknown field, a missing skill case, a repeated id, a scenario without turns, a turn with nothing to say and an unknown oracle each stop the load, every problem named; --only with an id the file does not have is refused too"""
+    """TC-F14-322 an unknown field, a missing skill case, a repeated id, a scenario without turns, a turn with nothing to say and an unknown oracle and an unknown channel each stop the load, every problem named; --only with an id the file does not have is refused too"""
     path = write_scenarios(tmp_path, [{'id': 'A', 'turns': [{'case': 'S01', 'oops': 1}]}, {'id': 'A', 'colour': 'red', 'turns': [{'case': 'S999'}]}, {'id': 'B', 'turns': []},
-                                      {'id': 'C', 'turns': [{'expect': {'answer': {'numbers': [{'oracle': 'nope', 'args': {}}]}}}]}])
+                                      {'id': 'C', 'turns': [{'expect': {'answer': {'numbers': [{'oracle': 'nope', 'args': {}}]}}}]}, {'id': 'D', 'channel': 'fax', 'turns': [{'case': 'S01'}]}])
     with pytest.raises(ValueError) as refused:
         chat.load(path)
     said = str(refused.value)
-    assert all(part in said for part in ('unknown field oops', 'no skill case S999', 'A is used twice', 'A: unknown field colour', 'B: needs turns', 'C/1: needs a question', 'no oracle nope')), said
+    assert all(part in said for part in ('unknown field oops', 'no skill case S999', 'A is used twice', 'A: unknown field colour', 'B: needs turns', 'C/1: needs a question', 'no oracle nope', 'D: channel must be one of web')), said
     good = write_scenarios(tmp_path, [{'id': 'A', 'turns': [{'case': 'S01'}]}], 'good.yaml')
     assert [one['id'] for one in chat.load(good)[0]] == ['A']
     with pytest.raises(ValueError, match='no scenario X9'):
@@ -139,6 +139,16 @@ def test_the_shipped_scenarios_cover_what_the_card_lists():
     assert {one['user'] for one in rules} == {'demo', 'other'} and {one['lang'] for one in rules} == {'vi', 'en'} and 'telegram' in {one['channel'] for one in rules}
     first = scenarios[0]['turns'][0]
     assert first['say'] == 'Tháng này thu bao nhiêu?' and first['lang'] == 'vi' and first['expect']['retrieval']['skill'] == 'thu_chi_ky'
+
+
+def test_the_dataset_hash_changes_with_a_skill_case_a_chat_turn_takes(monkeypatch):
+    """TC-F14-322 the sha covers the scenarios as sent, the turns taken from skill_cases.yaml included: S01 asked another way makes another dataset (not comparable with the baseline), and --only does not change it"""
+    _, sha = chat.load()
+    assert chat.load(only={'C01'})[1] == sha
+    real = chat.skill_cases.load
+    monkeypatch.setattr(chat.skill_cases, 'load', lambda *a, **kw: [{**one, 'question': 'Tháng này thu được bao nhiêu?'} if one['id'] == 'S01' else one for one in real(*a, **kw)])
+    scenarios, changed = chat.load()
+    assert scenarios[0]['turns'][0]['say'] == 'Tháng này thu được bao nhiêu?' and changed != sha
 
 
 # ---- TC-F14-323: the comparison with an earlier run ----
@@ -165,15 +175,15 @@ def test_the_shipped_chats_pass_every_gate_and_no_metric_drops_against_the_basel
     link, users = lab
     scenarios, sha = chat.load()
     result = chat.run(link, users, scenarios, rules_only=True, sha=sha)
-    folder = report.write(result, ROOT / 'test-results' / 'chat-eval')  # the full report beside the JUnit file: what each chat read, per node, and why a turn failed
-    assert (folder / 'chat-results.md').exists() and (folder / 'chat-results.json').exists()
     if os.environ.get('CHAT_EVAL_WRITE_BASELINE') == '1':  # a deliberate change: write the new baseline in the same PR
         chat.BASELINE.write_text(json.dumps(chat.baseline(result), ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    diff = result['diff'] = chat.compare(json.loads(chat.BASELINE.read_text(encoding='utf-8')), result)
+    folder = report.write(result, ROOT / 'test-results' / 'chat-eval')  # the full report beside the JUnit file: what each chat read, per node, why a turn failed, and the diff
+    assert 'Against the baseline' in (folder / 'chat-results.md').read_text(encoding='utf-8') and (folder / 'chat-results.json').exists()
     failed = [(one['id'], turn['say'], turn['failures']) for one in result['runs'] for turn in one['turns'] if not turn['pass'] and not one['known']]
     assert not failed, failed
     assert result['passed'], [gate for gate in result['gates'] if not gate['pass']]
     assert result['skipped'] == [one['id'] for one in scenarios if one.get('real')] and result['metrics']['scenarios'] >= 12
-    diff = chat.compare(json.loads(chat.BASELINE.read_text(encoding='utf-8')), result)
     assert diff['comparable'], 'chat_cases.yaml changed: python -m agent.eval chat --rules-only --write-baseline, in the same PR'
     assert not diff['regressions'], diff['regressions']
 
@@ -218,7 +228,7 @@ def test_a_fetch_miss_fails_the_turn_and_lowers_context_recall(lab, tmp_path):
 # ---- TC-F14-326: the command line ----
 
 def test_the_chat_command_answers_help_and_refuses_bad_options(capsys, tmp_path):
-    """TC-F14-326 `chat --help` prints the usage with every option and exits 0; --k 0, an unknown option, --write-baseline outside a whole rules-only k 1 run and a --baseline file that is not there stop with exit 2, the usage or the reason, and no stack trace, before anything is sent"""
+    """TC-F14-326 `chat --help` prints the usage with every option and exits 0; --k 0, an unknown option, --write-baseline outside a whole rules-only k 1 run of the shipped file or with --baseline, and a --baseline file that is not there stop with exit 2, the usage or the reason, and no stack trace, before anything is sent"""
     with pytest.raises(SystemExit) as stop:
         cli.main(['chat', '--help'], {})
     printed = capsys.readouterr().out
@@ -229,8 +239,10 @@ def test_the_chat_command_answers_help_and_refuses_bad_options(capsys, tmp_path)
             cli.main(argv, {})
         shown = capsys.readouterr().err
         assert stop.value.code == 2 and 'usage: python -m agent.eval' in shown and 'Traceback' not in shown
-    for argv in (['chat', '--write-baseline'], ['chat', '--rules-only', '--write-baseline', '--only', 'C01'], ['chat', '--rules-only', '--write-baseline', '--k', '3']):
-        assert cli.main(argv, {}) == 2 and '--write-baseline is for the whole file' in capsys.readouterr().err
+    for argv in (['chat', '--write-baseline'], ['chat', '--rules-only', '--write-baseline', '--only', 'C01'], ['chat', '--rules-only', '--write-baseline', '--k', '3'],
+                 ['chat', '--rules-only', '--write-baseline', '--cases', str(write_scenarios(tmp_path, [{'id': 'A', 'turns': [{'case': 'S01'}]}]))],
+                 ['chat', '--rules-only', '--write-baseline', '--baseline', str(chat.BASELINE)]):
+        assert cli.main(argv, {}) == 2 and '--write-baseline is for the shipped chat_cases.yaml' in capsys.readouterr().err
     sent = []
     assert cli.main(['chat', '--rules-only', '--baseline', str(tmp_path / 'none.json')], {}, lambda env, url: sent.append(url)) == 2
     assert 'cannot run' in capsys.readouterr().err and sent == []
@@ -259,6 +271,25 @@ def test_the_chat_command_exits_1_on_a_regression_against_a_doctored_baseline_an
     (tmp_path / 'other.json').write_text(json.dumps({**first, 'sha': 'another file'}), encoding='utf-8')
     assert cli.main(['chat', '--rules-only', '--only', 'C01', '--baseline', str(tmp_path / 'other.json'), '--out', str(out)], {}, connector) == 1
     assert 'not comparable' in capsys.readouterr().out
+
+
+def test_a_whole_rules_only_run_with_k_3_and_a_write_baseline_run_compare_with_nothing(lab, tmp_path, capsys, monkeypatch):
+    """TC-F14-326 a whole rules-only run of the shipped file with --k 3 (the dry run of the model command) is not compared with the k 1 baseline and exits 0; --write-baseline writes the new baseline and exits 0 even when the old one is of another dataset, printing neither 'not comparable' nor a regression"""
+    link, _ = lab
+    connector = lambda env, url: link
+    real = chat.load
+    monkeypatch.setattr(chat, 'load', lambda path=chat.CASES, only=None: (lambda found: ([one for one in found[0] if one['id'] == 'C01'], found[1]))(real(path, only)))  # one chat, to keep it short
+    old = tmp_path / 'chat_baseline.json'
+    old.write_text(json.dumps({**json.loads(chat.BASELINE.read_text(encoding='utf-8')), 'sha': 'old file'}), encoding='utf-8')
+    monkeypatch.setattr(chat, 'BASELINE', old)
+    assert cli.main(['chat', '--rules-only', '--k', '3', '--out', str(tmp_path / 'out')], {}, connector) == 0
+    printed = capsys.readouterr().out
+    assert 'not comparable' not in printed and 'PASS' in printed
+    assert cli.main(['chat', '--rules-only', '--write-baseline', '--out', str(tmp_path / 'out')], {}, connector) == 0
+    printed = capsys.readouterr().out
+    written = json.loads(old.read_text(encoding='utf-8'))
+    assert f'baseline written to {old}' in printed and 'not comparable' not in printed and 'regression' not in printed and 'PASS' in printed
+    assert written['sha'] == real()[1] and written['k'] == 1 and written['only'] is None and written['metrics']['scenarios'] == 1
 
 
 def test_a_model_run_whose_model_calls_fail_does_not_pass(turn_app, world, auth, tmp_path):

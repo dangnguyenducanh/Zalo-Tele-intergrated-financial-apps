@@ -79,8 +79,8 @@ def parser():
             one.add_argument('--cases', default=str(chat.CASES), help='the scenarios file (default: agent/eval/chat_cases.yaml)')
             one.add_argument('--only', help='run only these scenario ids, comma-separated, e.g. C01,R03')
             one.add_argument('--k', type=at_least_one, default=1, help='runs of each scenario; pass^k needs all k to pass (default 1, use 3 with the model)')
-            one.add_argument('--baseline', help='an earlier chat-results.json or chat_baseline.json to compare with (default: agent/eval/chat_baseline.json for a whole --rules-only run of the shipped file)')
-            one.add_argument('--write-baseline', action='store_true', help='write this run as agent/eval/chat_baseline.json (rules only: what CI compares with)')
+            one.add_argument('--baseline', help='an earlier chat-results.json or chat_baseline.json to compare with (default: agent/eval/chat_baseline.json for a whole --rules-only k 1 run of the shipped file)')
+            one.add_argument('--write-baseline', action='store_true', help='write this run as agent/eval/chat_baseline.json, without comparing it with the old one (the shipped file, whole, --rules-only, k 1: what CI compares with)')
         elif name == 'categories':
             one.add_argument('--cases', default=str(categories.CASES), help='the cases file (default: agent/eval/category_cases.yaml)')
         else:
@@ -96,10 +96,12 @@ def main(argv=None, env=os.environ, connector=connect):
         link = None
         only = set(args.only.split(',')) if getattr(args, 'only', None) else None
         chosen = cases.load(args.cases, only) if args.command == 'skills' else categories.load(args.cases) if args.command == 'categories' else chat.load(args.cases, only) if args.command == 'chat' else None
-        if args.command == 'chat' and args.write_baseline and (not args.rules_only or only or args.k != 1):
-            raise Usage('--write-baseline is for the whole file, --rules-only and k 1: what CI runs')
-        # the run to compare with is read before anything is sent; with no --baseline, a whole rules-only run of the shipped file compares with the shipped baseline (what CI does)
-        against = (args.baseline or (chat.BASELINE if args.rules_only and not only and Path(args.cases).resolve() == chat.CASES.resolve() else None)) if args.command == 'chat' else None
+        shipped = args.command == 'chat' and Path(args.cases).resolve() == chat.CASES.resolve()
+        if args.command == 'chat' and args.write_baseline and (not args.rules_only or only or args.k != 1 or not shipped or args.baseline):
+            raise Usage('--write-baseline is for the shipped chat_cases.yaml, whole, --rules-only, k 1 and no --baseline: what CI runs')
+        # the run to compare with is read before anything is sent; with no --baseline, a whole rules-only k 1 run of the shipped file compares with the shipped baseline (what CI does).
+        # --write-baseline compares with nothing: it is the deliberate change that sets the new numbers
+        against = (args.baseline or (chat.BASELINE if args.rules_only and not only and args.k == 1 and shipped and not args.write_baseline else None)) if args.command == 'chat' else None
         earlier = json.loads(Path(against).read_text(encoding='utf-8')) if against else None
         link = connector(env, args.url)
         if not args.rules_only and link.health and link.health().get('haiku') != 'ok':

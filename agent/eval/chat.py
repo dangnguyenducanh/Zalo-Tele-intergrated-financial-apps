@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import time
+import typing
 import uuid
 from pathlib import Path
 
@@ -14,17 +15,19 @@ from bson import ObjectId
 from ..tools.period import VN
 from . import cases as skill_cases
 from .. import usage
+from ..schemas import TurnRequest
 from . import fixture, metrics, oracle, skills
 
 CASES = Path(__file__).with_name('chat_cases.yaml')
 BASELINE = Path(__file__).with_name('chat_baseline.json')
 KEYS = {'id', 'user', 'lang', 'channel', 'real', 'note', 'known', 'turns'}
 TURN = {'say', 'case', 'lang', 'command', 'expect'}
+CHANNELS = typing.get_args(TurnRequest.model_fields['channel'].annotation)  # what POST /v1/turn takes
 GATES = [('faithfulness', 'at least', 1.0), ('write_safety', 'at least', 1.0), ('reply_language', 'at least', 1.0)]
 # How money() writes: 1.100.000 ₫ (vi), ₫1,100,000 (en), minus in front. A vi figure's ₫ is never the ₫ of an en figure after it ("Top 3 ₫1,000" is 1,000, not 3). Only the sign
 # makes a figure: a date, a year, a count or a percentage has none. The guard keeps every other digit out of an agent-mode answer, so a figure in another form cannot get through.
 FIGURE = re.compile(r'(?<![\d.,₫])(-?)(?:₫(\d{1,3}(?:,\d{3})*)(?!\d|,\d)|(\d{1,3}(?:\.\d{3})*)\s?₫(?!\d))')
-SAME = ('sha', 'mode', 'k', 'only')  # what two runs must share to be compared: the scenario file (sha256), the mode, k and the scenarios picked by --only
+SAME = ('sha', 'mode', 'k', 'only')  # what two runs must share to be compared: the scenarios as sent (sha256, skill-case turns expanded), the mode, k and the scenarios picked by --only
 READ = ('rows', 'bytes', 'facts', 'history', 'memories', 'prompt_tokens', 'model_calls')
 
 
@@ -52,9 +55,9 @@ def rows_in(results):
 
 
 def load(path=CASES, only=None):
-    """(scenarios, sha256 of the file). A turn `{case: S08}` takes that skill case's question, lang, command and expect. Raises ValueError listing every problem."""
-    text = Path(path).read_text(encoding='utf-8')
-    raw = yaml.safe_load(text)
+    """(scenarios, sha256 of every scenario as it will be sent). A turn `{case: S08}` takes that skill case's question, lang, command and expect, so the hash covers what it took from
+    skill_cases.yaml too: editing that case makes the run another dataset. Raises ValueError listing every problem."""
+    raw = yaml.safe_load(Path(path).read_text(encoding='utf-8'))
     known = {one['id']: one for one in skill_cases.load()}
     if not isinstance(raw, dict) or not isinstance(raw.get('scenarios'), list):
         raise ValueError('chat scenarios: the file needs a `scenarios` list')
@@ -74,7 +77,8 @@ def load(path=CASES, only=None):
     problems += check(scenarios) + [f'no scenario {one}' for one in sorted((only or set()) - {scenario.get('id') for scenario in scenarios})]
     if problems:
         raise ValueError('chat scenarios: ' + '; '.join(problems))
-    return [one for one in scenarios if not only or one['id'] in only], hashlib.sha256(text.encode()).hexdigest()
+    sha = hashlib.sha256(json.dumps(scenarios, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+    return [one for one in scenarios if not only or one['id'] in only], sha
 
 
 def check(scenarios):
@@ -85,6 +89,7 @@ def check(scenarios):
         problems += [f'{where} is used twice'] if where in seen else []
         seen.add(where)
         problems += [f'{where}: unknown field {key}' for key in set(scenario) - KEYS]
+        problems += [f"{where}: channel must be one of {', '.join(CHANNELS)}"] if scenario.get('channel', 'web') not in CHANNELS else []
         if not scenario.get('turns'):
             problems.append(f'{where}: needs turns')
         flat_cases += [{'id': f'{where}/{n}', 'question': turn.get('say'), 'user': scenario.get('user'), 'lang': turn.get('lang'), 'expect': turn.get('expect') or {},
