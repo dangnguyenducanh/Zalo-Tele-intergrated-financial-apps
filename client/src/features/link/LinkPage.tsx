@@ -110,6 +110,7 @@ function Claim() {
       </Stack>
     );
   }
+  const ago = formatMinutesAgo(chat.madeAt, language); // null from a server without madeAt: the line is left out
   return (
     <Stack key="confirm" spacing={2.5}>
       {/* Plain strings rendered as text, so a chat name can never be read as markup. */}
@@ -118,7 +119,7 @@ function Claim() {
         {t('account', { account: `${user?.name} (${user?.email})` })}
       </Typography>
       {/* A link someone sends you was made a while ago in their chat: the age is a hint (security review, phishing). */}
-      <Typography sx={{ color: 'text.secondary' }}>{t('madeAt', { ago: formatMinutesAgo(chat.madeAt, language) })}</Typography>
+      {ago && <Typography sx={{ color: 'text.secondary' }}>{t('madeAt', { ago })}</Typography>}
       {/* Page content, not a live alert: it is read after the question, and again on Confirm. */}
       <Alert id={warningId} role="none" severity="warning">
         {t('warning', { app: tBot(`sources.${chat.platform}`) })}

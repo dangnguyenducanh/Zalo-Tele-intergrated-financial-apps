@@ -12,7 +12,7 @@ import { User } from '../models/User.js';
 import { Wallet } from '../models/Wallet.js';
 import { agentConfigured, askBackState, hasRecentAnswer } from '../services/agent.js';
 import { maySend } from '../services/channelUsage.js';
-import { countWrongCode, createClaimToken, linkLockedUntil, redeemLinkCode } from '../services/chatLinks.js';
+import { createClaimToken, linkLockedUntil, redeemLinkCode, takeLinkTry } from '../services/chatLinks.js';
 import { Budget } from '../models/Budget.js';
 import { budgetWarning, copyBudgets, createBudget, listBudgets, monthProgress, PACE_FROM_DAY, setBudget, shiftMonth, suggestBudgets } from '../services/budgets.js';
 import { learnKeyword, topExpenseCategories } from '../services/categories.js';
@@ -533,9 +533,10 @@ async function linkChat(platform, message, code, link) {
   if (link) return (await messagesOf(link)).alreadyLinked;
   const { platformUserId, chatId, displayName } = message;
   const chat = { platform, platformUserId, chatId, displayName };
+  const { allowed, lockedUntil } = await takeLinkTry(chat); // counted first, so a burst of codes checks at most 5
+  if (!allowed) return tooManyTries(lockedUntil);
   const created = await redeemLinkCode(code, chat);
   if (created) return linkedText(created.userId);
-  const lockedUntil = await countWrongCode(chat);
   if (lockedUntil) return tooManyTries(lockedUntil);
   return linkInstructions(platform, message, { wrongCode: true });
 }

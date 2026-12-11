@@ -7,10 +7,12 @@ export function formatMoney(amount: number, lang: Language): string {
   return new Intl.NumberFormat(locale(lang), { style: 'currency', currency: 'VND', maximumFractionDigits: 0 }).format(amount);
 }
 
-// "2 phút trước" / "2 minutes ago", counted from now in whole minutes (at least 1).
-export function formatMinutesAgo(date: Date | string, lang: Language, now = Date.now()): string {
-  const minutes = Math.max(1, Math.round((now - new Date(date).getTime()) / 60_000));
-  return new Intl.RelativeTimeFormat(locale(lang), { numeric: 'always' }).format(-minutes, 'minute');
+// "2 phút trước" / "2 minutes ago", counted from now (the device clock) in whole minutes (at least 1); null for a missing
+// or unreadable date, which RelativeTimeFormat would throw on.
+export function formatMinutesAgo(date: Date | string | undefined, lang: Language, now = Date.now()): string | null {
+  const ms = now - new Date(date ?? NaN).getTime();
+  if (!Number.isFinite(ms)) return null;
+  return new Intl.RelativeTimeFormat(locale(lang), { numeric: 'always' }).format(-Math.max(1, Math.round(ms / 60_000)), 'minute');
 }
 
 // Dates are always shown in Vietnam time, whatever the browser's time zone.

@@ -47,7 +47,7 @@ const outbound = setupServer(
 
 beforeAll(async () => {
   await startTestDb();
-  await Promise.all([User.init(), ChatLink.init(), LinkCode.init(), Transaction.init()]); // unique indexes first
+  await Promise.all([User.init(), ChatLink.init(), LinkCode.init(), Transaction.init(), RateLimit.init()]); // unique indexes first (rateLimits: or hits at the same moment insert two rows)
   // Supertest talks to the app on 127.0.0.1; any other unmocked host is a test bug.
   outbound.listen({
     onUnhandledFrame: ({ frame }) => {
@@ -1194,6 +1194,40 @@ test('TC-F7-24 the count is per sender across chats and per chat across senders,
   // One row per key, counted atomically: five misses at the same moment count five.
   await Promise.all(Array.from({ length: 5 }, () => sayAs('/link AAAA-AAAA', 555, 6666)));
   expect(await RateLimit.find({ key: mongoose.trusted({ $in: ['link:telegram:user:555', 'link:telegram:chat:6666'] }) }).lean()).toMatchObject([{ count: 5 }, { count: 5 }]);
+});
+
+test('TC-F7-24 codes sent at the same moment check at most 5: each try is counted before its code is looked up', async () => {
+  const { accessToken } = await registerUser({ name: 'Lan' });
+  const me = api(accessToken);
+  const { body: right } = await me.post('/chat-links/code');
+  // Every code lookup is one findOneAndUpdate on linkCodes (redeemLinkCode); a claim link is an updateOne.
+  const lookups = vi.spyOn(LinkCode, 'findOneAndUpdate');
+  try {
+    // 20 wrong codes at once from one sender: only a try that is among the first 5 on both counts is looked up (a message
+    // that comes after the lockout is already stored is refused before it is counted).
+    await Promise.all(Array.from({ length: 20 }, () => say('/link WXYZ-2345')));
+    expect(lookups.mock.calls.length).toBeGreaterThan(0);
+    expect(lookups.mock.calls.length).toBeLessThanOrEqual(5);
+    for (const row of await RateLimit.find().lean()) expect(row.count).toBeGreaterThanOrEqual(5);
+    // So the right code is refused afterwards, and it is never looked up.
+    lookups.mockClear();
+    expect(textOf((await say(`/link ${right.code}`))[0])).toBe(tooManyTries(10));
+    expect(lookups).not.toHaveBeenCalled();
+    expect(await ChatLink.countDocuments()).toBe(0);
+
+    // The right code inside a burst of 20 wrong ones from another sender and chat: still at most 5 lookups, so it
+    // links only when it was one of those 5 (which one wins the race is up to the database).
+    lookups.mockClear();
+    const { body: second } = await me.post('/chat-links/code');
+    const burst = Array.from({ length: 20 }, () => sayAs('/link WXYZ-2345', 4040, 4040));
+    burst.splice(10, 0, sayAs(`/link ${second.code}`, 4040, 4040));
+    await Promise.all(burst);
+    expect(lookups.mock.calls.length).toBeLessThanOrEqual(5);
+    const checkedRight = lookups.mock.calls.some(([filter]) => filter.codeHash === codeHashOf(second.code));
+    expect(await ChatLink.countDocuments({ platformUserId: '4040' })).toBe(checkedRight ? 1 : 0);
+  } finally {
+    lookups.mockRestore();
+  }
 });
 
 test('TC-F7-25 codes are 8 characters shown as XXXX-XXXX and accepted with or without the dash, spaces and case', async () => {

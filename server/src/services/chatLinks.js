@@ -97,18 +97,21 @@ export async function redeemLinkCode(code, chat) {
   return ChatLink.create({ ...chat, userId: linkCode.userId });
 }
 
-// Wrong codes are counted per sender and per chat (docs/02 §2.10.2), so guessing needs a new account and a new chat
+// Tries at a code are counted per sender and per chat (docs/02 §2.10.2), so guessing needs a new account and a new chat
 // every 5 tries. While either count is at the limit the bot checks no code and makes no claim link for that chat.
 const triesKeys = ({ platform, platformUserId, chatId }) => [`link:${platform}:user:${platformUserId}`, `link:${platform}:chat:${chatId}`];
 
 // The end of the lockout of this sender or chat, or null when it may send codes.
 export const linkLockedUntil = (chat) => blockedUntil(triesKeys(chat), WRONG_CODES);
 
-// Counts one wrong code; returns the end of the lockout when this one reached the limit, else null.
-export async function countWrongCode(chat) {
+// Takes one try at a code for this sender and chat, before the code is checked: one atomic count per key, so codes sent
+// at the same moment cannot all pass a read of the count first (bug-prevention §4). `allowed` while both counts, this
+// try included, are at most 5; `lockedUntil` is the end of the window once either count reached 5, else null. A right
+// code uses a try too, which costs nothing: the chat is linked after it and never redeems codes again.
+export async function takeLinkTry(chat) {
   const rows = await Promise.all(triesKeys(chat).map((key) => countHit(key, WRONG_CODE_WINDOW_MS)));
   const ends = rows.filter((row) => row.count >= WRONG_CODES).map((row) => row.windowEnd);
-  return ends.length ? new Date(Math.max(...ends)) : null;
+  return { allowed: rows.every((row) => row.count <= WRONG_CODES), lockedUntil: ends.length ? new Date(Math.max(...ends)) : null };
 }
 
 // A claim link for a chat that is not linked (docs/02 §2.10.3): 24 random bytes as 32 base64url characters,
