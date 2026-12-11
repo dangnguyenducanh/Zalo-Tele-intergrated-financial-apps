@@ -31,7 +31,7 @@ export function Ms({ ms }: { ms: number }) {
   );
 }
 
-// "1.234 + 56 tok · $0.00019": a span's tokens and what they cost, quiet beside its <Ms> (T109). Nothing for a span that asked no model.
+// "1,234 + 56 tok · $0.00015": a span's tokens and what they cost, quiet beside its <Ms> (T109). Nothing for a span that asked no model.
 export function SpanCost({ tokens, costUsd }: { tokens?: { prompt: number; completion: number }; costUsd?: number }) {
   const { t, i18n } = useTranslation('monitoring');
   if (!tokens) return null;

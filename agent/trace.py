@@ -20,6 +20,8 @@ LIMIT = 20 * 1024  # bytes of one text field (docs/02 §2.13.1 "Size")
 BATCH = 500  # the oldest rows deleted at a time when the collection is over its cap
 CHECK_SECONDS = 60  # the size is read at most this often
 DATA_URL = re.compile(r'data:([\w.+/-]+);base64,([A-Za-z0-9+/=\s]*)', re.S)
+# A call that failed after Anthropic answered (llm.py counts its tokens on the Health page before it raises): the trace does not know those tokens, so a span or row with one shows no cost rather than a false $0.
+BILLED_FAILURES = {'ModelFailed: refusal', 'ModelFailed: not_json'}
 
 # The state fields each node READS (a span's `input`; the fields it returned are its `output`). One table for the three graphs: a key that is not in a node's state is left out, so
 # `save_turn` of the question graph and of the receipt graph share a line. The photo (`image`) is in no list, and is scrubbed anyway.
@@ -199,10 +201,11 @@ class Trace:
         calls = self.calls[mark:]
         if calls:
             span['prompt'] = calls
-            # The node's tokens and what they cost at the Health page's price (usage.cost); `self.model` is set by now: Recording names it when a call answers.
-            prompt, completion = sum(call.get('promptTokens', 0) for call in calls), sum(call.get('completionTokens', 0) for call in calls)
-            span['tokens'] = {'prompt': prompt, 'completion': completion}
-            span['costUsd'] = round(usage.cost(self.model, prompt, completion), 8)
+            # The node's tokens and what they cost at the Health page's price (usage.cost); `self.model` is set by now: Recording names it when a call answers. Neither field when a call was billed but its tokens are unknown.
+            if not any(call.get('error') in BILLED_FAILURES for call in calls):
+                prompt, completion = sum(call.get('promptTokens', 0) for call in calls), sum(call.get('completionTokens', 0) for call in calls)
+                span['tokens'] = {'prompt': prompt, 'completion': completion}
+                span['costUsd'] = round(usage.cost(self.model, prompt, completion), 8)
         if 'retrieval' in self.notes:
             span['retrieval'] = self.notes['retrieval']
         tools = self.notes.get('toolCalls')
@@ -240,6 +243,8 @@ class Trace:
                'costUsd': round(sum(span.get('costUsd', 0) for span in self.spans), 8),  # the sum of the spans' own, so the row and its spans never disagree
                'ms': round((self.clock() - self.t0) * 1000), 'status': status, 'reason': reason, 'degraded': clean(self.degraded), 'configVersions': self.config_versions(state),
                'request': clean(self.request), 'response': clean(response), 'actionId': action_id, 'spans': self.spans, 'createdAt': now or self.created}
+        if any(call.get('error') in BILLED_FAILURES for call in self.calls):
+            del row['costUsd']  # a span left its billed call unpriced: a sum without it would understate the row
         row['bytes'] = len(bson.encode(row))
         return row
 

@@ -194,6 +194,57 @@ def test_a_node_that_asked_the_model_has_its_tokens_and_cost_and_the_row_their_s
     assert (row['promptTokens'], row['completionTokens']) == (2534, 107)
 
 
+@pytest.mark.parametrize('fail', ['refusal', 'not_json', 'cut', 'wrong_shape'])
+def test_a_call_billed_but_failed_leaves_its_span_and_row_without_a_cost_never_a_false_zero(fail):
+    """TC-F16-71 A model call that answered but failed (refusal, not JSON, cut at max_tokens, wrong shape) is billed on the Health page, but the trace has no tokens for it: its span has no tokens or costUsd and the row no costUsd (absent, not $0); a priced span beside it keeps its own"""
+    claude = FakeAnthropic()
+    claude.script['choose'] = {'skill': 'x'}
+    spend = []
+    model = claude.haiku(SimpleNamespace(add=lambda prompt, completion, name=None: spend.append((prompt, completion))))
+    trace, state = start(Clock())
+
+    def node(failing):
+        def ask(state, deps):
+            import time
+            claude.fail = fail if failing else None
+            try:
+                state['trace'].recording(model).ask('choose', Choice, 'SYS', 'USER', time.monotonic() + 5)
+            except Exception:
+                pass
+            return {}
+        return ask
+
+    state |= traced(node(False), None, 'rewrite_question')(state)
+    claude.usage = {'input_tokens': 5000, 'output_tokens': 4096}
+    state |= traced(node(True), None, 'decide')(state)
+    rewrite, decide = trace.spans
+    assert spend == [(120, 18), (5000, 4096)]  # the Health page counts both calls
+    assert rewrite['tokens'] == {'prompt': 120, 'completion': 18} and rewrite['costUsd'] == 0.000021
+    assert 'tokens' not in decide and 'costUsd' not in decide and decide['prompt'][0]['error'] == 'ModelFailed: ' + ('refusal' if fail == 'refusal' else 'not_json')
+    assert 'costUsd' not in trace.finish(state=state)
+
+
+def test_a_call_that_got_no_reply_is_not_billed_and_costs_zero():
+    """TC-F16-71 A call that timed out has no reply, so the Health page counts nothing and its span says 0 + 0 tokens and costUsd 0"""
+    claude = FakeAnthropic()
+    claude.fail = 'timeout'
+    spend = []
+    model = claude.haiku(SimpleNamespace(add=lambda prompt, completion, name=None: spend.append((prompt, completion))))
+    trace, state = start(Clock())
+
+    def decide(state, deps):
+        import time
+        try:
+            state['trace'].recording(model).ask('choose', Choice, 'SYS', 'USER', time.monotonic() + 5)
+        except Exception:
+            pass
+        return {}
+
+    state |= traced(decide, None, 'decide')(state)
+    assert spend == [] and trace.spans[0]['tokens'] == {'prompt': 0, 'completion': 0} and trace.spans[0]['costUsd'] == 0
+    assert trace.finish(state=state)['costUsd'] == 0
+
+
 def test_a_rules_only_trace_has_no_cost_on_any_span_and_zero_on_the_row():
     """TC-F16-71 A request that never asked the model has no tokens or costUsd on any span and costUsd 0 on the row"""
     clock = Clock()
@@ -412,6 +463,7 @@ def test_a_receipt_leaves_a_receipt_row_with_its_four_asks_and_no_photo(desk, ag
     read = span_of(row, 'read_receipt')
     assert sorted(call['schema'] for call in read['prompt']) == ['lines', 'numbers', 'receipt', 'transcript'] and read['toolCalls'][0]['tool'] == 'read_receipt'
     assert (row['promptTokens'], row['completionTokens']) == (480, 72)  # four asks of 120 and 18
+    assert read['tokens'] == {'prompt': 480, 'completion': 72} and read['costUsd'] == 0.000084 and row['costUsd'] == read['costUsd']  # TC-F16-71: priced in the receipt graph too
     assert '[image, 1 KB, image/jpeg]' in json.dumps(read['prompt']) and row['request']['image'] == '[image, 1 KB, image/jpeg]'
     assert JPEG_B64 not in json_util.dumps(row) and JPEG_B64[:60] not in json_util.dumps(row) and 'base64' not in json_util.dumps(row)
     assert row['response']['total'] == 100_000

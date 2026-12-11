@@ -9,7 +9,7 @@ export const visuallyHidden = { position: 'absolute', width: '1px', height: '1px
 
 export const SLOW_MS = 10_000; // a total over 10 s is shown red
 
-// "$0.00019" in the user's locale, up to 5 decimals; a cost under that is "< $0.00001", never a misleading $0.
+// "$0.00015" in the user's locale, up to 5 decimals; a cost under that is "< $0.00001", never a misleading $0.
 export function usd(value: number, language: string) {
   const format = (amount: number) => new Intl.NumberFormat(language, { style: 'currency', currency: 'USD', maximumFractionDigits: 5 }).format(amount);
   return value > 0 && value < 0.00001 ? `< ${format(0.00001)}` : format(value);
