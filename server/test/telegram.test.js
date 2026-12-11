@@ -16,7 +16,7 @@ import { LinkCode } from '../src/models/LinkCode.js';
 import { RateLimit } from '../src/models/RateLimit.js';
 import { Transaction } from '../src/models/Transaction.js';
 import { User } from '../src/models/User.js';
-import { createClaimToken } from '../src/services/chatLinks.js';
+import { createClaimToken, takeLinkTry } from '../src/services/chatLinks.js';
 import { setWebhooks } from '../src/scripts/setWebhooks.js';
 import { monthKey, vnDate, vnParts } from '../src/utils/vnTime.js';
 import fixtures from './fixtures/telegram-updates.json' with { type: 'json' };
@@ -1228,6 +1228,46 @@ test('TC-F7-24 codes sent at the same moment check at most 5: each try is counte
   } finally {
     lookups.mockRestore();
   }
+});
+
+test('TC-F7-24 a right code gives its try back: linking, unlinking and linking again never locks the chat', async () => {
+  // Each user may make 5 codes in 10 minutes (POST /chat-links/code), so each part uses its own user.
+  const linkAndUnlink = async (me, name) => {
+    const { body } = await me.post('/chat-links/code');
+    expect(textOf((await say(`/link ${body.code}`))[0])).toBe(viText.linked(name));
+    const { body: links } = await me.get('/chat-links');
+    expect((await me.delete(`/chat-links/${links[0].id}`)).status).toBe(204);
+  };
+  // Five right codes in 10 minutes (tools/bot-e2e unlinks and links again on every run): nothing stays counted.
+  const lan = api((await registerUser({ name: 'Lan' })).accessToken);
+  for (let i = 0; i < 5; i++) await linkAndUnlink(lan, 'Lan');
+  expect(await RateLimit.find().lean()).toMatchObject([{ count: 0 }, { count: 0 }]);
+  expect(claimTokenIn(textOf((await say('xin chào'))[0]))).toHaveLength(32); // not the lockout line
+
+  // 4 typos, the right code, an unlink: the 4 typos still count, so a fresh right code links and one more typo locks.
+  const minh = api((await registerUser({ name: 'Minh' })).accessToken);
+  for (let i = 0; i < 4; i++) expect(textOf((await say('/link WXYZ-2345'))[0])).toContain(viText.invalidCode);
+  await linkAndUnlink(minh, 'Minh');
+  await linkAndUnlink(minh, 'Minh');
+  expect(textOf((await say('/link WXYZ-2345'))[0])).toBe(tooManyTries(10));
+});
+
+test('TC-F7-24 a try counts on both keys or on neither: when one count fails, the other is taken back', async () => {
+  const chat = { platform: 'telegram', platformUserId: '321', chatId: '321', displayName: 'Lan' };
+  await takeLinkTry(chat);
+  const real = RateLimit.findOneAndUpdate.bind(RateLimit);
+  const spy = vi
+    .spyOn(RateLimit, 'findOneAndUpdate')
+    .mockImplementation((filter, ...rest) => (filter.key.includes(':chat:') ? { lean: () => Promise.reject(new Error('db blip')) } : real(filter, ...rest)));
+  try {
+    await expect(takeLinkTry(chat)).rejects.toThrow('db blip');
+  } finally {
+    spy.mockRestore();
+  }
+  expect(await RateLimit.find().sort({ key: 1 }).lean()).toMatchObject([
+    { key: 'link:telegram:chat:321', count: 1 },
+    { key: 'link:telegram:user:321', count: 1 }, // not 2: the failed try was taken back
+  ]);
 });
 
 test('TC-F7-25 codes are 8 characters shown as XXXX-XXXX and accepted with or without the dash, spaces and case', async () => {
