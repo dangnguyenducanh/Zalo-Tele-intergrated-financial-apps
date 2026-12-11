@@ -643,6 +643,7 @@ agent/
 │                     period.py (date phrases) and the typed-query compiler live here
 ├── prompts/          one system prompt per node, vi + en (built, T88–T90, §2.14: one English file per node)
 ├── eval/             skill_cases.yaml and the receipt and category sets; python -m agent.eval skills|receipts|categories
+│                     and chat_cases.yaml, the conversation eval (whole chats, context metrics, per-node cost; T108): python -m agent.eval chat, docs/07 §7.9.6
 └── models.lock       pinned model revisions
 ```
 

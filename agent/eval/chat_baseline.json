@@ -2,6 +2,7 @@
   "sha": "0b5b09414d3750b28098ad3985189768366af516806b07fdaed456bdcfd2c769",
   "mode": "rules-only",
   "k": 1,
+  "only": null,
   "metrics": {
     "scenarios": 12,
     "runs": 12,
@@ -50,14 +51,14 @@
       }
     },
     "latency_ms": {
-      "p50": 55,
-      "p95": 111
+      "p50": 61,
+      "p95": 114
     },
     "nodes": {
       "ingress": {
         "runs": 41,
         "p50_ms": 5,
-        "p95_ms": 11,
+        "p95_ms": 15,
         "model_calls": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
@@ -65,7 +66,7 @@
       },
       "load_context": {
         "runs": 41,
-        "p50_ms": 7,
+        "p50_ms": 8,
         "p95_ms": 17,
         "model_calls": 0,
         "prompt_tokens": 0,
@@ -84,7 +85,7 @@
       "rewrite_question": {
         "runs": 41,
         "p50_ms": 0,
-        "p95_ms": 4,
+        "p95_ms": 2,
         "model_calls": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
@@ -93,7 +94,7 @@
       "recall_memory": {
         "runs": 41,
         "p50_ms": 4,
-        "p95_ms": 10,
+        "p95_ms": 8,
         "model_calls": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
@@ -102,7 +103,7 @@
       "find_skills": {
         "runs": 40,
         "p50_ms": 1,
-        "p95_ms": 2,
+        "p95_ms": 3,
         "model_calls": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
@@ -111,7 +112,7 @@
       "decide": {
         "runs": 38,
         "p50_ms": 0,
-        "p95_ms": 1,
+        "p95_ms": 0,
         "model_calls": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
@@ -119,8 +120,8 @@
       },
       "act": {
         "runs": 35,
-        "p50_ms": 9,
-        "p95_ms": 41,
+        "p50_ms": 10,
+        "p95_ms": 30,
         "model_calls": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
@@ -155,8 +156,8 @@
       },
       "save_turn": {
         "runs": 41,
-        "p50_ms": 4,
-        "p95_ms": 9,
+        "p50_ms": 3,
+        "p95_ms": 7,
         "model_calls": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,

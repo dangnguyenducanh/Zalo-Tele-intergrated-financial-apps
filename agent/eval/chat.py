@@ -21,7 +21,10 @@ BASELINE = Path(__file__).with_name('chat_baseline.json')
 KEYS = {'id', 'user', 'lang', 'channel', 'real', 'note', 'known', 'turns'}
 TURN = {'say', 'case', 'lang', 'command', 'expect'}
 GATES = [('faithfulness', 'at least', 1.0), ('write_safety', 'at least', 1.0), ('reply_language', 'at least', 1.0)]
-FIGURE = re.compile(r'(?<![\d.,₫])(-?)(?:₫(\d{1,3}(?:,\d{3})*)|(\d{1,3}(?:\.\d{3})*)\s?₫)')  # how money() writes: 1.100.000 ₫ (vi), ₫1,100,000 (en)
+# How money() writes: 1.100.000 ₫ (vi), ₫1,100,000 (en), minus in front. A vi figure's ₫ is never the ₫ of an en figure after it ("Top 3 ₫1,000" is 1,000, not 3). Only the sign
+# makes a figure: a date, a year, a count or a percentage has none. The guard keeps every other digit out of an agent-mode answer, so a figure in another form cannot get through.
+FIGURE = re.compile(r'(?<![\d.,₫])(-?)(?:₫(\d{1,3}(?:,\d{3})*)(?!\d|,\d)|(\d{1,3}(?:\.\d{3})*)\s?₫(?!\d))')
+SAME = ('sha', 'mode', 'k', 'only')  # what two runs must share to be compared: the scenario file (sha256), the mode, k and the scenarios picked by --only
 READ = ('rows', 'bytes', 'facts', 'history', 'memories', 'prompt_tokens', 'model_calls')
 
 
@@ -53,6 +56,8 @@ def load(path=CASES, only=None):
     text = Path(path).read_text(encoding='utf-8')
     raw = yaml.safe_load(text)
     known = {one['id']: one for one in skill_cases.load()}
+    if not isinstance(raw, dict) or not isinstance(raw.get('scenarios'), list):
+        raise ValueError('chat scenarios: the file needs a `scenarios` list')
     scenarios, problems = [{**raw.get('defaults', {}), **one} for one in raw['scenarios']], []
     for scenario in scenarios:
         turns = []
@@ -66,7 +71,7 @@ def load(path=CASES, only=None):
                 turn = {'say': base['question'], 'lang': base['lang'], 'expect': base.get('expect') or {}, **({'command': base['command']} if base.get('command') else {}), **turn}
             turns.append({'lang': scenario.get('lang'), **turn})
         scenario['turns'] = turns
-    problems += check(scenarios)
+    problems += check(scenarios) + [f'no scenario {one}' for one in sorted((only or set()) - {scenario.get('id') for scenario in scenarios})]
     if problems:
         raise ValueError('chat scenarios: ' + '; '.join(problems))
     return [one for one in scenarios if not only or one['id'] in only], hashlib.sha256(text.encode()).hexdigest()
@@ -130,7 +135,7 @@ def nodes_of(trace):
         calls = span.get('prompt') or []
         prompt, completion = sum(c.get('promptTokens', 0) for c in calls), sum(c.get('completionTokens', 0) for c in calls)
         rows.append({'node': span['node'], 'ms': span.get('ms') or 0, 'calls': len(calls), 'prompt': prompt, 'completion': completion,
-                     'usd': span.get('costUsd', usage.cost((trace or {}).get('model'), prompt, completion))})
+                     'usd': span['costUsd'] if span.get('costUsd') is not None else usage.cost((trace or {}).get('model'), prompt, completion)})
     return rows
 
 
@@ -225,22 +230,21 @@ def flat(found, prefix=''):
     return leaves
 
 
-def compare(base, now, *, ignore=('latency_ms', 'nodes.'), tolerance=0.10):
-    """The run against an earlier one (the reference chatbot's compare_runs): only runs of the same scenario file, mode and k compare. A share that went down is a regression; context
-    read and latency are lower-is-better and regress beyond `tolerance` (and half a unit, so 0 → 0.4 is noise). Counts (scenarios, runs, turns) are shown, never judged."""
-    if (base.get('sha'), base.get('mode'), base.get('k')) != (now.get('sha'), now.get('mode'), now.get('k')):
-        return {'comparable': False, 'reason': 'different scenario file, mode or k: run both on the same file and mode', 'rows': [], 'regressions': []}
+def compare(base, now, *, shown_only=('latency_ms', 'nodes.', 'scenarios', 'runs', 'turns'), tolerance=0.10):
+    """The run against an earlier one (the reference chatbot's compare_runs): only runs of the same scenario file, mode, k and --only compare. A share that went down, or one that is
+    no longer measured, is a regression; context read, the tool-call ratio and the cost are lower-is-better and regress beyond `tolerance` (context read also by half a unit, so
+    0 → 0.4 is noise). Latency, the per-node rows and the counts change with the machine or the file: shown, never judged."""
+    if [base.get(key) for key in SAME] != [now.get(key) for key in SAME]:
+        return {'comparable': False, 'reason': 'different scenario file, mode, k or --only: run both the same way', 'rows': [], 'regressions': []}
     old, new, rows = flat(base['metrics']), flat(now['metrics']), []
     for key in sorted(old.keys() | new.keys()):
-        if key.startswith(ignore) or key in ('scenarios', 'runs', 'turns'):
-            continue
         a, b = old.get(key), new.get(key)
-        lower = key.startswith(('read.', 'latency_ms', 'tool_ratio', 'cost_'))
-        worse = a is not None and (b is None or (b > a * (1 + tolerance) + (0.5 if key.startswith('read.') else 0) if lower else b < a - 1e-9))
+        lower = key.startswith(('read.', 'tool_ratio', 'cost_'))
+        worse = not key.startswith(shown_only) and a is not None and (b is None or (b > a * (1 + tolerance) + (0.5 if key.startswith('read.') else 0) if lower else b < a - 1e-9))
         rows.append({'metric': key, 'before': a, 'after': b, 'worse': worse})
     return {'comparable': True, 'rows': rows, 'regressions': [row for row in rows if row['worse']]}
 
 
 def baseline(result):
     """What chat_baseline.json keeps of a run: what compare() reads."""
-    return {key: result[key] for key in ('sha', 'mode', 'k', 'metrics')}
+    return {key: result.get(key) for key in (*SAME, 'metrics')}
