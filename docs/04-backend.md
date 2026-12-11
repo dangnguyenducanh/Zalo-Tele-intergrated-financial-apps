@@ -458,6 +458,13 @@ The reader is **Claude Haiku 5.5**, reached through the agent service ([§2.6](0
 - [ ] Every query scoped by `userId`; admin cannot read users' transactions. The one exception is the assistant traces (§2.13): admin-only routes, full question and answer text, and no bearer secret in a stored `request`.
 - [ ] Passwords hashed with bcrypt; refresh tokens and link codes stored hashed; link codes single-use, 10 min TTL.
 - [ ] `helmet`; JSON body limit 1 MB; zod on every input; `mongoose.set('sanitizeFilter', true)` against operator injection.
+- [x] *Built (T110):* the web pages carry their own headers, set in `vercel.json` `headers` for every path but `/api/…` (`/api` keeps helmet's): `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` (no flow needs a referrer: the API reads neither `Referer` nor `Origin`), `Permissions-Policy: camera=(), microphone=(), geolocation=()` (the receipt photo is a file input, which needs none of them), and this `Content-Security-Policy`, each source because the build uses it (TC-NF-29, TC-NF-30):
+  - `default-src 'self'`, `script-src 'self'`: the Vite bundle is same-origin files, no inline script, no `eval`, no analytics script.
+  - `style-src 'self' 'unsafe-inline'`: MUI (emotion) adds `<style>` elements at run time.
+  - `img-src 'self' data:`: the favicon in `index.html` and small SVGs Vite inlines (the chat logos) are `data:` URLs; the receipt photo is shrunk with `createImageBitmap` and a canvas, never shown from a `blob:` URL.
+  - `font-src 'self' data:`: the fontsource fonts are bundled; Vite inlines the files under 4 KB into the CSS as `data:` URLs.
+  - `connect-src 'self'`: every request goes to `/api` on the same origin. Telegram and Zalo links are navigations, which the CSP does not limit.
+  - `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'` (with `X-Frame-Options: DENY` for older browsers): no plugins, no `<base>` hijack, forms post only here, and no site may frame the app (clickjacking).
 - [ ] Atlas: dedicated DB user with `readWrite` on one database only; strong password (the network allows `0.0.0.0/0`, see deployment doc).
 - [ ] The receipt reader (the agent service) is protected by the bearer `AGENT_SECRET`, compared in constant time; the kept KIE client's `X-KIE-Key` protects the old reader if it is ever switched back on.
 - [ ] Last admin cannot demote or lock themselves (`409 LAST_ADMIN`).
