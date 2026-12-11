@@ -147,7 +147,8 @@ describe('login', () => {
 
     // Successful logins do not count towards the limit.
     for (let i = 0; i < 3; i += 1) expect((await login('203.0.113.7', { email, password })).status).toBe(200);
-    for (let i = 0; i < 10; i += 1) expect((await login('203.0.113.7', { email, password: 'guess-' + i })).status).toBe(401);
+    // Each guess names another address, so only the per-IP count can block (the per-account one is TC-F1-69).
+    for (let i = 0; i < 10; i += 1) expect((await login('203.0.113.7', { email: `guess-${i}@example.com`, password: 'x' })).status).toBe(401);
 
     const blocked = await login('203.0.113.7', { email, password: 'guess-10' });
     expect(blocked.status).toBe(429);

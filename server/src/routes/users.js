@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.js';
+import { passwordRateLimit } from '../middleware/rateLimit.js';
 import { changePassword, updateMe } from '../services/users.js';
 import { newPassword } from './auth.js';
 
@@ -22,7 +23,7 @@ router.patch('/me', async (req, res) => {
   res.json({ user: await updateMe(req.user.id, profileBody.parse(req.body)) });
 });
 
-router.patch('/me/password', async (req, res) => {
+router.patch('/me/password', passwordRateLimit, async (req, res) => {
   await changePassword(req.user, passwordBody.parse(req.body));
   res.sendStatus(204);
 });

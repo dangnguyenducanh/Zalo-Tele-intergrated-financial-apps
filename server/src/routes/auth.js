@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { requireAuth } from '../middleware/auth.js';
-import { authRateLimit, mailRateLimit } from '../middleware/rateLimit.js';
+import { accountKey, authRateLimit, loginAccountRateLimit, mailRateLimit, registerNoMailRateLimit } from '../middleware/rateLimit.js';
 import * as auth from '../services/auth.js';
 import { canSendCodes } from '../services/mail.js';
 import { getUser } from '../services/users.js';
@@ -41,7 +41,7 @@ function sendLogin(res, status, { user, accessToken, refreshToken }) {
 }
 
 // With mail on: 202 and a code in the user's inbox, no account yet. With mail off: today's 201 and a session.
-router.post('/register', authRateLimit, mailRateLimit, async (req, res) => {
+router.post('/register', authRateLimit, mailRateLimit, registerNoMailRateLimit, async (req, res) => {
   const body = registerBody.parse(req.body);
   if (!canSendCodes()) return sendLogin(res, 201, await auth.register(body, clientOf(req)));
   res.status(202).json(await auth.startSignup(body));
@@ -67,8 +67,12 @@ router.post('/password/reset', async (req, res) => {
   res.sendStatus(204);
 });
 
-router.post('/login', authRateLimit, async (req, res) => {
-  sendLogin(res, 200, await auth.login(loginBody.parse(req.body), clientOf(req)));
+router.post('/login', authRateLimit, loginAccountRateLimit, async (req, res) => {
+  const session = await auth.login(loginBody.parse(req.body), clientOf(req));
+  // Decision (docs/02 §2.12.7): the right password clears the account's failures. It can't get past an account already at
+  // its limit: 10 wrong guesses from anyone block that account's web login for up to an hour (the bots keep working).
+  await loginAccountRateLimit.resetKey(accountKey(req)).catch((err) => console.error(`[rateLimit] reset failed: ${err.name}`));
+  sendLogin(res, 200, session);
 });
 
 router.post('/refresh', async (req, res) => {

@@ -201,6 +201,18 @@ Indexes: `{ codeHash: 1 }` unique; **TTL** `{ expiresAt: 1 }`; `{ 'chat.platform
 
 **Privacy.** The only thing stored for a chat that is not linked is its one claim-link row (the chat's ids and display name; no message text), which the TTL index removes. MongoDB's TTL sweep runs about once a minute, so a row can outlive `expiresAt` briefly; every lookup checks `expiresAt` itself. Only the SHA-256 of a token is stored. The token travels in the bot's reply, in `/link?t=…` (which the page removes from the address bar) and in request bodies.
 
+### `rateLimits` (built, T111)
+
+The shared counts of the API's rate limits (docs/04 §4.10, docs/02 §2.12.7). Every server instance reads the same rows, so a limit holds across warm Vercel instances. Only Express uses it; the agent service's role has no access.
+
+| Field | Type | Notes |
+|---|---|---|
+| `_id` | String | `<limiter>:<key>`, e.g. `loginIp:203.0.113.7`, `loginAccount:lan@example.com`, `api:<userId>` |
+| `count` | Number | hits in the current window |
+| `resetAt` | Date | end of the window |
+
+One atomic `findOneAndUpdate` (an update pipeline, upsert) per hit: inside the window `count + 1`, after it a new window at 1, so a row the TTL monitor has not removed yet never carries old hits. Index: **TTL** `{ resetAt: 1 }`.
+
 ## 3.4 Key aggregations
 
 | Purpose | Pipeline sketch |

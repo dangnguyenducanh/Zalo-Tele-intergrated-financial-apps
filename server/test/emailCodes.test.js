@@ -456,7 +456,7 @@ describe('mail rate limit', () => {
     expect(eleventh.body.error.details.retryAfter).toBeLessThanOrEqual(15 * 60);
     expect(sentMail()).toHaveLength(10);
     expect((await register({ email: 'n11@example.com' }, '203.0.113.8')).status).toBe(202);
-    mailRateLimit.resetKey('203.0.113.7'); // what 15 minutes do
+    await mailRateLimit.resetKey('203.0.113.7'); // what 15 minutes do
     expect((await register({ email: 'n12@example.com' }, '203.0.113.7')).status).toBe(202);
   });
 
@@ -480,7 +480,7 @@ describe('mail rate limit', () => {
 
   test('TC-F1-49 the old login limit stays: register still answers 429 after 10 failed attempts from one IP', async () => {
     for (let i = 0; i < 10; i += 1) expect((await register({ email: 'bad' }, '203.0.113.30')).status).toBe(400);
-    mailRateLimit.resetKey('203.0.113.30'); // only authRateLimit is left to answer
+    await mailRateLimit.resetKey('203.0.113.30'); // only authRateLimit is left to answer
 
     const res = await register({ email: 'ok@example.com' }, '203.0.113.30');
 
@@ -582,20 +582,21 @@ describe('storage and logs', () => {
 });
 
 describe('no mail configured', () => {
-  test('TC-F1-51 in production without GMAIL_* 11 sign-ups from one IP all answer 201, logged in, with no code and no row', async () => {
+  // 10, not more: with codes off, register allows 10 sign-ups per IP an hour (T111, TC-F1-74).
+  test('TC-F1-51 in production without GMAIL_* 10 sign-ups from one IP all answer 201, logged in, with no code and no row', async () => {
     env.NODE_ENV = 'production';
 
-    for (let i = 0; i < 11; i += 1) {
+    for (let i = 0; i < 10; i += 1) {
       const res = await register({ email: `p${i}@example.com`, name: `P${i}` }, '203.0.113.50');
       expect(res.status).toBe(201);
       expect(res.headers['set-cookie'].some((c) => c.startsWith('rt='))).toBe(true);
       expect(res.body.user.email).toBe(`p${i}@example.com`);
     }
 
-    expect(await User.countDocuments()).toBe(11);
+    expect(await User.countDocuments()).toBe(10);
     expect(await EmailCode.countDocuments()).toBe(0);
     expect(sentMail()).toEqual([]);
-    expect(await Wallet.countDocuments()).toBe(11);
+    expect(await Wallet.countDocuments()).toBe(10);
   });
 
   test('TC-F1-51 in production with only one of the two settings codes are off too', async () => {

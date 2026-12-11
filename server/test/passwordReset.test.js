@@ -480,7 +480,7 @@ describe('mail rate limit', () => {
     expect(sentMail()).toHaveLength(mails);
     expect(await EmailCode.countDocuments({ purpose: 'reset', email: 'late@example.com' })).toBe(0);
     expect((await forgot('late@example.com', '203.0.113.8')).status).toBe(202); // another IP is not limited
-    mailRateLimit.resetKey(ip); // what 15 minutes do
+    await mailRateLimit.resetKey(ip); // what 15 minutes do
     expect((await forgot('late2@example.com', ip)).status).toBe(202);
   });
 
