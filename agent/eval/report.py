@@ -18,9 +18,9 @@ def write(result, out=None):
     """Writes <out>/<date>/{skill|load|category}-results.{md,json} and returns the folder."""
     folder = Path(out or OUT) / result['date']
     folder.mkdir(parents=True, exist_ok=True)
-    name = {'skills': 'skill', 'load': 'load', 'categories': 'category'}[result['kind']]
+    name = {'skills': 'skill', 'load': 'load', 'categories': 'category', 'chat': 'chat'}[result['kind']]
     (folder / f'{name}-results.json').write_text(json.dumps(result, ensure_ascii=False, indent=2, default=str), encoding='utf-8')
-    markdown = {'skills': skills_markdown, 'load': load_markdown, 'categories': categories_markdown}[result['kind']]
+    markdown = {'skills': skills_markdown, 'load': load_markdown, 'categories': categories_markdown, 'chat': chat_markdown}[result['kind']]
     (folder / f'{name}-results.md').write_text(markdown(result), encoding='utf-8')
     return folder
 
@@ -81,4 +81,42 @@ def categories_markdown(result):
     wrong = [one for one in result['cases'] if one['rules'] == 'Khác' and one['suggested'] != one['label']]
     lines += ['', f'## Fallback notes the suggestion got wrong ({len(wrong)})', '', '| id | note | label | suggested | method |', '|---|---|---|---|---|']
     lines += [f"| {one['id']} | {one['note']} | {one['label']} | {one['suggested']} | {one['method'] or 'no answer'} |" for one in wrong]
+    return '\n'.join(lines) + '\n'
+
+
+def chat_markdown(result):
+    m = result['metrics']
+    lines = [f"# Conversation eval of {result['date']} (Vietnam date)", '', f"**{'PASS' if result['passed'] else 'FAIL'}** · mode {result['mode']} · k = {result['k']} · "
+             f"{m['scenarios']} scenarios, {m['runs']} runs, {m['turns']} turns · scenario file {(result.get('sha') or '')[:12]}", '']
+    if result['skipped']:
+        lines += [f"> Not run (they need the real model): {', '.join(result['skipped'])}.", '']
+    lines += ['## Gates (one miss fails the run)', '', '| Gate | Value | Limit | |', '|---|---|---|---|']
+    lines += [f"| {gate['name']} | {pct(gate['value'])} | {gate['kind']} {gate['limit']:.0%} | {'pass' if gate['pass'] else '**FAIL**'} |" for gate in result['gates']]
+    ratio = m['tool_ratio']
+    lines += ['', '## Outcome and context (no model judges: counted from the turn rows and traces)', '', '| Metric | Value |', '|---|---|',
+              f"| pass@1 / pass^k | {pct(m['pass_1'])} / {pct(m['pass_k'])} |", f"| turn accuracy | {pct(m['turn_accuracy'])} |", f"| hit@1 (skill) | {pct(m['hit_at_1'])} |",
+              f"| faithfulness (figures in the answer that a tool returned) | {pct(m['faithfulness'])} |", f"| context recall (oracle numbers the tools fetched) | {pct(m['context_recall'])} |",
+              f"| answer recall (oracle numbers in the answer) | {pct(m['answer_recall'])} |", f"| context precision (calls the plan names) | {pct(m['context_precision'])} |",
+              f"| tool-call ratio (calls / ideal, lower is better) | {'not measured' if ratio is None else f'{ratio:.2f}'} |", f"| context utilization (money facts quoted) | {pct(m['utilization'])} |",
+              f"| p50 / p95 latency | {ms(m['latency_ms']['p50'])} / {ms(m['latency_ms']['p95'])} |", '', '## Context read per turn', '', '| | mean | p95 |', '|---|---|---|']
+    lines += [f"| {key} | {row['mean']} | {row['p95']} |" for key, row in m['read'].items()]
+    nodes = m.get('nodes') or {}
+    if nodes:
+        lines += ['', f"## Per node (all turns): latency, tokens and cost estimate · total ${m['cost_usd']:.4f}, ${m['cost_per_turn_usd']:.5f} a turn", '',
+                  '| node | runs | p50 ms | p95 ms | model calls | prompt tokens | completion tokens | cost USD |', '|---|---|---|---|---|---|---|---|']
+        lines += [f"| {name} | {row['runs']} | {row['p50_ms']} | {row['p95_ms']} | {row['model_calls']} | {row['prompt_tokens']} | {row['completion_tokens']} | {row['cost_usd']:.5f} |"
+                  for name, row in nodes.items()]
+    if result.get('diff'):
+        diff = result['diff']
+        lines += ['', '## Against the baseline', '']
+        lines += [f"Not comparable: {diff['reason']}"] if not diff['comparable'] else [f"{len(diff['regressions'])} regressions.", '', '| Metric | Before | After | |', '|---|---|---|---|'] + [
+            f"| {row['metric']} | {row['before']} | {row['after']} | {'**worse**' if row['worse'] else ''} |" for row in diff['rows'] if row['before'] != row['after']]
+    lines += ['', '## Scenarios', '']
+    for run in result['runs']:
+        mark = 'pass' if run['pass'] else 'known: ' + run['known'] if run['known'] else '**FAIL**'
+        lines += [f"### {run['id']} (run {run['attempt'] + 1}): {mark}", '']
+        for turn in run['turns']:
+            lines.append(f"- {'✓' if turn['pass'] else '✗'} `{turn['say']}` → {turn.get('skill')} {turn.get('tools') or ''} {turn['latency_ms']} ms")
+            lines += [f'  - {failure}' for failure in turn['failures']] + [f'  - note: {note}' for note in turn.get('notes') or [] if note not in turn['failures']]
+        lines.append('')
     return '\n'.join(lines) + '\n'

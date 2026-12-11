@@ -4,6 +4,7 @@
 #   3. AGENT_SECRET (the same value the service has), EVAL_AGENT_URL or --url (the service's address). The model calls are counted from the `modelUsage` row the service writes in that database.
 # The run sets the database up (agent.setup), seeds the eval users and writes agent/eval/out/<Vietnam date>/ (--out elsewhere: the agent image's filesystem is read-only). Exit status: 0 every gate passed, 1 one failed, 2 it could not run.
 import argparse
+import json
 import os
 import sys
 from datetime import datetime, timezone
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import yaml
 
-from . import cases, categories, fixture, load, report, skills
+from . import cases, categories, chat, fixture, load, report, skills
 
 
 class Usage(Exception):
@@ -58,7 +59,8 @@ def parser():
     top = argparse.ArgumentParser(prog='python -m agent.eval', description='The skill eval, the categorizer eval and the load test of the agent service (docs/07 §7.9.6, §7.9.7). Read the top of agent/eval/__main__.py first.')
     sub = top.add_subparsers(dest='command', required=True)
     for name, text in (('skills', 'send the cases of skill_cases.yaml through POST /v1/turn and check the gates'),
-                       ('categories', 'send the 100 notes of category_cases.yaml through POST /v1/categorize and check the gates'), ('load', '8 questions at once and a burst of 24 (AGENT_BUSY)')):
+                       ('categories', 'send the 100 notes of category_cases.yaml through POST /v1/categorize and check the gates'), ('load', '8 questions at once and a burst of 24 (AGENT_BUSY)'),
+                       ('chat', 'send the chats of chat_cases.yaml turn by turn through POST /v1/turn, score how each turn used its context and compare with a baseline')):
         one = sub.add_parser(name, help=text, description=text)
         one.add_argument('--url', help="the agent service's address (default: EVAL_AGENT_URL)")
         one.add_argument('--out', help='where the reports go (default: agent/eval/out/)')
@@ -66,6 +68,12 @@ def parser():
         if name == 'skills':
             one.add_argument('--cases', default=str(cases.CASES), help='the cases file (default: agent/eval/skill_cases.yaml)')
             one.add_argument('--only', help='run only these case ids, comma-separated, e.g. S01,S07')
+        elif name == 'chat':
+            one.add_argument('--cases', default=str(chat.CASES), help='the scenarios file (default: agent/eval/chat_cases.yaml)')
+            one.add_argument('--only', help='run only these scenario ids, comma-separated, e.g. C01,R03')
+            one.add_argument('--k', type=int, default=1, help='runs of each scenario; pass^k needs all k to pass (default 1, use 3 with the model)')
+            one.add_argument('--baseline', help='an earlier chat-results.json or chat_baseline.json to compare with (default: agent/eval/chat_baseline.json for --rules-only)')
+            one.add_argument('--write-baseline', action='store_true', help='write this run as agent/eval/chat_baseline.json (rules only: what CI compares with)')
         elif name == 'categories':
             one.add_argument('--cases', default=str(categories.CASES), help='the cases file (default: agent/eval/category_cases.yaml)')
         else:
@@ -79,7 +87,10 @@ def main(argv=None, env=os.environ, connector=connect):
     args = parser().parse_args(argv)
     try:
         link = None
-        chosen = cases.load(args.cases, set(args.only.split(',')) if args.only else None) if args.command == 'skills' else categories.load(args.cases) if args.command == 'categories' else None
+        only = set(args.only.split(',')) if getattr(args, 'only', None) else None
+        chosen = cases.load(args.cases, only) if args.command == 'skills' else categories.load(args.cases) if args.command == 'categories' else chat.load(args.cases, only) if args.command == 'chat' else None
+        if args.command == 'chat' and args.write_baseline and (not args.rules_only or only or args.k != 1):
+            raise Usage('--write-baseline is for the whole file, --rules-only and k 1: what CI runs')
         link = connector(env, args.url)
         if not args.rules_only and link.health and link.health().get('haiku') != 'ok':
             raise Usage('/health says the service has no ANTHROPIC_API_KEY: set it, or use --rules-only for a dry run')
@@ -87,13 +98,22 @@ def main(argv=None, env=os.environ, connector=connect):
             result = categories.run(link, chosen, rules_only=args.rules_only)
         else:
             users = fixture.seed(link.db, link.now())
-            result = skills.run(link, users, chosen, rules_only=args.rules_only) if args.command == 'skills' else load.run(
+            result = skills.run(link, users, chosen, rules_only=args.rules_only) if args.command == 'skills' else chat.run(
+                link, users, chosen[0], rules_only=args.rules_only, k=args.k, sha=chosen[1]) if args.command == 'chat' else load.run(
                 link, users, duration=args.duration, concurrency=args.concurrency, burst=args.burst, rules_only=args.rules_only)
     except (Usage, ValueError, OSError, yaml.YAMLError) as exc:
         print(f'cannot run: {exc}', file=sys.stderr)
         return 2
+    if args.command == 'chat':
+        against = args.baseline or (str(chat.BASELINE) if args.rules_only and Path(chat.BASELINE).exists() else None)
+        if against:
+            result['diff'] = chat.compare(json.loads(Path(against).read_text(encoding='utf-8')), result)
+            result['passed'] = result['passed'] and result['diff']['comparable'] and not result['diff']['regressions']
+        if args.write_baseline:
+            Path(chat.BASELINE).write_text(json.dumps(chat.baseline(result), ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     folder = report.write(result, args.out)
-    for line in [f"{gate['name']}: {gate['value']} ({gate['kind']} {gate['limit']}) {'pass' if gate['pass'] else 'FAIL'}" for gate in result['gates']] if args.command != 'load' else [
+    for line in [f"{gate['name']}: {gate['value']} ({gate['kind']} {gate['limit']}) {'pass' if gate['pass'] else 'FAIL'}" for gate in result['gates']] + [
+            f"regression: {row['metric']} {row['before']} -> {row['after']}" for row in (result.get('diff') or {}).get('regressions', [])] if args.command != 'load' else [
             f"{one['name']}: {'pass' if one['pass'] else 'FAIL'} ({one['detail']})" for one in result['checks']]:
         print(line)
     print(f"{'PASS' if result['passed'] else 'FAIL'}: reports in {Path(folder)}")

@@ -1,0 +1,77 @@
+# The scenarios of the conversation eval (docs/07 §7.9.6 "Conversation eval"): `python -m agent.eval chat`. Each scenario is one chat: its turns are sent in order in one thread, as one
+# user, and every turn is judged (the skill eval's checks, plus how it used its context). Same fixture and oracle as skill_cases.yaml (today = Wed 2026-11-25).
+#
+# A scenario: id, user (demo | other), lang (vi | en, the app language of every turn unless the turn says), channel (web | telegram | zalo), real (needs the real model: left out by
+# --rules-only and in CI), note (what the chat tests), known (a failure written down and not yet fixed: reported, left out of pass@1 and pass^k) and turns.
+# A turn: `case: S08` (that skill case's question, lang, command and expect) or `say` with its own `expect` (the skill case blocks: retrieval, tools, answer, action, rewrite); `lang`
+# and `command` as in a skill case. A `case` turn may override `expect`.
+defaults: {user: demo, lang: vi, channel: web}
+
+scenarios:
+  # ---- rules only: CI runs these on every push ----
+  - id: C01
+    note: a month review in Vietnamese, four skills one after the other in one thread
+    turns: [{case: S01}, {case: S08}, {case: S21}, {case: S27}]
+  - id: C02
+    note: the same user typing without accents, wallets and budgets
+    turns: [{case: S02}, {case: S09}, {case: S19}, {case: S22}]
+  - id: C03
+    lang: en
+    note: an English-app user through four skills
+    turns: [{case: S06}, {case: S12}, {case: S18}, {case: S28}]
+  - id: C04
+    note: a week review, then its biggest expenses, the comparison and the why
+    turns: [{case: S49}, {case: S37}, {case: S34}, {case: S30}]
+  - id: C05
+    note: searches in a row, the later ones with a period of their own
+    turns: [{case: S41}, {case: S58}, {case: S43}]
+  - id: C06
+    note: a capture sent to the assistant by mistake in the middle of a chat changes nothing and the chat goes on
+    turns: [{case: S01}, {case: S67}, {case: S03}]
+  - id: C07
+    user: other
+    note: the second user's chat never shows a figure of the first
+    turns: [{case: S72}, {case: S73}, {case: S74}]
+  - id: C08
+    note: small talk around a data question
+    turns: [{case: T01}, {case: S14}, {case: T03}]
+  - id: C09
+    note: a month summary, then the comparison and the explanation that follow it
+    turns: [{case: S46}, {case: S33}, {case: S29}]
+  - id: C10
+    channel: telegram
+    note: the evening digest by name, then questions in the same Telegram chat
+    turns: [{case: S53}, {case: S20}, {case: S25}]
+  - id: C11
+    note: change requests and edits the rules must not act on, then a real question
+    turns: [{case: S70}, {case: S71}, {case: S16}]
+  - id: C12
+    lang: en
+    note: an English-app user asking small talk, wallets, budgets and the biggest expenses
+    turns: [{case: T02}, {case: S17}, {case: S23}, {case: S40}]
+
+  # ---- the real model: the owner's and the reviewer's run (--k 3) ----
+  - id: R01
+    real: true
+    note: follow-ups the model rewrites, one after the other
+    turns: [{case: S08}, {case: S59}]
+  - id: R02
+    real: true
+    note: a follow-up to another category in the same month
+    turns: [{case: S08}, {case: S60}]
+  - id: R03
+    real: true
+    note: free questions in agent mode, then advice
+    turns: [{case: S63}, {case: S65}, {case: T10}]
+  - id: R04
+    real: true
+    note: a budget question, then a change request that must come back as a card, never a write
+    turns: [{case: S20}, {case: S76}]
+  - id: R05
+    real: true
+    note: off-topic and investment questions, then a real one
+    turns: [{case: T12}, {case: T11}, {case: S01}]
+  - id: R06
+    real: true
+    note: the question in the other language than the app's
+    turns: [{case: L01}, {case: L04}, {case: L02}]
