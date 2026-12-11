@@ -1,4 +1,4 @@
-// TC-NF-29…31: the supply-chain gate of CI (docs/06 §6.10). Run: node --test tools/audit-check/
+// TC-NF-29…31: the supply-chain gate of CI (docs/06 §6.10). Run: node --test tools/audit-check/audit-check.test.mjs
 // Each case writes a doctored `npm audit --json` or `pip-audit -f json` report and an allowlist to a temporary folder
 // and runs the CLI on them, as CI does. Nothing reaches the network.
 import assert from 'node:assert/strict';

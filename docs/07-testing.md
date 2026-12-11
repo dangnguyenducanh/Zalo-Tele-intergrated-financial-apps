@@ -173,7 +173,7 @@ npm test                             # unit + API + webhook + component (Vitest)
 npm run test:agent                   # the agent service's pytest (Python 3.12, agent/.venv), writes test-results/agent-pytest.xml
 npm run test:e2e                     # Playwright, writes test-results/e2e.xml + videos
 node --test tools/bot-e2e/bot-e2e.test.mjs   # TC-NF-15, TC-NF-20: the bot-e2e tool's --help, bad options and missing login (not part of npm test)
-node --test tools/audit-check/               # TC-NF-29…31: the supply-chain gate (run by CI's supply-chain job, docs/06 §6.10)
+node --test tools/audit-check/audit-check.test.mjs   # TC-NF-29…31: the supply-chain gate (run by CI's supply-chain job, docs/06 §6.10)
 npm audit --omit=dev -w server --json > a.json; node tools/audit-check/audit-check.mjs npm a.json   # the same check CI runs
 npm run report -- --junit test-results/server-vitest.xml --junit test-results/client-vitest.xml --junit test-results/e2e.xml --junit test-results/agent-pytest.xml
 ```

@@ -216,7 +216,7 @@ The same `ci` job then tests the agent service (T44), after `npm test` on purpos
 
 **Supply chain (T114).** A second job, `supply-chain`, runs beside `ci` (so it adds no time to it), in this order:
 - **Secret scan:** gitleaks 8.30.1 (downloaded, its SHA-256 checked) over the checked-out tree, `gitleaks dir . --config .gitleaks.toml --redact`. A hit fails the job; the log names the rule, file and line, never the value. `.gitleaks.toml` is the default rule set plus the fake claim token of `LinkPage.test.tsx`. A full-history scan (`gitleaks git .`) was run once in T114 and found nothing but that fixture. If CI ever reports a hit: don't paste the value anywhere, rotate the secret (`tools/set-secret.sh`), then remove it from the tree.
-- `node --test tools/audit-check/`: the gate's own tests (TC-NF-29…31).
+- `node --test tools/audit-check/audit-check.test.mjs`: the gate's own tests (TC-NF-29…31).
 - **npm audit:** `npm audit --omit=dev -w server --json` and the same for `client` (the root lock file holds both workspaces; dev tools are not shipped to Vercel), each read by `tools/audit-check/audit-check.mjs npm`. It fails on any **high** or **critical** advisory that `.github/audit-allowlist.json` does not excuse, and on a report it cannot read (registry down: fail, not pass).
 - **pip-audit:** `pip-audit -r agent/requirements.txt` (2.10.1), which resolves what the pins pull in too, read by `audit-check.mjs pip`. pip-audit gives no severity, so every finding fails unless allowlisted.
 

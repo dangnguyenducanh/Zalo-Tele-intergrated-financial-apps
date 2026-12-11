@@ -69,7 +69,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: node --test tools/audit-check/
+      - run: node --test tools/audit-check/audit-check.test.mjs
       - name: npm audit (server, client; production dependencies)
         run: |
           status=0
