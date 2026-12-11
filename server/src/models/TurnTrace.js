@@ -25,7 +25,7 @@ const turnTraceSchema = new mongoose.Schema(
     provider: String, // anthropic (local on a trace from before docs/02 §2.15): the provider of that model; null on a stub and a trace from before the field
     promptTokens: Number,
     completionTokens: Number,
-    costUsd: Number, // what the model calls cost at the agent's price list (agent/usage.py), the sum of the spans' own; 0 when no model answered; absent on a stub and an older trace
+    costUsd: Number, // what the model calls cost at the agent's price list (agent/usage.py), the sum of the spans' own; 0 when no model answered; absent on a stub, when a call was billed but failed (refusal, not_json) and on an older trace
     ms: Number,
     status: String, // 'ok' or the error code the request ended with
     reason: String, // the error class or a short word: TypeError, TimeoutError, status 502
@@ -34,7 +34,7 @@ const turnTraceSchema = new mongoose.Schema(
     request: Mixed, // the body Express sent: never the bearer secret, a photo only as its placeholder
     response: Mixed,
     actionId: ObjectId, // the pendingActions card the turn made or answered
-    spans: [Mixed], // [{ node, startMs, ms, status, error?, input, output, prompt?, tokens?: { prompt, completion }, costUsd?, retrieval?, toolCalls? }]
+    spans: [Mixed], // [{ node, startMs, ms, status, error?, input, output, prompt?, tokens?: { prompt, completion }, costUsd? (both absent with no model call or a call billed but failed), retrieval?, toolCalls? }]
     bytes: Number,
     createdAt: Date,
   },

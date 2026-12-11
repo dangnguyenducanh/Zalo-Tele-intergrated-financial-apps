@@ -19,7 +19,7 @@ from pymongo.errors import OperationFailure
 from agent.config import ConfigError, Settings
 from agent.graph import traced
 from agent.setup import main as setup_main
-from agent.trace import BATCH, LIMIT, Trace, TraceStore, cap, clean, image_note
+from agent.trace import BATCH, LIMIT, Trace, TraceStore, billed_failure, cap, clean, image_note
 from agent.turn_queue import TurnQueue
 from conftest import SECRET, mongo_uri
 from fake_anthropic import MODEL, FakeAnthropic, window_over
@@ -222,6 +222,12 @@ def test_a_call_billed_but_failed_leaves_its_span_and_row_without_a_cost_never_a
     assert rewrite['tokens'] == {'prompt': 120, 'completion': 18} and rewrite['costUsd'] == 0.000021
     assert 'tokens' not in decide and 'costUsd' not in decide and decide['prompt'][0]['error'] == 'ModelFailed: ' + ('refusal' if fail == 'refusal' else 'not_json')
     assert 'costUsd' not in trace.finish(state=state)
+
+
+def test_a_billed_failure_is_matched_on_its_reason_word_so_a_detail_added_later_still_counts():
+    """TC-F16-71 refusal and not_json are billed with or without a detail after the word; a status, a timeout or any other error is not"""
+    assert billed_failure({'error': 'ModelFailed: refusal'}) and billed_failure({'error': 'ModelFailed: not_json'}) and billed_failure({'error': 'ModelFailed: not_json cut at max_tokens'})
+    assert not any(billed_failure(call) for call in ({}, {'error': 'ModelFailed: status 400 invalid_request_error'}, {'error': 'ModelFailed: timeout'}, {'error': 'TypeError'}, {'error': 'refusal'}))
 
 
 def test_a_call_that_got_no_reply_is_not_billed_and_costs_zero():
