@@ -147,12 +147,27 @@ test('TC-F7-16 TC-F7-18 an unlinked Zalo chat gets a claim link; claiming it lin
 
   const { accessToken, user } = await registerUser({ name: 'Lan' });
   const post = (path) => request(app).post(`/api/chat-links/${path}`).set('Authorization', `Bearer ${accessToken}`).send({ token });
-  expect((await post('claim/preview')).body).toEqual({ platform: 'zalo', displayName: 'Anh Nguyen' });
+  expect((await post('claim/preview')).body).toEqual({ platform: 'zalo', displayName: 'Anh Nguyen', madeAt: expect.any(String) });
   calls.length = 0;
   expect((await post('claim')).status).toBe(201);
   await Promise.all(background.splice(0));
   expect(calls).toEqual([{ bot: 'bottest-zalo-token', method: 'sendMessage', body: { chat_id: USER_A, text: viText.linked('Lan') } }]);
   expect(await ChatLink.find().lean()).toMatchObject([{ userId: oid(user.id), platform: 'zalo', viaClaim: true }]);
+});
+
+// docs/02 §2.10.2 on Zalo too: the shared bot core counts wrong codes, so the lockout is the same on every platform.
+test('TC-F7-24 Zalo: five wrong link codes lock the sender out, the right code included, and no claim link is made', async () => {
+  const { accessToken } = await registerUser({ name: 'Lan' });
+  const { body: right } = await request(app).post('/api/chat-links/code').set('Authorization', `Bearer ${accessToken}`);
+  for (let i = 0; i < 4; i++) expect(textOf((await say('/link WXYZ-2345'))[0])).toContain(viText.invalidCode);
+  const claimRows = async () => (await LinkCode.find().lean()).filter((row) => row.chat).map((row) => row.codeHash);
+  const before = await claimRows();
+  const locked = `${viText.tooManyTries(10)}\n\n${enText.tooManyTries(10)}`;
+  expect(textOf((await say('/link WXYZ-2345'))[0])).toBe(locked);
+  expect(textOf((await say(`/link ${right.code}`))[0])).toBe(locked);
+  expect(await ChatLink.countDocuments()).toBe(0);
+  expect(await claimRows()).toEqual(before);
+  expect(textOf((await say(`/link ${right.code}`, USER_B))[0])).toBe(viText.linked('Lan')); // another sender is not locked
 });
 
 test('TC-F8-07 Zalo "grab 32k" → reply "ok" saves the draft; a second draft → "huy" discards it', async () => {

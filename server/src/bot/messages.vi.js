@@ -8,6 +8,7 @@ export default {
   pleaseLink: (appUrl) => `Vui lòng liên kết tài khoản: mở ${appUrl}/settings#chats rồi gửi /link MÃ`,
   tapToLink: (url) => `Hoặc bấm để liên kết: ${url} (hiệu lực 10 phút)`,
   invalidCode: 'Mã liên kết không đúng hoặc đã hết hạn. Hãy tạo mã mới ở Cài đặt › Kết nối chat trên web.',
+  tooManyTries: (minutes) => `Bạn đã nhập sai mã liên kết quá nhiều lần. Hãy đợi ${minutes} phút rồi thử lại.`,
   linked: (name) => `✅ Đã liên kết với tài khoản ${name}. Thử gửi: phở 45k`,
   alreadyLinked: 'Tài khoản chat này đã liên kết với một tài khoản web. Huỷ liên kết ở Cài đặt › Kết nối chat trên web trước khi dùng mã khác.',
   locked: 'Tài khoản web của bạn đang bị khoá nên bot không ghi gì cả.',
