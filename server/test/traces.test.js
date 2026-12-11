@@ -320,6 +320,19 @@ describe('TC-F16-18 GET /api/admin/traces/:id', () => {
     expect([malformed.status, malformed.body.error.code]).toEqual([400, 'VALIDATION_ERROR']);
   });
 
+  test('TC-F16-71 the row\'s costUsd and each span\'s tokens and costUsd reach the list and the detail as the agent wrote them', async () => {
+    const { accessToken, user } = await registerAdmin({ email: 'cost@example.com' });
+    const admin = api(accessToken);
+    const decide = { node: 'decide', startMs: 4, ms: 900, status: 'ok', input: {}, output: {}, prompt: [{ schema: 'choose', messages: [], raw: '{}', promptTokens: 1234, completionTokens: 56 }], tokens: { prompt: 1234, completion: 56 }, costUsd: 0.0001514 };
+    const made = await TurnTrace.create(row(user.id, { route: 'model', promptTokens: 1234, completionTokens: 56, costUsd: 0.0001514, spans: [row(user.id).spans[0], decide] }));
+    const { items } = (await admin.get('/admin/traces')).body;
+    expect(items[0]).toMatchObject({ id: made.id, costUsd: 0.0001514 });
+    const { body } = await admin.get(`/admin/traces/${made.id}`);
+    expect(body.costUsd).toBe(0.0001514);
+    expect(body.spans[1]).toMatchObject({ tokens: { prompt: 1234, completion: 56 }, costUsd: 0.0001514 });
+    expect(body.spans[0]).not.toHaveProperty('costUsd'); // a span with no model call has none
+  });
+
   test('TC-F16-18 a stub trace has its error code and reason and no spans', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     stub.handler = () => HttpResponse.error();

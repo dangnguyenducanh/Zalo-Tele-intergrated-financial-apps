@@ -67,6 +67,7 @@ export type TraceHeader = {
   model: string | null;
   promptTokens: number | null;
   completionTokens: number | null;
+  costUsd?: number; // the dollars of the model calls, the sum of the spans' own (T109); absent on a stub and a trace from before the field
   ms: number;
   status: string; // 'ok' or the error code the request ended with
   reason: string | null;
@@ -122,6 +123,8 @@ export type Span = {
   input: Record<string, unknown>;
   output: Record<string, unknown>;
   prompt?: ModelCall[];
+  tokens?: { prompt: number; completion: number }; // summed over this node's model calls (T109); absent when it made none
+  costUsd?: number; // what those calls cost at the Health page's price; absent when it made none
   retrieval?: Retrieval;
   toolCalls?: ToolCall[];
   truncated?: boolean;

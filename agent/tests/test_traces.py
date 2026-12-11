@@ -164,6 +164,45 @@ def test_a_model_call_that_failed_is_kept_with_its_reason_and_what_the_model_sai
     assert call['error'] == 'ModelFailed: not_json' and call['raw'] == 'Xin chào, mình là trợ lý.' and 'promptTokens' not in call
 
 
+def test_a_node_that_asked_the_model_has_its_tokens_and_cost_and_the_row_their_sum_and_a_node_that_did_not_has_neither():
+    """TC-F16-71 A span with model calls has tokens {prompt, completion} summed over its calls and costUsd at the Health page's price; a span with none has neither field; the row's costUsd is the sum"""
+    claude = FakeAnthropic()
+    claude.script['choose'] = [{'skill': 'so_du_vi'}, {'skill': 'so_du_vi'}, {'skill': 'thu_chi_ky'}]
+    model = claude.haiku()
+    clock = Clock()
+    trace, state = start(clock)
+
+    def asks(times, usages):
+        def node(state, deps):
+            import time
+            for usage in usages[:times]:
+                claude.usage = usage
+                state['trace'].recording(model).ask('choose', Choice, 'SYS', 'USER', time.monotonic() + 5)
+            return {}
+        return node
+
+    state |= traced(asks(0, []), None, 'ingress')(state)
+    state |= traced(asks(2, [{'input_tokens': 1234, 'output_tokens': 56}, {'input_tokens': 1000, 'output_tokens': 44}]), None, 'rewrite_question')(state)
+    state |= traced(asks(1, [{'input_tokens': 300, 'output_tokens': 7}]), None, 'decide')(state)
+    ingress, rewrite, decide = trace.spans
+
+    assert 'tokens' not in ingress and 'costUsd' not in ingress  # absent, not 0
+    assert rewrite['tokens'] == {'prompt': 2234, 'completion': 100} and rewrite['costUsd'] == round((2234 * 0.10 + 100 * 0.50) / 1e6, 8) == 0.0002734
+    assert decide['tokens'] == {'prompt': 300, 'completion': 7} and decide['costUsd'] == 0.0000335
+    row = trace.finish(state=state)
+    assert row['costUsd'] == round(rewrite['costUsd'] + decide['costUsd'], 8) == 0.0003069
+    assert (row['promptTokens'], row['completionTokens']) == (2534, 107)
+
+
+def test_a_rules_only_trace_has_no_cost_on_any_span_and_zero_on_the_row():
+    """TC-F16-71 A request that never asked the model has no tokens or costUsd on any span and costUsd 0 on the row"""
+    clock = Clock()
+    trace, state = start(clock)
+    state |= traced(Node(clock, 3, {'skillCode': 'thu_chi_ky'}), None, 'find_skills')(state)
+    assert all('tokens' not in span and 'costUsd' not in span for span in trace.spans)
+    assert trace.finish(state=state)['costUsd'] == 0
+
+
 def test_a_photo_is_never_kept_only_its_placeholder():
     """TC-F16-04 A receipt image in a prompt and in a request is stored as "[image, 412 KB, image/jpeg]"; no image bytes in any field"""
     photo = base64.b64encode(bytes(412 * 1024)).decode()
@@ -351,12 +390,13 @@ def test_a_turn_that_used_the_model_has_the_prompt_and_the_raw_answer_on_that_no
     assert 'số dư tháng này' in call['messages'][1]['content']  # the question, as the model got it
     assert [name for name in ('prompt' in span and span['node'] for span in row['spans']) if name] == ['detect_language', 'decide']  # T88: the language call is a model call too
     assert (row['route'], row['model'], row['promptTokens'], row['completionTokens'], row['skillCode'], row['retrieval']) == ('model', MODEL, 240, 36, 'so_du_vi', 'choose')
+    assert decide['tokens'] == {'prompt': 120, 'completion': 18} and decide['costUsd'] == 0.000021 and row['costUsd'] == 0.000042  # TC-F16-71: detect_language's call is the other half
 
     desk.claude.requests.clear()
     rules = ask(desk.client, desk.auth, desk.user, text='tháng này thu bao nhiêu?', requestId='rules-1', allowLlm=False).json()
     assert rules['route'] == 'rules' and desk.claude.requests == []
     quiet = trace_of(agent_db, 'rules-1')
-    assert quiet['route'] == 'rules' and all('prompt' not in span for span in quiet['spans']) and quiet['model'] is None
+    assert quiet['route'] == 'rules' and all('prompt' not in span and 'costUsd' not in span for span in quiet['spans']) and quiet['model'] is None and quiet['costUsd'] == 0
 
 
 def test_a_receipt_leaves_a_receipt_row_with_its_four_asks_and_no_photo(desk, agent_db):

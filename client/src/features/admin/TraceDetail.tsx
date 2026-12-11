@@ -10,7 +10,7 @@ import RoutingView from './RoutingView';
 import SpanCard from './SpanCard';
 import TraceTimeline from './TraceTimeline';
 import { Ms, StatusChip } from './traceParts';
-import { questionOf, useWhen } from './traceUtils';
+import { questionOf, usd, useWhen } from './traceUtils';
 
 // The detail of one trace (docs/05 §5.12.2): the question as its title, the facts in a ruled grid, the waterfall of its steps, one collapsible card per span, the message panel
 // and the config it used.
@@ -99,7 +99,7 @@ function Detail({ trace, tab, onTab }: { trace: Trace; tab: TabName; onTab: (tab
   );
 }
 
-// Time, user, channel, language, reply language (`lang`, T88), kind, route, skill, model, latency, tokens, status and reason. A stub trace shows its error code and reason here and has no spans.
+// Time, user, channel, language, reply language (`lang`, T88), kind, route, skill, model, latency, tokens and their cost (T109), status and reason. A stub trace shows its error code and reason here and has no spans.
 function Header({ trace }: { trace: Trace }) {
   const { t, i18n } = useTranslation('monitoring');
   const when = useWhen();
@@ -116,7 +116,7 @@ function Header({ trace }: { trace: Trace }) {
     [t('traces.detail.status'), <StatusChip key="status" status={trace.status} degradedCount={trace.degraded.length} />],
     [t('traces.detail.model'), trace.model ?? none],
     [t('traces.detail.latency'), <Ms key="ms" ms={trace.ms} />],
-    [t('traces.detail.tokens'), trace.promptTokens === null ? none : mono(t('traces.tokens', { prompt: trace.promptTokens.toLocaleString(i18n.language), completion: (trace.completionTokens ?? 0).toLocaleString(i18n.language) }))],
+    [t('traces.detail.tokens'), trace.promptTokens === null ? none : mono(`${t('traces.tokens', { prompt: trace.promptTokens.toLocaleString(i18n.language), completion: (trace.completionTokens ?? 0).toLocaleString(i18n.language) })}${trace.costUsd === undefined ? '' : ` · ${usd(trace.costUsd, i18n.language)}`}`)],
     [t('traces.detail.time'), when(trace.createdAt)],
     [t('traces.detail.language'), trace.language ?? none],
     [t('traces.detail.lang'), trace.lang ?? none],

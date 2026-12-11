@@ -58,6 +58,7 @@
     "slow": "slow",
     "ms": "{{ms}} ms",
     "tokens": "{{prompt}} + {{completion}}",
+    "spanTokens": "{{prompt}} + {{completion}} tok",
     "none": "–",
     "open": "Open trace",
     "back": "Back to the list",
