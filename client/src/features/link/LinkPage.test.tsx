@@ -14,7 +14,9 @@ const NOW = '2026-11-20T05:00:00.000Z';
 const QUESTION = 'Liên kết Zalo · Anh?';
 const ACCOUNT = 'Cuộc chat này sẽ được liên kết với tài khoản Lan (lan@example.com).';
 const WARNING =
-  'Chỉ bấm Xác nhận nếu chính bạn vừa nhắn tin cho bot. Cuộc chat được liên kết có thể xem chi tiêu và ghi tiền vào tài khoản này.';
+  'Chỉ bấm Xác nhận nếu chính bạn vừa bấm vào đường link này trong cuộc chat Zalo của mình. Nếu ai đó gửi link này cho bạn, đừng xác nhận: họ sẽ xem và thay đổi được dữ liệu tiền của bạn.';
+const WARNING_EN =
+  'Only confirm if you just tapped this link in your own Zalo chat. If someone sent you this link, do not confirm: they would see and change your money data.';
 const EXPIRED = 'Đường link đã hết hạn hoặc đã được dùng. Gửi một tin nhắn bất kỳ cho bot để nhận link mới.';
 const TAKEN = 'Cuộc chat này đã được liên kết với một tài khoản.';
 
@@ -24,7 +26,8 @@ let previewAnswers: (() => Response)[] = [];
 let claimAnswers: (() => Response)[] = [];
 
 const fail = (status: number, code: string) => () => HttpResponse.json({ error: { code, message: code } }, { status });
-const previewOk = () => HttpResponse.json({ platform: 'zalo', displayName: 'Anh' });
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+const previewOk = () => HttpResponse.json({ platform: 'zalo', displayName: 'Anh', madeAt: minutesAgo(2) });
 const claimOk = () => {
   links = [{ id: 'l1', platform: 'zalo', displayName: 'Anh', createdAt: NOW, viaClaim: true, claimNoticeDismissedAt: null }];
   return HttpResponse.json({ id: 'l1', platform: 'zalo', displayName: 'Anh', createdAt: NOW, viaClaim: true }, { status: 201 });
@@ -84,7 +87,8 @@ test('TC-F7-20 /link: the token leaves the address bar; the screen names the cha
   await user.click(screen.getByRole('button', { name: /^EN/ }));
   expect(await heading('Link Zalo · Anh?')).toBeInTheDocument();
   expect(screen.getByText('This chat will be linked to the account Lan (lan@example.com).')).toBeVisible();
-  expect(screen.getByText('Only confirm if you just messaged the bot yourself. The chat you link can see your spending and record money in this account.')).toBeVisible();
+  expect(screen.getByText(WARNING_EN)).toBeVisible();
+  expect(screen.getByText('Link requested 2 minutes ago.')).toBeVisible();
   await user.click(screen.getByRole('button', { name: /^VI/ }));
 
   await user.click(await screen.findByRole('button', { name: 'Xác nhận' }));
@@ -94,6 +98,22 @@ test('TC-F7-20 /link: the token leaves the address bar; the screen names the cha
   expect(sent('/api/chat-links/claim')).toEqual([{ method: 'POST', url: '/api/chat-links/claim', body: { token: TOKEN } }]);
   expect(readClaimToken()).toBeNull();
   expect(await screen.findByRole('group', { name: /Chat mới được liên kết từ đường link chat/ })).toBeInTheDocument();
+});
+
+test('TC-F7-26 the Confirm screen warns against links sent by someone else, says when the link was made, and Confirm is not focused', async () => {
+  previewAnswers = [() => HttpResponse.json({ platform: 'telegram', displayName: 'Anh', madeAt: minutesAgo(1) })];
+  renderApp(`/link?t=${TOKEN}`);
+
+  expect(await heading('Liên kết Telegram · Anh?')).toHaveFocus(); // the question, not Confirm, takes focus
+  const warning = 'Chỉ bấm Xác nhận nếu chính bạn vừa bấm vào đường link này trong cuộc chat Telegram của mình. Nếu ai đó gửi link này cho bạn, đừng xác nhận: họ sẽ xem và thay đổi được dữ liệu tiền của bạn.';
+  expect(screen.getByText(warning)).toBeVisible();
+  expect(screen.getByText('Đường link được tạo 1 phút trước.')).toBeVisible();
+  // The warning and the time come before Confirm in reading order; Confirm's name is its visible text (WCAG 2.5.3).
+  const confirm = screen.getByRole('button', { name: 'Xác nhận' });
+  expect(confirm).not.toHaveFocus();
+  expect(confirm).toHaveAccessibleDescription(warning);
+  const order = [screen.getByText(warning), screen.getByText('Đường link được tạo 1 phút trước.')];
+  for (const node of order) expect(node.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 test('TC-F7-20 /link logged out: log in first, then back to /link; the token never goes through the login page', async () => {

@@ -3,22 +3,30 @@ import mongoose from 'mongoose';
 import { env, whatsappConfigured } from '../config/env.js';
 import { ChatLink } from '../models/ChatLink.js';
 import { LinkCode } from '../models/LinkCode.js';
+import { blockedUntil, countHit } from '../models/RateLimit.js';
 import { AppError } from '../utils/AppError.js';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // A–Z and 2–9 without I and O, which look like 1 and 0
-const CODE_LENGTH = 6;
+const CODE_LENGTH = 8; // 32^8 ≈ 1.1e12; codes of 6 made before the change still work until they expire (the lookup is by hash)
 const CODE_TTL_MS = 10 * 60 * 1000;
+const WRONG_CODES = 5; // wrong codes per sender and per chat within one window …
+const WRONG_CODE_WINDOW_MS = 10 * 60 * 1000; // … before the bot stops checking codes from them until the window ends
+
+// The one rule for how a code is written: shown as "ABCD-EFGH", typed with or without the dash, spaces, in any case.
+const formatCode = (code) => `${code.slice(0, 4)}-${code.slice(4)}`;
+const normalizeCode = (typed) => typed.replace(/[\s-]/g, '').toUpperCase();
 
 const hashSecret = (secret) => createHash('sha256').update(secret).digest('hex');
 
-// POST /chat-links/code: a random 6-character code for 10 minutes, plus one link per chat app (null when that
+// POST /chat-links/code: a random 8-character code for 10 minutes, shown as XXXX-XXXX, plus one link per chat app (null when that
 // app's setting is missing; WhatsApp also needs its four webhook settings, or the bot could not answer). Telegram
 // sends "/start CODE" after one tap on Start; WhatsApp opens the chat with "/link CODE" already typed; a Zalo bot
 // link carries no data, so the user pastes "/link CODE" there.
 export async function createLinkCode(userId) {
-  const code = Array.from({ length: CODE_LENGTH }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
+  const raw = Array.from({ length: CODE_LENGTH }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
+  const code = formatCode(raw);
   const expiresAt = new Date(Date.now() + CODE_TTL_MS);
-  await LinkCode.create({ userId, codeHash: hashSecret(code), expiresAt });
+  await LinkCode.create({ userId, codeHash: hashSecret(raw), expiresAt });
   const { TELEGRAM_BOT_USERNAME: telegram, WHATSAPP_NUMBER: whatsapp, ZALO_BOT_URL: zalo } = env;
   const links = {
     telegram: telegram ? `https://t.me/${telegram}?start=${code}` : null,
@@ -78,7 +86,7 @@ export async function redeemLinkCode(code, chat) {
   const now = new Date();
   const linkCode = await LinkCode.findOneAndUpdate(
     {
-      codeHash: hashSecret(code.trim().toUpperCase()),
+      codeHash: hashSecret(normalizeCode(code)),
       userId: mongoose.trusted({ $exists: true }),
       usedAt: null,
       expiresAt: mongoose.trusted({ $gt: now }),
@@ -87,6 +95,23 @@ export async function redeemLinkCode(code, chat) {
   );
   if (!linkCode) return null;
   return ChatLink.create({ ...chat, userId: linkCode.userId });
+}
+
+// Tries at a code are counted per sender and per chat (docs/02 §2.10.2), so guessing needs a new account and a new chat
+// every 5 tries. While either count is at the limit the bot checks no code and makes no claim link for that chat.
+const triesKeys = ({ platform, platformUserId, chatId }) => [`link:${platform}:user:${platformUserId}`, `link:${platform}:chat:${chatId}`];
+
+// The end of the lockout of this sender or chat, or null when it may send codes.
+export const linkLockedUntil = (chat) => blockedUntil(triesKeys(chat), WRONG_CODES);
+
+// Takes one try at a code for this sender and chat, before the code is checked: one atomic count per key, so codes sent
+// at the same moment cannot all pass a read of the count first (bug-prevention §4). `allowed` while both counts, this
+// try included, are at most 5; `lockedUntil` is the end of the window once either count reached 5, else null. A right
+// code uses a try too, which costs nothing: the chat is linked after it and never redeems codes again.
+export async function takeLinkTry(chat) {
+  const rows = await Promise.all(triesKeys(chat).map((key) => countHit(key, WRONG_CODE_WINDOW_MS)));
+  const ends = rows.filter((row) => row.count >= WRONG_CODES).map((row) => row.windowEnd);
+  return { allowed: rows.every((row) => row.count <= WRONG_CODES), lockedUntil: ends.length ? new Date(Math.max(...ends)) : null };
 }
 
 // A claim link for a chat that is not linked (docs/02 §2.10.3): 24 random bytes as 32 base64url characters,
@@ -122,7 +147,8 @@ const invalidToken = () => new AppError(404, 'LINK_TOKEN_INVALID', 'This link ha
 export async function previewClaim(token) {
   const claim = await LinkCode.findOne(liveClaim(token)).lean();
   if (!claim) throw invalidToken();
-  return { platform: claim.chat.platform, displayName: claim.chat.displayName };
+  // madeAt: when the chat asked for the link, so the screen can say "2 minutes ago" (an old link is a warning sign).
+  return { platform: claim.chat.platform, displayName: claim.chat.displayName, madeAt: new Date(claim.expiresAt.getTime() - CODE_TTL_MS) };
 }
 
 // POST /chat-links/claim: one atomic update spends the token (so it works once), then the chat is linked to

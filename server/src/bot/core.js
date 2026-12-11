@@ -12,7 +12,7 @@ import { User } from '../models/User.js';
 import { Wallet } from '../models/Wallet.js';
 import { agentConfigured, askBackState, hasRecentAnswer } from '../services/agent.js';
 import { maySend } from '../services/channelUsage.js';
-import { createClaimToken, redeemLinkCode } from '../services/chatLinks.js';
+import { createClaimToken, linkLockedUntil, redeemLinkCode, takeLinkTry } from '../services/chatLinks.js';
 import { Budget } from '../models/Budget.js';
 import { budgetWarning, copyBudgets, createBudget, listBudgets, monthProgress, PACE_FROM_DAY, setBudget, shiftMonth, suggestBudgets } from '../services/budgets.js';
 import { learnKeyword, topExpenseCategories } from '../services/categories.js';
@@ -118,6 +118,9 @@ async function linkInstructions(platform, { platformUserId, chatId, displayName 
   return inBothLanguages((m) => [wrongCode && m.invalidCode, pleaseLink(m), claimUrl && m.tapToLink(claimUrl)]);
 }
 
+// The fixed line for a sender or chat locked out after 5 wrong codes (docs/02 §2.10.2), with the minutes left.
+const tooManyTries = (until) => inBothLanguages((m) => [m.tooManyTries(Math.max(1, Math.ceil((until - Date.now()) / 60_000)))]);
+
 export const money = (amount, m) => new Intl.NumberFormat(m.locale, { style: 'currency', currency: 'VND' }).format(amount);
 const dateText = (date, m) =>
   new Intl.DateTimeFormat(m.locale, { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', year: 'numeric' }).format(date);
@@ -155,6 +158,8 @@ function readCommand(text) {
 export async function handleMessage(adapter, message) {
   const link = await ChatLink.findOne({ platform: adapter.platform, platformUserId: message.platformUserId });
   const [command, arg] = readCommand(message.text);
+  const lockedUntil = !link && (await linkLockedUntil({ platform: adapter.platform, ...message }));
+  if (lockedUntil) return reply(adapter, message.chatId, tooManyTries(lockedUntil), 'link'); // no code check and no claim link until the window ends
   if ((command === 'start' || command === 'link') && arg) return reply(adapter, message.chatId, await linkChat(adapter.platform, message, arg, link), 'link');
   if (!link) return reply(adapter, message.chatId, await linkInstructions(adapter.platform, message), 'link');
 
@@ -527,9 +532,13 @@ export async function handleButton(platform, platformUserId, action, transaction
 async function linkChat(platform, message, code, link) {
   if (link) return (await messagesOf(link)).alreadyLinked;
   const { platformUserId, chatId, displayName } = message;
-  const created = await redeemLinkCode(code, { platform, platformUserId, chatId, displayName });
-  if (!created) return linkInstructions(platform, message, { wrongCode: true });
-  return linkedText(created.userId);
+  const chat = { platform, platformUserId, chatId, displayName };
+  const { allowed, lockedUntil } = await takeLinkTry(chat); // counted first, so a burst of codes checks at most 5
+  if (!allowed) return tooManyTries(lockedUntil);
+  const created = await redeemLinkCode(code, chat);
+  if (created) return linkedText(created.userId);
+  if (lockedUntil) return tooManyTries(lockedUntil);
+  return linkInstructions(platform, message, { wrongCode: true });
 }
 
 // "Linked to the account of <name>", in that user's language: the reply to "/link CODE" and the message after a claim.

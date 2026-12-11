@@ -51,7 +51,7 @@ The full list (**651 cases**: 638 automated or semi-automated + 13 manual charte
 | F4 Transactions | 14 | TC-F4-02 only positive integer VND accepted; TC-F4-07 month boundaries use Vietnam time |
 | F5 Budgets | 7 | TC-F5-01 one budget per category per month (409); TC-F5-03 80 %/100 % warnings on web and bot |
 | F6 Statistics | 9 | TC-F6-01 totals equal hand-computed fixture; TC-F6-03 daily grouping in VN time |
-| F7 Bot linking | 23 | TC-F7-02 link codes are single-use and expire; TC-F7-03 one chat account → one web account; TC-F7-18 a claim link works once, for the logged-in user; TC-F7-23 linking from the chat, end to end |
+| F7 Bot linking | 26 (T112 added TC-F7-24…26: wrong-code lockout, 8-character codes, the claim warning) | TC-F7-02 link codes are single-use and expire; TC-F7-03 one chat account → one web account; TC-F7-18 a claim link works once, for the logged-in user; TC-F7-23 linking from the chat, end to end; TC-F7-24 five wrong codes lock the sender and the chat out for the rest of 10 minutes |
 | F8 Bot capture | 42 | TC-F8-01 parser table; TC-F8-03 bad webhook secret rejected; TC-F8-05 duplicate delivery → one draft; TC-F8-08 Zalo photo → KIE → draft; TC-F8-27 a WhatsApp POST needs a valid signature; TC-F8-37 no phone number is stored or returned |
 | F9 Bot inbox | 7 | TC-F9-01 edit + confirm a draft from the web |
 | F10 Receipt upload | 12 (T91 removed the four cases of the standalone Qwen service, §7.13) | TC-F10-01 real reader output maps to the right amount; TC-F10-03 phone photo resized under Vercel's 4.5 MB limit; TC-F10-26 a torn receipt gives no total, never an invented one; TC-F10-32 the Qwen service live |

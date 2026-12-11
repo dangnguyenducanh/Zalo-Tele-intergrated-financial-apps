@@ -1,7 +1,7 @@
 /// <reference lib="dom" /> // page.evaluate below runs in the browser (canvas, FileReader)
 import { readFile } from 'node:fs/promises';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { accountButton, openAccountMenu, registerByApi } from './helpers';
+import { accountButton, noHorizontalScroll, openAccountMenu, registerByApi } from './helpers';
 
 // The bot's drafts (on Hôm nay) and chat linking (Settings › Kết nối chat) in a real browser against the real API
 // (in-memory MongoDB, see playwright.config.ts). The Telegram draft comes in through the real webhook; the receipt is read
@@ -52,10 +52,21 @@ test('TC-F9-01 link Telegram with the code in Settings, then correct and confirm
   // The code shown on the page, sent from a Telegram chat as "/start CODE" (what the deep link does).
   await chats.getByRole('button', { name: 'Liên kết Telegram' }).press('Enter'); // keyboard: focus must follow the code
   await expect(chats.getByRole('img', { name: 'Mã QR mở Telegram với mã liên kết' })).toBeVisible();
-  const code = (await chats.getByText(/^[A-Z2-9]{6}$/).textContent())!;
+  const code = (await chats.getByText(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/).textContent())!;
   await expect(page.locator(':focus')).toContainText(code);
   await expect(chats.getByRole('link', { name: 'Mở Telegram' })).toHaveAttribute('href', new RegExp(`\\?start=${code}$`));
   await chats.screenshot({ path: testInfo.outputPath('bot-link-code.png'), animations: 'disabled' });
+  // The 8-character code, shown as XXXX-XXXX, fits on one line from a 360 px phone to a 1440 px desktop, light and dark.
+  for (const width of [360, 390, 1440]) {
+    await page.setViewportSize({ width, height: 812 });
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      expect(await noHorizontalScroll(page), `no sideways scroll at ${width} px`).toBe(true);
+      await chats.screenshot({ path: testInfo.outputPath(`bot-link-code-${width}-${colorScheme}.png`), animations: 'disabled' });
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' });
+  await page.setViewportSize({ width: 375, height: 812 });
   const chatId = Math.floor(Math.random() * 1e9);
   const webhook = { headers: { 'X-Telegram-Bot-Api-Secret-Token': TELEGRAM_SECRET } };
   expect((await request.post('/api/webhooks/telegram', { ...webhook, data: telegramUpdate(chatId, 1, `/start ${code}`) })).status()).toBe(200);
@@ -100,7 +111,7 @@ test('TC-F7-15 Kết nối chat in a real browser: each app\'s URL, Zalo copies 
   await expect(chats.getByRole('listitem')).toHaveCount(3);
   await expect(chats.getByRole('button', { name: /^Liên kết / })).toHaveText(['Liên kết Telegram', 'Liên kết Zalo', 'Liên kết WhatsApp']);
   await chats.getByRole('button', { name: 'Liên kết Telegram' }).click();
-  const code = (await chats.getByText(/^[A-Z2-9]{6}$/).textContent())!;
+  const code = (await chats.getByText(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/).textContent())!;
   await expect(chats.getByRole('link', { name: 'Mở Telegram' })).toHaveAttribute('href', `https://t.me/${BOT_USERNAME}?start=${code}`);
 
   // Another app moves the slip under its row with the same live code.
@@ -151,7 +162,7 @@ test('TC-F7-15 Kết nối chat in a real browser: each app\'s URL, Zalo copies 
   });
   await page.reload();
   await chats.getByRole('button', { name: 'Liên kết Zalo' }).click();
-  const second = (await chats.getByText(/^[A-Z2-9]{6}$/).textContent())!;
+  const second = (await chats.getByText(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/).textContent())!;
   const [secondTab] = await Promise.all([context.waitForEvent('page'), zalo.click()]);
   await expect(secondTab).toHaveURL(ZALO_BOT_URL);
   await secondTab.close();
@@ -167,7 +178,7 @@ test('TC-F7-09 a 62-character chat name with no spaces stays inside Kết nối 
   await page.goto('/settings#chats');
   const chats = page.getByRole('region', { name: CHATS });
   await chats.getByRole('button', { name: 'Liên kết Telegram' }).click();
-  const code = (await chats.getByText(/^[A-Z2-9]{6}$/).textContent())!;
+  const code = (await chats.getByText(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/).textContent())!;
   const longName = 'Nguyễn_Thị_Phương_Thảo_Official_Shop_Mỹ_Phẩm_Chính_Hãng_Giá_Rẻ';
   const webhook = { headers: { 'X-Telegram-Bot-Api-Secret-Token': TELEGRAM_SECRET } };
   const update = telegramUpdate(Math.floor(Math.random() * 1e9), 1, `/start ${code}`, { first_name: longName });

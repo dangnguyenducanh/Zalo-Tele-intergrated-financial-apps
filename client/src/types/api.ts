@@ -39,7 +39,7 @@ export type ResetPasswordInput = { email: string; code: string; newPassword: str
 export type UpdateMeInput = Partial<Pick<User, 'name' | 'language' | 'theme' | 'defaultWalletId' | 'notify' | 'assistantOn'>>;
 
 // POST /chat-links/claim/preview: the chat a claim token ("tap to link" in a chat) would link.
-export type ClaimPreview = { platform: 'telegram' | 'zalo' | 'whatsapp'; displayName: string };
+export type ClaimPreview = { platform: 'telegram' | 'zalo' | 'whatsapp'; displayName: string; madeAt: string }; // madeAt: when the chat asked for the link
 
 // Every API error has this shape (docs/04 §4.5).
 export type ApiError = { error: { code: string; message: string; details?: unknown } };
