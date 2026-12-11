@@ -1,0 +1,30 @@
+# Weekly dependency updates (docs/06 §6.10). PRs target staging, like every card PR; minor and patch updates of one
+# ecosystem come as one grouped PR, a major update as its own PR. Security updates are switched on in the repository
+# settings and use the same target branch.
+version: 2
+updates:
+  # The root package-lock.json holds the server and client workspaces too, so "/" covers all three.
+  - package-ecosystem: npm
+    directory: /
+    target-branch: staging
+    schedule:
+      interval: weekly
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: pip
+    directory: /agent
+    target-branch: staging
+    schedule:
+      interval: weekly
+    groups:
+      pip-minor-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: staging
+    schedule:
+      interval: weekly
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]

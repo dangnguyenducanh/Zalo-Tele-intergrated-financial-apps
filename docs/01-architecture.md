@@ -510,7 +510,7 @@ Versions are pinned exactly in the `package.json` files (root, `client/`, `serve
 |---|---|---|---|
 | Runtime | Node.js | 22 LTS | Vercel default family; built-in `fetch`, `FormData`, `Blob` |
 | Web framework | Express | 5.3.0 | Required; zero-config on Vercel; async errors reach the error middleware |
-| ODM | Mongoose | 9.12.2 | Required |
+| ODM | Mongoose | 9.13.4 | Required |
 | JWT | jsonwebtoken | 9.0.3 | Access tokens (HS256) |
 | Password hashing | bcryptjs | 3.0.3 | Pure JS, so there is no native build step on Vercel |
 | Validation | zod | 4.6.7 | One schema per request body or query |

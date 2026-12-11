@@ -1,0 +1,5 @@
+{
+  "about": "Advisories CI's supply-chain job lets through (docs/06 §6.10). One entry per advisory: id (GHSA, PYSEC or CVE), package, reason it does not apply here, added, reviewBy (YYYY-MM-DD; after that date the advisory fails CI again). Empty on 2026-12-11: mongoose 9.13.4 (mongodb 7.9.1) and cross-spawn 7.1.2 fixed the three findings of the 2026-12-11 audit.",
+  "npm": [],
+  "pip": []
+}

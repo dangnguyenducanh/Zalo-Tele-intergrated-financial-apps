@@ -462,6 +462,7 @@ The reader is **Claude Haiku 5.5**, reached through the agent service ([§2.6](0
 - [ ] Atlas: dedicated DB user with `readWrite` on one database only; strong password (the network allows `0.0.0.0/0`, see deployment doc).
 - [ ] The receipt reader (the agent service) is protected by the bearer `AGENT_SECRET`, compared in constant time; the kept KIE client's `X-KIE-Key` protects the old reader if it is ever switched back on.
 - [ ] Last admin cannot demote or lock themselves (`409 LAST_ADMIN`).
+- [x] *Built (T114):* supply chain in CI, the `supply-chain` job ([06-deployment.md §6.10](06-deployment.md#610-ci)): gitleaks on the current tree; `npm audit --omit=dev` for `server` and `client`, failing on high and critical; `pip-audit` for `agent/requirements.txt`; exceptions only through the dated `.github/audit-allowlist.json` (reason and review date per advisory). Dependabot opens weekly grouped PRs into `staging` for npm, pip and GitHub Actions.
 
 ## 4.11 Assistant, agent service and daily cron (planned, §2.11)
 
