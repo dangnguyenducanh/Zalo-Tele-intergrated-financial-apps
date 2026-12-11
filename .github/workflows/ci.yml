@@ -44,5 +44,8 @@ jobs:
         if: always()
         with:
           name: agent-test-results
-          path: test-results/agent-pytest.xml
+          # the JUnit file and the conversation eval's report (chat-results.md and .json, test_eval_chat.py, docs/07 §7.9.6)
+          path: |
+            test-results/agent-pytest.xml
+            test-results/chat-eval/
           if-no-files-found: ignore
