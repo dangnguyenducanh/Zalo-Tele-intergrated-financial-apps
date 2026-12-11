@@ -709,7 +709,7 @@ From 2,850 only `capture` and `link` replies are sent. A command's effect still 
 | Storage | Only the SHA-256 of the code, compared in constant time (`timingSafeEqual`) | Same rule as refresh tokens and link codes |
 | Wrong tries | 5 per code; the 5th kills the code ("request a new one") | A 6-digit code must not be guessable |
 | Resend | Not before 60 s after the last send; at most 5 sends per address per hour. A resend replaces the code | 5 codes × 5 tries = 25 guesses an hour at most, a 1 in 40,000 chance |
-| Per IP | 10 code emails per IP per 15 minutes across register, resend and forgot, counting successful requests too (a `mailRateLimit` beside `authRateLimit`; in-memory per instance like it) | Too many mails to fake or mistyped addresses make Google stop the Gmail account sending for up to 24 h, and then nobody can sign up |
+| Per IP | 10 code emails per IP per 15 minutes across register, resend and forgot, counting successful requests too (a `mailRateLimit` beside `authRateLimit`; counted in MongoDB like every limit, §2.12.7) | Too many mails to fake or mistyped addresses make Google stop the Gmail account sending for up to 24 h, and then nobody can sign up |
 
 **The email:** from `"Sổ chi tiêu" <GMAIL_USER>`, in the user's language (vi/en), plain text plus simple HTML. Subject "Mã xác nhận Sổ chi tiêu: 123456" / "Your Sổ chi tiêu code: 123456". The body says what the code is for (sign-up or password reset), that it is valid for 10 minutes, and "If you didn't ask for this, ignore this email". No links, no images, no tracking.
 
@@ -774,6 +774,21 @@ From 2,850 only `capture` and `link` replies are sent. A command's effect still 
 | Login, refresh, the bots and the existing test users behave exactly as before | Option B touches nothing else |
 
 **Left to the builder:** file layout (`services/emailCodes.js` or inside `services/auth.js`), i18n keys and the exact wording (vi + en), the HTML of the email, how the code box shows its countdown, and the `nodemailer` version pinned at build time.
+
+### 2.12.7 Login and API limits (built, T111)
+
+Every limit counts in MongoDB (`rateLimits`, docs/03), not in one server's memory, so all Vercel instances share one count. If that count can't be read, the request goes through and the server logs the error class only: a database hiccup never blocks a login. Over a limit the answer is 429 `RATE_LIMITED` with a `Retry-After` header and `details.retryAfter` (seconds); the client shows its usual "Too many attempts" text (vi + en). The numbers live in one place, `LIMITS` in `server/src/middleware/rateLimit.js`.
+
+| Limit | Counts | Window |
+|---|---|---|
+| Login and register per IP | 10 failed attempts (successes don't count) | 15 min |
+| Login per account | 10 failed logins for one typed e-mail, from any IP. An address with no account counts the same way, so the 429 says nothing about which accounts exist. **Decision:** the right password clears that account's count | 1 hour |
+| Code e-mails per IP | 10 (§2.12.1) | 15 min |
+| Register per IP with codes off | 10 sign-ups, successes included (register makes the account at once then) | 1 hour |
+| Change password per user | 5 wrong current passwords (a bad new password doesn't count) | 15 min |
+| Authenticated API per user | 300 requests on any `/api` route with a valid access token; the assistant has its own daily cap and is not counted | 5 min |
+
+`GET /api/health/agent` keeps its own in-memory limit (120 a minute per IP): it runs without the database.
 
 ## 2.13 Admin monitoring: traces, errors, health and versioned agent config (planned)
 

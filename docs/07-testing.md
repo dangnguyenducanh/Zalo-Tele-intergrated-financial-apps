@@ -845,8 +845,22 @@ These read the tester's real mailbox (the student's own Gmail; an Outlook addres
 - **"Equally fast"** can't be measured reliably in a test. *forgot without enumeration* checks only that the answer does not wait for the send.
 - **The 5–15 s delivery time** depends on Gmail; only the charter measures it, and it is not a pass/fail gate.
 - **Google stopping the account** (the escape hatch in §2.12.4) can't be tested without abusing Gmail. *no mail configured* proves only that production without the secrets still signs people up.
-- **`mailRateLimit` is in memory per instance**, so on Vercel it is best-effort, like `authRateLimit`. The API test proves one instance.
+- **`mailRateLimit` counts in MongoDB** since T111, like every limit: TC-F1-68 proves two instances share one count (§7.10.9).
 - **Verify answering 409** (registered meanwhile): §2.12.2 doesn't say whether the `emailCodes` row is then deleted. The TTL removes it either way.
+
+### 7.10.9 Durable throttling (built, T111)
+
+`server/test/rateLimit.test.js`, at the API level with a real throw-away MongoDB (docs/02 §2.12.7).
+
+| ID | Covers |
+|---|---|
+| TC-F1-68 | A second server process (`src/local.js`) on the same database shares the per-IP login count: 5 failures on each, the 11th on either is 429 |
+| TC-F1-69 | 10 failed logins for one e-mail from 10 IPs block it everywhere with `Retry-After`; another account still logs in; an unknown e-mail gets the same 429 |
+| TC-F1-70 | A successful login clears that account's count (the decision in §2.12.7) |
+| TC-F1-71 | A database error in the limiter lets the request through and logs the error class, never the driver message |
+| TC-F1-72 | 5 wrong current passwords block the change for that user, even with the right one; a 400 does not count; another user is not affected |
+| TC-F1-73 | 300 authenticated requests per user per 5 minutes, then 429; the assistant is not counted; a forged token counts against nobody |
+| TC-F1-74 | With codes off, register counts every attempt per IP: 10 an hour, then 429 |
 
 ## 7.11 Admin monitoring: traces, errors, health and versioned agent config (planned, §2.13)
 
