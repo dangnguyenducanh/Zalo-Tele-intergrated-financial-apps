@@ -214,6 +214,16 @@ MONGODB_DB=finance_staging npm run seed:test -w server      # staging
 
 The same `ci` job then tests the agent service (T44), after `npm test` on purpose: Python 3.12 (`actions/setup-python`), `pip install -r agent/requirements-dev.txt` (the pinned FastAPI, uvicorn, LangGraph, pymongo and anthropic, plus httpx and pytest; **never** sentence-transformers or torch), and `npm run test:agent` with `HF_HUB_OFFLINE=1` and no `ANTHROPIC_API_KEY`. The pytest fixture starts the `mongod` binary that mongodb-memory-server downloaded during `npm test` (it asks that package for the path; locally the first run downloads it), on a free port with authentication, so the database-role tests run against a real MongoDB. No GPU, model weights or network service are used, and the tests fail if they try. Its JUnit file is `test-results/agent-pytest.xml`, uploaded as the `agent-test-results` artifact. The required `ci` check covers both. To run it by hand: `python3.12 -m venv agent/.venv && agent/.venv/bin/pip install -r agent/requirements-dev.txt`, then `PATH="$PWD/agent/.venv/bin:$PATH" npm run test:agent`.
 
+**Supply chain (T114).** A second job, `supply-chain`, runs beside `ci` (so it adds no time to it), in this order:
+- **Secret scan:** gitleaks 8.30.1 (downloaded, its SHA-256 checked) over the checked-out tree, `gitleaks dir . --config .gitleaks.toml --redact`. A hit fails the job; the log names the rule, file and line, never the value. `.gitleaks.toml` is the default rule set plus the fake claim token of `LinkPage.test.tsx`. A full-history scan (`gitleaks git .`) was run once in T114 and found nothing but that fixture. If CI ever reports a hit: don't paste the value anywhere, rotate the secret (`tools/set-secret.sh`), then remove it from the tree.
+- `node --test tools/audit-check/`: the gate's own tests (TC-NF-29…31).
+- **npm audit:** `npm audit --omit=dev -w server --json` and the same for `client` (the root lock file holds both workspaces; dev tools are not shipped to Vercel), each read by `tools/audit-check/audit-check.mjs npm`. It fails on any **high** or **critical** advisory that `.github/audit-allowlist.json` does not excuse, and on a report it cannot read (registry down: fail, not pass).
+- **pip-audit:** `pip-audit -r agent/requirements.txt` (2.10.1), which resolves what the pins pull in too, read by `audit-check.mjs pip`. pip-audit gives no severity, so every finding fails unless allowlisted.
+
+The allowlist has one entry per advisory: `id` (GHSA, PYSEC or CVE; a pip finding also matches by alias), `package`, `reason` it does not apply here, `added` and `reviewBy`. After `reviewBy` the advisory fails CI again, so every exception is looked at again. It was empty on 2026-12-11: the three findings of that day's audit were fixed by mongoose 9.13.4 (mongodb 7.9.1) and cross-spawn 7.1.2 instead.
+
+**Dependabot** (`.github/dependabot.yml`) opens weekly PRs into `staging` for npm (`/`: the root lock file covers the server and client workspaces), pip (`agent/`) and GitHub Actions; minor and patch updates of one ecosystem come as one grouped PR, a major as its own. They go through review like any card PR.
+
 CI does **not** run the Playwright e2e suite (`npm run test:e2e`) and does not deploy. Deploys are manual (§6.3), and the real-chat check above is run by hand after one.
 
 ## 6.11 Sources

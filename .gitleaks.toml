@@ -1,0 +1,7 @@
+# gitleaks (CI's supply-chain job, docs/06 §6.10): the default rules, minus test fixtures that only look like keys.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "client/src/features/link/LinkPage.test.tsx: a fake claim token, base64 of 'Bob-claim-token_01234567'"
+regexes = ['''^Qm9iLWNsYWltLXRva2VuXzAxMjM0NTY3$''']
