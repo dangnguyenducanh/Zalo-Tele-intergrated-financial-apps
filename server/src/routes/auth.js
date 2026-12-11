@@ -69,7 +69,8 @@ router.post('/password/reset', async (req, res) => {
 
 router.post('/login', authRateLimit, loginAccountRateLimit, async (req, res) => {
   const session = await auth.login(loginBody.parse(req.body), clientOf(req));
-  // Decision (docs/04 §4.10): the right password clears the account's failures, so its owner is never locked out by old guesses.
+  // Decision (docs/02 §2.12.7): the right password clears the account's failures. It can't get past an account already at
+  // its limit: 10 wrong guesses from anyone block that account's web login for up to an hour (the bots keep working).
   await loginAccountRateLimit.resetKey(accountKey(req)).catch((err) => console.error(`[rateLimit] reset failed: ${err.name}`));
   sendLogin(res, 200, session);
 });

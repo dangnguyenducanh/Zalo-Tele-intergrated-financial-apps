@@ -75,9 +75,13 @@ function verifiedUserId(req) {
   }
 }
 
-// Every authenticated /api request: 300 per user in 5 minutes. The assistant has its own daily cap, so it is not counted.
+// Not counted by the API limit: the assistant (it has its own daily cap), and the routes an owner needs to throw out a stolen
+// session, which shares the user's count: /sessions (list, revoke) and /users/me/password (it has passwordRateLimit).
+const NOT_API_LIMITED = /^\/(assistant|sessions)(\/|$)|^\/users\/me\/password\/?$/i;
+
+// Every other authenticated /api request: 300 per user in 5 minutes.
 export const apiUserRateLimit = durableLimit('api', 'Too many requests, please try again later', {
-  skip: (req) => req.path.startsWith('/assistant') || !verifiedUserId(req),
+  skip: (req) => NOT_API_LIMITED.test(req.path) || !verifiedUserId(req),
   keyGenerator: verifiedUserId,
 });
 

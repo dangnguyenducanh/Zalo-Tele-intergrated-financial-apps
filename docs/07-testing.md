@@ -861,6 +861,8 @@ These read the tester's real mailbox (the student's own Gmail; an Outlook addres
 | TC-F1-72 | 5 wrong current passwords block the change for that user, even with the right one; a 400 does not count; another user is not affected |
 | TC-F1-73 | 300 authenticated requests per user per 5 minutes, then 429; the assistant is not counted; a forged token counts against nobody |
 | TC-F1-74 | With codes off, register counts every attempt per IP: 10 an hour, then 429 |
+| TC-F1-75 | A second session spends the user's 300 requests; the owner can still list and revoke sessions and change the password |
+| TC-F1-76 | `MongoStore`: a row whose window has ended starts again at 1 with a new `resetAt`, before the TTL monitor deletes it |
 
 ## 7.11 Admin monitoring: traces, errors, health and versioned agent config (planned, §2.13)
 

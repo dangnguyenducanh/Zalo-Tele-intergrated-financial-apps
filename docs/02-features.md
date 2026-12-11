@@ -782,11 +782,11 @@ Every limit counts in MongoDB (`rateLimits`, docs/03), not in one server's memor
 | Limit | Counts | Window |
 |---|---|---|
 | Login and register per IP | 10 failed attempts (successes don't count) | 15 min |
-| Login per account | 10 failed logins for one typed e-mail, from any IP. An address with no account counts the same way, so the 429 says nothing about which accounts exist. **Decision:** the right password clears that account's count | 1 hour |
+| Login per account | 10 failed logins for one typed e-mail, from any IP. An address with no account counts the same way, so the 429 says nothing about which accounts exist. **Decision:** the right password clears that account's count. **Trade-off:** it can't get past a count already at 10, so anyone who knows an e-mail can block that account's web login for up to an hour with 10 wrong guesses (refresh of an open session and the bots keep working) | 1 hour |
 | Code e-mails per IP | 10 (§2.12.1) | 15 min |
 | Register per IP with codes off | 10 sign-ups, successes included (register makes the account at once then) | 1 hour |
 | Change password per user | 5 wrong current passwords (a bad new password doesn't count) | 15 min |
-| Authenticated API per user | 300 requests on any `/api` route with a valid access token; the assistant has its own daily cap and is not counted | 5 min |
+| Authenticated API per user | 300 requests on any `/api` route with a valid access token. Not counted: the assistant (its own daily cap) and the recovery routes `/sessions` and change password, so a stolen session that spends the user's quota can't stop the owner revoking it | 5 min |
 
 `GET /api/health/agent` keeps its own in-memory limit (120 a minute per IP): it runs without the database.
 

@@ -8,7 +8,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vite
 import app from '../src/app.js';
 import { env } from '../src/config/env.js';
 import { clearTestDb, startTestDb, stopTestDb } from './helpers/db.js';
-import { registerUser, resetLoginLimit } from './helpers/auth.js';
+import { claimsOf, loginAs, registerUser, resetLoginLimit } from './helpers/auth.js';
+import { MongoStore } from '../src/middleware/rateLimitStore.js';
 
 // Durable throttling (docs/04 §4.10, card T111): the counts live in MongoDB's `rateLimits`, so every server instance sees them.
 beforeAll(startTestDb);
@@ -63,6 +64,17 @@ describe('shared store', () => {
     expect([here.status, here.body.error.code]).toEqual([429, 'RATE_LIMITED']);
     expect(there.status).toBe(429);
   }, 60_000);
+});
+
+test('TC-F1-76 a row whose window has ended starts a new window at 1, even before the TTL monitor deletes it', async () => {
+  const store = new MongoStore('probe');
+  store.init({ windowMs: 60_000 });
+  await rateLimits().insertOne({ _id: 'probe:old', count: 50, resetAt: new Date(Date.now() - 1000) });
+
+  const { totalHits, resetTime } = await store.increment('old');
+
+  expect(totalHits).toBe(1);
+  expect(resetTime.getTime()).toBeGreaterThan(Date.now() + 55_000);
 });
 
 describe('login per account', () => {
@@ -156,6 +168,23 @@ describe('authenticated API', () => {
     expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
     expect((await get(lan, '/api/assistant/thread')).status).not.toBe(429);
     expect((await get(minh, '/api/wallets')).status).toBe(200);
+  }, 60_000);
+
+  test('TC-F1-75 a second session that spends the user\'s quota cannot stop the owner revoking it or changing the password', async () => {
+    const owner = await registerUser({ email: 'lan@example.com' });
+    const thief = await loginAs(owner, 'thief-device');
+    for (let batch = 0; batch < 6; batch += 1) {
+      await Promise.all(Array.from({ length: 50 }, () => request(app).get('/api/auth/me').set('Authorization', `Bearer ${thief.accessToken}`)));
+    }
+    const asOwner = (req) => req.set('Authorization', `Bearer ${owner.accessToken}`);
+    expect((await asOwner(request(app).get('/api/wallets'))).status).toBe(429); // the quota is really spent
+
+    const list = await asOwner(request(app).get('/api/sessions'));
+    const revoke = await asOwner(request(app).delete(`/api/sessions/${claimsOf(thief.accessToken).sid}`));
+    const others = await asOwner(request(app).delete('/api/sessions?others=true'));
+    const password = await asOwner(request(app).patch('/api/users/me/password')).send({ currentPassword: owner.password, newPassword: 'new-password-9' });
+
+    expect([list.status, revoke.status, others.status, password.status]).toEqual([200, 204, 204, 204]);
   }, 60_000);
 
   test('TC-F1-73 a request with no or a forged token is not counted against anyone', async () => {
