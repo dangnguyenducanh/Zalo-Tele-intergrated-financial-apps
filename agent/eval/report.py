@@ -98,13 +98,13 @@ def chat_markdown(result):
               f"| faithfulness (figures in the answer that a tool returned) | {pct(m['faithfulness'])} |", f"| context recall (oracle numbers the tools fetched) | {pct(m['context_recall'])} |",
               f"| answer recall (oracle numbers in the answer) | {pct(m['answer_recall'])} |", f"| context precision (calls the plan names) | {pct(m['context_precision'])} |",
               f"| tool-call ratio (calls / ideal, lower is better) | {'not measured' if ratio is None else f'{ratio:.2f}'} |", f"| context utilization (money facts quoted) | {pct(m['utilization'])} |",
-              f"| p50 / p95 latency | {ms(m['latency_ms']['p50'])} / {ms(m['latency_ms']['p95'])} |", '', '## Context read per turn', '', '| | mean | p95 |', '|---|---|---|']
+              f"| model calls that got no answer | {m.get('model_errors', 0)} |", f"| p50 / p95 latency | {ms(m['latency_ms']['p50'])} / {ms(m['latency_ms']['p95'])} |", '', '## Context read per turn', '', '| | mean | p95 |', '|---|---|---|']
     lines += [f"| {key} | {row['mean']} | {row['p95']} |" for key, row in m['read'].items()]
     nodes = m.get('nodes') or {}
     if nodes:
         lines += ['', f"## Per node (all turns): latency, tokens and cost estimate · total ${m['cost_usd']:.4f}, ${m['cost_per_turn_usd']:.5f} a turn", '',
-                  '| node | runs | p50 ms | p95 ms | model calls | prompt tokens | completion tokens | cost USD |', '|---|---|---|---|---|---|---|---|']
-        lines += [f"| {name} | {row['runs']} | {row['p50_ms']} | {row['p95_ms']} | {row['model_calls']} | {row['prompt_tokens']} | {row['completion_tokens']} | {row['cost_usd']:.5f} |"
+                  '| node | runs | p50 ms | p95 ms | model calls | failed | prompt tokens | completion tokens | cost USD |', '|---|---|---|---|---|---|---|---|---|']
+        lines += [f"| {name} | {row['runs']} | {row['p50_ms']} | {row['p95_ms']} | {row['model_calls']} | {row.get('model_errors', 0)} | {row['prompt_tokens']} | {row['completion_tokens']} | {row['cost_usd']:.5f} |"
                   for name, row in nodes.items()]
     if result.get('diff'):
         diff = result['diff']

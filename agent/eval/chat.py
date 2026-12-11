@@ -128,13 +128,13 @@ def context(trace, reply, question, user, expect, language):
 
 
 def nodes_of(trace):
-    """[{node, ms, calls, prompt, completion, usd}] of one turn, one per span in run order: the per-node latency the traces show, with the tokens and the estimated dollars of its
-    model calls (the span's own costUsd when the trace has it, usage.cost's price list otherwise)."""
+    """[{node, ms, calls, errors, prompt, completion, usd}] of one turn, one per span in run order: the per-node latency the traces show, with the model calls (`errors`: those that got
+    no answer, a refused key or a timeout) and the tokens and estimated dollars of them (the span's own costUsd when the trace has it, usage.cost's price list otherwise)."""
     rows = []
     for span in (trace or {}).get('spans') or []:
         calls = span.get('prompt') or []
         prompt, completion = sum(c.get('promptTokens', 0) for c in calls), sum(c.get('completionTokens', 0) for c in calls)
-        rows.append({'node': span['node'], 'ms': span.get('ms') or 0, 'calls': len(calls), 'prompt': prompt, 'completion': completion,
+        rows.append({'node': span['node'], 'ms': span.get('ms') or 0, 'calls': len(calls), 'errors': sum(bool(c.get('error')) for c in calls), 'prompt': prompt, 'completion': completion,
                      'usd': span['costUsd'] if span.get('costUsd') is not None else usage.cost((trace or {}).get('model'), prompt, completion)})
     return rows
 
@@ -173,7 +173,8 @@ def run(link, fx, scenarios, *, rules_only=False, k=1, sha=None):
                               'nodes': nodes_of(trace)})
             runs.append({'id': scenario['id'], 'attempt': attempt, 'known': scenario.get('known'), 'pass': all(one['pass'] for one in turns), 'turns': turns})
     found = summarize(runs, k)
-    gates = metrics.judge(found, GATES + ([('pass_k', 'at least', 1.0)] if rules_only else []))
+    # rules only: every chat must pass. With the model: every model call must have been answered, or the numbers are the rules' and not the model's (a refused key, BUG-057)
+    gates = metrics.judge(found, GATES + ([('pass_k', 'at least', 1.0)] if rules_only else [('model_errors', 'at most', 0)]))
     return {'kind': 'chat', 'mode': 'rules-only' if rules_only else 'full', 'k': k, 'sha': sha, 'today': fixture.TODAY.isoformat(), 'date': link.now().astimezone(VN).date().isoformat(),
             'runs': runs, 'skipped': skipped, 'metrics': found, 'gates': gates, 'passed': all(gate['pass'] for gate in gates)}
 
@@ -204,18 +205,18 @@ def summarize(runs, k):
         'reply_language': metrics.ratio(sum(bool(turn['counts'].get('lang')) for turn in answered), len(answered)),
         'read': {key: {'mean': round(sum(values) / len(values), 1) if values else None, 'p95': metrics.percentile(values, 95)} for key, values in read.items()},
         'latency_ms': {'p50': metrics.percentile(times, 50), 'p95': metrics.percentile(times, 95)},
-        'nodes': per_node(answered), 'cost_usd': round(cost, 6), 'cost_per_turn_usd': round(cost / len(answered), 8) if answered else None,
+        'nodes': per_node(answered), 'model_errors': sum(one.get('errors', 0) for turn in answered for one in turn.get('nodes') or []), 'cost_usd': round(cost, 6), 'cost_per_turn_usd': round(cost / len(answered), 8) if answered else None,
     }
 
 
 def per_node(turns):
-    """{node: {runs, p50_ms, p95_ms, model_calls, prompt_tokens, completion_tokens, cost_usd}} over every turn, in the order the nodes first ran."""
+    """{node: {runs, p50_ms, p95_ms, model_calls, model_errors, prompt_tokens, completion_tokens, cost_usd}} over every turn, in the order the nodes first ran."""
     rows = {}
     for turn in turns:
         for one in turn.get('nodes') or []:
             rows.setdefault(one['node'], []).append(one)
     return {node: {'runs': len(items), 'p50_ms': metrics.percentile([i['ms'] for i in items], 50), 'p95_ms': metrics.percentile([i['ms'] for i in items], 95),
-                   'model_calls': sum(i['calls'] for i in items), 'prompt_tokens': sum(i['prompt'] for i in items), 'completion_tokens': sum(i['completion'] for i in items),
+                   'model_calls': sum(i['calls'] for i in items), 'model_errors': sum(i.get('errors', 0) for i in items), 'prompt_tokens': sum(i['prompt'] for i in items), 'completion_tokens': sum(i['completion'] for i in items),
                    'cost_usd': round(sum(i['usd'] for i in items), 8)} for node, items in rows.items()}
 
 
@@ -233,13 +234,13 @@ def flat(found, prefix=''):
 def compare(base, now, *, shown_only=('latency_ms', 'nodes.', 'scenarios', 'runs', 'turns'), tolerance=0.10):
     """The run against an earlier one (the reference chatbot's compare_runs): only runs of the same scenario file, mode, k and --only compare. A share that went down, or one that is
     no longer measured, is a regression; context read, the tool-call ratio and the cost are lower-is-better and regress beyond `tolerance` (context read also by half a unit, so
-    0 → 0.4 is noise). Latency, the per-node rows and the counts change with the machine or the file: shown, never judged."""
+    0 → 0.4 is noise), and so are failed model calls. Latency, the per-node rows and the counts change with the machine or the file: shown, never judged."""
     if [base.get(key) for key in SAME] != [now.get(key) for key in SAME]:
         return {'comparable': False, 'reason': 'different scenario file, mode, k or --only: run both the same way', 'rows': [], 'regressions': []}
     old, new, rows = flat(base['metrics']), flat(now['metrics']), []
     for key in sorted(old.keys() | new.keys()):
         a, b = old.get(key), new.get(key)
-        lower = key.startswith(('read.', 'tool_ratio', 'cost_'))
+        lower = key.startswith(('read.', 'tool_ratio', 'cost_', 'model_errors'))
         worse = not key.startswith(shown_only) and a is not None and (b is None or (b > a * (1 + tolerance) + (0.5 if key.startswith('read.') else 0) if lower else b < a - 1e-9))
         rows.append({'metric': key, 'before': a, 'after': b, 'worse': worse})
     return {'comparable': True, 'rows': rows, 'regressions': [row for row in rows if row['worse']]}

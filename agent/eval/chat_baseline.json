@@ -51,24 +51,26 @@
       }
     },
     "latency_ms": {
-      "p50": 61,
-      "p95": 114
+      "p50": 58,
+      "p95": 100
     },
     "nodes": {
       "ingress": {
         "runs": 41,
         "p50_ms": 5,
-        "p95_ms": 15,
+        "p95_ms": 12,
         "model_calls": 0,
+        "model_errors": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
         "cost_usd": 0.0
       },
       "load_context": {
         "runs": 41,
-        "p50_ms": 8,
-        "p95_ms": 17,
+        "p50_ms": 7,
+        "p95_ms": 20,
         "model_calls": 0,
+        "model_errors": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
         "cost_usd": 0.0
@@ -78,6 +80,7 @@
         "p50_ms": 0,
         "p95_ms": 0,
         "model_calls": 0,
+        "model_errors": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
         "cost_usd": 0.0
@@ -87,6 +90,7 @@
         "p50_ms": 0,
         "p95_ms": 2,
         "model_calls": 0,
+        "model_errors": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
         "cost_usd": 0.0
@@ -94,8 +98,9 @@
       "recall_memory": {
         "runs": 41,
         "p50_ms": 4,
-        "p95_ms": 8,
+        "p95_ms": 9,
         "model_calls": 0,
+        "model_errors": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
         "cost_usd": 0.0
@@ -103,8 +108,9 @@
       "find_skills": {
         "runs": 40,
         "p50_ms": 1,
-        "p95_ms": 3,
+        "p95_ms": 4,
         "model_calls": 0,
+        "model_errors": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
         "cost_usd": 0.0
@@ -114,15 +120,17 @@
         "p50_ms": 0,
         "p95_ms": 0,
         "model_calls": 0,
+        "model_errors": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
         "cost_usd": 0.0
       },
       "act": {
         "runs": 35,
-        "p50_ms": 10,
-        "p95_ms": 30,
+        "p50_ms": 11,
+        "p95_ms": 26,
         "model_calls": 0,
+        "model_errors": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
         "cost_usd": 0.0
@@ -132,6 +140,7 @@
         "p50_ms": 0,
         "p95_ms": 0,
         "model_calls": 0,
+        "model_errors": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
         "cost_usd": 0.0
@@ -141,6 +150,7 @@
         "p50_ms": 0,
         "p95_ms": 0,
         "model_calls": 0,
+        "model_errors": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
         "cost_usd": 0.0
@@ -150,20 +160,23 @@
         "p50_ms": 0,
         "p95_ms": 0,
         "model_calls": 0,
+        "model_errors": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
         "cost_usd": 0.0
       },
       "save_turn": {
         "runs": 41,
-        "p50_ms": 3,
-        "p95_ms": 7,
+        "p50_ms": 2,
+        "p95_ms": 9,
         "model_calls": 0,
+        "model_errors": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
         "cost_usd": 0.0
       }
     },
+    "model_errors": 0,
     "cost_usd": 0.0,
     "cost_per_turn_usd": 0.0
   }

@@ -16,6 +16,7 @@ from agent import usage
 from agent.eval import __main__ as cli
 from agent.eval import chat, fixture, oracle, report, skills
 from agent.money import money
+from fake_anthropic import FakeAnthropic
 
 ROOT = Path(__file__).resolve().parents[2]
 NOV = {'start': '2026-11-01', 'end': '2026-11-30'}
@@ -96,18 +97,21 @@ def test_a_metric_with_nothing_measured_is_none_and_an_unanswered_turn_counts_as
 
 
 def test_per_node_rows_take_the_spans_own_cost_and_price_the_rest():
-    """TC-F14-321 nodes_of() gives each span's ms, model calls and tokens, with the span's own costUsd when it has one and usage.cost's price otherwise; per_node() adds them up per node in run order"""
+    """TC-F14-321 nodes_of() gives each span's ms, model calls (and how many failed) and tokens, with the span's own costUsd when it has one and usage.cost's price otherwise; per_node() adds them up per node in run order"""
     trace = {'model': 'claude-haiku-5-5', 'spans': [
         {'node': 'ingress', 'ms': 3},
         {'node': 'act', 'ms': 40, 'prompt': [{'promptTokens': 1000, 'completionTokens': 100}, {'promptTokens': 500, 'completionTokens': 50}]},
         {'node': 'generate_answer', 'ms': 20, 'prompt': [{'promptTokens': 200, 'completionTokens': 80}], 'costUsd': 0.5},
-        {'node': 'guard_output', 'ms': 1, 'costUsd': None}]}
+        {'node': 'guard_output', 'ms': 1, 'costUsd': None},
+        {'node': 'decide', 'ms': 45, 'prompt': [{'schema': 'Choice', 'error': 'ModelFailed: status 401 authentication_error', 'ms': 45}]}]}
     rows = chat.nodes_of(trace)
-    assert [row['node'] for row in rows] == ['ingress', 'act', 'generate_answer', 'guard_output']
-    assert rows[1] == {'node': 'act', 'ms': 40, 'calls': 2, 'prompt': 1500, 'completion': 150, 'usd': usage.cost('claude-haiku-5-5', 1500, 150)}
+    assert [row['node'] for row in rows] == ['ingress', 'act', 'generate_answer', 'guard_output', 'decide']
+    assert rows[1] == {'node': 'act', 'ms': 40, 'calls': 2, 'errors': 0, 'prompt': 1500, 'completion': 150, 'usd': usage.cost('claude-haiku-5-5', 1500, 150)}
+    assert rows[4]['calls'] == 1 and rows[4]['errors'] == 1 and rows[4]['usd'] == 0
     assert rows[2]['usd'] == 0.5 and rows[0]['usd'] == 0 and rows[3]['usd'] == 0
     nodes = chat.per_node([{'nodes': rows}, {'nodes': rows}])
-    assert list(nodes) == ['ingress', 'act', 'generate_answer', 'guard_output'] and nodes['act']['runs'] == 2 and nodes['act']['model_calls'] == 4
+    assert list(nodes) == ['ingress', 'act', 'generate_answer', 'guard_output', 'decide'] and nodes['act']['runs'] == 2 and nodes['act']['model_calls'] == 4
+    assert nodes['decide']['model_errors'] == 2 and nodes['act']['model_errors'] == 0
     assert nodes['act']['prompt_tokens'] == 3000 and nodes['generate_answer']['cost_usd'] == 1.0 and nodes['act']['p95_ms'] == 40
 
 
@@ -255,3 +259,24 @@ def test_the_chat_command_exits_1_on_a_regression_against_a_doctored_baseline_an
     (tmp_path / 'other.json').write_text(json.dumps({**first, 'sha': 'another file'}), encoding='utf-8')
     assert cli.main(['chat', '--rules-only', '--only', 'C01', '--baseline', str(tmp_path / 'other.json'), '--out', str(out)], {}, connector) == 1
     assert 'not comparable' in capsys.readouterr().out
+
+
+def test_a_model_run_whose_model_calls_fail_does_not_pass(turn_app, world, auth, tmp_path):
+    """TC-F14-325 a run with the model (not --rules-only) passes with a Haiku that answers (its tokens counted per node), and fails the model_errors gate when Haiku refuses the key (401 on every call): numbers the model never made are not a model run"""
+    users = fixture.seed(world, clock())
+    scenarios, sha = chat.load(write_scenarios(tmp_path, [{'id': 'A', 'turns': [{'case': 'S01'}]}]))
+
+    def run_with(fake):
+        client = TestClient(turn_app(now=clock, model=fake))
+        post = lambda body: (lambda reply: (reply.status_code, reply.json()))(client.post('/v1/turn', json=body, headers=auth))
+        return chat.run(skills.Link(post, world, clock), users, scenarios, sha=sha)
+
+    answering = run_with(FakeAnthropic())
+    gates = {gate['name']: gate for gate in answering['gates']}
+    assert answering['passed'] and gates['model_errors']['value'] == 0 and 'pass_k' not in gates
+    assert answering['metrics']['nodes']['detect_language']['model_calls'] >= 1 and answering['metrics']['nodes']['detect_language']['prompt_tokens'] > 0
+    refused = FakeAnthropic()
+    refused.fail = '401'
+    failed = run_with(refused)
+    gates = {gate['name']: gate for gate in failed['gates']}
+    assert not failed['passed'] and not gates['model_errors']['pass'] and gates['model_errors']['value'] >= 1 and failed['metrics']['model_errors'] >= 1
